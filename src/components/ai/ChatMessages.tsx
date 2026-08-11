@@ -248,9 +248,19 @@ export default function ChatMessages({
                           return source ? (
                             <CitationPopover source={source} onNavigate={onNavigateSource} />
                           ) : (
-                            <span>{children}</span>
+                            <a href={href} draggable={false} onDragStart={(e) => e.preventDefault()}>
+                              {children}
+                            </a>
                           )
-                        }
+                        },
+                        img: ({ src, alt }) => (
+                          <img
+                            src={src}
+                            alt={alt || ''}
+                            draggable={false}
+                            onDragStart={(e) => e.preventDefault()}
+                          />
+                        )
                       }}
                     >
                       {withCitationLinks(content, message.sources || [])}

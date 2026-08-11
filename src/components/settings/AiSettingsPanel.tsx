@@ -3,6 +3,8 @@ import {
   ChevronLeft,
   Eye,
   EyeOff,
+  Globe,
+  GraduationCap,
   Pencil,
   Plus,
   RefreshCw,
@@ -25,6 +27,36 @@ const btnClass =
 
 const cardClass =
   'rounded-xl border border-gray-200 bg-white p-3 shadow-sm dark:border-gray-600 dark:bg-gray-800/60'
+
+/** 明显的开关（toggle）控件 */
+function Switch({
+  on,
+  onChange,
+  label
+}: {
+  on: boolean
+  onChange: (v: boolean) => void
+  label?: string
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={() => onChange(!on)}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+        on ? 'bg-primary' : 'bg-gray-300 dark:bg-gray-600'
+      }`}
+    >
+      <span
+        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+          on ? 'translate-x-[18px]' : 'translate-x-0.5'
+        }`}
+      />
+    </button>
+  )
+}
 
 type AsyncState = { status: 'idle' | 'loading' | 'ok' | 'fail'; error?: string }
 
@@ -1039,15 +1071,11 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
                 <div className="text-xs font-medium text-gray-800 dark:text-gray-100">书内检索总开关</div>
                 <div className="text-[10px] text-gray-400">关闭后对话不再查知识库（仍可用本章正文）</div>
               </div>
-              <label className="flex items-center gap-1.5 text-xs">
-                <input
-                  type="checkbox"
-                  checked={value.retrieval.enabled}
-                  onChange={(e) => updateRetrieval({ enabled: e.target.checked })}
-                  className="h-3.5 w-3.5 accent-primary"
-                />
-                {value.retrieval.enabled ? '已启用' : '已关闭'}
-              </label>
+              <Switch
+                on={value.retrieval.enabled}
+                onChange={(v) => updateRetrieval({ enabled: v })}
+                label="书内检索总开关"
+              />
             </div>
           </div>
 
@@ -1164,9 +1192,18 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
 
           {/* Nowledge Mem 外部知识库 */}
           <div className={`${cardClass} space-y-2.5`}>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-medium text-gray-700 dark:text-gray-200">Nowledge Mem 外部知识库</span>
-              <span className="text-[10px] text-gray-400">{hostHint(value.nmem.baseUrl)}</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="truncate text-xs font-medium text-gray-700 dark:text-gray-200">
+                  Nowledge Mem 外部知识库
+                </span>
+                <span className="shrink-0 text-[10px] text-gray-400">{hostHint(value.nmem.baseUrl)}</span>
+              </div>
+              <Switch
+                on={value.nmem.enabled}
+                onChange={(v) => updateNmem({ enabled: v })}
+                label="Nowledge Mem 开关"
+              />
             </div>
 
             <input
@@ -1207,82 +1244,74 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
           </span>
         </div>
         <p className="text-[10px] leading-5 text-gray-400">
-          按意图配置，供应商自动择优（渠道细节与 Key 收进「高级配置」，平时不用看）。
+          开关即用；渠道、条数与 Key 收进各条目的展开区，平时不用看。
         </p>
 
         {/* 网页（外部搜索） */}
-        <div className={`${cardClass} space-y-2.5`}>
+        <div className={`${cardClass} space-y-2`}>
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
-                网页（外部搜索）
-              </span>
-              <p className="mt-0.5 text-[10px] text-gray-400">
-                最新事实、书外背景补充。自动优先有 Key 的渠道，无 Key 用免费兜底。
-              </p>
+            <div className="flex min-w-0 items-center gap-2">
+              <Globe className="h-4 w-4 shrink-0 text-sky-600" />
+              <div className="min-w-0">
+                <span className="text-xs font-medium text-gray-800 dark:text-gray-100">
+                  网页（外部搜索）
+                </span>
+                <p className="mt-0.5 truncate text-[10px] text-gray-400">
+                  {value.webSearch?.enabled ? '已启用' : '已关闭'}
+                  {value.webSearch?.enabled && value.webSearch?.backend && value.webSearch.backend !== 'auto'
+                    ? ` · ${value.webSearch.backend}`
+                    : ''}
+                </p>
+              </div>
             </div>
-            <label className="flex shrink-0 items-center gap-1.5 text-xs">
-              <input
-                type="checkbox"
-                checked={value.webSearch?.enabled ?? false}
-                onChange={(e) => updateWebSearch({ enabled: e.target.checked })}
-                className="h-3.5 w-3.5 accent-primary"
-              />
-              {value.webSearch?.enabled ? '已启用' : '已关闭'}
-            </label>
-          </div>
-
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <label className="block">
-              <span className="mb-1 block text-[11px] font-medium text-gray-500">搜索渠道</span>
-              <select
-                value={value.webSearch?.backend || 'auto'}
-                onChange={(e) =>
-                  updateWebSearch({
-                    backend: e.target.value as NonNullable<AiSettings['webSearch']['backend']>
-                  })
-                }
-                className={inputClass}
-              >
-                <option value="auto">自动（推荐：Ollama → 智谱 → DDG）</option>
-                <option value="ollama">Ollama（需 Key）</option>
-                <option value="zhipu">智谱（需 Key）</option>
-                <option value="ddg">DuckDuckGo（免费无 Key）</option>
-                <option value="none">关闭真实搜索</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-[11px] font-medium text-gray-500">每次条数（1～10）</span>
-              <input
-                type="number"
-                min={1}
-                max={10}
-                value={value.webSearch?.maxResults ?? 5}
-                onChange={(e) =>
-                  updateWebSearch({
-                    maxResults: Math.min(10, Math.max(1, Number(e.target.value) || 5))
-                  })
-                }
-                className={inputClass}
-              />
-            </label>
-          </div>
-
-          <label className="block">
-            <span className="mb-1 block text-[11px] font-medium text-gray-500">联网提示词</span>
-            <textarea
-              rows={2}
-              value={value.webSearch?.prompt || ''}
-              onChange={(e) => updateWebSearch({ prompt: e.target.value })}
-              className={`${inputClass} resize-y leading-6`}
+            <Switch
+              on={value.webSearch?.enabled ?? false}
+              onChange={(v) => updateWebSearch({ enabled: v })}
+              label="网页搜索开关"
             />
-          </label>
+          </div>
 
           <details className="group rounded-lg border border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40">
             <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
-              高级配置（渠道 Key）
+              渠道与 Key 配置
             </summary>
             <div className="space-y-2 px-2.5 pb-2.5 pt-1">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-gray-500">搜索渠道</span>
+                  <select
+                    value={value.webSearch?.backend || 'auto'}
+                    onChange={(e) =>
+                      updateWebSearch({
+                        backend: e.target.value as NonNullable<AiSettings['webSearch']['backend']>
+                      })
+                    }
+                    className={inputClass}
+                  >
+                    <option value="auto">自动（推荐：Ollama → 智谱 → DDG）</option>
+                    <option value="ollama">Ollama（需 Key）</option>
+                    <option value="zhipu">智谱（需 Key）</option>
+                    <option value="ddg">DuckDuckGo（免费无 Key）</option>
+                    <option value="none">关闭真实搜索</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-gray-500">每次条数（1～10）</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={value.webSearch?.maxResults ?? 5}
+                    onChange={(e) =>
+                      updateWebSearch({
+                        maxResults: Math.min(10, Math.max(1, Number(e.target.value) || 5))
+                      })
+                    }
+                    className={inputClass}
+                  />
+                </label>
+              </div>
+
               <div className="space-y-1.5">
                 <span className="block text-[11px] font-medium text-gray-600 dark:text-gray-300">
                   Ollama（ollama.com/settings/keys 申请）
@@ -1317,6 +1346,7 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
                   spellCheck={false}
                 />
               </div>
+
               <div className="space-y-1.5">
                 <span className="block text-[11px] font-medium text-gray-600 dark:text-gray-300">
                   智谱（不填时回退「引擎列表」里智谱引擎的 Key）
@@ -1351,48 +1381,59 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
                   spellCheck={false}
                 />
               </div>
+
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-medium text-gray-500">联网提示词</span>
+                <textarea
+                  rows={2}
+                  value={value.webSearch?.prompt || ''}
+                  onChange={(e) => updateWebSearch({ prompt: e.target.value })}
+                  className={`${inputClass} resize-y leading-6`}
+                />
+              </label>
             </div>
           </details>
+          <p className="text-[10px] leading-5 text-gray-400">
+            开启后每轮对话前宿主自动预取（搜索词由你的问题自动提炼，聚焦主题）。提示词只影响回答时的引用风格，不改变搜索词本身；闲聊可关闭本开关。
+          </p>
         </div>
 
         {/* 论文（学术检索） */}
-        <div className={`${cardClass} space-y-2.5`}>
+        <div className={`${cardClass} space-y-2`}>
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
-                论文（学术检索）
-              </span>
-              <p className="mt-0.5 text-[10px] text-gray-400">
-                免费论文库默认可用；如需更多中文社科结果可再开第二来源（需 Token）。
-              </p>
+            <div className="flex min-w-0 items-center gap-2">
+              <GraduationCap className="h-4 w-4 shrink-0 text-amber-600" />
+              <div className="min-w-0">
+                <span className="text-xs font-medium text-gray-800 dark:text-gray-100">
+                  论文（学术检索）
+                </span>
+                <p className="mt-0.5 truncate text-[10px] text-gray-400">
+                  {value.webSearch?.academicEnabled || value.webSearch?.sciverseEnabled
+                    ? '已启用'
+                    : '已关闭'}
+                </p>
+              </div>
             </div>
-            <label className="flex shrink-0 items-center gap-1.5 text-xs">
-              <input
-                type="checkbox"
-                checked={Boolean(
-                  value.webSearch?.academicEnabled || value.webSearch?.sciverseEnabled
-                )}
-                onChange={(e) => {
-                  const next = e.target.checked
-                  updateWebSearch({
-                    academicEnabled: next,
-                    sciverseEnabled: next
-                      ? Boolean(value.webSearch?.sciverseApiKey?.trim()) ||
-                        Boolean(value.webSearch?.sciverseEnabled)
-                      : false
-                  })
-                }}
-                className="h-3.5 w-3.5 accent-primary"
-              />
-              {value.webSearch?.academicEnabled || value.webSearch?.sciverseEnabled
-                ? '已启用'
-                : '已关闭'}
-            </label>
+            <Switch
+              on={Boolean(
+                value.webSearch?.academicEnabled || value.webSearch?.sciverseEnabled
+              )}
+              onChange={(next) =>
+                updateWebSearch({
+                  academicEnabled: next,
+                  sciverseEnabled: next
+                    ? Boolean(value.webSearch?.sciverseApiKey?.trim()) ||
+                      Boolean(value.webSearch?.sciverseEnabled)
+                    : false
+                })
+              }
+              label="论文检索开关"
+            />
           </div>
 
           <details className="group rounded-lg border border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40">
             <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
-              高级配置（论文来源与 Token）
+              论文来源与 Token 配置
             </summary>
             <div className="space-y-2 px-2.5 pb-2.5 pt-1">
               <div className="flex items-center justify-between gap-2">

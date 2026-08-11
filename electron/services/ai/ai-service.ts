@@ -216,6 +216,22 @@ export function buildRetrievalQuery(payload: AiChatPayload): string {
   return unique.join(' ').slice(0, 800)
 }
 
+/**
+ * 搜索词优化（专题聚焦）：去口语壳、疑问前缀与尾部语气词，让搜索引擎聚焦主题词。
+ * 用于 web / academic 渠道；书内检索保留完整语义 query（向量检索需要上下文）。
+ */
+export function optimizeSearchQuery(raw: string, maxLen = 200): string {
+  let q = (raw || '').trim()
+  q = q.replace(
+    /^(请|麻烦|帮我|帮我一下|请问|我想知道|我想问|你知道|不知道|能不能|能否|可以不可以)\s*(帮|给我)?\s*/g,
+    ''
+  )
+  q = q.replace(/^(什么是|啥是|为什么|为何|怎么|如何|怎么样|解释一下|介绍一下|说说|讲讲)\s*/g, '')
+  q = q.replace(/[？?！!。，,\.\s]+$/g, '').trim()
+  q = q.replace(/\s+/g, ' ')
+  return q.slice(0, maxLen) || (raw || '').trim().slice(0, maxLen)
+}
+
 function fullTextPrompt(content: string, policyPrompt: string): AiPromptMessage[] {
   if (!content.trim()) return []
   return [
@@ -248,11 +264,40 @@ function dropLayer(messages: AiPromptMessage[], tag: string): AiPromptMessage[] 
   return messages.filter((m) => !m.content.includes(tag))
 }
 
+/** 按预算缩放 web 结果：逐条保留，保证至少塞进一条；完全放不下返回 null（由调用方决定整层丢弃） */
+function scaleWebResults(
+  messages: AiPromptMessage[],
+  webResults: WebSearchResult[],
+  budget: number
+): AiPromptMessage[] | null {
+  if (webResults.length === 0) return null
+  const rest = messages.filter((m) => !m.content.includes(WEB_RESULTS_TAG))
+  const room = budget - totalChars(rest)
+  if (room <= 0) return null
+  const kept: WebSearchResult[] = []
+  for (const r of webResults) {
+    const probe = webResultsPrompt([...kept, r])
+    if (totalChars(probe) <= room) {
+      kept.push(r)
+      continue
+    }
+    if (kept.length === 0) {
+      // 单条也放不下：截断 snippet 强塞一条
+      kept.push({ ...r, snippet: (r.snippet || '').slice(0, Math.max(60, room - 300)) })
+    }
+    break
+  }
+  if (kept.length === 0) return null
+  return [...rest, ...webResultsPrompt(kept)]
+}
+
 export function buildPromptMessages(
   settings: AiSettings,
   payload: AiChatPayload,
   sources: AiSourceRef[] = [],
-  webResults: WebSearchResult[] = []
+  webResults: WebSearchResult[] = [],
+  /** out 参数：报告预算守卫是否裁剪 / 丢弃了 web 层，供调用方标记工具痕迹 */
+  budgetInfo?: { webTrimmed?: boolean; webDropped?: boolean }
 ): AiPromptMessage[] {
   const recentMessages = payload.messages
     .slice(-settings.chat.maxHistoryMessages)
@@ -288,15 +333,38 @@ export function buildPromptMessages(
     ...recentMessages
   ]
 
-  // 总预算守卫：超限时按优先级丢弃（全文 → web → 读者上下文）
+  // 总预算守卫：超限时按优先级丢弃（全文 → web（先截断保底）→ 读者上下文）
   let guarded = messages
   const dropLabels: string[] = []
-  for (const tag of [FULL_TEXT_TAG, WEB_RESULTS_TAG, READER_CONTEXT_TAG]) {
-    if (totalChars(guarded) <= MAX_PROMPT_CHARS) break
-    const next = dropLayer(guarded, tag)
-    if (next.length === guarded.length) continue
-    dropLabels.push(tag)
-    guarded = next
+  if (totalChars(guarded) > MAX_PROMPT_CHARS) {
+    const next = dropLayer(guarded, FULL_TEXT_TAG)
+    if (next.length !== guarded.length) {
+      dropLabels.push(FULL_TEXT_TAG)
+      guarded = next
+    }
+  }
+  if (totalChars(guarded) > MAX_PROMPT_CHARS) {
+    // web 层优先按预算截断保留部分条目，而非整层丢弃（避免"调了但模型没看到"）
+    const scaled = scaleWebResults(guarded, webResults, MAX_PROMPT_CHARS)
+    if (scaled) {
+      guarded = scaled
+      if (budgetInfo) budgetInfo.webTrimmed = true
+    }
+    if (totalChars(guarded) > MAX_PROMPT_CHARS) {
+      const next = dropLayer(guarded, WEB_RESULTS_TAG)
+      if (next.length !== guarded.length) {
+        dropLabels.push(WEB_RESULTS_TAG)
+        if (budgetInfo) budgetInfo.webDropped = true
+        guarded = next
+      }
+    }
+  }
+  if (totalChars(guarded) > MAX_PROMPT_CHARS) {
+    const next = dropLayer(guarded, READER_CONTEXT_TAG)
+    if (next.length !== guarded.length) {
+      dropLabels.push(READER_CONTEXT_TAG)
+      guarded = next
+    }
   }
   if (dropLabels.length > 0) {
     // 记录被丢层名，不静默丢弃
@@ -442,31 +510,46 @@ export class AiService {
       tools
     } = args
 
-    let sources: AiSourceRef[] = []
-    let webSources: AiWebSourceRef[] = []
-    let webSearchUsed = false
-    let toolTraces: AiToolTrace[] = []
-    let retrievalStatus: AiHistoryMessage['retrievalStatus'] = 'skipped'
+    // 宿主预检索：书内 + 联网 + 学术先跑一轮并注入 prompt（不依赖模型心情决定是否用外部源）
+    const prefetched = await this.prefetchEvidence({
+      requestId,
+      payload,
+      sender,
+      controller,
+      settings,
+      category: classifyQuestion(settings, payload)
+    })
+    if (prefetched.aborted) return
+    let sources: AiSourceRef[] = prefetched.sources
+    let webSources: AiWebSourceRef[] = prefetched.webSources
+    let webSearchUsed = prefetched.externalSearchUsed
+    let toolTraces: AiToolTrace[] = prefetched.toolTraces
+    let retrievalStatus: AiHistoryMessage['retrievalStatus'] = prefetched.retrievalStatus
     let answer = ''
     let reasoning = ''
     let seq = 0
 
     const toolNames = tools.map((t) => t.function.name)
-    const baseMessages = buildPromptMessages(settings, payload, [], [])
+    const budgetInfo: { webTrimmed?: boolean; webDropped?: boolean } = {}
+    const baseMessages = buildPromptMessages(
+      settings,
+      payload,
+      prefetched.sources,
+      prefetched.webResults,
+      budgetInfo
+    )
+    if (budgetInfo.webDropped) {
+      // 预算守卫把外部结果整层丢了：痕迹如实标记，避免「显示调了但模型没看到」
+      toolTraces = toolTraces.map((t) =>
+        t.name === 'web_search' || t.name === 'academic_search'
+          ? { ...t, summary: '已检索但内容超限未注入' }
+          : t
+      )
+    }
     const toolHint = toolsSystemPrompt(toolNames)
     const working: AiPromptMessage[] = toolHint
       ? [toolHint, ...baseMessages]
       : [...baseMessages]
-
-    // 诚实：尚未调用任何工具前不要标「联网已用」
-    sender.send('ai:chat:sources', {
-      requestId,
-      status: 'searching',
-      sources: [],
-      webSources: [],
-      webSearchUsed: false,
-      toolTraces: []
-    })
 
     const maxRounds = Math.min(8, Math.max(1, settings.agent?.maxToolRounds ?? 4))
 
@@ -688,6 +771,242 @@ export class AiService {
     sender.send('ai:chat:done', { requestId, cancelled: false })
   }
 
+  /**
+   * 宿主预检索（prefetch 与 agent 共用）：书内 + 联网 + 学术三渠道并行，跟随设置开关。
+   * 结果注入 prompt、合成 toolTraces 供 UI 展示；greeting 跳过；任一渠道失败不阻断其余。
+   */
+  private async prefetchEvidence(args: {
+    requestId: string
+    payload: AiChatPayload
+    sender: AiEventSender
+    controller: AbortController
+    settings: AiSettings
+    category: AiQuestionCategory
+  }): Promise<{
+    sources: AiSourceRef[]
+    webResults: WebSearchResult[]
+    webSources: AiWebSourceRef[]
+    toolTraces: AiToolTrace[]
+    retrievalStatus: AiHistoryMessage['retrievalStatus']
+    externalSearchUsed: boolean
+    aborted: boolean
+  }> {
+    const { requestId, payload, sender, controller, settings, category } = args
+    const base = {
+      sources: [] as AiSourceRef[],
+      webResults: [] as WebSearchResult[],
+      webSources: [] as AiWebSourceRef[],
+      toolTraces: [] as AiToolTrace[],
+      retrievalStatus: 'skipped' as AiHistoryMessage['retrievalStatus'],
+      externalSearchUsed: false,
+      aborted: false
+    }
+    if (category === 'greeting') return base
+
+    const retrievalOn = Boolean(settings.retrieval?.enabled) && Boolean(this.dependencies.retrieve)
+    const webOn = Boolean(settings.webSearch?.enabled)
+    const academicOn = Boolean(settings.webSearch?.academicEnabled)
+    const sciverseOn = Boolean(
+      settings.webSearch?.sciverseEnabled && settings.webSearch?.sciverseApiKey?.trim()
+    )
+    const externalOn = webOn || academicOn || sciverseOn
+    if (!retrievalOn && !externalOn) return base
+
+    sender.send('ai:chat:sources', {
+      requestId,
+      status: 'searching',
+      sources: [],
+      webSources: [],
+      webSearchUsed: externalOn,
+      toolTraces: []
+    })
+
+    const rawQuery = buildRetrievalQuery(payload)
+    // 外部搜索用优化后的专题关键词；书内检索保留完整语义 query（向量检索需要上下文）
+    const extQuery = optimizeSearchQuery(rawQuery)
+    const maxResults = Math.min(10, Math.max(1, settings.webSearch?.maxResults ?? 5))
+    const preferred = webOn ? resolveWebSearchHttpBackend(settings) : 'none'
+
+    const webPromise = (async (): Promise<{ results: WebSearchResult[]; ms: number }> => {
+      const started = Date.now()
+      try {
+        const [web, academic, sciverse] = await Promise.all([
+          webOn
+            ? webSearch(extQuery, {
+                maxResults,
+                signal: controller.signal,
+                preferred,
+                ollama: findOllamaConfig(settings),
+                zhipu: findZhipuConfig(settings)
+              }).catch(() => [] as WebSearchResult[])
+            : Promise.resolve([] as WebSearchResult[]),
+          academicOn
+            ? semanticScholarSearch(extQuery, {
+                maxResults: Math.min(5, maxResults),
+                signal: controller.signal,
+                apiKey: settings.webSearch?.semanticScholarApiKey
+              }).catch(() => [] as WebSearchResult[])
+            : Promise.resolve([] as WebSearchResult[]),
+          sciverseOn
+            ? sciverseMetaSearch(extQuery, {
+                maxResults: Math.min(5, maxResults),
+                signal: controller.signal,
+                apiKey: settings.webSearch!.sciverseApiKey!,
+                baseUrl: settings.webSearch?.sciverseBaseUrl
+              }).catch(() => [] as WebSearchResult[])
+            : Promise.resolve([] as WebSearchResult[])
+        ])
+        const results = [...sciverse, ...academic, ...web].slice(0, maxResults + 8)
+        const parts: string[] = []
+        if (sciverse.length) parts.push('sciverse')
+        if (academic.length) parts.push('semantic-scholar')
+        if (web.length) parts.push(web[0]?.provider || preferred)
+        const provider =
+          parts.length > 0
+            ? parts.join('+')
+            : preferred === 'none'
+              ? 'none'
+              : preferred === 'auto'
+                ? 'auto'
+                : preferred
+        this.dependencies.onWebSearch?.({
+          query: extQuery,
+          provider,
+          resultCount: results.length,
+          durationMs: Date.now() - started,
+          at: new Date().toISOString()
+        })
+        return { results, ms: Date.now() - started }
+      } catch {
+        this.dependencies.onWebSearch?.({
+          query: extQuery,
+          provider: 'error',
+          resultCount: 0,
+          durationMs: Date.now() - started,
+          at: new Date().toISOString()
+        })
+        return { results: [] as WebSearchResult[], ms: Date.now() - started }
+      }
+    })()
+
+    let sources: AiSourceRef[] = []
+    let retrievalStatus: AiHistoryMessage['retrievalStatus'] = 'skipped'
+    const toolTraces: AiToolTrace[] = []
+    const bookStarted = Date.now()
+
+    if (retrievalOn) {
+      try {
+        const memories = await this.dependencies.retrieve!(
+          rawQuery,
+          settings.retrieval.topK,
+          controller.signal,
+          {
+            bookId: payload.bookId,
+            chapterIndex: payload.currentChapterIndex,
+            category
+          },
+          (message) => this.dependencies.onRetrievalError?.(message)
+        )
+        sources = buildSourceRefs(memories, {
+          bookId: payload.bookId,
+          currentChapterIndex: Math.max(0, payload.currentChapterIndex ?? 0),
+          category
+        })
+        retrievalStatus = 'done'
+      } catch (error) {
+        if (
+          controller.signal.aborted ||
+          (error instanceof NmemBridgeError && error.code === 'cancelled')
+        ) {
+          sender.send('ai:chat:sources', {
+            requestId,
+            status: 'skipped',
+            sources: [],
+            webSources: [],
+            webSearchUsed: externalOn,
+            toolTraces: []
+          })
+          sender.send('ai:chat:done', { requestId, cancelled: true })
+          return { ...base, aborted: true }
+        }
+        this.dependencies.onRetrievalError?.(error)
+        const offline =
+          error instanceof NmemBridgeError &&
+          (error.code === 'nmem_offline' || error.code === 'timeout')
+        retrievalStatus = offline ? 'offline' : 'error'
+      }
+    }
+
+    // 书内痕迹（真实耗时）
+    if (retrievalOn) {
+      if (sources.length > 0) {
+        toolTraces.push({
+          name: 'search_book',
+          ok: true,
+          durationMs: Date.now() - bookStarted,
+          summary: `命中 ${sources.length} 条`
+        })
+      } else if (retrievalStatus === 'offline' || retrievalStatus === 'error') {
+        toolTraces.push({
+          name: 'search_book',
+          ok: false,
+          durationMs: Date.now() - bookStarted,
+          summary: retrievalStatus === 'offline' ? '知识库离线' : '检索失败'
+        })
+      } else {
+        toolTraces.push({
+          name: 'search_book',
+          ok: true,
+          durationMs: Date.now() - bookStarted,
+          summary: '未命中片段'
+        })
+      }
+    }
+
+    const { results: webResults, ms: extMs } = await webPromise
+    const webSources = toWebSourceRefs(webResults)
+    const nWeb = webSources.filter((s) => !isAcademicSource(s)).length
+    const nAcademic = webSources.length - nWeb
+    if (webOn) {
+      toolTraces.push({
+        name: 'web_search',
+        ok: true,
+        durationMs: extMs,
+        summary: nWeb > 0 ? `命中 ${nWeb} 条` : '未命中'
+      })
+    }
+    if (academicOn || sciverseOn) {
+      toolTraces.push({
+        name: 'academic_search',
+        ok: true,
+        durationMs: extMs,
+        summary: nAcademic > 0 ? `命中 ${nAcademic} 条` : '未命中'
+      })
+    }
+
+    sender.send('ai:chat:sources', {
+      requestId,
+      status:
+        retrievalStatus === 'error' || retrievalStatus === 'offline'
+          ? retrievalStatus
+          : 'done',
+      sources,
+      webSources,
+      webSearchUsed: externalOn,
+      toolTraces
+    })
+
+    return {
+      sources,
+      webResults,
+      webSources,
+      toolTraces,
+      retrievalStatus,
+      externalSearchUsed: externalOn,
+      aborted: false
+    }
+  }
+
   /** 旧路径：宿主预检索后注入 prompt */
   private async chatWithPrefetch(args: {
     requestId: string
@@ -710,194 +1029,25 @@ export class AiService {
       category
     } = args
 
-    let sources: AiSourceRef[] = []
-    let webResults: WebSearchResult[] = []
-    let webSources: AiWebSourceRef[] = []
-    let retrievalStatus: AiHistoryMessage['retrievalStatus'] = 'skipped'
-    const webSearchUsed = Boolean(settings.webSearch?.enabled && category !== 'greeting')
-    const academicEnabled = Boolean(
-      settings.webSearch?.academicEnabled && category !== 'greeting'
-    )
-    const sciverseEnabled = Boolean(
-      settings.webSearch?.sciverseEnabled &&
-        settings.webSearch?.sciverseApiKey?.trim() &&
-        category !== 'greeting'
-    )
-    const externalSearchUsed = webSearchUsed || academicEnabled || sciverseEnabled
+    const prefetched = await this.prefetchEvidence({
+      requestId,
+      payload,
+      sender,
+      controller,
+      settings,
+      category
+    })
+    if (prefetched.aborted) return
+
+    const { sources, webResults, webSources, toolTraces } = prefetched
+    const retrievalStatus = prefetched.retrievalStatus
+    const webSearchUsed = prefetched.externalSearchUsed
     let answer = ''
     let reasoning = ''
     let seq = 0
 
-    const runWebSearch = async (): Promise<WebSearchResult[]> => {
-      if (!webSearchUsed && !academicEnabled && !sciverseEnabled) return []
-      const query = buildRetrievalQuery(payload)
-      const started = Date.now()
-      const preferred = webSearchUsed ? resolveWebSearchHttpBackend(settings) : 'none'
-      const maxResults = Math.min(10, Math.max(1, settings.webSearch?.maxResults ?? 5))
-      try {
-        const [web, academic, sciverse] = await Promise.all([
-          webSearchUsed
-            ? webSearch(query, {
-                maxResults,
-                signal: controller.signal,
-                preferred,
-                ollama: findOllamaConfig(settings),
-                zhipu: findZhipuConfig(settings)
-              }).catch(() => [] as WebSearchResult[])
-            : Promise.resolve([] as WebSearchResult[]),
-          academicEnabled
-            ? semanticScholarSearch(query, {
-                maxResults: Math.min(5, maxResults),
-                signal: controller.signal,
-                apiKey: settings.webSearch?.semanticScholarApiKey
-              }).catch(() => [] as WebSearchResult[])
-            : Promise.resolve([] as WebSearchResult[]),
-          sciverseEnabled
-            ? sciverseMetaSearch(query, {
-                maxResults: Math.min(5, maxResults),
-                signal: controller.signal,
-                apiKey: settings.webSearch!.sciverseApiKey!,
-                baseUrl: settings.webSearch?.sciverseBaseUrl
-              }).catch(() => [] as WebSearchResult[])
-            : Promise.resolve([] as WebSearchResult[])
-        ])
-        const results = [...sciverse, ...academic, ...web].slice(0, maxResults + 8)
-        const durationMs = Date.now() - started
-        const parts: string[] = []
-        if (sciverse.length) parts.push('sciverse')
-        if (academic.length) parts.push('semantic-scholar')
-        if (web.length) parts.push(web[0]?.provider || preferred)
-        const provider =
-          parts.length > 0
-            ? parts.join('+')
-            : preferred === 'none'
-              ? 'none'
-              : preferred === 'auto'
-                ? 'auto'
-                : preferred
-        this.dependencies.onWebSearch?.({
-          query,
-          provider,
-          resultCount: results.length,
-          durationMs,
-          at: new Date().toISOString()
-        })
-        return results
-      } catch {
-        this.dependencies.onWebSearch?.({
-          query,
-          provider: 'error',
-          resultCount: 0,
-          durationMs: Date.now() - started,
-          at: new Date().toISOString()
-        })
-        return []
-      }
-    }
-
-    if (settings.retrieval.enabled && this.dependencies.retrieve && category !== 'greeting') {
-      sender.send('ai:chat:sources', {
-        requestId,
-        status: 'searching',
-        sources: [],
-        webSources: [],
-        webSearchUsed: externalSearchUsed
-      })
-
-      const webPromise = runWebSearch()
-
-      try {
-        const query = buildRetrievalQuery(payload)
-        const memories = await this.dependencies.retrieve(
-          query,
-          settings.retrieval.topK,
-          controller.signal,
-          {
-            bookId: payload.bookId,
-            chapterIndex: payload.currentChapterIndex,
-            category
-          },
-          (message) => this.dependencies.onRetrievalError?.(message)
-        )
-        sources = buildSourceRefs(memories, {
-          bookId: payload.bookId,
-          currentChapterIndex: Math.max(0, payload.currentChapterIndex ?? 0),
-          category
-        })
-        retrievalStatus = 'done'
-        sender.send('ai:chat:sources', {
-          requestId,
-          status: 'done',
-          sources,
-          webSources: [],
-          webSearchUsed: externalSearchUsed
-        })
-      } catch (error) {
-        if (
-          controller.signal.aborted ||
-          (error instanceof NmemBridgeError && error.code === 'cancelled')
-        ) {
-          sender.send('ai:chat:sources', {
-            requestId,
-            status: 'skipped',
-            sources: [],
-            webSources: [],
-            webSearchUsed: externalSearchUsed
-          })
-          sender.send('ai:chat:done', { requestId, cancelled: true })
-          return
-        }
-        this.dependencies.onRetrievalError?.(error)
-        const offline =
-          error instanceof NmemBridgeError &&
-          (error.code === 'nmem_offline' || error.code === 'timeout')
-        retrievalStatus = offline ? 'offline' : 'error'
-        sender.send('ai:chat:sources', {
-          requestId,
-          status: offline ? 'offline' : 'error',
-          sources: [],
-          webSources: [],
-          webSearchUsed: externalSearchUsed,
-          error: error instanceof Error ? error.message : String(error)
-        })
-      }
-
-      webResults = await webPromise
-      webSources = toWebSourceRefs(webResults)
-      if (webSources.length > 0) {
-        sender.send('ai:chat:sources', {
-          requestId,
-          status:
-            retrievalStatus === 'error' || retrievalStatus === 'offline'
-              ? retrievalStatus
-              : 'done',
-          sources,
-          webSources,
-          webSearchUsed: externalSearchUsed
-        })
-      }
-    } else {
-      sender.send('ai:chat:sources', {
-        requestId,
-        status: 'skipped',
-        sources: [],
-        webSources: [],
-        webSearchUsed: externalSearchUsed
-      })
-      webResults = await runWebSearch()
-      webSources = toWebSourceRefs(webResults)
-      if (webSources.length > 0) {
-        sender.send('ai:chat:sources', {
-          requestId,
-          status: 'skipped',
-          sources: [],
-          webSources,
-          webSearchUsed: externalSearchUsed
-        })
-      }
-    }
-
     const requestMessages = buildPromptMessages(settings, payload, sources, webResults)
+
     for await (const raw of this.stream(chatEngine, requestMessages, controller.signal)) {
       if (controller.signal.aborted) break
       const part: StreamPart =
@@ -921,7 +1071,8 @@ export class AiService {
       reasoning: reasoning || undefined,
       sources,
       webSources,
-      webSearchUsed: externalSearchUsed,
+      webSearchUsed,
+      toolTraces: toolTraces.length ? toolTraces : undefined,
       retrievalStatus
     }
     const completedMessages: AiHistoryMessage[] = [...recentMessages, assistantMessage]
@@ -955,12 +1106,19 @@ function summarizeToolResult(content: string): string {
       count?: unknown
       hint?: unknown
       results?: unknown
+      provider?: unknown
     }
     if (typeof parsed.error === 'string' && parsed.error) {
       return `失败: ${parsed.error.slice(0, 120)}`
     }
     if (typeof parsed.count === 'number') {
-      if (parsed.count > 0) return `命中 ${parsed.count} 条`
+      if (parsed.count > 0) {
+        const provider =
+          typeof parsed.provider === 'string' && parsed.provider
+            ? `（${parsed.provider}）`
+            : ''
+        return `命中 ${parsed.count} 条${provider}`
+      }
       if (typeof parsed.hint === 'string' && parsed.hint) return parsed.hint.slice(0, 120)
       return '0 条'
     }
@@ -996,4 +1154,11 @@ function mergeWebSources(
     merged.push({ ...s, index: merged.length + 1 })
   }
   return merged
+}
+
+/** 学术来源判定（与渲染层 isAcademic 同判据：provider 或 sourceType 含学术字样） */
+function isAcademicSource(s: AiWebSourceRef): boolean {
+  if (s.provider === 'semantic-scholar' || s.provider === 'sciverse') return true
+  const t = (s.sourceType || '').toLowerCase()
+  return t.includes('学术') || t.includes('论文') || t.includes('scholar')
 }

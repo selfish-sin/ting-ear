@@ -1,5 +1,6 @@
 import { ExternalLink, Globe } from 'lucide-react'
 import type { AiWebSourceRef } from '../../global'
+import { useSettingsStore } from '../../stores/settingsStore'
 
 interface WebSourceTagsProps {
   sources: AiWebSourceRef[]
@@ -19,7 +20,15 @@ function hostLabel(url: string, title: string): string {
  * 回答下方的外部信息源标签：可点击展开摘要、链接、时间。
  */
 export default function WebSourceTags({ sources, webSearchUsed }: WebSourceTagsProps) {
+  const webEnabled = useSettingsStore((s) => s.settings.ai?.webSearch?.enabled ?? false)
   if (!webSearchUsed && sources.length === 0) return null
+
+  const label = webSearchUsed ? '联网搜索已用' : webEnabled ? '未调用' : '未联网'
+  const title = webSearchUsed
+    ? '本轮回答启用了联网搜索'
+    : webEnabled
+      ? '联网开关已开启，本轮模型未调用联网工具'
+      : '联网开关已关闭'
 
   return (
     <div className="mt-2 space-y-1.5">
@@ -30,10 +39,10 @@ export default function WebSourceTags({ sources, webSearchUsed }: WebSourceTagsP
               ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300'
               : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
           }`}
-          title={webSearchUsed ? '本轮回答启用了联网搜索' : '本轮未启用联网搜索'}
+          title={title}
         >
           <Globe className="h-3 w-3" />
-          {webSearchUsed ? '联网搜索已用' : '未联网'}
+          {label}
         </span>
         {sources.length === 0 && webSearchUsed && (
           <span className="text-[10px] text-gray-400">未命中外部结果</span>

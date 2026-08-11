@@ -366,6 +366,32 @@ input[type='range']::-webkit-slider-thumb:hover {
   .ai-markdown a {
     @apply text-primary underline underline-offset-2;
   }
+
+  /* AI 对话内禁止元素拖拽（链接/图片拖动会取消文本选择，导致选不中） */
+  .ai-markdown a,
+  .ai-markdown img {
+    -webkit-user-drag: none;
+    user-drag: none;
+  }
+
+  /* 保险丝：AI 面板全域强制可选中（压过任何隐藏的 user-select:none 继承） */
+  [data-ai-chat-host],
+  [data-ai-chat-host] * {
+    -webkit-user-select: text !important;
+    user-select: text !important;
+    -webkit-user-drag: none !important;
+  }
+
+  /* 修复：backdrop-filter 合成层会吞掉 ::selection 高亮渲染。
+     面板内容区创建独立合成上下文，让选区高亮正确显示。 */
+  [data-ai-chat-host] .panel-surface {
+    isolation: isolate;
+  }
+  [data-ai-chat-host] ::selection,
+  [data-ai-chat-host] *::selection {
+    background: rgba(79, 110, 247, 0.28) !important;
+    color: inherit !important;
+  }
 }
 
 @keyframes progress-slide {
@@ -458,6 +484,15 @@ html[data-panel-on] .panel-readable {
 }
 html.dark[data-panel-on] .panel-readable {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+/* 修复：backdrop-filter 合成层吞掉 ::selection 高亮 — reader-stage 同样需要 isolation */
+html[data-panel-on] .reader-stage {
+  isolation: isolate;
+}
+html[data-panel-on] .reader-stage ::selection {
+  background: rgba(79, 110, 247, 0.28) !important;
+  color: inherit !important;
 }
 
 /*

@@ -66,8 +66,8 @@ function TopCapabilityPills() {
   const setSettings = useSettingsStore((s) => s.setSettings)
   const merged = mergeAiSettings(ai)
 
-  const onCls = 'bg-primary/10 text-primary'
-  const offCls = 'bg-primary/8 text-primary/55 dark:bg-primary/10 dark:text-primary-300/50'
+  const onCls = 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300'
+  const offCls = 'bg-gray-100 text-gray-400 dark:bg-gray-700/70 dark:text-gray-500'
   const nmOn = 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
   const academicOn = 'bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-300'
   const skyOn = 'bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
@@ -376,7 +376,7 @@ export function AiChatPanelContent({
   return (
     <aside
       className={cn(
-        'panel-surface relative hidden flex-shrink-0 flex-col border-l border-gray-200 bg-white transition-[width] dark:border-dark-border dark:bg-dark-surface md:flex',
+        'panel-surface relative hidden flex-shrink-0 flex-col select-text border-l border-gray-200 bg-white transition-[width] dark:border-dark-border dark:bg-dark-surface md:flex',
         collapsed && 'w-11'
       )}
       style={
@@ -384,9 +384,12 @@ export function AiChatPanelContent({
           ? undefined
           : {
               width: `${panelWidth}px`,
-              maxWidth: 'clamp(280px, calc(100vw - 744px), 560px)'
+              maxWidth: 'clamp(280px, calc(100vw - 744px), 560px)',
+              WebkitUserSelect: 'text',
+              userSelect: 'text'
             }
       }
+      onDragStart={(event) => event.preventDefault()}
     >
       {!collapsed && (
         <div

@@ -69,14 +69,18 @@ async function run(): Promise<void> {
   assert.match(done, /MCP/)
   assert.match(done, /工具 2/)
   assert.match(done, /第二章/)
-  assert.match(done, /书内记忆/)
+  assert.match(done, /书内检索/)
+  assert.match(done, /命中 1 条/)
+  assert.match(done, /MCP·zotero·search_items/)
+  // 来源并入工具行后不再有「书内记忆」标题；书内片段仍在 search_book 行内
+  assert.doesNotMatch(done, /书内记忆/)
 
   const citation = renderToStaticMarkup(
     createElement(CitationPopover, { source, onNavigate: () => undefined })
   )
   assert.match(citation, /\[1\]/)
-  assert.match(citation, /书内原文/)
-  assert.match(citation, /定位/)
+  // SourcePopover 弹层内容仅展开后渲染，静态标记只含触发钮
+  assert.match(citation, /查看书内来源/)
 
   assert.equal(typeof findSourceBlockId, 'function')
   const book = {
