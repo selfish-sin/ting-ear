@@ -303,14 +303,17 @@ async function run(): Promise<void> {
   })
   assert.equal(useAiStore.getState().nmemStatus, 'offline')
 
+  // A4 修复：检索完成（done）只说明拿到了结果（可能只是本地向量兜底），
+  // 不能据此把 nmem 置 online——否则 nmem 断了会假在线。
+  // nmem 在线与否只由独立健康检查（refreshNmemStatus）决定。
   sourcesListener?.({
     requestId: secondRequestId,
     status: 'done',
     sources: [persistedSource]
   })
-  assert.equal(useAiStore.getState().nmemStatus, 'online')
-  assert.equal(useAiStore.getState().nmemError, null)
-  console.log('  ok exposes retrieval sources and offline status')
+  assert.equal(useAiStore.getState().nmemStatus, 'offline', 'done must not flip nmem to online')
+  assert.equal(useAiStore.getState().nmemError, '知识库未连接', 'done must not clear offline error')
+  console.log('  ok exposes retrieval sources and offline status (done does not fake nmem online)')
 
   errorListener?.({ requestId: secondRequestId, code: 'model_error', message: '模型不可用' })
   assert.equal(useAiStore.getState().messages.at(-1)?.status, 'error')

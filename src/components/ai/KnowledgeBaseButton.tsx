@@ -22,6 +22,8 @@ export default function KnowledgeBaseButton() {
   const [state, setState] = useState<BuildState>('idle')
   const [menuOpen, setMenuOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // ai:vec:status 返回的完整 meta（model/dimension/chunkCount/createdAt）
+  const [meta, setMeta] = useState<{ model?: string; dimension?: number; chunkCount?: number; createdAt?: string } | null>(null)
   const bookId = book?.id
 
   // 拉取初始状态（切书时重算）
@@ -29,12 +31,14 @@ export default function KnowledgeBaseButton() {
     let cancelled = false
     setMenuOpen(false)
     setError(null)
+    setMeta(null)
     if (!bookId) {
       setState('idle')
       return
     }
     void window.api.aiVecStatus(bookId).then((s) => {
       if (cancelled) return
+      setMeta(s)
       setState(s.running ? 'building' : s.exists ? 'built' : 'idle')
     })
     return () => {
@@ -92,13 +96,20 @@ export default function KnowledgeBaseButton() {
 
   if (!book) return null
 
+  // 已建但向量库 model ≠ 当前 embedding 配置 → 检索结果不可信，需重建
+  const modelMismatch =
+    state === 'built' &&
+    Boolean(meta?.model && embedding?.model && meta.model !== embedding.model)
+
   const disabled = state !== 'building' && !embeddingConfigured
   const title = !embeddingConfigured
     ? '未配置嵌入模型，请在设置 → 嵌入模型中填写'
     : state === 'building'
       ? '正在建立本地知识库，点击取消'
       : state === 'built'
-        ? '本地知识库已建立，点击重建或删除'
+        ? modelMismatch
+          ? `向量库模型（${meta?.model}）与当前配置（${embedding?.model}）不一致，需重建`
+          : '本地知识库已建立，点击重建或删除'
         : error
           ? `上次失败：${error}（点击重试）`
           : '建立本书本地知识库（用于全书检索）'
@@ -114,9 +125,13 @@ export default function KnowledgeBaseButton() {
           else handleBuild()
         }}
         className={
-          state === 'built' || state === 'building'
+          state === 'building'
             ? 'flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 text-primary transition-colors hover:bg-primary/15 disabled:opacity-40'
-            : 'flex h-7 w-7 items-center justify-center rounded-md text-primary/70 transition-colors hover:bg-primary/10 hover:text-primary disabled:opacity-40 dark:text-primary-300/80 dark:hover:bg-primary/15'
+            : state === 'built'
+              ? modelMismatch
+                ? 'flex h-7 w-7 items-center justify-center rounded-md bg-amber-50 text-amber-600 transition-colors hover:bg-amber-100 disabled:opacity-40 dark:bg-amber-900/30 dark:text-amber-400'
+                : 'flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 text-primary transition-colors hover:bg-primary/15 disabled:opacity-40'
+              : 'flex h-7 w-7 items-center justify-center rounded-md text-primary/70 transition-colors hover:bg-primary/10 hover:text-primary disabled:opacity-40 dark:text-primary-300/80 dark:hover:bg-primary/15'
         }
         title={title}
       >
@@ -124,7 +139,13 @@ export default function KnowledgeBaseButton() {
           <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
         ) : (
           <Database
-            className={`h-3.5 w-3.5 ${state === 'built' ? 'text-emerald-600 dark:text-emerald-400' : ''}`}
+            className={`h-3.5 w-3.5 ${
+              state === 'built'
+                ? modelMismatch
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-emerald-600 dark:text-emerald-400'
+                : ''
+            }`}
           />
         )}
       </button>

@@ -28,6 +28,15 @@ export function clampContentOpacity(v: unknown): number {
   return Math.min(1, Math.max(0.5, n))
 }
 
+/** 深色模式正文遮罩浓度，默认 0.65，范围 0.4–1 */
+export const DEFAULT_DARK_CONTENT_OPACITY = 0.65
+
+export function clampDarkContentOpacity(v: unknown): number {
+  const n = typeof v === 'number' ? v : DEFAULT_DARK_CONTENT_OPACITY
+  if (Number.isNaN(n)) return DEFAULT_DARK_CONTENT_OPACITY
+  return Math.min(1, Math.max(0.4, n))
+}
+
 /**
  * 解析当前效果：优先 glass 开关；兼容旧 panelEffect=frost。
  */

@@ -760,8 +760,8 @@ export function useTTS({ showToast }: UseTTSOptions) {
   }, [setPlayState, stopPlayback, setCurrentIndex, stopRaw])
 
   const prevSentence = useCallback(() => {
-    const rawResume = ttsSessionRef.current.isRawActive ? stopRaw(false) : null
-    const shouldContinue = rawResume?.shouldResumeBook ?? isPlayingRef.current
+    if (ttsSessionRef.current.isRawActive) stopRaw(false)
+    if (sentencesRef.current.length === 0) return
     const bounds = useBookStore.getState().getRangeBounds()
     const sents = sentencesRef.current
     // Step back then skip empty backward-facing
@@ -769,12 +769,11 @@ export function useTTS({ showToast }: UseTTSOptions) {
     const target = findPreviousPlayableSentence(sents, currentBookRef.current, stepped, bounds)
     const newIndex = target < bounds.start ? bounds.start : target
     setCurrentIndex(newIndex)
-    if (shouldContinue) {
-      ttsSessionRef.current.beginBook()
-      isPlayingRef.current = true
-      setPlayState('playing')
-      playSentence(newIndex)
-    }
+    // 无论之前在播/暂停/停止，按上一句就直接朗读目标句（不再依赖 play() 续播）
+    ttsSessionRef.current.beginBook()
+    isPlayingRef.current = true
+    setPlayState('playing')
+    playSentence(newIndex)
   }, [setCurrentIndex, setPlayState, playSentence, stopRaw])
 
   const nextSentence = useCallback(() => {

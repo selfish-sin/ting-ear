@@ -5,8 +5,10 @@ import { useIsDark } from '../../hooks/useIsDark'
 import { PRESET_BACKGROUNDS } from '../../backgroundPresets'
 import {
   DEFAULT_CONTENT_OPACITY,
+  DEFAULT_DARK_CONTENT_OPACITY,
   DEFAULT_PANEL_OPACITY,
   clampContentOpacity,
+  clampDarkContentOpacity,
   clampPanelOpacity,
   resolvePanelEffect
 } from '../../panelSurface'
@@ -39,6 +41,9 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
   const glassOn = resolvePanelEffect(background) === 'frost'
   const panelOpacity = clampPanelOpacity(background?.panelOpacity ?? DEFAULT_PANEL_OPACITY)
   const contentOpacity = clampContentOpacity(background?.contentOpacity ?? DEFAULT_CONTENT_OPACITY)
+  const darkContentOpacity = clampDarkContentOpacity(
+    background?.darkContentOpacity ?? DEFAULT_DARK_CONTENT_OPACITY
+  )
   const dim = typeof background?.overlayOpacity === 'number' ? background.overlayOpacity : 0.55
   const blur = background?.blur ?? 0
   const enabled = background?.enabled === true
@@ -359,6 +364,24 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
             onChange={(e) => setBackground({ contentOpacity: parseFloat(e.target.value) })}
             className="w-full"
           />
+        </label>
+        <label className="mt-3 block">
+          <span className="mb-1 flex items-center justify-between text-xs text-gray-500">
+            <span>深色模式浓度</span>
+            <span className="tabular-nums text-primary">{Math.round(darkContentOpacity * 100)}%</span>
+          </span>
+          <input
+            type="range"
+            min={0.4}
+            max={1}
+            step={0.02}
+            value={darkContentOpacity}
+            onChange={(e) => setBackground({ darkContentOpacity: parseFloat(e.target.value) })}
+            className="w-full"
+          />
+          <span className="mt-1 block text-[11px] text-gray-400">
+            深色下独立控制：调低透出更多背景，调高更接近纯黑底
+          </span>
         </label>
       </section>
     </div>

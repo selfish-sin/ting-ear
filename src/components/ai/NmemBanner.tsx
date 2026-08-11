@@ -35,7 +35,8 @@ function formatEta(ms: number): string {
  * - 服务离线且无本地向量 → 提示
  * - 本书未同步 → 同步本书按钮（同时触发 nmem + 本地向量）
  * - 同步中 / 本地向量化中 → 组合进度（真实进度条 + 不确定进度条 + ETA + 取消）
- * 全部就绪时不显示。
+ * - 本地向量库已建立 → 全书检索本地可用，未同步提示不再打扰（失败提示除外）
+ * 全部就绪时不显示。未同步/失败/未知提示可 ✕ 关闭（切书或状态变化后恢复）。
  */
 export default function NmemBanner({
   status,
@@ -50,6 +51,28 @@ export default function NmemBanner({
   const [vecProgress, setVecProgress] = useState<VecProgress | null>(null)
   const embedStartRef = useRef<number>(0)
   const [eta, setEta] = useState<string>('')
+  /** 本书本地向量库是否已建立（全书检索可走本地，横幅不必再催同步） */
+  const [vecExists, setVecExists] = useState(false)
+  /** 用户 ✕ 关闭了未同步/失败提示（切书或状态变化时恢复显示） */
+  const [dismissed, setDismissed] = useState(false)
+
+  useEffect(() => {
+    setDismissed(false)
+    if (!currentBookId) {
+      setVecExists(false)
+      return
+    }
+    let cancelled = false
+    window.api
+      ?.aiVecStatus?.(currentBookId)
+      .then((s) => {
+        if (!cancelled) setVecExists(Boolean(s?.exists))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [currentBookId])
 
   useEffect(() => {
     const unsub = window.api.onVecProgress((p) => {
@@ -58,6 +81,15 @@ export default function NmemBanner({
         setVecProgress(null)
         setEta('')
         embedStartRef.current = 0
+        // 完成 → 向量库已存在；出错 → 回查真实状态（可能此前已建成）
+        if (p.phase === 'done') {
+          setVecExists(true)
+        } else if (currentBookId) {
+          window.api
+            .aiVecStatus(currentBookId)
+            .then((s) => setVecExists(Boolean(s?.exists)))
+            .catch(() => undefined)
+        }
       } else {
         // embedding 阶段计算 ETA
         if (p.phase === 'embedding' && p.total > 0) {
@@ -81,6 +113,11 @@ export default function NmemBanner({
     embedStartRef.current = 0
     setEta('')
   }, [currentBookId])
+
+  // 状态变化（如 none → failed）时重新显示被 ✕ 关闭的提示
+  useEffect(() => {
+    setDismissed(false)
+  }, [bookIngestStatus])
 
   const vecBuilding = vecProgress !== null
   const vecPct = vecProgress && vecProgress.total > 0
@@ -193,15 +230,20 @@ export default function NmemBanner({
     )
   }
 
-  // 服务在线，但本书未入库
-  if (bookIngestStatus === 'none' || bookIngestStatus === 'failed') {
+  // 服务在线，但本书未入库 / 入库失败 / 远程核对不上
+  if (bookIngestStatus === 'none' || bookIngestStatus === 'failed' || bookIngestStatus === 'unknown') {
+    // 本地向量库已建成 → 全书检索本地可用，不再催同步（明确失败仍要提示）
+    if (vecExists && bookIngestStatus !== 'failed') return null
+    if (dismissed) return null
     return (
       <div className="flex items-center gap-2 border-b border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-900/40 dark:bg-sky-950/20 dark:text-sky-200">
         <Database className="h-3.5 w-3.5 flex-shrink-0" />
         <span className="min-w-0 flex-1" title={bookIngestError || undefined}>
           {bookIngestStatus === 'failed'
             ? `本书同步失败${bookIngestError ? `：${bookIngestError}` : ''}，检索可能为空`
-            : '本书尚未同步到知识库，全书检索会返回 0 条；可先同步，或依赖本章正文作答'}
+            : bookIngestStatus === 'unknown'
+              ? '远程知识库状态未知（该书源可能已被删除），重新同步可恢复全书检索'
+              : '本书尚未同步到知识库，全书检索会返回 0 条；可先同步，或依赖本章正文作答'}
         </span>
         {onSyncBook && (
           <button
@@ -213,6 +255,14 @@ export default function NmemBanner({
             同步本书
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => setDismissed(true)}
+          title="关闭提示"
+          className="flex-shrink-0 rounded p-0.5 text-sky-400 hover:bg-sky-100 hover:text-sky-700 dark:hover:bg-sky-900/40 dark:hover:text-sky-100"
+        >
+          <X className="h-3 w-3" />
+        </button>
       </div>
     )
   }

@@ -25,6 +25,12 @@ export interface BookSyncState {
   status: BookSyncStatus
   error?: string
   updatedAt: string
+  /**
+   * 同步时刻的书架轻量指纹（library-storage.contentFingerprint 同口径）。
+   * 供对账时与 library/index.json 指纹对比，低成本判断「内容已变更需重传」；
+   * 旧记录无此字段 → 不判断（绝不误报）。
+   */
+  fingerprint?: string
   /** 旧版按章记录；存在时视为过期，下次会整本重传一次 */
   chapters?: Record<string, ChapterSyncState>
 }

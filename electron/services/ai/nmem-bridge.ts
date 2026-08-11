@@ -11,7 +11,9 @@ export class NmemBridgeError extends Error {
   constructor(
     public readonly code: NmemErrorCode,
     message: string,
-    public readonly cause?: unknown
+    public readonly cause?: unknown,
+    /** HTTP 状态码：仅 request() 对非 2xx 响应抛出时携带；网络级失败为 undefined */
+    public readonly status?: number
   ) {
     super(message)
     this.name = 'NmemBridgeError'
@@ -193,7 +195,9 @@ export class NmemBridge {
         const details = (await response.text()).slice(0, 300)
         throw new NmemBridgeError(
           failureCode,
-          `知识库请求失败（HTTP ${response.status}）：${details}`
+          `知识库请求失败（HTTP ${response.status}）：${details}`,
+          undefined,
+          response.status
         )
       }
       return response
@@ -397,22 +401,23 @@ export class NmemBridge {
       }
 
       const sizeBefore = byId.size
-      let pageCount = 0
       for (const value of raw) {
         const info = parseNmemSourceInfo(value)
         if (!info) continue
         byId.set(info.id, info)
-        pageCount++
       }
+      const rawCount = raw.length
 
       // 空页 → 结束
-      if (pageCount === 0) break
-      // 本页没有新 id（API 忽略 offset 反复返回同一页）→ 结束，避免死循环
+      if (rawCount === 0) break
+      // 本页没有新增 id（API 忽略 offset 反复同一页 / 整页解析失败）→ 结束，避免死循环
       if (byId.size === sizeBefore) break
 
-      offset += pageCount
+      // offset 必须按 API 实际返回条数推进，不能按「成功解析条数」——
+      // 否则中间页有解析失败的源时下一页从错误位置开始，后面的源全部漏掉
+      offset += rawCount
       if (total !== undefined && byId.size >= total) break
-      if (pageCount < LIST_SOURCES_PAGE_SIZE) break
+      if (rawCount < LIST_SOURCES_PAGE_SIZE) break
     }
 
     this.markOnline(settings.baseUrl)
@@ -439,7 +444,12 @@ export class NmemBridge {
       this.markOnline(settings.baseUrl)
       return info
     } catch (error) {
-      if (error instanceof NmemBridgeError && error.code === 'nmem_offline') throw error
+      if (error instanceof NmemBridgeError) {
+        // HTTP 错误（404 源不存在 / 5xx）：源查不到 → 返回 null，不算离线。
+        // 只有网络级失败（status=undefined）才向上抛，由调用方按「nmem 离线」处理。
+        if (error.status !== undefined) return null
+        throw error
+      }
       return null
     }
   }

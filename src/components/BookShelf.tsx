@@ -22,7 +22,8 @@ import {
   ChevronUp,
   ChevronDown,
   Minus,
-  ListChecks
+  ListChecks,
+  CloudUpload
 } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { useBookStore } from '../stores/bookStore'
@@ -143,6 +144,7 @@ export default function BookShelf({
   const [bookTitleDraft, setBookTitleDraft] = useState('')
 
   const [reprocessProgress, setReprocessProgress] = useState<{ done: number; total: number } | null>(null)
+  const [kbSyncProgress, setKbSyncProgress] = useState<{ done: number; total: number } | null>(null)
 
   /** 收藏专辑书 id 集合（唯一数据源，替代 localStorage 星标） */
   const favoriteIds = useMemo(() => {
@@ -350,11 +352,19 @@ export default function BookShelf({
   const handleBatchDelete = useCallback(async () => {
     const ids = [...selectedIds]
     if (ids.length === 0) return
-    if (!confirm(`确定要删除选中的 ${ids.length} 本书吗？进度和书签将一并清除。`)) return
+    if (!confirm(`确定要删除选中的 ${ids.length} 本书吗?进度和书签将一并清除。`)) return
+
+    // 询问是否同时清理这些书在远程知识库的源
+    const removeRemote = confirm(
+      `是否同时删除这 ${ids.length} 本书在远程知识库 (Nowledge Mem) 中的源?\n\n· 确定: 同步从 Nowledge Mem 删除这些书的远端源(不会留孤儿)\n· 取消: 只删本地, 远端源保留(之后可在「设置→知识库」tab 当孤儿处理)`
+    )
 
     let deleted = 0
     for (const id of ids) {
       try {
+        if (removeRemote) {
+          try { await window.api?.kbRemoveBook(id) } catch { /* 远程失败不阻断本地 */ }
+        }
         await window.api?.deleteBook(id)
         removeBook(id)
         deleted++
@@ -363,7 +373,7 @@ export default function BookShelf({
       }
     }
     exitSelection()
-    if (deleted > 0) showToast('success', `已删除 ${deleted} 本书`)
+    if (deleted > 0) showToast('success', `已删除 ${deleted} 本书${removeRemote ? '（远程源已清理）' : ''}`)
   }, [selectedIds, removeBook, showToast, exitSelection])
 
   const handleBatchReprocess = useCallback(async () => {
@@ -386,6 +396,30 @@ export default function BookShelf({
     await loadBooks()
     showToast('success', `已清理 ${done}/${ids.length} 本书`)
   }, [selectedIds, loadBooks, showToast, exitSelection])
+
+  const handleBatchKbSync = async () => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return
+    setKbSyncProgress({ done: 0, total: ids.length })
+    const unsub = window.api.onKbSyncProgress((p) => {
+      setKbSyncProgress({ done: p.done, total: p.total })
+    })
+    try {
+      const result = await window.api.kbSyncBooks({ bookIds: ids, force: false })
+      const ok = result.synced
+      const fail = result.failed
+      const skip = result.skipped
+      if (fail > 0) showToast('warning', `已同步 ${ok} 本，${fail} 本失败${skip ? `，${skip} 本已最新` : ''}`)
+      else if (skip > 0) showToast('success', `已同步 ${ok} 本${skip ? `，${skip} 本无需同步` : ''}`)
+      else showToast('success', `已同步 ${ok} 本`)
+    } catch {
+      showToast('error', '同步知识库失败')
+    } finally {
+      unsub()
+      setKbSyncProgress(null)
+      exitSelection()
+    }
+  }
 
   const handleBatchExportBookmarks = useCallback(async () => {
     const ids = [...selectedIds]
@@ -829,14 +863,31 @@ export default function BookShelf({
   }
 
   const handleDeleteBook = async (book: BookData) => {
-    if (confirm(`确定要删除《${book.title}》吗？进度和书签将一并清除。`)) {
-      try {
-        await window.api?.deleteBook(book.id)
-        removeBook(book.id)
-        showToast('success', `已删除《${book.title}》`)
-      } catch (error) {
-        showToast('error', `删除失败: ${String(error)}`)
+    // 二次确认：拆成两步——本地确认 + 远程可选清理
+    const localConfirmed = confirm(
+      `确定要删除《${book.title}》吗?\n\n进度和书签将一并清除。\n\n下一步会问是否同时清理远程知识库里的源。`
+    )
+    if (!localConfirmed) return
+
+    // 询问是否同时清理远程知识库源（避免后续在 KB tab 看到孤儿源）
+    const removeRemote = confirm(
+      `是否同时删除《${book.title}》在远程知识库 (Nowledge Mem) 中的源?\n\n· 选「确定」: 同步从 Nowledge Mem 删除该书远端源(不会留下孤儿源)\n· 选「取消」: 只删本地书, 远端源保留(之后可在「设置→知识库」tab 自然变成孤儿源手动清理)`
+    )
+
+    try {
+      if (removeRemote) {
+        try {
+          await window.api?.kbRemoveBook(book.id)
+        } catch (remoteErr) {
+          // 远程删除失败不阻断本地删除 (本地已成定局)，只通知后续去 KB tab 处理孤儿
+          console.warn('kbRemoveBook failed during deleteBook', remoteErr)
+        }
       }
+      await window.api?.deleteBook(book.id)
+      removeBook(book.id)
+      showToast('success', `已删除《${book.title}》${removeRemote ? '（远程源已清理）' : ''}`)
+    } catch (error) {
+      showToast('error', `删除失败: ${String(error)}`)
     }
   }
 
@@ -985,6 +1036,23 @@ export default function BookShelf({
         {
           id: 'tools',
           items: [
+            {
+              id: 'kb-sync',
+              label: '同步到知识库',
+              icon: <CloudUpload className="h-4 w-4" />,
+              onSelect: async () => {
+                const book = contextMenu.book
+                try {
+                  const result = await window.api.kbSyncBooks({ bookIds: [book.id], force: false })
+                  const r = result.results[0]
+                  if (r && !r.ok) showToast('error', `《${book.title}》同步失败：${r.error || '未知原因'}`)
+                  else if (r?.skipped) showToast('info', `《${book.title}》已是最新，无需同步`)
+                  else showToast('success', `《${book.title}》已提交知识库同步`)
+                } catch (e) {
+                  showToast('error', `《${book.title}》同步失败：${(e as Error)?.message || '未知'}`)
+                }
+              }
+            },
             {
               id: 'reprocess',
               label: '切除空格',
@@ -1229,12 +1297,14 @@ export default function BookShelf({
         allSelected={allSelected}
         multiSelectMode={multiSelectMode}
         reprocessProgress={reprocessProgress}
+        kbSyncProgress={kbSyncProgress}
         albums={albums}
         activeAlbumId={activeAlbumId}
         onSelectAll={selectAll}
         onClearSelection={clearSelection}
         onExitSelection={exitSelection}
         onBatchReprocess={handleBatchReprocess}
+        onBatchKbSync={handleBatchKbSync}
         onBatchExportBookmarks={handleBatchExportBookmarks}
         onBatchExportAudio={handleBatchExportAudio}
         onBatchDelete={handleBatchDelete}

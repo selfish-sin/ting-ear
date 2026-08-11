@@ -13,6 +13,8 @@ import {
   type SyncStatusV2
 } from './ingest-service'
 import type { NmemBridge, NmemSourceInfo } from './nmem-bridge'
+import { buildReconcileModel, type KbReconcileResult } from './kb-reconcile'
+import { readVectorMeta, type VectorMeta } from './vector-store'
 
 /** 旧格式：{ bookId: { ingestedAt } } → 视为待核验 */
 interface LegacyStatus {
@@ -57,19 +59,21 @@ function normalizeBookState(raw: unknown): BookSyncState | undefined {
         ? value.status
         : 'indexing',
     error: typeof value.error === 'string' ? value.error : undefined,
-    updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : new Date().toISOString()
+    updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : new Date().toISOString(),
+    fingerprint: typeof value.fingerprint === 'string' ? value.fingerprint : undefined
   }
 }
 
 /**
- * 自动导入调度器 V3：
+ * 知识库同步调度器 V4（纯手动）：
  * - 一书一源（整本正文一次上传），不再按章/页拆分
+ * - **无自动同步**：导入不触发、无定时探针；只有用户显式动作才同步
+ *   （书架右键/批量栏 kb:sync-books、AI 面板「同步本书」ai:nmem:ingest、知识库 tab）
  * - 本地 contentHash 是唯一重传依据：hash 匹配且状态正常 → 绝不重传、不查远程
- * - 不因远程验证失败而重传（避免 nmem 抖动/重启导致每次打开都全量重新导入）
- * - 旧按章状态自动标记为待迁移，下次探针整本补导一次
- * - 导书时即时尝试；失败则留给探针补导
- * - 手动「立即同步」只同步需要更新的书；force 才强制重传
+ * - 不因远程验证失败而重传（避免 nmem 抖动/重启导致全量重新导入）
+ * - 手动同步只传需要更新的书；force 才强制重传（对账显示「远程缺失」时 UI 走 force）
  * - 手动「去重知识库」清理历史重复源（纯手动，不改本地状态，不会触发重传）
+ * - reconcile() 为知识库 tab 提供远程对账（真实状态），见 kb-reconcile.ts
  */
 /** 从 source 显示名解析听伴 bookId（`… [bookId=uuid]`） */
 export function parseBookIdFromSourceName(name: string): string | null {
@@ -106,26 +110,17 @@ export function pickPreferredSource(
 }
 
 export class IngestScheduler {
-  private timer: ReturnType<typeof setInterval> | null = null
-  private probing = false
   /**
-   * per-book in-flight 锁：同一本书正在上传时，并发的 syncBook/tryIngest/catchUp
+   * per-book in-flight 锁：同一本书正在上传时，并发的 syncBook/tryIngest
    * 直接复用同一个 Promise，绝不重复向 nmem 提交。
-   * 解决「导入即时线 tryIngest」与「探针定时线 catchUp」双线并发导致的重复源。
+   * 解决多条手动入口（书架/批量/AI 面板）并发导致的重复源。
    */
   private inflight = new Map<string, Promise<BookSyncState>>()
   /**
-   * ingest-status.json 串行写队列：批量并行 tryIngest 时若各自 load→改→save，
-   * 后写会覆盖先写，导致「状态丢了 → 探针再传一遍 → nmem 升 v2」。
+   * ingest-status.json 串行写队列：批量并行同步时若各自 load→改→save，
+   * 后写会覆盖先写，导致「状态丢了 → 重传一遍 → nmem 升 v2」。
    */
   private statusWriteChain: Promise<void> = Promise.resolve()
-  /**
-   * 书架指纹缓存（bookId → 上次见到的轻量指纹）。
-   * 探针先用轻量索引比对指纹：只有指纹变了 / 状态缺失 / 上次失败的书，
-   * 才去 loadAll 加载全文算 contentHash。稳态下（书没动）探针零全文加载，
-   * 消除每 30s「读全部书全文 + 全量哈希」的周期性卡顿。
-   */
-  private fingerprintCache = new Map<string, string>()
 
   constructor(
     private readonly getDataDir: () => string,
@@ -134,8 +129,8 @@ export class IngestScheduler {
     private readonly getBooks: () => BookData[],
     private readonly log: (level: 'info' | 'error', msg: string) => void,
     /**
-     * 可选：轻量书架索引（不含全文）。提供后探针走指纹预筛，避免每次 loadAll。
-     * 返回 { id, fingerprint, sentenceCount }[]。
+     * 可选：轻量书架索引（不含全文）。reconcile 对账用它做「内容已变更」指纹对比，
+     * 避免为对账加载全部书全文。返回 { id, fingerprint, sentenceCount }[]。
      */
     private readonly getBookIndex?: () => Array<{ id: string; fingerprint: string; sentenceCount: number }>
   ) {}
@@ -174,7 +169,8 @@ export class IngestScheduler {
         contentHash: state.contentHash,
         status: state.status,
         error: state.error,
-        updatedAt: state.updatedAt
+        updatedAt: state.updatedAt,
+        fingerprint: state.fingerprint
       }
     }
     await writeFile(this.statusPath(), JSON.stringify(clean, null, 2), 'utf-8')
@@ -209,7 +205,7 @@ export class IngestScheduler {
   ): Promise<number> {
     if (!bookId || !keepSourceId) return 0
     let removed = 0
-    let sources: NmemSourceInfo[] | null = null
+    let sources: NmemSourceInfo[] | null
     try {
       sources = await this.nmem.listSources()
     } catch {
@@ -245,11 +241,14 @@ export class IngestScheduler {
   }
 
   /**
-   * 查询单本书本地知识库同步状态（不触发网络）。
-   * 供对话侧提示「本书尚未同步到知识库」。
+   * 查询单本书知识库同步状态（供对话侧提示）：
+   * - 账本有 sourceId 且 nmem 可达 → 调 getSource 核对远程确实存在
+   * - 远程核对不到（404/解析失败）→ status='unknown'（账本可能过期，提示重新同步）
+   * - nmem 离线/超时 → 信任本地账本，不打网络、不报错
+   * 本地无记录 → 'none'，不触发任何网络调用。
    */
   async getBookIngestStatus(bookId: string): Promise<{
-    status: 'none' | BookSyncStatus
+    status: 'none' | BookSyncStatus | 'unknown'
     sourceId?: string
     error?: string
     updatedAt?: string
@@ -260,12 +259,24 @@ export class IngestScheduler {
     if (!state || isLegacyChapterState(state) || !state.sourceId) {
       return { status: 'none', error: state?.error }
     }
-    return {
-      status: state.status,
-      sourceId: state.sourceId || undefined,
+    const base = {
+      sourceId: state.sourceId,
       error: state.error,
       updatedAt: state.updatedAt
     }
+    try {
+      const remote = await this.nmem.getSource(state.sourceId)
+      if (!remote) {
+        return {
+          status: 'unknown',
+          ...base,
+          error: '远程未找到该书源，可能已被删除，建议重新同步'
+        }
+      }
+    } catch {
+      // nmem 离线/超时：不假装在线，也不打断本地账本状态
+    }
+    return { status: state.status, ...base }
   }
 
   /** 判断一本书是否需要向 MDM 提交（无记录 / 失败 / 内容变了 / 旧按章状态） */
@@ -277,55 +288,6 @@ export class IngestScheduler {
     if (!state.sourceId) return true
     if (state.contentHash !== bookContentHash(book)) return true
     return false
-  }
-
-  private async getPendingBooks(): Promise<BookData[]> {
-    const status = await this.loadStatus()
-
-    // 有轻量索引时：先用指纹预筛出候选书，只对它们加载全文算 hash。
-    if (this.getBookIndex) {
-      const index = this.getBookIndex()
-      const candidateIds = new Set<string>()
-      for (const entry of index) {
-        if (entry.sentenceCount <= 0) {
-          this.fingerprintCache.set(entry.id, entry.fingerprint)
-          continue
-        }
-        if (this.inflight.has(entry.id)) continue
-        const state = this.getBookState(status, entry.id)
-        const lastFingerprint = this.fingerprintCache.get(entry.id)
-        // 需要加载全文进一步判断的情形：
-        //  - 从没同步过 / 上次失败 / 旧按章状态
-        //  - 已同步但书架指纹变了（内容可能改了）
-        const needsFullCheck =
-          !state ||
-          isLegacyChapterState(state) ||
-          state.status === 'failed' ||
-          !state.sourceId ||
-          lastFingerprint !== entry.fingerprint
-        if (needsFullCheck) candidateIds.add(entry.id)
-      }
-      if (candidateIds.size === 0) return []
-      // 只对候选书加载全文
-      return this.getBooks().filter((book) => {
-        if (!candidateIds.has(book.id)) return false
-        if (!bookFullContent(book)) {
-          this.fingerprintCache.set(book.id, this.fingerprintOf(book))
-          return false
-        }
-        if (this.inflight.has(book.id)) return false
-        const needs = this.bookNeedsSync(book, this.getBookState(status, book.id))
-        if (!needs) this.fingerprintCache.set(book.id, this.fingerprintOf(book))
-        return needs
-      })
-    }
-
-    // 无轻量索引：退回原逻辑（全量加载）
-    return this.getBooks().filter((book) => {
-      if (!bookFullContent(book)) return false
-      if (this.inflight.has(book.id)) return false
-      return this.bookNeedsSync(book, this.getBookState(status, book.id))
-    })
   }
 
   /** 与 library-storage 的书架 contentFingerprint 完全同口径（复用同一函数，保证缓存可比） */
@@ -368,12 +330,13 @@ export class IngestScheduler {
       // 内容未变且本地状态有效：直接信任本地，不查远程。
       // 远程验证（listSources/getSource）不可靠——nmem 抖动或重启会返回不全，
       // 一旦据此重传，会触发「删旧源→重新索引→下次又判失效→再重传」的恶性循环，
-      // 表现为每次打开都全量重新导入。远程若真丢失，用户可手动 force 同步补救。
+      // 表现为每次打开都全量重新导入。远程若真丢失，用户可在知识库 tab 对账后 force 同步补救。
       return {
         sourceId: existing.sourceId,
         contentHash: hash,
         status: existing.status,
-        updatedAt: existing.updatedAt
+        updatedAt: existing.updatedAt,
+        fingerprint: this.fingerprintOf(book)
       }
     }
 
@@ -395,57 +358,29 @@ export class IngestScheduler {
         `知识库整本导入完成: ${book.title}（source=${state.sourceId || '?'}, status=${state.status}）`
       )
     }
+    // 记录同步时刻的书架指纹，供 reconcile 对账判断「内容已变更」
+    state.fingerprint = this.fingerprintOf(book)
     return state
   }
 
-  /** 即时尝试导入单本书（导书时调用） */
-  async tryIngest(book: BookData): Promise<boolean> {
+  /** 即时尝试导入单本书（导书时调用）；force=true 时忽略「内容未变」预判强制重传（远程源丢失/状态 unknown 时用） */
+  async tryIngest(book: BookData, options: { force?: boolean } = {}): Promise<boolean> {
     try {
-      // 已同步且内容未变 → 直接成功，绝不重复上传
-      const status = await this.loadStatus()
-      if (!this.bookNeedsSync(book, status[book.id])) {
-        this.log('info', `知识库已同步，跳过: ${book.title}`)
-        return true
+      // 已同步且内容未变 → 直接成功，绝不重复上传（除非 force）
+      if (!options.force) {
+        const status = await this.loadStatus()
+        if (!this.bookNeedsSync(book, status[book.id])) {
+          this.log('info', `知识库已同步，跳过: ${book.title}`)
+          return true
+        }
       }
 
-      const state = await this.syncBook(book)
+      const state = await this.syncBook(book, { force: options.force })
       // 串行写状态：批量并行导书时不会互相覆盖
       await this.updateBookStatus(book.id, state)
       return state.status !== 'failed'
     } catch {
       return false
-    }
-  }
-
-  /** 批量补导所有未同步书籍（不验证远程，已同步的书绝不被重复捡起） */
-  private async catchUp(): Promise<void> {
-    if (this.probing) return
-    this.probing = true
-    try {
-      const health = await this.nmem.checkHealth({ force: true })
-      if (health.status !== 'online') return
-
-      const pending = await this.getPendingBooks()
-      if (pending.length === 0) return
-
-      this.log('info', `知识库补导开始: ${pending.length} 本待整本同步`)
-      let success = 0
-      for (const book of pending) {
-        try {
-          const bookState = await this.syncBook(book)
-          await this.updateBookStatus(book.id, bookState)
-          if (bookState.status !== 'failed') success++
-        } catch {
-          break
-        }
-      }
-      if (success > 0) {
-        this.log('info', `知识库补导完成: ${success}/${pending.length} 本`)
-      }
-    } catch {
-      // 探针失败静默
-    } finally {
-      this.probing = false
     }
   }
 
@@ -537,18 +472,206 @@ export class IngestScheduler {
     return { removed, kept, groups: groups.size, scanned: sources.length }
   }
 
-  /** 启动定时探针（30s 间隔） */
-  start(): void {
-    if (this.timer) return
-    setTimeout(() => void this.catchUp(), 5000)
-    this.timer = setInterval(() => void this.catchUp(), 30000)
+  // ── 知识库对账（供设置「知识库」tab） ──────────────────────────
+
+  /**
+   * 本地即时总览（不打网络，<50ms）：书架全部书 + 本地账本 + 向量库元信息。
+   * 供知识库 tab 打开即渲染，随后再异步调 reconcile() 补远程真实状态。
+   * 返回 online:false 与 reconcile 结构兼容，前端据此显示「远程状态检查中」。
+   */
+  async overview(): Promise<{
+    online: false
+    checkedAt: string
+    rows: Array<{
+      bookId: string
+      title: string
+      local: BookSyncState | null
+      vector: VectorMeta
+    }>
+  }> {
+    const bookIndex = this.getBookIndex ? this.getBookIndex() : []
+    const status = await this.loadStatus()
+    const bookTitles = new Map<string, string>()
+    for (const b of this.getBooks()) {
+      bookTitles.set(b.id, b.title)
+    }
+    // 并行读向量元信息：260 本书串行 ~186ms，并行 ~4ms，保证看板秒开
+    const vectors = new Map<string, VectorMeta>()
+    await Promise.all(
+      bookIndex.map(async (entry) => {
+        vectors.set(entry.id, await readVectorMeta(this.getDataDir, entry.id))
+      })
+    )
+    return {
+      online: false,
+      checkedAt: new Date().toISOString(),
+      rows: bookIndex.map((entry) => ({
+        bookId: entry.id,
+        title: bookTitles.get(entry.id) || '未命名书籍',
+        local: status[entry.id] ?? null,
+        vector: vectors.get(entry.id) ?? { exists: false }
+      }))
+    }
   }
 
-  /** 停止探针 */
-  stop(): void {
-    if (this.timer) {
-      clearInterval(this.timer)
-      this.timer = null
+  /**
+   * 远程对账：查询 nmem 全量源 + 本地账本 + 向量库，产出每本书真实状态。
+   * nmem 离线时返回 { online: false } 并附本地账本参考。
+   */
+  async reconcile(): Promise<KbReconcileResult> {
+    const bookIndex = this.getBookIndex ? this.getBookIndex() : []
+    const status = await this.loadStatus()
+    const bookTitles = new Map<string, string>()
+    for (const b of this.getBooks()) {
+      bookTitles.set(b.id, b.title)
     }
+
+    // 向量元信息（并行读，避免大书架时拖慢对账）
+    const vectors = new Map<string, VectorMeta>()
+    await Promise.all(
+      bookIndex.map(async (entry) => {
+        vectors.set(entry.id, await readVectorMeta(this.getDataDir, entry.id))
+      })
+    )
+
+    // 远程源
+    let online = false
+    let sources: NmemSourceInfo[] = []
+    let error: string | undefined
+
+    try {
+      const health = await this.nmem.checkHealth()
+      if (health.status === 'online') {
+        online = true
+        sources = await this.nmem.listSources()
+      }
+    } catch (e) {
+      online = false
+      error = e instanceof Error ? e.message : String(e)
+    }
+
+    return buildReconcileModel({
+      online,
+      sources,
+      status,
+      bookIndex,
+      bookTitles,
+      vectors,
+      error
+    })
+  }
+
+  /**
+   * 移除某书在远程的全部源（按 [bookId=] 匹配），并清除本地账本条目。
+   * 任一步失败不清账本（保留现场供重试）。
+   */
+  async removeFromRemote(bookId: string): Promise<{ removed: number; error?: string }> {
+    if (!bookId) return { removed: 0, error: 'bookId is empty' }
+    let sources: NmemSourceInfo[]
+    try {
+      sources = await this.nmem.listSources()
+    } catch (e) {
+      return { removed: 0, error: e instanceof Error ? e.message : String(e) }
+    }
+
+    let removed = 0
+    for (const s of sources) {
+      if (parseBookIdFromSourceName(s.name) !== bookId) continue
+      const ok = await this.nmem.deleteSource(s.id)
+      if (ok) removed++
+    }
+
+    // 清除本地账本条目
+    const status = await this.loadStatus()
+    if (status[bookId]) {
+      delete status[bookId]
+      await this.saveStatus(status)
+    }
+
+    this.log('info', `知识库移除: ${bookId} → 删除 ${removed} 个远程源`)
+    return { removed }
+  }
+
+  /**
+   * 按 sourceId 批量删除远程源（孤儿清理等）。不动本地账本。
+   */
+  async deleteSourcesById(sourceIds: string[]): Promise<{ removed: number; failed: number }> {
+    let removed = 0
+    let failed = 0
+    for (const id of sourceIds) {
+      try {
+        const ok = await this.nmem.deleteSource(id)
+        if (ok) removed++
+        else failed++
+      } catch {
+        failed++
+      }
+    }
+    this.log('info', `知识库批量删源: ${sourceIds.length} 个 → 成功 ${removed}, 失败 ${failed}`)
+    return { removed, failed }
+  }
+
+  /**
+   * 按 bookIds 批量同步到知识库（书架右键/批量栏/知识库 tab 入口）。
+   * 串行执行，单本失败不阻断其余。每本完成回调 onProgress。
+   * 结果 semantics：ok=true + skipped=true → 已是最新（未发起上传）；ok=true → 真上传成功。
+   */
+  async syncBooksById(
+    bookIds: string[],
+    options: { force?: boolean } = {},
+    onProgress?: (done: number, total: number, bookId: string, title: string, ok: boolean) => void
+  ): Promise<{ synced: number; failed: number; skipped: number; results: Array<{ bookId: string; title: string; ok: boolean; skipped?: boolean; error?: string }> }> {
+    const allBooks = this.getBooks()
+    const bookMap = new Map(allBooks.map((b) => [b.id, b]))
+    const results: Array<{ bookId: string; title: string; ok: boolean; skipped?: boolean; error?: string }> = []
+    let synced = 0
+    let failed = 0
+    let skipped = 0
+    const status = await this.loadStatus()
+
+    for (let i = 0; i < bookIds.length; i++) {
+      const bookId = bookIds[i]
+      const book = bookMap.get(bookId)
+      if (!book) {
+        results.push({ bookId, title: '(未找到)', ok: false, error: '书籍不存在' })
+        failed++
+        onProgress?.(i + 1, bookIds.length, bookId, '(未找到)', false)
+        continue
+      }
+
+      // 预判：内容未变且本地状态有效 → 明确标记 skipped，不再假装「同步成功」
+      if (!options.force && !this.bookNeedsSync(book, this.getBookState(status, bookId))) {
+        results.push({ bookId, title: book.title, ok: true, skipped: true })
+        skipped++
+        onProgress?.(i + 1, bookIds.length, bookId, book.title, true)
+        continue
+      }
+
+      try {
+        const state = await this.syncBook(book, { force: options.force })
+        await this.updateBookStatus(book.id, state)
+        const ok = state.status !== 'failed'
+        results.push({
+          bookId,
+          title: book.title,
+          ok,
+          error: ok ? undefined : state.error
+        })
+        if (ok) synced++
+        else failed++
+        onProgress?.(i + 1, bookIds.length, bookId, book.title, ok)
+      } catch (e) {
+        results.push({
+          bookId,
+          title: book.title,
+          ok: false,
+          error: e instanceof Error ? e.message : String(e)
+        })
+        failed++
+        onProgress?.(i + 1, bookIds.length, bookId, book.title, false)
+      }
+    }
+
+    return { synced, failed, skipped, results }
   }
 }

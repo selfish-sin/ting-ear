@@ -27,6 +27,7 @@ import { useSafeTimeout } from '../hooks/useSafeTimeout'
 import type { BookData, Chapter } from '../global'
 import SelectionPopup from './ai/SelectionPopup'
 import ReaderHeader from './reader/ReaderHeader'
+import AnchoredDropdown, { type DropdownAnchor } from './ui/AnchoredDropdown'
 
 /** 单句行 —— memo 化，仅 props 变化时重渲染 */
 export const SentenceRow = memo(function SentenceRow({
@@ -76,23 +77,25 @@ export const SentenceRow = memo(function SentenceRow({
       data-past={isPast || undefined}
       data-tts-skip={isTtsSkipped || undefined}
       data-sentence-idx={index}
-      className={`group flex items-start gap-3 px-3.5 py-2.5 rounded-xl cursor-pointer transition-all duration-200 ${isTtsSkipped ? 'opacity-50' : ''} ${
+      className={`group relative flex items-start gap-3 px-3.5 py-2.5 rounded-xl cursor-pointer transition-all duration-200 ${isTtsSkipped ? 'opacity-50' : ''} ${
         isActive
-          ? `bg-primary/10 dark:bg-primary/15 border-l-[3px] border-primary shadow-soft ${isPlaying ? 'sentence-active' : ''}`
-          : isPast
-            ? 'border-l-[3px] border-primary/25 hover:bg-primary/[0.06]'
-            : 'border-l-[3px] border-transparent hover:bg-gray-50/90 dark:hover:bg-white/[0.04]'
+          ? `bg-primary/20 dark:bg-primary/25 shadow-soft ${isPlaying ? 'sentence-active' : ''}`
+          : 'hover:bg-gray-50/90 dark:hover:bg-white/[0.04]'
       }`}
       onClick={() => onSentenceClick(index)}
       style={{ fontSize: `${fontSize}px`, lineHeight: 1.8 }}
     >
+      {/* 左侧状态竖条：独立直条，不随圆角弯曲 */}
+      {(isActive || isPast) && (
+        <span
+          className={`pointer-events-none absolute left-0 top-1.5 bottom-1.5 w-[3px] ${
+            isActive ? 'bg-primary' : 'bg-gray-200/80 dark:bg-white/[0.08]'
+          }`}
+        />
+      )}
       <span
         className={`flex-shrink-0 w-8 text-right text-[11px] mt-1 select-none tabular-nums ${
-          isActive
-            ? 'text-primary font-bold'
-            : isPast
-              ? 'text-primary/70 font-medium'
-              : 'text-gray-300 dark:text-gray-600'
+          isActive ? 'text-primary font-bold' : 'text-gray-300 dark:text-gray-600'
         }`}
       >
         {index + 1}
@@ -101,11 +104,9 @@ export const SentenceRow = memo(function SentenceRow({
         className={`flex-1 select-text ${
           isActive
             ? 'text-primary font-semibold'
-            : isTtsSkipped
+            : isTtsSkipped || isPast
               ? 'text-gray-400 dark:text-gray-500'
-              : isPast
-                ? 'text-primary/80'
-                : 'text-gray-700 dark:text-gray-300'
+              : 'text-gray-700 dark:text-gray-300'
         }`}
       >
         {sentence}
@@ -212,6 +213,9 @@ export default function PlayerView({
   const safeTimeout = useSafeTimeout()
   const [chapterDropdownOpen, setChapterDropdownOpen] = useState(false)
   const [versionDropdownOpen, setVersionDropdownOpen] = useState(false)
+  /** 下拉锚点：点击按钮时取 rect，面板 portal 到 body 用 fixed 定位 */
+  const [chapterDropdownRect, setChapterDropdownRect] = useState<DropdownAnchor | null>(null)
+  const [versionDropdownRect, setVersionDropdownRect] = useState<DropdownAnchor | null>(null)
   const [bookmarkAdding, setBookmarkAdding] = useState<number | null>(null)
   const [bookmarkInput, setBookmarkInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -652,9 +656,11 @@ export default function PlayerView({
       <ReaderHeader
         immersive={immersive}
         left={
-          <div className="relative flex-shrink-0 md:min-w-0 md:max-w-[40%] md:flex-1">
+          <div className="flex-shrink-0 md:min-w-0 md:max-w-[40%] md:flex-1">
             <button
-              onClick={() => {
+              onClick={(event) => {
+                const r = (event.currentTarget as HTMLButtonElement).getBoundingClientRect()
+                setChapterDropdownRect({ top: r.bottom, left: r.left, width: r.width })
                 setVersionDropdownOpen(false)
                 setChapterDropdownOpen((v) => !v)
               }}
@@ -670,44 +676,47 @@ export default function PlayerView({
               </span>
               <ChevronDown className="w-3.5 h-3.5 flex-shrink-0 opacity-50" />
             </button>
-            {chapterDropdownOpen && (
-              <div className="absolute top-full left-0 mt-1 max-h-72 w-[min(18rem,calc(100vw-5rem))] overflow-y-auto bg-white dark:bg-dark-raised border border-gray-200 dark:border-dark-border rounded-xl shadow-card z-dropdown py-1">
-                {currentBook.chapters.map((ch, idx) => {
-                  const inRange =
-                    ch.startIndex + ch.sentenceCount > readingBounds.start &&
-                    ch.startIndex < readingBounds.end
-                  return (
-                    <button
-                      key={idx}
-                      onClick={() =>
-                        inRange
-                          ? handleChapterSelect(ch)
-                          : (setChapterDropdownOpen(false), onReselectRange?.(1))
-                      }
-                      className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-white/5 truncate ${
-                        ch.title === currentChapter?.title
-                          ? 'text-primary font-medium bg-primary/5'
-                          : 'text-gray-700 dark:text-gray-300'
-                      } ${!inRange ? 'opacity-40' : ''}`}
-                    >
-                      {ch.title}
-                      <span className="text-xs text-gray-400 ml-1.5">({ch.sentenceCount})</span>
-                    </button>
-                  )
-                })}
-                <div className="border-t border-gray-100 dark:border-dark-border mt-1 pt-1">
+            <AnchoredDropdown
+              open={chapterDropdownOpen}
+              anchor={chapterDropdownRect}
+              onClose={() => setChapterDropdownOpen(false)}
+              minWidth={288}
+            >
+              {currentBook.chapters.map((ch, idx) => {
+                const inRange =
+                  ch.startIndex + ch.sentenceCount > readingBounds.start &&
+                  ch.startIndex < readingBounds.end
+                return (
                   <button
-                    onClick={() => {
-                      setChapterDropdownOpen(false)
-                      onReselectRange?.(1)
-                    }}
-                    className="w-full text-left px-3 py-2 text-xs text-primary hover:bg-primary/5 flex items-center gap-1"
+                    key={idx}
+                    onClick={() =>
+                      inRange
+                        ? handleChapterSelect(ch)
+                        : (setChapterDropdownOpen(false), onReselectRange?.(1))
+                    }
+                    className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-white/5 truncate ${
+                      ch.title === currentChapter?.title
+                        ? 'text-primary font-medium bg-primary/5'
+                        : 'text-gray-700 dark:text-gray-300'
+                    } ${!inRange ? 'opacity-40' : ''}`}
                   >
-                    <ListChecks className="w-3 h-3" /> 调整章节范围
+                    {ch.title}
+                    <span className="text-xs text-gray-400 ml-1.5">({ch.sentenceCount})</span>
                   </button>
-                </div>
+                )
+              })}
+              <div className="border-t border-gray-100 dark:border-dark-border mt-1 pt-1">
+                <button
+                  onClick={() => {
+                    setChapterDropdownOpen(false)
+                    onReselectRange?.(1)
+                  }}
+                  className="w-full text-left px-3 py-2 text-xs text-primary hover:bg-primary/5 flex items-center gap-1"
+                >
+                  <ListChecks className="w-3 h-3" /> 调整章节范围
+                </button>
               </div>
-            )}
+            </AnchoredDropdown>
           </div>
         }
         right={
@@ -724,9 +733,11 @@ export default function PlayerView({
               <Search className="w-4 h-4" />
             </button>
 
-            <div className="relative">
+            <div>
               <button
-                onClick={() => {
+                onClick={(event) => {
+                  const r = (event.currentTarget as HTMLButtonElement).getBoundingClientRect()
+                  setVersionDropdownRect({ top: r.bottom, left: r.left, width: r.width })
                   setChapterDropdownOpen(false)
                   setVersionDropdownOpen((v) => !v)
                 }}
@@ -735,39 +746,43 @@ export default function PlayerView({
               >
                 <Layers className="w-4 h-4" />
               </button>
-              {versionDropdownOpen && (
-                <div className="absolute top-full right-0 mt-1 w-64 max-w-[80vw] bg-white dark:bg-dark-raised border border-gray-200 dark:border-dark-border rounded-xl shadow-card z-dropdown py-1">
-                  <button
-                    onClick={() => {
-                      setVersionDropdownOpen(false)
-                      onSelectVersion?.()
-                    }}
-                    className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5"
-                  >
-                    原始版本 · {originalSentences.length}句
-                  </button>
-                  {currentBook.editHistory && currentBook.editHistory.length > 0 ? (
-                    currentBook.editHistory
-                      .slice()
-                      .reverse()
-                      .map((r) => (
-                        <button
-                          key={r.id}
-                          onClick={() => {
-                            setVersionDropdownOpen(false)
-                            onSelectVersion?.(r.id)
-                          }}
-                          className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center justify-between gap-2"
-                        >
-                          <span className="truncate">{r.label}</span>
-                          <span className="text-gray-400 flex-shrink-0">{r.sentenceCount}句</span>
-                        </button>
-                      ))
-                  ) : (
-                    <div className="px-3 py-1.5 text-xs text-gray-400">尚无清洗记录</div>
-                  )}
-                </div>
-              )}
+              <AnchoredDropdown
+                open={versionDropdownOpen}
+                anchor={versionDropdownRect}
+                onClose={() => setVersionDropdownOpen(false)}
+                minWidth={256}
+                align="right"
+              >
+                <button
+                  onClick={() => {
+                    setVersionDropdownOpen(false)
+                    onSelectVersion?.()
+                  }}
+                  className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5"
+                >
+                  原始版本 · {originalSentences.length}句
+                </button>
+                {currentBook.editHistory && currentBook.editHistory.length > 0 ? (
+                  currentBook.editHistory
+                    .slice()
+                    .reverse()
+                    .map((r) => (
+                      <button
+                        key={r.id}
+                        onClick={() => {
+                          setVersionDropdownOpen(false)
+                          onSelectVersion?.(r.id)
+                        }}
+                        className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center justify-between gap-2"
+                      >
+                        <span className="truncate">{r.label}</span>
+                        <span className="text-gray-400 flex-shrink-0">{r.sentenceCount}句</span>
+                      </button>
+                    ))
+                ) : (
+                  <div className="px-3 py-1.5 text-xs text-gray-400">尚无清洗记录</div>
+                )}
+              </AnchoredDropdown>
             </div>
 
             <button

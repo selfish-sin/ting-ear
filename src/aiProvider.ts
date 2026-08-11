@@ -88,13 +88,3 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   }
 ]
 
-/** @deprecated 请用 src/webSearch.ts 的 buildWebSearchTools(settings, engine) */
-export function buildWebSearchTools(
-  config: AiLlmSettings & { provider?: AiProvider }
-): unknown[] | undefined {
-  const provider = config.provider || detectProvider(config.baseUrl)
-  if (provider === 'zhipu') {
-    return [{ type: 'web_search', web_search: { search_engine: 'search-pro' } }]
-  }
-  return undefined
-}

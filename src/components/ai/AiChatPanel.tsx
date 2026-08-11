@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
+  Cloud,
   Database,
   Globe,
   GraduationCap,
@@ -67,6 +68,7 @@ function TopCapabilityPills() {
 
   const onCls = 'bg-primary/10 text-primary'
   const offCls = 'bg-primary/8 text-primary/55 dark:bg-primary/10 dark:text-primary-300/50'
+  const nmOn = 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
   const academicOn = 'bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-300'
   const skyOn = 'bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
   const mcpOn = 'bg-violet-100 text-violet-800 dark:bg-violet-950/50 dark:text-violet-300'
@@ -74,7 +76,7 @@ function TopCapabilityPills() {
   const backendLabel =
     merged.webSearch.backend === 'ollama'
       ? 'Ollama'
-      : merged.webSearch.backend === 'zhipu' || merged.webSearch.backend === 'zhipu-native'
+      : merged.webSearch.backend === 'zhipu'
         ? '智谱'
         : merged.webSearch.backend === 'ddg'
           ? 'DDG'
@@ -86,7 +88,6 @@ function TopCapabilityPills() {
     merged.webSearch.academicEnabled || merged.webSearch.sciverseEnabled
   const mcpActive = Boolean(merged.mcp?.enabled)
   const mcpServerCount = (merged.mcp?.servers || []).filter((s) => s.enabled).length
-  const bookActive = merged.nmem.enabled || merged.retrieval.enabled
 
   return (
     <div
@@ -96,25 +97,43 @@ function TopCapabilityPills() {
     >
       <button
         type="button"
-        className={cn(pillBase, bookActive ? onCls : offCls)}
+        className={cn(pillBase, merged.retrieval.enabled ? onCls : offCls)}
         title={
-          bookActive
-            ? `书内检索开（nmem ${merged.nmem.enabled ? '开' : '关'} · 检索总闸 ${merged.retrieval.enabled ? '开' : '关'}）`
-            : '书内检索关（点此开启 nmem + 检索）'
+          merged.retrieval.enabled
+            ? '书内检索开（总闸：本地向量 + Nowledge Mem 均可命中）'
+            : '书内检索关（点此开启）'
         }
-        onClick={() => {
-          const next = !bookActive
+        onClick={() =>
           setSettings({
             ai: {
               ...merged,
-              nmem: { ...merged.nmem, enabled: next },
-              retrieval: { ...merged.retrieval, enabled: next }
+              retrieval: { ...merged.retrieval, enabled: !merged.retrieval.enabled }
             }
           })
-        }}
+        }
       >
         <Database className="h-3 w-3 flex-shrink-0" />
-        <span className="whitespace-nowrap">书内·nmem</span>
+        <span className="whitespace-nowrap">书内</span>
+      </button>
+      <button
+        type="button"
+        className={cn(pillBase, merged.nmem.enabled ? nmOn : offCls)}
+        title={
+          merged.nmem.enabled
+            ? '记忆库（Nowledge Mem 服务）开'
+            : '记忆库（Nowledge Mem 服务）关（点此开启）'
+        }
+        onClick={() =>
+          setSettings({
+            ai: {
+              ...merged,
+              nmem: { ...merged.nmem, enabled: !merged.nmem.enabled }
+            }
+          })
+        }
+      >
+        <Cloud className="h-3 w-3 flex-shrink-0" />
+        <span className="whitespace-nowrap">记忆库</span>
       </button>
       <button
         type="button"
@@ -146,12 +165,9 @@ function TopCapabilityPills() {
         className={cn(pillBase, academicActive ? academicOn : offCls)}
         title={
           academicActive
-            ? [
-                merged.webSearch.academicEnabled ? 'Semantic Scholar' : null,
-                merged.webSearch.sciverseEnabled ? 'SciVerse' : null
-              ]
-                .filter(Boolean)
-                .join(' + ')
+            ? '学术检索（免费论文库' +
+              (merged.webSearch.sciverseEnabled ? ' + 第二来源' : '') +
+              '）'
             : '学术检索（设置→工具服务可细配）'
         }
         onClick={() => {
@@ -175,12 +191,7 @@ function TopCapabilityPills() {
         <span className="whitespace-nowrap">学术</span>
         {academicActive && (
           <span className="whitespace-nowrap rounded bg-white/70 px-1 text-[9px] dark:bg-black/20">
-            {[
-              merged.webSearch.academicEnabled ? 'S2' : null,
-              merged.webSearch.sciverseEnabled ? 'SV' : null
-            ]
-              .filter(Boolean)
-              .join('+')}
+            论文
           </span>
         )}
       </button>
@@ -190,7 +201,7 @@ function TopCapabilityPills() {
         title={
           mcpActive
             ? `MCP 总开关已开 · 已启用服务 ${mcpServerCount} 个（细节在设置→工具服务）`
-            : 'MCP 总开关关 · 点此开启（仍需在设置里启用具体服务如 Zotero）'
+            : 'MCP 总开关关 · 点此开启（仍需在设置里启用具体服务）'
         }
         onClick={() =>
           setSettings({

@@ -84,6 +84,11 @@ export function getIngestScheduler(): IngestScheduler | null {
   return ingestSchedulerInstance
 }
 
+/** 获取共享的 LibraryStorage（kbHandlers 等模块复用） */
+export function getLibraryStorage(): LibraryStorage | null {
+  return libraryStorageInstance
+}
+
 /** 进程退出前同步落盘未写回的阅读进度（防抖窗口内的最后数据） */
 export function flushLibraryProgressOnQuit(): void {
   libraryStorageInstance?.flushProgressSync()
@@ -303,32 +308,20 @@ export function registerFileHandlers(
   const nmem = new NmemBridge(() => mergeAiSettings(settingsService.get().ai).nmem)
   const ingestService = new IngestService(nmem)
 
-  // 从分片书架加载全部书（供 ingest 探针使用）
+  // 从分片书架加载全部书（供知识库手动同步使用）
   ingestSchedulerInstance = new IngestScheduler(
     getDataDir,
     nmem,
     ingestService,
     () => libraryStorage.loadAll(),
     (level, msg) => level === 'info' ? logService.info('AI', msg) : logService.error('AI', msg),
-    // 轻量索引：探针先用指纹预筛，稳态下不再每 30s 全量加载全文
+    // 轻量索引：reconcile 对账做「内容已变更」指纹对比，避免加载全部书全文
     () => libraryStorage.loadBookIndex()
   )
   const ingestScheduler = ingestSchedulerInstance
 
-  // 启动探针（autoIngest 开启时生效）
-  if (mergeAiSettings(settingsService.get().ai).nmem.autoIngest) {
-    ingestScheduler.start()
-  }
-
-  const autoIngestBook = (book: BookData): void => {
-    if (!mergeAiSettings(settingsService.get().ai).nmem.autoIngest) return
-    void ingestScheduler.tryIngest(book).then((ok) => {
-      if (!ok) {
-        const win = BrowserWindow.getFocusedWindow()
-        win?.webContents.send('ai:ingest:error', `知识库未连接，《${book.title}》将在连接后自动导入`)
-      }
-    })
-  }
+  // 知识库为纯手动同步：导入不自动上传、无定时探针。
+  // 入口：书架右键/批量栏（kb:sync-books）、AI 面板「同步本书」（ai:nmem:ingest）、设置-知识库 tab。
 
   ipcMain.handle('ai:nmem:sync-all', async (_event, force = false) => {
     try {
@@ -544,8 +537,7 @@ export function registerFileHandlers(
         `成功导入书籍：《${title}》(${ext}, ${sentences.length}句, ${bookToSave.chapters.length}章)`
       )
 
-      // 后台 ingest，不阻塞导入返回
-      autoIngestBook(bookToSave)
+      // 知识库纯手动同步：导入后不再自动 ingest，由用户在书架/知识库 tab 显式触发
       emitProgress('done', `导入完成：${sentences.length} 句`)
       // PDF 仅文字层：句数极少时提示可能是扫描件
       const warning =

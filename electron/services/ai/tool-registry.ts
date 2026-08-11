@@ -8,11 +8,11 @@ import type {
   AiSourceRef,
   AiWebSourceRef
 } from '../../../src/global'
-import { detectProvider } from '../../../src/aiProvider'
 import { resolveWebSearchHttpBackend } from '../../../src/webSearch'
 import { webSearch, type WebSearchResult } from './web-search-service'
 import { semanticScholarSearch } from './semantic-scholar-service'
 import { sciverseMetaSearch } from './sciverse-service'
+import { findZhipuConfig, findOllamaConfig } from './search-config'
 import type { NmemMemory } from './nmem-bridge'
 import { buildSourceRefs, toWebSourceRefs } from './source-utils'
 
@@ -54,37 +54,10 @@ export interface ToolExecutionResult {
 export const BUILTIN_TOOL_NAMES = {
   searchBook: 'search_book',
   webSearch: 'web_search',
-  semanticScholar: 'semantic_scholar',
-  sciverse: 'sciverse'
+  academicSearch: 'academic_search'
 } as const
 
 const RESULT_CHAR_LIMIT = 8000
-
-function findZhipuConfig(settings: AiSettings): { apiKey: string; baseUrl?: string } | null {
-  const dedicated = settings.webSearch?.zhipuApiKey?.trim()
-  if (dedicated) {
-    return {
-      apiKey: dedicated,
-      baseUrl: settings.webSearch?.zhipuBaseUrl?.trim() || 'https://open.bigmodel.cn/api/paas/v4'
-    }
-  }
-  const engine = settings.engines?.find(
-    (e) => (e.provider || detectProvider(e.baseUrl)) === 'zhipu' && e.apiKey
-  )
-  if (engine) return { apiKey: engine.apiKey, baseUrl: engine.baseUrl }
-  return null
-}
-
-function findOllamaConfig(
-  settings: AiSettings
-): { apiKey: string; baseUrl?: string } | null {
-  const key = settings.webSearch?.ollamaApiKey?.trim()
-  if (!key) return null
-  return {
-    apiKey: key,
-    baseUrl: settings.webSearch?.ollamaBaseUrl?.trim() || 'https://ollama.com'
-  }
-}
 
 function clip(text: string, max = RESULT_CHAR_LIMIT): string {
   if (text.length <= max) return text
@@ -155,35 +128,22 @@ export function listBuiltinToolDefs(settings: AiSettings): OpenAiToolDef[] {
     })
   }
 
-  if (settings.webSearch?.academicEnabled) {
+  if (settings.webSearch?.academicEnabled || settings.webSearch?.sciverseEnabled) {
+    const hasSciverse = Boolean(
+      settings.webSearch?.sciverseEnabled && settings.webSearch?.sciverseApiKey?.trim()
+    )
     tools.push({
       type: 'function',
       function: {
-        name: BUILTIN_TOOL_NAMES.semanticScholar,
+        name: BUILTIN_TOOL_NAMES.academicSearch,
         description:
-          'Semantic Scholar 学术论文检索（标题/摘要/引用）。查论文、学者、学术定义时调用。',
+          '学术论文检索（Semantic Scholar 默认' +
+          (hasSciverse ? ' + SciVerse 补充' : '') +
+          '）。查论文、学者、学术定义时调用。',
         parameters: {
           type: 'object',
           properties: {
             query: { type: 'string', description: '学术检索查询（中英文均可）' }
-          },
-          required: ['query']
-        }
-      }
-    })
-  }
-
-  if (settings.webSearch?.sciverseEnabled && settings.webSearch?.sciverseApiKey?.trim()) {
-    tools.push({
-      type: 'function',
-      function: {
-        name: BUILTIN_TOOL_NAMES.sciverse,
-        description:
-          'SciVerse 学术元搜索（标题/DOI/年份/期刊）。需要结构化论文元数据时调用。',
-        parameters: {
-          type: 'object',
-          properties: {
-            query: { type: 'string', description: '学术检索查询' }
           },
           required: ['query']
         }
@@ -293,39 +253,51 @@ export async function executeBuiltinTool(
     }
   }
 
-  if (name === BUILTIN_TOOL_NAMES.semanticScholar) {
-    if (!ctx.settings.webSearch?.academicEnabled) {
-      return { content: JSON.stringify({ error: 'Semantic Scholar 已关闭' }) }
+  if (name === BUILTIN_TOOL_NAMES.academicSearch) {
+    const academicOn = ctx.settings.webSearch?.academicEnabled
+    const sciverseOn =
+      ctx.settings.webSearch?.sciverseEnabled &&
+      ctx.settings.webSearch?.sciverseApiKey?.trim()
+    if (!academicOn && !sciverseOn) {
+      return { content: JSON.stringify({ error: '学术检索已关闭' }) }
     }
     try {
-      const results = await semanticScholarSearch(query, {
-        maxResults: Math.min(5, maxResults),
-        signal: ctx.signal,
-        apiKey: ctx.settings.webSearch?.semanticScholarApiKey
-      })
-      return formatWebToolResult(results, 'Semantic Scholar')
-    } catch (error) {
-      return {
-        content: JSON.stringify({
-          error: error instanceof Error ? error.message : String(error)
-        }),
-        webSearchUsed: true
+      const results: WebSearchResult[] = []
+      const errors: string[] = []
+      // S2 默认引擎
+      if (academicOn) {
+        try {
+          const s2Results = await semanticScholarSearch(query, {
+            maxResults: Math.min(5, maxResults),
+            signal: ctx.signal,
+            apiKey: ctx.settings.webSearch?.semanticScholarApiKey
+          })
+          results.push(...s2Results)
+        } catch (err) {
+          errors.push(`S2: ${err instanceof Error ? err.message : String(err)}`)
+        }
       }
-    }
-  }
-
-  if (name === BUILTIN_TOOL_NAMES.sciverse) {
-    if (!ctx.settings.webSearch?.sciverseEnabled || !ctx.settings.webSearch?.sciverseApiKey?.trim()) {
-      return { content: JSON.stringify({ error: 'SciVerse 未启用或未配置 Key' }) }
-    }
-    try {
-      const results = await sciverseMetaSearch(query, {
-        maxResults: Math.min(5, maxResults),
-        signal: ctx.signal,
-        apiKey: ctx.settings.webSearch.sciverseApiKey!,
-        baseUrl: ctx.settings.webSearch.sciverseBaseUrl
-      })
-      return formatWebToolResult(results, 'SciVerse')
+      // SciVerse 可选补充
+      if (sciverseOn) {
+        try {
+          const svResults = await sciverseMetaSearch(query, {
+            maxResults: Math.min(5, maxResults),
+            signal: ctx.signal,
+            apiKey: ctx.settings.webSearch!.sciverseApiKey!,
+            baseUrl: ctx.settings.webSearch?.sciverseBaseUrl
+          })
+          results.push(...svResults)
+        } catch (err) {
+          errors.push(`SciVerse: ${err instanceof Error ? err.message : String(err)}`)
+        }
+      }
+      if (results.length === 0 && errors.length > 0) {
+        return {
+          content: JSON.stringify({ error: errors.join('；'), hint: '学术检索全部失败，请检查 Key 与网络。' }),
+          webSearchUsed: true
+        }
+      }
+      return formatWebToolResult(results, '学术检索')
     } catch (error) {
       return {
         content: JSON.stringify({
@@ -381,7 +353,7 @@ export function toolsSystemPrompt(toolNames: string[]): AiPromptMessage | null {
     role: 'system',
     content:
       '你可以使用工具获取证据。需要书中原文时调用 search_book；需要网络事实时调用 web_search；' +
-      '需要学术论文时调用 semantic_scholar 或 sciverse；外部 MCP 工具（如 Zotero）名称以 mcp_ 开头。' +
+      '需要学术论文时调用 academic_search；外部 MCP 工具（如 Zotero）名称以 mcp_ 开头。' +
       '先判断是否需要工具，再回答。引用书内证据用 [N]，网络/学术用来源标题或链接。' +
       `当前可用工具：${toolNames.join(', ')}。`
   }

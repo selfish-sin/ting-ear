@@ -239,20 +239,19 @@ export const useAiStore = create<AiState>((set, get) => {
             retrievalError: event.error
           })),
           currentSources: event.sources,
-          nmemStatus:
-            event.status === 'offline'
-              ? 'offline'
-              : event.status === 'done'
-                ? 'online'
-                : state.nmemStatus,
-          nmemError:
-            event.status === 'offline'
-              ? event.error || '知识库未连接'
-              : event.status === 'done'
-                ? null
-                : state.nmemError
+          // nmem 是否在线只由 aiNmemStatus 健康检查决定，不靠检索结果反推：
+          // 检索完成（done）只说明拿到了结果——可能只是本地向量库兜底成功，
+          // 不能据此把 nmem 置 online（否则 nmem 断了会假在线）。
+          nmemStatus: event.status === 'offline' ? 'offline' : state.nmemStatus,
+          nmemError: event.status === 'offline' ? event.error || '知识库未连接' : state.nmemError
         }))
       }),
+      // 书架右键/批量栏/设置-知识库 tab 同步（kb:sync-books）不经过本 store，
+      // 进度事件到达时刷新当前书状态，否则横幅一直停在「尚未同步」
+      (window.api.onKbSyncProgress?.((progress) => {
+        if (progress.bookId !== get().bookId) return
+        void get().refreshBookIngestStatus()
+      }) ?? (() => undefined)),
       window.api.onAiChatChunk((event: AiChatChunkEvent) => {
         if (event.requestId !== get().currentRequestId) return
         // 乱序缓冲：按 seq 重组，避免 IPC 乱序导致后续全部静默丢弃
@@ -508,7 +507,10 @@ export const useAiStore = create<AiState>((set, get) => {
           book.sentences.length > 0
             ? book
             : (await useBookStore.getState().loadFullBook(book.id)) || book
-        const result = await window.api.aiNmemIngest(full)
+        const result = await window.api.aiNmemIngest(full, {
+          // 状态 unknown（远程源可能已丢）时强制重传，否则内容未变会跳过、永远修不好
+          force: get().bookIngestStatus === 'unknown'
+        })
         if (result.success) {
           await get().refreshBookIngestStatus()
           set({ nmemManualSyncing: false })

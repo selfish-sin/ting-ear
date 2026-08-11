@@ -181,7 +181,7 @@ export default function ChatMessages({
               </div>
               <div
                 className={cn(
-                  'min-w-0 max-w-[85%] text-sm leading-6',
+                  'min-w-0 max-w-[85%] select-text text-sm leading-6',
                   isUser
                     ? 'rounded-lg bg-primary px-3 py-2 text-white'
                     : 'text-gray-700 dark:text-gray-200'

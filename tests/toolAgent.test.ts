@@ -9,7 +9,7 @@ import {
   isBuiltinTool
 } from '../electron/services/ai/tool-registry'
 import { extractStreamMeta, streamPartFromData } from '../electron/services/ai/llm-caller'
-import { exposeMcpToolName, mergeMcpServers } from '../electron/services/ai/mcp-host'
+import { exposeMcpToolName } from '../electron/services/ai/mcp-host'
 import { healMcpServerConfig, isMcpServerConfigured } from '../src/aiSettings'
 import { JsonAiHistoryRepository } from '../electron/services/ai/ai-history'
 import { AiService } from '../electron/services/ai/ai-service'
@@ -38,7 +38,7 @@ console.log('\nTool agent + MCP host + conv ensure')
   const names = listBuiltinToolDefs(allOn).map((t) => t.function.name)
   assert.deepEqual(
     names.sort(),
-    ['search_book', 'semantic_scholar', 'sciverse', 'web_search'].sort()
+    ['search_book', 'academic_search', 'web_search'].sort()
   )
   assert.equal(isBuiltinTool('search_book'), true)
   assert.equal(isBuiltinTool('mcp_zotero_x'), false)
@@ -91,64 +91,47 @@ console.log('\nTool agent + MCP host + conv ensure')
   console.log('  ok stream tool_calls meta parsing')
 }
 
-// --- MCP name + templates ---
+// --- MCP name + settings（预置模板已移除） ---
 {
   assert.equal(exposeMcpToolName('zotero', 'search_items'), 'mcp_zotero_search_items')
-  const merged = mergeMcpServers([])
-  assert.ok(merged.some((s) => s.id === 'zotero' && s.enabled === false))
-  const withCustom = mergeMcpServers([
-    {
-      id: 'custom',
-      name: 'C',
-      enabled: true,
-      transport: 'http',
-      url: 'http://127.0.0.1:9'
-    }
-  ])
-  assert.ok(withCustom.some((s) => s.id === 'zotero'))
-  assert.ok(withCustom.some((s) => s.id === 'custom'))
-  console.log('  ok MCP expose names + default zotero template')
-}
-
-// --- settings merge defaults ---
-{
   const m = mergeAiSettings({})
   assert.equal(m.agent.mode, 'auto')
   assert.equal(m.agent.maxToolRounds, 4)
   assert.equal(m.mcp.enabled, false)
-  assert.ok(m.mcp.servers.some((s) => s.id === 'zotero'))
-  console.log('  ok agent/mcp defaults in mergeAiSettings')
+  assert.deepEqual(m.mcp.servers, [], 'no built-in MCP template anymore')
+  console.log('  ok MCP expose names + no default templates in mergeAiSettings')
 }
 
-// --- MCP 坏配置自愈：http + 空 url 的 zotero 应回到 stdio+uvx ---
+// --- MCP 配置：不再静默改 transport；旧 zotero 模板自动清理 ---
 {
+  // http + 空 url：保留用户选的 http，由 isMcpServerConfigured 明确报错（不再回退 stdio）
   const healed = healMcpServerConfig({
-    id: 'zotero',
-    name: 'Zotero MCP',
-    enabled: true,
-    transport: 'http',
-    command: 'uvx',
-    args: ['zotero-mcp'],
-    url: '',
-    env: {},
-    timeoutMs: 30000
-  })
-  assert.equal(healed.transport, 'stdio')
-  assert.equal(healed.command, 'uvx')
-  assert.ok(isMcpServerConfigured(healed).ok)
-
-  const brokenHttp = healMcpServerConfig({
     id: 'custom',
     name: 'C',
     enabled: true,
     transport: 'http',
+    command: 'uvx',
+    args: ['x'],
     url: '',
+    env: {},
+    timeoutMs: 30000
+  })
+  assert.equal(healed.transport, 'http', 'must keep user-selected transport')
+  assert.equal(isMcpServerConfigured(healed).ok, false)
+
+  // stdio 无 command 同样明确报错
+  const brokenStdio = healMcpServerConfig({
+    id: 'custom2',
+    name: 'C2',
+    enabled: true,
+    transport: 'stdio',
     command: '',
     args: [],
     env: {}
   })
-  assert.equal(isMcpServerConfigured(brokenHttp).ok, false)
+  assert.equal(isMcpServerConfigured(brokenStdio).ok, false)
 
+  // 旧 zotero 模板配置：merge 时被清理，不再补回
   const merged = mergeAiSettings({
     mcp: {
       enabled: true,
@@ -165,10 +148,28 @@ console.log('\nTool agent + MCP host + conv ensure')
       ]
     }
   })
-  const z = merged.mcp.servers.find((s) => s.id === 'zotero')
-  assert.ok(z)
-  assert.equal(z!.transport, 'stdio', 'merge must heal zotero http+empty url')
-  console.log('  ok MCP heal broken http/empty-url configs')
+  assert.ok(
+    !merged.mcp.servers.some((s) => s.id === 'zotero'),
+    'legacy zotero template must be removed'
+  )
+
+  // 自定义服务保留（含 http 传输选择）
+  const withCustom = mergeAiSettings({
+    mcp: {
+      enabled: true,
+      servers: [
+        {
+          id: 'custom',
+          name: 'C',
+          enabled: true,
+          transport: 'http',
+          url: 'http://127.0.0.1:9'
+        }
+      ]
+    }
+  })
+  assert.ok(withCustom.mcp.servers.some((s) => s.id === 'custom' && s.transport === 'http'))
+  console.log('  ok MCP keeps transport choice + legacy zotero cleaned')
 }
 
 // --- ensureActiveConversation ---

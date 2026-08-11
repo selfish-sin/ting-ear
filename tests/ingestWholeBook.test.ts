@@ -162,7 +162,12 @@ async function main(): Promise<void> {
       const saved = JSON.parse(readFileSync(statusPath, 'utf-8'))
       assert.equal(typeof saved['book-1'].contentHash, 'string')
       assert.equal(saved['book-1'].chapters, undefined)
-      console.log('  ok persists whole-book status without chapter map')
+      assert.equal(
+        typeof saved['book-1'].fingerprint,
+        'string',
+        'sync must record the shelf fingerprint for later content-changed reconcile'
+      )
+      console.log('  ok persists whole-book status without chapter map (with shelf fingerprint)')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -215,7 +220,7 @@ async function main(): Promise<void> {
     }
   }
 
-  // 并发竞态：同一本书双线并发（导入即时线 + 探针定时线）只上传一次
+  // 并发竞态：同一本书两条手动同步线并发（如书架右键 + AI 面板「同步本书」）只上传一次
   {
     const root = mkdtempSync(join(tmpdir(), 'ting-ear-ingest-race-'))
     try {
@@ -235,7 +240,7 @@ async function main(): Promise<void> {
         releaseGate = resolve
       })
 
-      // 两条线同时发起（模拟「导书即时 tryIngest」与「30s 探针 catchUp」并发）
+      // 两条线同时发起（模拟两个手动同步入口并发）
       const p1 = scheduler.tryIngest(book)
       const p2 = scheduler.tryIngest(book)
       releaseGate()

@@ -1,6 +1,6 @@
 # 听伴 (TingEar) CONTEXT
 
-> 最近核对：2026-08-05 | 主题色设置移除（固定太古蓝，纯 CSS 变量；`themeColors.ts` 已删）
+> 最近核对：2026-08-11 | 外部信息源收敛（Zotero 模板删除、MCP 不再静默改 transport、智谱 citations 带 URL、设置工具服务 UI 中文化瘦身）
 
 ## 一分钟速览
 
@@ -15,8 +15,8 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/PlayerView.tsx` | 听书模式选章、句子列表、顶栏工具；沉浸时顶栏上移 | 改听书正文 UI |
 | `src/components/BookShelf.tsx` | 书架编排：状态/批量/专辑/右键；卡片 UI 在 `bookshelf/` | 改书架流程 |
 | `src/components/bookshelf/*` | 缩放常量、网格/列表卡、继续阅读、批量栏 | 改书架卡片 UI |
-| `src/components/SettingsModal.tsx` | 设置弹窗壳（5 tabs：常规/背景/朗读/AI/清洗），`h-[80vh]` 定高 | 改设置入口 |
-| `src/components/settings/*` | General/Background/TTS/Ai 分面板 | 改各设置页 |
+| `src/components/SettingsModal.tsx` | 设置弹窗壳（6 tabs：常规/背景/朗读/AI/清洗/**知识库**），`h-[80vh]` 定高 | 改设置入口 |
+| `src/components/settings/*` | General/Background/TTS/Ai/**Kb** 分面板 | 改各设置页 |
 | `src/components/ui/ContextMenu.tsx` | Portal 右键菜单（视口钳制、键盘、焦点恢复） | 改任何右键/溢出菜单 |
 | `src/components/reader/AiReaderView.tsx` | AI 阅读三栏；大纲面板、连续正文、AI 侧栏；旧书伪结构 | 改 AI 阅读布局/生命周期 |
 | `src/components/reader/ContentCards.tsx` / `ContentCard.tsx` | 章节标题去重、正文右键、连续排版、当前句/raw 高亮 | 改正文/高亮/滚动 |
@@ -35,12 +35,13 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/settings/BackgroundSettingsPanel.tsx` | 背景 Tab 4 段：①底图（无背景/预设/上传+模糊+压暗）②底层色 ③组件浓度+毛玻璃 ④正文浓度 | 改背景设置 UI |
 | `src/styles/globals.css` | 全局样式 + `data-panel-on` 统一半透明面板（fx 仅 `plain|frost`）；主题色固定太古蓝，`--on-primary-rgb` 纯 CSS 深浅切换 | 改背景叠层样式/主色 |
 | `electron/main.ts` / `preload.ts` | 启动、托盘、`window.api` | 改主进程或桥接 |
-| `electron/ipc/aiHandlers.ts` | `ai:chat/*`、`ai:nmem:*`、`ai:outline:*` | 改 AI/大纲 IPC |
-| `electron/ipc/fileHandlers.ts` | 导入/导出、JSON 读写、`getDataDir`、启动 ingest | 改导入/持久化 |
+| `electron/ipc/aiHandlers.ts` | `ai:chat/*`、`ai:nmem:*`、`ai:outline:*`；`localIngestRunning` 模块级导出供 kbHandlers 共享 | 改 AI/大纲 IPC |
+| `electron/ipc/fileHandlers.ts` | 导入/导出、JSON 读写、`getDataDir`（自动 ingest 已移除，同步走手动入口） | 改导入/持久化 |
+| `electron/ipc/kbHandlers.ts` | **知识库手动同步**：`kb:reconcile`（远程对账）/`kb:overview`（本地即时总览，不打网络）/`kb:sync-books`（含 skipped 语义）/`remove-book/delete-sources/vec-ingest` + `kb:sync-progress` 事件 | 改知识库同步/对账入口 |
 | `electron/services/ai/llm-caller.ts` / `ai-service.ts` | SSE、错误分类、路由、RAG 编排、代理走 axios、智谱别名 | 改模型请求/检索编排 |
 | `electron/services/ai/nmem-bridge.ts` | nmem health/search/ingest HTTP | 改知识库协议 |
-| `electron/services/ai/local-ingest.ts` / `vector-store.ts` / `embedding-caller.ts` | **本地向量知识库**：按章分块(≤800字+2句重叠+章名拼进 embedding)→OpenAI 兼容 embedding→`vectors/{bookId}.json`(base64 Float32)；检索=进程内缓存(mtime 失效)+cosine+章节过滤+相对分数阈值 | 改本地索引/分块/检索 |
-| `electron/services/ai/ingest-service.ts` / `ingest-scheduler.ts` | **整本**一书一源同步、`ingest-status.json`、排队重试 | 改知识库导入 |
+| `electron/services/ai/local-ingest.ts` / `vector-store.ts` / `embedding-caller.ts` | **本地向量知识库**：按章分块(≤800字+2句重叠+章名拼进 embedding)→OpenAI 兼容 embedding→`vectors/{bookId}.json`(base64 Float32)；检索=进程内缓存(mtime 失效)+cosine+章节过滤+相对分数阈值；`readVectorMeta` 供 KbSettingsPanel 展示模型/维度/块数 | 改本地索引/分块/检索 |
+| `electron/services/ai/ingest-service.ts` / `ingest-scheduler.ts` / `kb-reconcile.ts` | **整本**一书一源同步、`ingest-status.json`、排队重试；`BookSyncState.fingerprint` 对账内容变更；`kb-reconcile.ts` 纯函数 `buildReconcileModel`（远程源↔书架↔向量元数据对账：ready/indexing/failed/missing/unknown + 重复计数 + 孤儿源）；scheduler 新增 `overview()`（本地即时层，不打网络）与 `syncBooksById` skipped 语义（hash 匹配 → `{ok:true, skipped:true}` 不发起上传） | 改知识库导入/手动同步对账 |
 | `electron/services/ai/outline-*.ts` | 生成规则、输入校验、FIFO 队列、v4 缓存（可读 v3～当前） | 改大纲流水线 |
 | `electron/services/ai/ai-history.ts` / `ai-config.ts` | `ai-history.json`；主进程 AI 配置入口 | 改历史或配置读取 |
 | `electron/ipc/ttsHandlers.ts` + `tts-engines/*` | 合成/引擎 CRUD；Edge/千问/HTTP | 改 TTS |
@@ -109,7 +110,7 @@ aiStore.sendMessage
  -> classifyQuestion(...)
  -> agent.mode=auto|tools 且有可用工具：
       注册内置 tools（search_book / web_search / semantic_scholar / sciverse）
-      + MCP 宿主 tools/list（stdio/HTTP，如 Zotero）
+      + MCP 宿主 tools/list（stdio/HTTP 通用自定义服务，**预置模板已删**）
       → streamChat(tools) → tool_calls → 执行 → 再 stream（最多 maxToolRounds）
  -> agent.mode=prefetch 或无工具：旧预检索路径
       combinedRetrieve（nmem ‖ 本地向量 RRF）+ 并行联网/学术 → 注入 prompt → stream
@@ -127,11 +128,14 @@ aiStore.sendMessage
   - **坑：embedding 模型/维度变更后必须重建知识库**——`assertVectorCompat` 校验维度与模型名，不一致抛 `VectorCompatError`（绝不截断维度照算 cosine 得垃圾分）；`combinedRetrieve`/`ai:vec:search` catch 后降级为空结果并 warn
   - **坑（已修）**：本地向量结果 source 必须是 `[bookId=..][ch=..] 章名` 格式才能被 `parseSourceMetadata`/`buildSourceRefs` 保留；旧格式「本地向量·第X章」会被全量静默丢弃
   - **入口**：`KnowledgeBaseButton`（AI 助手头部，每书常驻）→ `aiVecIngest`/`aiVecCancel`/`aiVecDelete`；已建点开给「重建/删除」。进度仍由 `NmemBanner` 渲染
+  - **坑（已修）**：`ai:vec:status` 返回完整 meta（model/dimension/chunkCount/createdAt）而非仅 exists——`KnowledgeBaseButton` 与 KbSettingsPanel 据此显示「向量库模型 ≠ 当前 embedding → 黄标需重建」，否则切换模型后旧库仍显示「已建」但检索全是垃圾分
+  - **坑（已修）**：nmem 在线状态只由健康检查（`aiNmemStatus`）决定；`ai:chat:sources` 的 `done` 事件不再把 nmemStatus 置 online（本地向量兜底成功 ≠ nmem 在线），`offline` 事件仍置 offline
   - **坑（已修）**：`NmemBanner`「进行中」分支必须在 `offline`/`none`/`failed` 之前——否则未同步到 nmem 的书做本地向量化时进度条被「none」分支截胡永不显示
-  - **坑（已修）**：nmem 远程索引的不确定进度条只在用户**主动**点「同步本书」时显示（`nmemManualSyncing` 标志）；自动后台 ingest（`autoIngestBook`/探针 `catchUp`）虽让 `bookIngestStatus` 变 submitting/indexing，但不显示进度条——否则用户没点向量化按钮也会看到假加载界面，无法辨识是否真正向量化过
+  - **坑（已修）**：nmem 远程索引的不确定进度条只在用户**主动**点「同步本书」时显示（`nmemManualSyncing` 标志）；后台 ingest 让 `bookIngestStatus` 变 submitting/indexing，但不显示进度条——否则用户没点向量化按钮也会看到假加载界面。（`kb-manual-sync` 已移除导入自动 `tryIngest` 与 30s 探针 `catchUp`，剩余后台路径需留意）
   - **坑（已修）**：`ai:nmem:ingest` 不再自动连带 `ingestBookLocal`——本地向量化只由 `KnowledgeBaseButton` 的 `ai:vec:ingest` 发起。否则未点按钮也会发 `ai:vec:progress`，`KnowledgeBaseButton` 假显 building、`NmemBanner` 假显进度，无法辨识是否真正向量化过
 - **prompt 9 层组装**（`buildPromptMessages`）：system→webSearch→readerContext→chapterFullText→bookEvidence→webResults→selectedQuotes→history；**总字符预算 60000 守卫**，超限按优先级丢 chapterFullText→webResults→readerContext（证据/历史始终保留）
-- **ingest：整本一书一源**（`IngestService` + `IngestScheduler`），状态在 `ingest-status.json`；旧按章状态会触发整本重传。自动 ingest 不阻塞导入。**本地 contentHash 是唯一重传依据**：hash 匹配且状态正常 → 直接信任本地、不查远程、不重传（绝不因 nmem 抖动/重启而每次打开全量重导）。`IngestScheduler` 有 **per-book in-flight 锁** + **status 串行写队列**（防批量并行 tryIngest 覆盖 `ingest-status.json` 丢状态→探针再传升 nmem v2）。`ai:nmem:ingest` 统一走共享 scheduler。**坑：nmem 不按 name 去重，重传会升 version(v1/v2/v3) 或新建 src_***；上传成功后按 bookId 扫远程删兄弟源。`listSources` 必须读 `original_name`+`lifecycle_state` 并用 `offset/limit` 翻页（默认只 50 条）。`dedupeSources`/`ai:nmem:dedupe`（设置页，**纯手动**）按 `[bookId=]` 分组，保留 ready→高 version，删多余；会修正本地 sourceId 指向保留源。已废弃 `verifyExisting`
+- **ingest：整本一书一源**（`IngestService` + `IngestScheduler`），状态在 `ingest-status.json`；旧按章状态会触发整本重传。**同步已改为纯手动**（移除导入触发 `tryIngest` 与 30s 探针 `catchUp`/`start/stop/timer`）：入口=书架右键「同步到知识库」+ 批量栏「同步知识库」+ KbSettingsPanel 行内。不阻塞导入。**本地 contentHash 是唯一重传依据**：hash 匹配且状态正常 → 直接信任本地、不查远程、不重传（绝不因 nmem 抖动/重启而每次打开全量重导）。`IngestScheduler` 有 **per-book in-flight 锁** + **status 串行写队列**（防批量并行 tryIngest 覆盖 `ingest-status.json` 丢状态→探针再传升 nmem v2）。`ai:nmem:ingest` 统一走共享 scheduler。**坑：nmem 不按 name 去重，重传会升 version(v1/v2/v3) 或新建 src_***；上传成功后按 bookId 扫远程删兄弟源。`listSources` 必须读 `original_name`+`lifecycle_state` 并用 `offset/limit` 翻页（默认只 50 条）。`dedupeSources`/`ai:nmem:dedupe`（**「全部去重」按钮已迁移到 KbSettingsPanel**）按 `[bookId=]` 分组，保留 ready→高 version，删多余；会修正本地 sourceId 指向保留源。已废弃 `verifyExisting`
+- **知识库手动同步与对账**（`kb-manual-sync` + `kb-dashboard-trust`）：`IngestScheduler` 新增 `reconcile/removeFromRemote/deleteSourcesById/syncBooksById`；`BookSyncState` 增 `fingerprint`（同步时写入书架指纹，对账时与 `library/index.json` 指纹对比检测「内容已变更」，旧记录无指纹不误报）。IPC `kb:*` 见 `kbHandlers.ts`，进度走 `kb:sync-progress` 事件。**KbSettingsPanel 打开即渲染**：先 `kb:overview`（本地即时层，书架+账本+向量元，不打网络 <50ms）再自动 `kb:reconcile`（远程补充层，nmem 离线只降黄标不弹错）；行呈三段式（`[nmem]` 远程真实状态 / `[向量库]` 存在+模型兼容性（模型 ≠ 当前 embedding → 黄标需重建）/ `[账本]` 纯灰字历史参考），行内操作不折叠（同步到 nmem / 已是最新 / 建·重建向量库）。**同步语义（A1 修复）**：`syncBooksById` 预判 `bookNeedsSync`——hash 匹配标记 `skipped:true`（「已是最新」）不再假报「同步成功」；force 或内容变更才真上传。`getBookIngestStatus`（对话头部）会 `getSource` 核对远程：远程无此源 → `unknown`（横幅提示可重新同步，AI 面板同步走 force 重传）；nmem 离线 → 信任账本不打网络。孤儿源（远程有 bookId 书架无书）可控列删。删书不动远程源，手动清理。
 - 选区：去空白 >2 字显示 `SelectionPopup`；引用最多 5 条；「问 AI」持久请求展开侧栏并聚焦
 - 历史：`ai-history.json` 每书最多 200 条；损坏文件整体抛错，禁止静默覆盖
 - `speakRaw`：卡片/回答朗读，不写 `currentSentenceIndex`/历史/字幕；`rawSpeechActive` 隔离书籍会话
@@ -190,7 +194,7 @@ npm run build / typecheck / lint / test
 阅读 UI：`readerComponents`、`contextMenuComponents`、`modeSwitchPlayback`、`chapterTitleEditing`  
 AI/RAG：`llmCaller`、`ipcStreaming`、`settingsDeepMerge`、`aiHistory`、`aiStore`、`aiComponents`、`aiSettingsPanel`、`nmemBridge`、`nmemContract`、`spoilerFilter`、`ragOrchestration`、`ragComponents`、`selectionQuoteComponents`、`fullTextInject`、`vectorStore`  
 大纲：`outlineGenerator`、`outlineRepository`、`outlineQueue`、`outlineIntegration`、`outlineIpc`  
-ingest：`ingestWholeBook`  
+知识库对账：`kbReconcile`（含 `overview`/`syncBooksById` skipped/`getBookIngestStatus` 远程核对用例）、`ingestWholeBook`、`vectorStore`  
 TTS：`ttsSkip`、`ttsSession`、`engineImport`  
 安全/校验：`safeOpenExternal`、`ipcValidate`
 
@@ -209,10 +213,11 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 - AI 阅读 A–F、共享右键菜单、连续阅读排版、章节标题去重、全局 focus-visible 已完成
 - 大纲按当前章按需生成，缓存 **v4**（可读 v3～当前），产物 schema=2 ChapterBrief（thesis/hinges）；`ChapterOutlinePanel` 为唯一大纲 UI（旧 `ChapterOutline`/`SectionNav`/关系纵览 tab 已删）
 - TTS 内存预取缓存 LRU 上限 50 句；听书大章仅渲染当前句附近窗口
-- 知识库 **整本**同步（非按章）；源名 `书名 [bookId=id]`（`parseSourceMetadata` 同时兼容旧前缀格式）；nmem 默认 `127.0.0.1:14242`
+- 知识库 **整本**同步（非按章）；**纯手动**（导入/探针自动同步已移除）：入口=书架右键「同步到知识库」+ 批量栏「同步知识库」+ 设置「知识库」tab 行内。源名 `书名 [bookId=id]`（`parseSourceMetadata` 同时兼容旧前缀格式）；nmem 默认 `127.0.0.1:14242`。`IngestScheduler` 提供 `reconcile/removeFromRemote/deleteSourcesById/syncBooksById`，「知识库」tab **打开即看板**（本地 `kb:overview` 即时渲染 + 自动 `kb:reconcile` 补远程真实状态；`fingerprint` 内容变更检测 + 向量元数据兼容性 + 孤儿源），离线降级「nmem 离线」黄标。`syncBooksById` 带 skipped 语义（已最新不假报成功）；`getBookIngestStatus` 核对远程可出 `unknown`（横幅可 force 重传）。**nmem 在线状态只由健康检查决定**——检索 `done` 事件不再把 nmemStatus 置 online（防本地向量兜底成功造成假在线）。删书不动远程，手动清理
 - 本地向量检索：双源 nmem‖local 并行 → **RRF 融合**（不比绝对分数，只比排名）；本地有进程内缓存、章节过滤、相对分数阈值；embedding 模型/维度变更须重建知识库（`VectorCompatError`）
 - Electron 主进程 `fetch` 不读代理环境变量；检测到代理时模型请求走 axios（见 `llm-caller.ts`）
 - 智谱旧别名 `GLM-4.7-Flash` → 请求层映射 `glm-4.7`
+- **外部信息源**（设置 → AI → 工具服务，`external-source-refactor`）：UI 按意图收敛为「网页 / 论文」两条入口，Key 收进 `<details>` 高级配置；MCP 为通用自定义服务（stdio/HTTP），**Zotero 预置模板已删**（旧 `zotero` 配置加载时自动清理，`REMOVED_MCP_TEMPLATE_IDS`）。**坑（已修）**：`healMcpServerConfig` 不再把「HTTP+空 URL」静默改回 stdio——保留用户选择的 transport，由 `isMcpServerConfigured` 明确报「HTTP 传输需要填写 URL」。智谱搜索（`web-search-service.ts`）解析 `message.citations` 按 `[citation:N]` 切块，产出带真实 URL 的多条结果（旧响应无 citations 时兜底单条）；DDG lite 跳转链接 `uddg=` 解码 + 超时 8s（国内不可达时快速失败）。对话栏胶囊：书内 / 记忆库 / 联网 / 学术 / MCP
 - 背景设置 4 段：选「无背景」即关（无启用复选框）；删除自定义图落到无背景有效态（`presetId:null`+`enabled:false`）；「取自底图」在无背景时禁用并提示。旧 `fit/overlayColor/panelColor` 读入时静默丢弃，`panelEffect` 仅兼容 frost
 - 主题色设置已移除：固定太古蓝 `#4F6EF7`（`globals.css` 静态变量；旧 `settings.themeColor` 读入即丢弃）。实心 `bg-primary` 按钮图标/文字用 `text-[rgb(var(--on-primary-rgb))]`（纯 CSS：浅色=深变体、深色=白）；侧栏选中态 `nav-item-active` 本身是 `text-primary`，图标随 `currentColor`
 - MOBI 依赖本机 Calibre；**PDF 仅文字层**（扫描版需 OCR，导入会提示）；不要把书籍/API Key/日志/缓存提交 Git

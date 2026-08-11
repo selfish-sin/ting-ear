@@ -98,9 +98,21 @@ const api = {
     ipcRenderer.invoke('ai:conv:set-active', bookId, convId),
   aiNmemStatus: (force = false) => ipcRenderer.invoke('ai:nmem:status', force),
   aiNmemBookStatus: (bookId: string) => ipcRenderer.invoke('ai:nmem:book-status', bookId),
-  aiNmemIngest: (book: unknown) => ipcRenderer.invoke('ai:nmem:ingest', book),
+  aiNmemIngest: (book: unknown, options?: { force?: boolean }) =>
+    ipcRenderer.invoke('ai:nmem:ingest', book, options),
   aiNmemSyncAll: (force = false) => ipcRenderer.invoke('ai:nmem:sync-all', force),
   aiNmemDedupe: () => ipcRenderer.invoke('ai:nmem:dedupe'),
+  kbReconcile: () => ipcRenderer.invoke('kb:reconcile'),
+  kbOverview: () => ipcRenderer.invoke('kb:overview'),
+  kbSyncBooks: (payload: { bookIds: string[]; force?: boolean }) => ipcRenderer.invoke('kb:sync-books', payload),
+  kbRemoveBook: (bookId: string) => ipcRenderer.invoke('kb:remove-book', bookId),
+  kbDeleteSources: (sourceIds: string[]) => ipcRenderer.invoke('kb:delete-sources', sourceIds),
+  kbVecIngest: (payload: { bookIds: string[] }) => ipcRenderer.invoke('kb:vec-ingest', payload),
+  onKbSyncProgress: (callback: (progress: { done: number; total: number; bookId: string; title: string; ok: boolean }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload as { done: number; total: number; bookId: string; title: string; ok: boolean })
+    ipcRenderer.on('kb:sync-progress', handler)
+    return () => ipcRenderer.removeListener('kb:sync-progress', handler)
+  },
   aiVecStatus: (bookId: string) => ipcRenderer.invoke('ai:vec:status', bookId),
   aiVecIngest: (book: unknown) => ipcRenderer.invoke('ai:vec:ingest', book),
   aiVecDelete: (bookId: string) => ipcRenderer.invoke('ai:vec:delete', bookId),

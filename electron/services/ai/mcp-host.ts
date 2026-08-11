@@ -62,21 +62,6 @@ export function parseExposedMcpToolName(
   return { serverId: rest.slice(0, idx), toolName: rest.slice(idx + 1) }
 }
 
-/** Zotero 等预置模板（默认关闭，用户启用后才拉起） */
-export const MCP_SERVER_TEMPLATES: AiMcpServerConfig[] = [
-  {
-    id: 'zotero',
-    name: 'Zotero MCP',
-    enabled: false,
-    transport: 'stdio',
-    command: 'uvx',
-    args: ['zotero-mcp'],
-    env: {},
-    description:
-      '社区 Zotero MCP。需本机已装 Zotero 与 uv/uvx。也可用 npx 或自定义 command。启用后对话可检索你的文献库。'
-  }
-]
-
 class StdioMcpSession {
   private proc: ChildProcessWithoutNullStreams | null = null
   private nextId = 1
@@ -514,20 +499,4 @@ function formatMcpToolResult(result: unknown): string {
   } catch {
     return String(result)
   }
-}
-
-/** 合并默认模板：用户配置优先，缺 zotero 模板则补一条（仍默认关闭） */
-export function mergeMcpServers(
-  configured: AiMcpServerConfig[] | undefined | null
-): AiMcpServerConfig[] {
-  const list = Array.isArray(configured) ? configured.map(normalizeServer) : []
-  const ids = new Set(list.map((s) => s.id))
-  for (const tmpl of MCP_SERVER_TEMPLATES) {
-    if (!ids.has(tmpl.id)) list.push({ ...tmpl })
-  }
-  return list
-}
-
-function normalizeServer(raw: AiMcpServerConfig): AiMcpServerConfig {
-  return healMcpServerConfig(raw)
 }

@@ -6,6 +6,7 @@ import {
   RefreshCw,
   Star,
   Trash2,
+  CloudUpload,
   Upload,
   X
 } from 'lucide-react'
@@ -22,6 +23,7 @@ interface Props {
   allSelected: boolean
   multiSelectMode: boolean
   reprocessProgress: Progress | null
+  kbSyncProgress: Progress | null
   albums: CustomAlbum[]
   activeAlbumId: string | null
   onSelectAll: () => void
@@ -30,6 +32,7 @@ interface Props {
   /** 退出多选模式 */
   onExitSelection: () => void
   onBatchReprocess: () => void
+  onBatchKbSync: () => void
   onBatchExportBookmarks: () => void
   onBatchExportAudio: () => void
   onBatchDelete: () => void
@@ -46,12 +49,14 @@ export default function BatchActionBar({
   allSelected,
   multiSelectMode,
   reprocessProgress,
+  kbSyncProgress,
   albums,
   activeAlbumId,
   onSelectAll,
   onClearSelection,
   onExitSelection,
   onBatchReprocess,
+  onBatchKbSync,
   onBatchExportBookmarks,
   onBatchExportAudio,
   onBatchDelete,
@@ -229,6 +234,18 @@ export default function BatchActionBar({
       )}
 
       <div className="w-px h-4 bg-gray-300 dark:bg-gray-600" />
+      <button
+        type="button"
+        onClick={onBatchKbSync}
+        disabled={kbSyncProgress !== null || selectedCount === 0}
+        className="px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+        title="把选中的书同步到远程知识库（nmem）"
+      >
+        <CloudUpload className={`w-3 h-3 ${kbSyncProgress ? 'animate-spin' : ''}`} />
+        {kbSyncProgress
+          ? `同步中 ${kbSyncProgress.done}/${kbSyncProgress.total}`
+          : '同步知识库'}
+      </button>
       <button
         type="button"
         onClick={onBatchReprocess}

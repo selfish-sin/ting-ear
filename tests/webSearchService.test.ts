@@ -32,32 +32,18 @@ const defaults = mergeAiSettings()
 assert.equal(defaults.webSearch.backend, 'auto')
 assert.equal(defaults.webSearch.ollamaBaseUrl, 'https://ollama.com')
 assert.equal(defaults.webSearch.maxResults, 5)
-assert.deepEqual(defaults.webSearch.customSources, [])
 
 const withKey = mergeAiSettings({
   webSearch: {
     enabled: true,
     backend: 'ollama',
-    ollamaApiKey: '  test-key  ',
-    customSources: [
-      {
-        id: 's1',
-        name: '新华社',
-        url: 'https://www.xinhuanet.com',
-        sourceType: '权威新闻',
-        status: 'approved',
-        createdAt: '2026-01-01T00:00:00.000Z'
-      }
-    ]
+    ollamaApiKey: '  test-key  '
   }
 })
 assert.equal(withKey.webSearch.ollamaApiKey, 'test-key')
-assert.equal(withKey.webSearch.customSources?.length, 1)
-assert.equal(withKey.webSearch.customSources?.[0].name, '新华社')
 
-// 旧值 zhipu-native 仍可解析为 http zhipu
 assert.equal(
-  resolveWebSearchHttpBackend({ webSearch: { enabled: true, prompt: '', backend: 'zhipu-native' } }),
+  resolveWebSearchHttpBackend({ webSearch: { enabled: true, prompt: '', backend: 'zhipu' } }),
   'zhipu'
 )
 assert.equal(
@@ -71,7 +57,7 @@ const legacy = mergeAiSettings({
 })
 assert.equal(legacy.webSearch.backend, 'auto')
 assert.equal(typeof legacy.webSearch.ollamaApiKey, 'string')
-console.log('  ok mergeAiSettings ollama defaults & custom sources')
+console.log('  ok mergeAiSettings ollama defaults')
 
 // Semantic Scholar 映射：provider 字段合法
 assert.equal(

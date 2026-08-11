@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronDown, Volume2, Loader2, Check } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -55,7 +56,18 @@ export default function VoiceSelector({
   const [loading, setLoading] = useState(true)
   const [previewingId, setPreviewingId] = useState<string | null>(null)
   const previewAudioRef = useRef<HTMLAudioElement | null>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  /** 触发按钮锚点（portal 定位用） */
+  const [anchorRect, setAnchorRect] = useState<{ top: number; bottom: number; right: number } | null>(null)
+
+  // 切换下拉：打开前先记录锚点位置
+  const toggleOpen = useCallback(() => {
+    if (!open && triggerRef.current) {
+      const r = triggerRef.current.getBoundingClientRect()
+      setAnchorRect({ top: r.top, bottom: r.bottom, right: r.right })
+    }
+    setOpenSafe((v) => !v)
+  }, [open, setOpenSafe])
 
   // 初次挂载拉取引擎列表 + 当前活动引擎
   useEffect(() => {
@@ -79,18 +91,6 @@ export default function VoiceSelector({
       cancelled = true
     }
   }, [])
-
-  // 点击外部关闭下拉
-  useEffect(() => {
-    if (!open) return
-    const handler = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpenSafe(false)
-      }
-    }
-    window.addEventListener('mousedown', handler)
-    return () => window.removeEventListener('mousedown', handler)
-  }, [open, setOpenSafe])
 
   useEffect(() => {
     return () => onOpenChange?.(false)
@@ -215,11 +215,12 @@ export default function VoiceSelector({
     : '选择音色'
 
   return (
-    <div ref={containerRef} className="relative">
+    <div className="relative">
       {/* 触发按钮 */}
       {iconOnly ? (
         <button
-          onClick={() => setOpenSafe((v) => !v)}
+          ref={triggerRef}
+          onClick={toggleOpen}
           className={`icon-btn ${open ? 'text-primary bg-primary/10' : ''}`}
           title={triggerTitle}
         >
@@ -227,8 +228,9 @@ export default function VoiceSelector({
         </button>
       ) : (
         <button
-          onClick={() => setOpenSafe((v) => !v)}
-          className={`flex items-center gap-1.5 text-xs bg-white dark:bg-dark-raised border border-gray-200 dark:border-dark-border rounded-lg px-2 py-1 text-gray-600 dark:text-gray-300 hover:border-primary/50 transition-colors ${
+          ref={triggerRef}
+          onClick={toggleOpen}
+          className={`flex items-center gap-1.5 text-xs bg-white/70 dark:bg-white/[0.08] border border-gray-200/70 dark:border-white/10 rounded-lg px-2 py-1 text-gray-600 dark:text-gray-300 hover:border-primary/50 transition-colors ${
             compact ? 'max-w-[130px]' : 'max-w-[220px]'
           }`}
           title={triggerTitle}
@@ -247,18 +249,29 @@ export default function VoiceSelector({
         </button>
       )}
 
-      {/* 下拉面板：顶栏向下，底栏向上 */}
-      {open && (
-        <div
-          className={`absolute right-0 w-80 max-h-80 overflow-y-auto bg-white dark:bg-dark-raised border border-gray-200 dark:border-dark-border rounded-xl shadow-card z-50 py-1 ${
-            iconOnly ? 'top-full mt-1.5' : 'bottom-full mb-2'
-          }`}
-        >
+      {/* 下拉面板：portal 到 body，逃出播放条 overflow-hidden；毛玻璃半透 */}
+      {open &&
+        anchorRect &&
+        createPortal(
+          <>
+            <div className="fixed inset-0 z-[339]" onClick={() => setOpenSafe(false)} />
+            <div
+              className="fixed z-[340] w-80 max-h-80 overflow-y-auto rounded-xl border border-gray-200/70 bg-white/75 py-1 shadow-card backdrop-blur-xl dark:border-white/10 dark:bg-dark-surface/60"
+              style={
+                iconOnly
+                  ? { top: anchorRect.bottom + 6, left: Math.max(8, anchorRect.right - 320) }
+                  : {
+                      top: anchorRect.top - 8,
+                      left: Math.max(8, anchorRect.right - 320),
+                      transform: 'translateY(-100%)'
+                    }
+              }
+            >
           {engines.map((engine, ei) => (
             <div key={engine.id}>
               {/* 引擎名头部 */}
-              {ei > 0 && <div className="h-px bg-gray-100 dark:bg-gray-700 my-1.5 mx-3" />}
-              <div className="px-3 py-1.5 text-[11px] font-semibold text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-700/40 mx-1 rounded">
+              {ei > 0 && <div className="h-px bg-gray-100 dark:bg-white/10 my-1.5 mx-3" />}
+              <div className="px-3 py-1.5 text-[11px] font-semibold text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-white/[0.06] mx-1 rounded">
                 {engine.name.split('（')[0]}
               </div>
               {/* 音色列表 */}
@@ -274,7 +287,7 @@ export default function VoiceSelector({
                     className={`flex items-center gap-2 px-3 py-2 cursor-pointer transition-colors ${
                       isSelected
                         ? 'bg-primary/10'
-                        : 'hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                        : 'hover:bg-gray-50 dark:hover:bg-white/[0.08]'
                     }`}
                   >
                     {/* 选中标记 */}
@@ -286,12 +299,12 @@ export default function VoiceSelector({
                       {voice.name}
                     </span>
                     {g && (
-                      <span className="text-[10px] px-1 rounded bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 flex-shrink-0">
+                      <span className="text-[10px] px-1 rounded bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400 flex-shrink-0">
                         {g.text}
                       </span>
                     )}
                     {lang && (
-                      <span className="text-[10px] px-1 rounded bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 flex-shrink-0">
+                      <span className="text-[10px] px-1 rounded bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400 flex-shrink-0">
                         {lang}
                       </span>
                     )}
@@ -313,8 +326,10 @@ export default function VoiceSelector({
               })}
             </div>
           ))}
-        </div>
-      )}
+            </div>
+          </>,
+          document.body
+        )}
     </div>
   )
 }

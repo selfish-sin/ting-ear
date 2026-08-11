@@ -205,6 +205,9 @@ async function ollamaSearch(
 /**
  * 智谱搜索：调 glm-4-flash + web_search tool (search-pro)。
  * 注意：这是独立搜索调用，不依赖对话引擎是否为智谱模型。
+ * 响应 message.citations 提供 [citation:N] 对应的真实链接，
+ * 按引用切块构建多条「标题 + URL + 该引用附近文本」的结果，
+ * 避免之前「整段 content 无 URL、UI 引用点不开」的问题。
  */
 async function zhipuSearch(
   query: string,
@@ -230,22 +233,69 @@ async function zhipuSearch(
     }
   )
 
-  const content: string = resp.data?.choices?.[0]?.message?.content || ''
+  const message = resp.data?.choices?.[0]?.message
+  const content: string = typeof message?.content === 'string' ? message.content : ''
   if (!content) return []
+  const fetchedAt = new Date().toISOString()
 
+  const citations = Array.isArray(message?.citations)
+    ? (message.citations as Array<{ id?: unknown; url?: unknown; title?: unknown }>)
+    : []
+  const cleanText = content.replace(/\[citation:\s*\d+\]/gi, '').replace(/\s+/g, ' ').trim()
+
+  // 有 citations：按引用 id 切块，每条一个可点开的结果
+  if (citations.length > 0) {
+    const blocksByCitation = splitZhipuBlocks(content)
+    const results: WebSearchResult[] = []
+    for (const c of citations) {
+      const id = Number(c.id)
+      const url = typeof c.url === 'string' && c.url.trim() ? c.url.trim() : ''
+      const title =
+        (typeof c.title === 'string' && c.title.trim() ? c.title.trim() : '') ||
+        safeUrlHost(url) ||
+        '智谱搜索来源'
+      const snippet = (blocksByCitation.get(id) || cleanText).slice(0, 2000)
+      if (!title && !url && !snippet) continue
+      results.push({ title, url, snippet, provider: 'zhipu', sourceType: '智谱搜索', fetchedAt })
+    }
+    if (results.length > 0) return results
+  }
+
+  // 兜底：无 citations（旧响应）保持单条，标题带搜索词便于区分
   return [
     {
-      title: '智谱搜索',
+      title: `智谱搜索：${query.slice(0, 20)}`,
       url: '',
-      snippet: content.slice(0, 3000),
+      snippet: cleanText.slice(0, 3000),
       provider: 'zhipu',
-      sourceType: '智谱搜索'
+      sourceType: '智谱搜索',
+      fetchedAt
     }
   ]
 }
 
 /**
- * DuckDuckGo HTML 轻量搜索（免费、无 key、无需代理）。
+ * 把 content 按 [citation:N] 标记切成段，归属到对应引用 id。
+ * 返回 Map<id, 该引用附近文本>；无标记或无法归属时为空。
+ */
+function splitZhipuBlocks(content: string): Map<number, string> {
+  const tokens = content.split(/\[citation:\s*(\d+)\]/gi)
+  const byId = new Map<number, string>()
+  // tokens: [前文, id1, 段1, id2, 段2, ...]
+  for (let i = 1; i < tokens.length; i += 2) {
+    const id = Number(tokens[i])
+    const text = (tokens[i + 1] || '').trim()
+    if (Number.isFinite(id) && id > 0 && text) {
+      byId.set(id, text)
+    }
+  }
+  return byId
+}
+
+/**
+ * DuckDuckGo HTML 轻量搜索（免费、无 key）。
+ * 注意：lite.duckduckgo.com 部分网络不可达；超时 8s 快速失败，
+ * auto 链里留给后续提供方（或直接给用户明确错误）。
  */
 async function ddgSearch(
   query: string,
@@ -258,7 +308,7 @@ async function ddgSearch(
       'Content-Type': 'application/x-www-form-urlencoded',
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
     },
-    timeout: 15_000,
+    timeout: 8_000,
     signal
   })
 
@@ -292,12 +342,38 @@ function parseDdgLite(html: string, max: number): WebSearchResult[] {
     if (!link.url || link.url.includes('duckduckgo.com')) continue
     results.push({
       title: link.title || link.url,
-      url: link.url,
+      url: decodeDdgHref(link.url),
       snippet: snippets[i] || ''
     })
   }
 
   return results
+}
+
+/**
+ * DDG lite 结果可能是本地跳转 /l/?uddg=<真实URL>，解码出真实地址，
+ * 避免 UI 引用指向 duckduckgo.com 的中间跳转页。
+ */
+function decodeDdgHref(href: string): string {
+  const trimmed = href.trim()
+  const uddg = /[?&]uddg=([^&]+)/i.exec(trimmed)
+  if (uddg?.[1]) {
+    try {
+      const decoded = decodeURIComponent(uddg[1])
+      if (/^https?:\/\//i.test(decoded)) return decoded
+    } catch {
+      /* 非法编码保持原样 */
+    }
+  }
+  return trimmed
+}
+
+function safeUrlHost(url: string): string {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return ''
+  }
 }
 
 function cleanHtml(s: string): string {

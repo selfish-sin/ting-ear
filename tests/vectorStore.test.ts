@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { writeFileSync } from 'node:fs'
 import {
   encodeVec,
   decodeVec,
@@ -11,6 +12,7 @@ import {
   getCachedVectors,
   invalidateVectorCache,
   assertVectorCompat,
+  readVectorMeta,
   VectorCompatError,
   type VectorBookData
 } from '../electron/services/ai/vector-store'
@@ -121,7 +123,36 @@ async function run(): Promise<void> {
     }
   }
 
-  console.log('Vector store result: 6 passed')
+  // readVectorMeta：轻量读取元信息，不加载向量数据
+  {
+    const root = mkdtempSync(join(tmpdir(), 'ting-ear-vec-meta-'))
+    try {
+      const getDir = () => root
+      // 文件不存在 → { exists: false }
+      const missing = await readVectorMeta(getDir, 'no-such-book')
+      assert.equal(missing.exists, false)
+
+      // 正常文件 → 元信息齐全
+      await saveVectors(getDir, data)
+      const meta = await readVectorMeta(getDir, 'book-x')
+      assert.equal(meta.exists, true)
+      assert.equal(meta.model, 'embed-test')
+      assert.equal(meta.dimension, 3)
+      assert.equal(meta.chunkCount, 3)
+      assert.equal(meta.createdAt, '2026-08-01T00:00:00.000Z')
+      console.log('  ok readVectorMeta reads model/dimension/chunkCount/createdAt')
+
+      // 损坏文件 → { exists: false }，不抛异常
+      writeFileSync(join(root, 'corrupt.json'), '{not valid json', 'utf-8')
+      const corrupt = await readVectorMeta(getDir, 'corrupt')
+      assert.equal(corrupt.exists, false)
+      console.log('  ok readVectorMeta returns { exists: false } for corrupt file')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  console.log('Vector store result: 8 passed')
 }
 
 void run()

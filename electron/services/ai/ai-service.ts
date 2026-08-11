@@ -23,7 +23,6 @@ import { NmemBridgeError, type NmemMemory } from './nmem-bridge'
 import { webSearch, type WebSearchResult } from './web-search-service'
 import { semanticScholarSearch } from './semantic-scholar-service'
 import { sciverseMetaSearch } from './sciverse-service'
-import { detectProvider } from '../../../src/aiProvider'
 import { resolveWebSearchHttpBackend } from '../../../src/webSearch'
 import {
   executeBuiltinTool,
@@ -32,6 +31,7 @@ import {
   toolsSystemPrompt,
   type OpenAiToolDef
 } from './tool-registry'
+import { findZhipuConfig, findOllamaConfig } from './search-config'
 import type { McpHost } from './mcp-host'
 
 interface AiEventSender {
@@ -51,7 +51,9 @@ interface AiServiceDependencies {
     query: string,
     limit: number,
     signal: AbortSignal,
-    options: { bookId?: string; chapterIndex?: number; category?: AiQuestionCategory }
+    options: { bookId?: string; chapterIndex?: number; category?: AiQuestionCategory },
+    /** nmem 检索失败但对话继续（本地向量兜底）时通知上层记录降级原因 */
+    onRetrievalError?: (message: string) => void
   ) => Promise<NmemMemory[]>
   onRetrievalError?: (error: unknown) => void
   /** 联网/学术搜索调用日志 */
@@ -140,37 +142,6 @@ function sourcePrompt(
       content: `<book-evidence>\n${sections.join('\n\n')}\n</book-evidence>`
     }
   ]
-}
-
-/**
- * 智谱独立搜索配置（与对话模型解耦）：
- * 1）优先 webSearch.zhipuApiKey（外部信息源专用）
- * 2）否则回退引擎列表里第一个智谱引擎
- */
-function findZhipuConfig(settings: AiSettings): { apiKey: string; baseUrl?: string } | null {
-  const dedicated = settings.webSearch?.zhipuApiKey?.trim()
-  if (dedicated) {
-    return {
-      apiKey: dedicated,
-      baseUrl: settings.webSearch?.zhipuBaseUrl?.trim() || 'https://open.bigmodel.cn/api/paas/v4'
-    }
-  }
-  const engine = settings.engines?.find(
-    (e) => (e.provider || detectProvider(e.baseUrl)) === 'zhipu' && e.apiKey
-  )
-  if (engine) return { apiKey: engine.apiKey, baseUrl: engine.baseUrl }
-  return null
-}
-
-function findOllamaConfig(
-  settings: AiSettings
-): { apiKey: string; baseUrl?: string } | null {
-  const key = settings.webSearch?.ollamaApiKey?.trim()
-  if (!key) return null
-  return {
-    apiKey: key,
-    baseUrl: settings.webSearch?.ollamaBaseUrl?.trim() || 'https://ollama.com'
-  }
 }
 
 function webResultsPrompt(results: WebSearchResult[]): AiPromptMessage[] {
@@ -319,11 +290,17 @@ export function buildPromptMessages(
 
   // 总预算守卫：超限时按优先级丢弃（全文 → web → 读者上下文）
   let guarded = messages
+  const dropLabels: string[] = []
   for (const tag of [FULL_TEXT_TAG, WEB_RESULTS_TAG, READER_CONTEXT_TAG]) {
     if (totalChars(guarded) <= MAX_PROMPT_CHARS) break
     const next = dropLayer(guarded, tag)
     if (next.length === guarded.length) continue
+    dropLabels.push(tag)
     guarded = next
+  }
+  if (dropLabels.length > 0) {
+    // 记录被丢层名，不静默丢弃
+    console.warn(`[prompt-budget] 丢弃层: ${dropLabels.join(', ')}（总字符 ${totalChars(messages)} > ${MAX_PROMPT_CHARS}）`)
   }
   return guarded
 }
@@ -416,7 +393,15 @@ export class AiService {
     const tools: OpenAiToolDef[] = [...listBuiltinToolDefs(settings)]
     if (settings.mcp?.enabled && this.dependencies.mcpHost) {
       try {
-        const listed = await this.dependencies.mcpHost.refreshTools(signal)
+        // 短超时：MCP 工具收集不阻塞主流程
+        const mcpController = new AbortController()
+        const timeoutId = setTimeout(() => mcpController.abort(), 5000)
+        // 如果外部 signal 已取消则直接取消
+        if (signal.aborted) mcpController.abort()
+        else signal.addEventListener('abort', () => mcpController.abort(), { once: true })
+
+        const listed = await this.dependencies.mcpHost.refreshTools(mcpController.signal)
+        clearTimeout(timeoutId)
         tools.push(...this.dependencies.mcpHost.toOpenAiTools(listed))
         const errors = this.dependencies.mcpHost.getLastRefreshErrors?.() || []
         if (errors.length > 0) {
@@ -831,7 +816,8 @@ export class AiService {
             bookId: payload.bookId,
             chapterIndex: payload.currentChapterIndex,
             category
-          }
+          },
+          (message) => this.dependencies.onRetrievalError?.(message)
         )
         sources = buildSourceRefs(memories, {
           bookId: payload.bookId,

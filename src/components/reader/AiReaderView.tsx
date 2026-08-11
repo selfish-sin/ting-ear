@@ -21,6 +21,7 @@ import ChapterOutlinePanel from './ChapterOutlinePanel'
 import ContentCards from './ContentCards'
 import AiChatPanel from '../ai/AiChatPanel'
 import AiPlaybackCapsule from './AiPlaybackCapsule'
+import AnchoredDropdown from '../ui/AnchoredDropdown'
 
 /** 全书大纲任务进度（手动触发） */
 export interface BookOutlineJobProgress {
@@ -181,6 +182,8 @@ export function AiReaderContent({
   const [outlineStates, setOutlineStates] = useState<Record<string, { loading: boolean; generating?: boolean; progress?: number; error?: string }>>({})
   const [outlineCollapsed, setOutlineCollapsed] = useState(false)
   const [chapterDropdownOpen, setChapterDropdownOpen] = useState(false)
+  /** 章节下拉锚点：createPortal 到 body 后需按钮的窗口坐标来 fixed 定位 */
+  const [chapterDropdownRect, setChapterDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null)
   const [aiPanelOpen, setAiPanelOpen] = useState(false)
   /** 首次点开 AI 才挂载侧栏，避免进书时就跑 initialize 抢主线程 */
   const [aiPanelMounted, setAiPanelMounted] = useState(false)
@@ -672,7 +675,7 @@ export function AiReaderContent({
     <div className="relative flex min-h-0 flex-1 flex-col bg-transparent">
       <ReaderHeader
         immersive={immersive}
-        left={hasMultipleChapters ? <div className="relative"><button type="button" onClick={() => setChapterDropdownOpen((value) => !value)} className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/5"><span className="max-w-[12rem] truncate">{chapterTitle}</span><ChevronDown className="h-3 w-3 opacity-50" /></button>{chapterDropdownOpen && <div className="absolute left-0 top-full z-dropdown mt-1 max-h-72 w-56 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-border dark:bg-dark-raised">{structure.map((item, index) => <button key={`${item.sentenceRange[0]}-${index}`} type="button" onClick={() => { navigateToChapter(index); setChapterDropdownOpen(false) }} className={`flex w-full items-center px-3 py-1.5 text-left text-xs ${index === activeChapter ? 'bg-primary/10 font-medium text-primary' : 'text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5'}`}><span className="truncate">{item.title}</span></button>)}</div>}</div> : undefined}
+        left={hasMultipleChapters ? <div className="relative"><button type="button" onClick={(event) => { const r = (event.currentTarget as HTMLButtonElement).getBoundingClientRect(); setChapterDropdownRect({ top: r.bottom, left: r.left, width: r.width }); setChapterDropdownOpen((value) => !value) }} className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/5"><span className="max-w-[12rem] truncate">{chapterTitle}</span><ChevronDown className="h-3 w-3 opacity-50" /></button></div> : undefined}
         right={
           <>
             {onPlay && onPause && onPrevSentence && onNextSentence && (
@@ -869,7 +872,25 @@ export function AiReaderContent({
           </div>
         ) : null}
       </div>
-      {chapterDropdownOpen && <div className="fixed inset-0 z-[99]" onClick={() => setChapterDropdownOpen(false)} />}
+      <AnchoredDropdown
+        open={chapterDropdownOpen}
+        anchor={chapterDropdownRect}
+        onClose={() => setChapterDropdownOpen(false)}
+      >
+        {structure.map((item, index) => (
+          <button
+            key={`${item.sentenceRange[0]}-${index}`}
+            type="button"
+            onClick={() => {
+              navigateToChapter(index)
+              setChapterDropdownOpen(false)
+            }}
+            className={`flex w-full items-center px-3 py-1.5 text-left text-xs ${index === activeChapter ? 'bg-primary/10 font-medium text-primary' : 'text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5'}`}
+          >
+            <span className="truncate">{item.title}</span>
+          </button>
+        ))}
+      </AnchoredDropdown>
     </div>
   )
 }

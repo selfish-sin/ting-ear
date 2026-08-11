@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import {
-  ChevronDown,
   ChevronLeft,
   Eye,
   EyeOff,
@@ -80,8 +79,6 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
   const [modelsState, setModelsState] = useState<Record<string, AsyncState>>({})
   const [testState, setTestState] = useState<Record<string, AsyncState>>({})
   const [nmemTest, setNmemTest] = useState<AsyncState>({ status: 'idle' })
-  const [syncState, setSyncState] = useState<AsyncState>({ status: 'idle' })
-  const [dedupeState, setDedupeState] = useState<AsyncState>({ status: 'idle' })
   const [embedTest, setEmbedTest] = useState<AsyncState>({ status: 'idle' })
   const [embedModels, setEmbedModels] = useState<string[]>([])
   const [embedModelsState, setEmbedModelsState] = useState<AsyncState>({ status: 'idle' })
@@ -320,60 +317,6 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
       }
     } catch (error) {
       setNmemTest({ status: 'fail', error: error instanceof Error ? error.message : String(error) })
-    }
-  }
-
-  const syncAll = async () => {
-    setSyncState({ status: 'loading' })
-    try {
-      const result = await window.api.aiNmemSyncAll(false)
-      if (result.success) {
-        const synced = result.synced ?? 0
-        const skipped = result.skipped ?? 0
-        const failed = result.failed ?? 0
-        if (failed > 0 && synced === 0) {
-          setSyncState({ status: 'fail', error: `${failed} 本失败` })
-        } else {
-          setSyncState({
-            status: 'ok',
-            error:
-              skipped > 0 || failed > 0
-                ? `成功 ${synced}，跳过 ${skipped}${failed ? `，失败 ${failed}` : ''}`
-                : undefined
-          })
-        }
-      } else {
-        setSyncState({ status: 'fail', error: result.error || '同步失败' })
-      }
-    } catch (error) {
-      setSyncState({ status: 'fail', error: error instanceof Error ? error.message : String(error) })
-    }
-  }
-
-  const dedupe = async () => {
-    setDedupeState({ status: 'loading' })
-    try {
-      const result = await window.api.aiNmemDedupe()
-      if (result.success) {
-        const removed = result.removed ?? 0
-        const groups = result.groups ?? 0
-        const scanned = result.scanned ?? 0
-        let msg: string
-        if (removed > 0) {
-          msg = `已删除 ${removed} 个重复源（扫描 ${scanned}，${groups} 本）`
-        } else if (groups > 0) {
-          msg = `已检查 ${groups} 本，无重复源（共 ${scanned} 条）`
-        } else if (scanned > 0) {
-          msg = `扫到 ${scanned} 条源，但没有带 bookId 的听伴书`
-        } else {
-          msg = '知识库为空或未能列出源'
-        }
-        setDedupeState({ status: 'ok', error: msg })
-      } else {
-        setDedupeState({ status: 'fail', error: result.error || '去重失败' })
-      }
-    } catch (error) {
-      setDedupeState({ status: 'fail', error: error instanceof Error ? error.message : String(error) })
     }
   }
 
@@ -846,8 +789,8 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
         <div>
           <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">工具与服务</h3>
           <p className="mt-0.5 text-[11px] leading-5 text-gray-400">
-            内置工具（书内检索 / 联网 / 学术）会注册给模型，由模型真实 tool call 调用。
-            下方 MCP 宿主可 stdio/HTTP 拉起外部进程（如 Zotero）。Agent 模式默认 auto。
+            内置工具（书内检索 / 网页 / 论文）会注册给模型，由模型真实 tool call 调用；
+            下方「我的文献库 / 自定义服务」用 MCP 协议拉起外部进程（stdio / HTTP）。Agent 模式默认 auto。
           </p>
         </div>
 
@@ -857,7 +800,7 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
             书内检索 {value.retrieval.enabled ? '开' : '关'}
           </span>
           <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(value.nmem.enabled)}`}>
-            nmem {value.nmem.enabled ? '开' : '关'}
+            Nowledge Mem {value.nmem.enabled ? '开' : '关'}
           </span>
           <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(Boolean(value.embedding.baseUrl))}`}>
             本地向量 {value.embedding.baseUrl ? '已配' : '未配'}
@@ -877,30 +820,6 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
           <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn((value.agent?.mode || 'auto') !== 'prefetch')}`}>
             Agent {value.agent?.mode || 'auto'}
           </span>
-        </div>
-
-        {/* 联网条数：提到工具页顶部，避免滚到很下面才看见 */}
-        <div className={`${cardClass} flex flex-wrap items-end gap-3`}>
-          <label className="min-w-[8rem] flex-1">
-            <span className="mb-1 block text-[11px] font-medium text-gray-600 dark:text-gray-300">
-              每次联网搜索条数
-            </span>
-            <input
-              type="number"
-              min={1}
-              max={10}
-              value={value.webSearch?.maxResults ?? 5}
-              onChange={(e) =>
-                updateWebSearch({
-                  maxResults: Math.min(10, Math.max(1, Number(e.target.value) || 5))
-                })
-              }
-              className={inputClass}
-            />
-          </label>
-          <p className="max-w-xs pb-1 text-[10px] leading-4 text-gray-400">
-            默认 5 条够用。范围 1～10。对话顶栏「联网」旁也会显示当前条数。
-          </p>
         </div>
 
         {/* Agent 模式 */}
@@ -949,10 +868,10 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
           <div className="flex items-center justify-between gap-2">
             <div>
               <div className="text-xs font-medium text-gray-800 dark:text-gray-100">
-                MCP 协议宿主（stdio / HTTP）
+                我的文献库 / 自定义服务（MCP 协议）
               </div>
               <p className="text-[10px] text-gray-400">
-                真拉起外部 MCP 进程。工具名形如 mcp_zotero_search_items，对话中可被模型调用。
+                可接 Zotero 等外部工具（自填 command/URL）。工具名形如 mcp_服务名_工具名，对话中可被模型调用。
               </p>
             </div>
             <label className="flex items-center gap-1.5 text-xs">
@@ -1045,7 +964,7 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
                             args: e.target.value.trim() ? e.target.value.trim().split(/\s+/) : []
                           })
                         }
-                        placeholder="zotero-mcp"
+                        placeholder="如：some-mcp-server"
                         className={`${inputClass} mt-0.5`}
                         spellCheck={false}
                       />
@@ -1243,10 +1162,10 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
             </div>
           </div>
 
-          {/* nmem 外部知识库 */}
+          {/* Nowledge Mem 外部知识库 */}
           <div className={`${cardClass} space-y-2.5`}>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-medium text-gray-700 dark:text-gray-200">nmem 外部知识库</span>
+              <span className="text-xs font-medium text-gray-700 dark:text-gray-200">Nowledge Mem 外部知识库</span>
               <span className="text-[10px] text-gray-400">{hostHint(value.nmem.baseUrl)}</span>
             </div>
 
@@ -1269,39 +1188,7 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
                 测试连接
               </button>
               {statusDot(nmemTest)}
-
-              <button
-                type="button"
-                onClick={() => void syncAll()}
-                disabled={syncState.status === 'loading'}
-                className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
-              >
-                <RefreshCw className={`h-3 w-3 ${syncState.status === 'loading' ? 'animate-spin' : ''}`} />
-                立即同步
-              </button>
-              {statusDot(syncState)}
-
-              <button
-                type="button"
-                onClick={() => void dedupe()}
-                disabled={dedupeState.status === 'loading'}
-                className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
-              >
-                <Trash2 className={`h-3 w-3 ${dedupeState.status === 'loading' ? 'animate-spin' : ''}`} />
-                去重
-              </button>
-              {statusDot(dedupeState)}
             </div>
-
-            <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-              <input
-                type="checkbox"
-                checked={value.nmem.autoIngest}
-                onChange={(e) => updateNmem({ autoIngest: e.target.checked })}
-                className="h-4 w-4 accent-primary"
-              />
-              自动同步新书
-            </label>
           </div>
 
           <p className="text-[10px] text-gray-400">
@@ -1310,32 +1197,44 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
         </div>
         </div>
 
-      {/* 外部检索服务（联网 + 学术） */}
+      {/* 外部信息源：网页 / 论文 两条意图入口；MCP（自定义服务）在上方 */}
       <div className="space-y-2 border-t border-gray-100 pt-3 dark:border-gray-700">
         <div className="flex items-center gap-2">
-          <h4 className="text-xs font-semibold text-gray-700 dark:text-gray-200">外部检索服务</h4>
+          <h4 className="text-xs font-semibold text-gray-700 dark:text-gray-200">外部信息源</h4>
           <span className="truncate text-[10px] text-gray-400">
-            {value.webSearch?.enabled ? '联网开' : '联网关'} · {value.webSearch?.backend || 'auto'}
+            {value.webSearch?.enabled ? '网页开' : '网页关'} ·{' '}
+            {value.webSearch?.academicEnabled || value.webSearch?.sciverseEnabled ? '论文开' : '论文关'}
           </span>
         </div>
         <p className="text-[10px] leading-5 text-gray-400">
-          与对话模型独立。Ollama 限额可切智谱 / DDG；学术用 Semantic Scholar（免 Key）或 SciVerse（需 Token）。
+          按意图配置，供应商自动择优（渠道细节与 Key 收进「高级配置」，平时不用看）。
         </p>
 
-        <div className="space-y-3">
-          <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-            <input
-              type="checkbox"
-              checked={value.webSearch?.enabled ?? false}
-              onChange={(e) => updateWebSearch({ enabled: e.target.checked })}
-              className="h-4 w-4 accent-primary"
-            />
-            默认启用联网搜索（对话栏也可随时开关）
-          </label>
+        {/* 网页（外部搜索） */}
+        <div className={`${cardClass} space-y-2.5`}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
+                网页（外部搜索）
+              </span>
+              <p className="mt-0.5 text-[10px] text-gray-400">
+                最新事实、书外背景补充。自动优先有 Key 的渠道，无 Key 用免费兜底。
+              </p>
+            </div>
+            <label className="flex shrink-0 items-center gap-1.5 text-xs">
+              <input
+                type="checkbox"
+                checked={value.webSearch?.enabled ?? false}
+                onChange={(e) => updateWebSearch({ enabled: e.target.checked })}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              {value.webSearch?.enabled ? '已启用' : '已关闭'}
+            </label>
+          </div>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 block text-[11px] font-medium text-gray-500">搜索后端</span>
+              <span className="mb-1 block text-[11px] font-medium text-gray-500">搜索渠道</span>
               <select
                 value={value.webSearch?.backend || 'auto'}
                 onChange={(e) =>
@@ -1345,18 +1244,15 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
                 }
                 className={inputClass}
               >
-                <option value="auto">自动切换（推荐：Ollama → 智谱 → DDG）</option>
-                <option value="ollama">仅 Ollama Cloud</option>
-                <option value="zhipu">仅智谱独立搜索</option>
-                <option value="ddg">仅 DuckDuckGo（免费无 Key）</option>
-                <option value="zhipu-native">智谱原生 tool（旧，需对话引擎是智谱）</option>
+                <option value="auto">自动（推荐：Ollama → 智谱 → DDG）</option>
+                <option value="ollama">Ollama（需 Key）</option>
+                <option value="zhipu">智谱（需 Key）</option>
+                <option value="ddg">DuckDuckGo（免费无 Key）</option>
                 <option value="none">关闭真实搜索</option>
               </select>
             </label>
             <label className="block">
-              <span className="mb-1 block text-[11px] font-medium text-gray-500">
-                每次搜索条数（同上，1～10）
-              </span>
+              <span className="mb-1 block text-[11px] font-medium text-gray-500">每次条数（1～10）</span>
               <input
                 type="number"
                 min={1}
@@ -1372,255 +1268,6 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
             </label>
           </div>
 
-          <div className={`${cardClass} space-y-2`}>
-            <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
-              Ollama Cloud 搜索
-            </span>
-            <p className="text-[10px] text-gray-400">
-              POST https://ollama.com/api/web_search · 在 ollama.com/settings/keys 申请
-            </p>
-            <div className="relative">
-              <input
-                type={showKeys.has('ollama-ws') ? 'text' : 'password'}
-                autoComplete="off"
-                value={value.webSearch?.ollamaApiKey || ''}
-                onChange={(e) => updateWebSearch({ ollamaApiKey: e.target.value })}
-                placeholder="Ollama API Key"
-                className={`${inputClass} pr-8`}
-              />
-              <button
-                type="button"
-                onClick={() => toggleKey('ollama-ws')}
-                className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
-              >
-                {showKeys.has('ollama-ws') ? (
-                  <EyeOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
-            <input
-              type="text"
-              value={value.webSearch?.ollamaBaseUrl || 'https://ollama.com'}
-              onChange={(e) => updateWebSearch({ ollamaBaseUrl: e.target.value })}
-              placeholder="https://ollama.com"
-              className={inputClass}
-              spellCheck={false}
-            />
-          </div>
-
-          <div className={`${cardClass} space-y-2`}>
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
-                  Semantic Scholar 学术检索（免费）
-                </span>
-                <p className="text-[10px] text-gray-400">
-                  官方 Graph API，覆盖论文/引用。对话中注册为 semantic_scholar 工具，由模型按需调用。
-                  无需 Key 即可用；可选 Key 提高配额。
-                </p>
-              </div>
-              <label className="flex flex-shrink-0 items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300">
-                <input
-                  type="checkbox"
-                  checked={value.webSearch?.academicEnabled ?? true}
-                  onChange={(e) => updateWebSearch({ academicEnabled: e.target.checked })}
-                  className="h-3.5 w-3.5 accent-primary"
-                />
-                启用
-              </label>
-            </div>
-            <div className="relative">
-              <input
-                type={showKeys.has('s2-key') ? 'text' : 'password'}
-                autoComplete="off"
-                value={value.webSearch?.semanticScholarApiKey || ''}
-                onChange={(e) => updateWebSearch({ semanticScholarApiKey: e.target.value })}
-                placeholder="可选 API Key（semanticscholar.org/product/api）"
-                className={`${inputClass} pr-8`}
-              />
-              <button
-                type="button"
-                onClick={() => toggleKey('s2-key')}
-                className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
-              >
-                {showKeys.has('s2-key') ? (
-                  <EyeOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          <div className={`${cardClass} space-y-2`}>
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
-                  SciVerse 学术元搜索
-                </span>
-                <p className="text-[10px] text-gray-400">
-                  sciverse.space（上海 AI Lab OpenDataLab）。结构化论文元数据：标题/DOI/年份/期刊。
-                  需 Bearer Token，有免费起步配额。文档：sciverse.space/docs
-                </p>
-              </div>
-              <label className="flex flex-shrink-0 items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300">
-                <input
-                  type="checkbox"
-                  checked={value.webSearch?.sciverseEnabled ?? false}
-                  onChange={(e) => updateWebSearch({ sciverseEnabled: e.target.checked })}
-                  className="h-3.5 w-3.5 accent-primary"
-                />
-                启用
-              </label>
-            </div>
-            <div className="relative">
-              <input
-                type={showKeys.has('sciverse-key') ? 'text' : 'password'}
-                autoComplete="off"
-                value={value.webSearch?.sciverseApiKey || ''}
-                onChange={(e) => updateWebSearch({ sciverseApiKey: e.target.value })}
-                placeholder="Token（sci_…，控制台申请）"
-                className={`${inputClass} pr-8`}
-              />
-              <button
-                type="button"
-                onClick={() => toggleKey('sciverse-key')}
-                className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
-              >
-                {showKeys.has('sciverse-key') ? (
-                  <EyeOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
-            {value.webSearch?.sciverseEnabled && !value.webSearch?.sciverseApiKey?.trim() && (
-              <p className="text-[10px] text-amber-600">已启用但未填 Token，检索不会调用 SciVerse</p>
-            )}
-          </div>
-
-          <div className={`${cardClass} space-y-2`}>
-            <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
-              智谱独立搜索（不绑对话模型）
-            </span>
-            <p className="text-[10px] text-gray-400">
-              单独调 glm-4-flash + search-pro。填这里的 Key 即可；不填则尝试用「引擎列表」里智谱引擎的
-              Key。对话仍可用 DeepSeek / OpenAI 等。
-            </p>
-            <div className="relative">
-              <input
-                type={showKeys.has('zhipu-ws') ? 'text' : 'password'}
-                autoComplete="off"
-                value={value.webSearch?.zhipuApiKey || ''}
-                onChange={(e) => updateWebSearch({ zhipuApiKey: e.target.value })}
-                placeholder="智谱 API Key（可选，专用搜索）"
-                className={`${inputClass} pr-8`}
-              />
-              <button
-                type="button"
-                onClick={() => toggleKey('zhipu-ws')}
-                className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
-              >
-                {showKeys.has('zhipu-ws') ? (
-                  <EyeOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
-            <input
-              type="text"
-              value={
-                value.webSearch?.zhipuBaseUrl || 'https://open.bigmodel.cn/api/paas/v4'
-              }
-              onChange={(e) => updateWebSearch({ zhipuBaseUrl: e.target.value })}
-              placeholder="https://open.bigmodel.cn/api/paas/v4"
-              className={inputClass}
-              spellCheck={false}
-            />
-          </div>
-
-          <div className={`${cardClass} space-y-2`}>
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
-                  偏好外部源（标签/书签）
-                </span>
-                <p className="text-[10px] text-gray-400">
-                  仅作展示偏好与备注，不改变搜索引擎本身。本地默认已通过。
-                </p>
-              </div>
-              <button
-                type="button"
-                className={`${btnClass} bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200`}
-                onClick={() => {
-                  const id = `src-${Date.now().toString(36)}`
-                  updateWebSearch({
-                    customSources: [
-                      ...(value.webSearch?.customSources || []),
-                      {
-                        id,
-                        name: '',
-                        url: '',
-                        sourceType: '网页',
-                        status: 'approved',
-                        createdAt: new Date().toISOString()
-                      }
-                    ]
-                  })
-                }}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                添加
-              </button>
-            </div>
-            {(value.webSearch?.customSources || []).map((src, idx) => (
-              <div
-                key={src.id}
-                className="grid grid-cols-[1fr_1fr_auto] gap-2 rounded-lg border border-gray-100 p-2 dark:border-gray-700"
-              >
-                <input
-                  type="text"
-                  placeholder="名称（如 新华社）"
-                  value={src.name}
-                  onChange={(e) => {
-                    const list = [...(value.webSearch?.customSources || [])]
-                    list[idx] = { ...list[idx], name: e.target.value }
-                    updateWebSearch({ customSources: list })
-                  }}
-                  className={inputClass}
-                />
-                <input
-                  type="text"
-                  placeholder="域名或 URL"
-                  value={src.url}
-                  onChange={(e) => {
-                    const list = [...(value.webSearch?.customSources || [])]
-                    list[idx] = { ...list[idx], url: e.target.value }
-                    updateWebSearch({ customSources: list })
-                  }}
-                  className={inputClass}
-                />
-                <button
-                  type="button"
-                  title="删除"
-                  className="icon-btn h-9 w-9 text-red-500"
-                  onClick={() => {
-                    updateWebSearch({
-                      customSources: (value.webSearch?.customSources || []).filter(
-                        (_, i) => i !== idx
-                      )
-                    })
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-
           <label className="block">
             <span className="mb-1 block text-[11px] font-medium text-gray-500">联网提示词</span>
             <textarea
@@ -1630,6 +1277,211 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
               className={`${inputClass} resize-y leading-6`}
             />
           </label>
+
+          <details className="group rounded-lg border border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40">
+            <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+              高级配置（渠道 Key）
+            </summary>
+            <div className="space-y-2 px-2.5 pb-2.5 pt-1">
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-medium text-gray-600 dark:text-gray-300">
+                  Ollama（ollama.com/settings/keys 申请）
+                </span>
+                <div className="relative">
+                  <input
+                    type={showKeys.has('ollama-ws') ? 'text' : 'password'}
+                    autoComplete="off"
+                    value={value.webSearch?.ollamaApiKey || ''}
+                    onChange={(e) => updateWebSearch({ ollamaApiKey: e.target.value })}
+                    placeholder="Ollama API Key"
+                    className={`${inputClass} pr-8`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleKey('ollama-ws')}
+                    className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
+                  >
+                    {showKeys.has('ollama-ws') ? (
+                      <EyeOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={value.webSearch?.ollamaBaseUrl || 'https://ollama.com'}
+                  onChange={(e) => updateWebSearch({ ollamaBaseUrl: e.target.value })}
+                  placeholder="https://ollama.com"
+                  className={inputClass}
+                  spellCheck={false}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-medium text-gray-600 dark:text-gray-300">
+                  智谱（不填时回退「引擎列表」里智谱引擎的 Key）
+                </span>
+                <div className="relative">
+                  <input
+                    type={showKeys.has('zhipu-ws') ? 'text' : 'password'}
+                    autoComplete="off"
+                    value={value.webSearch?.zhipuApiKey || ''}
+                    onChange={(e) => updateWebSearch({ zhipuApiKey: e.target.value })}
+                    placeholder="智谱 API Key（可选，专用搜索）"
+                    className={`${inputClass} pr-8`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleKey('zhipu-ws')}
+                    className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
+                  >
+                    {showKeys.has('zhipu-ws') ? (
+                      <EyeOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={value.webSearch?.zhipuBaseUrl || 'https://open.bigmodel.cn/api/paas/v4'}
+                  onChange={(e) => updateWebSearch({ zhipuBaseUrl: e.target.value })}
+                  placeholder="https://open.bigmodel.cn/api/paas/v4"
+                  className={inputClass}
+                  spellCheck={false}
+                />
+              </div>
+            </div>
+          </details>
+        </div>
+
+        {/* 论文（学术检索） */}
+        <div className={`${cardClass} space-y-2.5`}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
+                论文（学术检索）
+              </span>
+              <p className="mt-0.5 text-[10px] text-gray-400">
+                免费论文库默认可用；如需更多中文社科结果可再开第二来源（需 Token）。
+              </p>
+            </div>
+            <label className="flex shrink-0 items-center gap-1.5 text-xs">
+              <input
+                type="checkbox"
+                checked={Boolean(
+                  value.webSearch?.academicEnabled || value.webSearch?.sciverseEnabled
+                )}
+                onChange={(e) => {
+                  const next = e.target.checked
+                  updateWebSearch({
+                    academicEnabled: next,
+                    sciverseEnabled: next
+                      ? Boolean(value.webSearch?.sciverseApiKey?.trim()) ||
+                        Boolean(value.webSearch?.sciverseEnabled)
+                      : false
+                  })
+                }}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              {value.webSearch?.academicEnabled || value.webSearch?.sciverseEnabled
+                ? '已启用'
+                : '已关闭'}
+            </label>
+          </div>
+
+          <details className="group rounded-lg border border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40">
+            <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+              高级配置（论文来源与 Token）
+            </summary>
+            <div className="space-y-2 px-2.5 pb-2.5 pt-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
+                  免费论文库（Semantic Scholar，无需 Key）
+                </span>
+                <label className="flex items-center gap-1.5 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={value.webSearch?.academicEnabled ?? true}
+                    onChange={(e) => updateWebSearch({ academicEnabled: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-primary"
+                  />
+                  启用
+                </label>
+              </div>
+              <div className="relative">
+                <input
+                  type={showKeys.has('s2-key') ? 'text' : 'password'}
+                  autoComplete="off"
+                  value={value.webSearch?.semanticScholarApiKey || ''}
+                  onChange={(e) => updateWebSearch({ semanticScholarApiKey: e.target.value })}
+                  placeholder="可选 API Key（提高配额，semanticscholar.org/product/api）"
+                  className={`${inputClass} pr-8`}
+                />
+                <button
+                  type="button"
+                  onClick={() => toggleKey('s2-key')}
+                  className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
+                >
+                  {showKeys.has('s2-key') ? (
+                    <EyeOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+              <div className="space-y-1.5 border-t border-gray-100 pt-2 dark:border-gray-700">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
+                    第二来源（SciVerse，需 Token）
+                  </span>
+                  <label className="flex items-center gap-1.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={value.webSearch?.sciverseEnabled ?? false}
+                      onChange={(e) => updateWebSearch({ sciverseEnabled: e.target.checked })}
+                      className="h-3.5 w-3.5 accent-primary"
+                    />
+                    启用
+                  </label>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showKeys.has('sciverse-key') ? 'text' : 'password'}
+                    autoComplete="off"
+                    value={value.webSearch?.sciverseApiKey || ''}
+                    onChange={(e) => updateWebSearch({ sciverseApiKey: e.target.value })}
+                    placeholder="Token（sci_…，sciverse.space 控制台申请）"
+                    className={`${inputClass} pr-8`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleKey('sciverse-key')}
+                    className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
+                  >
+                    {showKeys.has('sciverse-key') ? (
+                      <EyeOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={value.webSearch?.sciverseBaseUrl || 'https://api.sciverse.space'}
+                  onChange={(e) => updateWebSearch({ sciverseBaseUrl: e.target.value })}
+                  placeholder="https://api.sciverse.space"
+                  className={inputClass}
+                  spellCheck={false}
+                />
+                {value.webSearch?.sciverseEnabled && !value.webSearch?.sciverseApiKey?.trim() && (
+                  <p className="text-[10px] text-amber-600">
+                    已启用但未填 Token，检索不会调用第二来源
+                  </p>
+                )}
+              </div>
+            </div>
+          </details>
         </div>
       </div>
       </section>

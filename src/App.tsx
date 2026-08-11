@@ -51,6 +51,7 @@ import { useOsdStore } from './stores/osdStore'
 import { useSettingsStore } from './stores/settingsStore'
 import {
   clampContentOpacity,
+  clampDarkContentOpacity,
   clampPanelOpacity,
   resolvePanelBlur,
   resolvePanelEffect,
@@ -181,12 +182,15 @@ export default function App() {
       root.style.removeProperty('--panel-a')
       root.style.removeProperty('--panel-blur')
       root.style.removeProperty('--reader-a')
+      root.style.removeProperty('--reader-a-dark')
     }
     const base = bg?.baseColor ?? 'auto'
     // 有底图/自定义底层色时开组件半透明；阅读遮罩浓度始终写入
     const panelOn = Boolean(bg?.enabled) || (base !== 'auto')
     const readerA = clampContentOpacity(bg?.contentOpacity)
+    const darkReaderA = clampDarkContentOpacity(bg?.darkContentOpacity)
     root.style.setProperty('--reader-a', String(readerA))
+    root.style.setProperty('--reader-a-dark', String(darkReaderA))
 
     if (!panelOn) {
       root.removeAttribute('data-panel-on')
@@ -196,6 +200,7 @@ export default function App() {
       root.style.removeProperty('--panel-blur')
       return () => {
         root.style.removeProperty('--reader-a')
+        root.style.removeProperty('--reader-a-dark')
       }
     }
 
@@ -209,6 +214,7 @@ export default function App() {
       root.style.setProperty('--panel-a', String(a))
       root.style.setProperty('--panel-blur', resolvePanelBlur(a, fx))
       root.style.setProperty('--reader-a', String(readerA))
+      root.style.setProperty('--reader-a-dark', String(darkReaderA))
     }
 
     if (settings.theme === 'dark') {
@@ -232,6 +238,7 @@ export default function App() {
     settings.background?.baseColor,
     settings.background?.panelOpacity,
     settings.background?.contentOpacity,
+    settings.background?.darkContentOpacity,
     settings.background?.glass,
     settings.background?.panelEffect,
     settings.theme

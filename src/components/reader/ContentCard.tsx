@@ -63,6 +63,11 @@ function ContentCard({
     blockSentences.length > 0 ? (
       blockSentences.map((sentence, offset) => {
         const sentenceIndex = start + offset
+        const isCurrent =
+          sentenceIndex === currentSentenceIndex ||
+          (isRawSpeaking && offset === rawSentenceIndex)
+        // 已读：播放位置之前的句子（与听书列表一致的淡化灰）
+        const isRead = !isCurrent && sentenceIndex < currentSentenceIndex
         return (
           <span
             key={sentenceIndex}
@@ -83,10 +88,10 @@ function ContentCard({
             }}
             className={cn(
               'rounded px-0.5 py-0.5 transition-colors',
-              onSeekToSentence && 'cursor-pointer hover:bg-primary/10',
-              (sentenceIndex === currentSentenceIndex ||
-                (isRawSpeaking && offset === rawSentenceIndex)) &&
-                'bg-primary/15 font-semibold text-primary dark:bg-primary/25 dark:text-primary-300'
+              onSeekToSentence && 'cursor-pointer hover:bg-black/[0.05] dark:hover:bg-white/[0.08]',
+              isRead && 'text-gray-400 dark:text-gray-500',
+              isCurrent &&
+                'bg-black/[0.07] dark:bg-white/[0.14] font-semibold text-gray-950 dark:text-white'
             )}
             title={onSeekToSentence ? '点击设定播放起点' : undefined}
           >
@@ -127,14 +132,15 @@ function ContentCard({
         data-active={isActive || undefined}
         className={cn(
           'relative scroll-mt-16 border-l-4 px-4 py-3',
-          isActive ? 'border-primary bg-primary/5' : 'border-transparent'
+          isActive
+            ? 'border-gray-400/70 bg-black/[0.03] dark:border-white/30 dark:bg-white/[0.05]'
+            : 'border-transparent'
         )}
       >
         {rawSpeechButton}
         <h2
           className={cn(
-            'font-semibold leading-relaxed',
-            isActive ? 'text-primary' : 'text-gray-950 dark:text-gray-50',
+            'font-semibold leading-relaxed text-gray-950 dark:text-gray-50',
             rawSpeechButton && 'pr-8',
             headingSizes[Math.min(6, Math.max(1, block.level || 2))]
           )}
@@ -157,10 +163,10 @@ function ContentCard({
           : 'rounded-lg border px-4 py-3',
         isPlainReadingBlock
           ? isActive
-            ? 'border-l-primary bg-primary/5'
+            ? 'border-l-gray-400/70 bg-black/[0.03] dark:border-l-white/30 dark:bg-white/[0.05]'
             : 'border-l-transparent'
           : isActive
-            ? 'border-primary bg-primary/5 shadow-soft'
+            ? 'border-gray-400/70 bg-black/[0.02] shadow-soft dark:border-white/30 dark:bg-white/[0.06]'
             : 'panel-surface border-gray-200 bg-white/85 dark:border-dark-border dark:bg-dark-surface/85',
         block.type === 'quote' && 'border-l-4 border-l-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/10',
         block.type === 'code' && 'border-gray-800 bg-gray-950 text-gray-100 dark:bg-black',

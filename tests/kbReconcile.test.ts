@@ -1,0 +1,477 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { buildReconcileModel, type ReconcileInput } from '../electron/services/ai/kb-reconcile'
+import { IngestScheduler } from '../electron/services/ai/ingest-scheduler'
+import { IngestService } from '../electron/services/ai/ingest-service'
+import type { NmemBridge, NmemSourceInfo, NmemIngestResult } from '../electron/services/ai/nmem-bridge'
+import type { BookSyncState } from '../electron/services/ai/ingest-service'
+import type { BookData } from '../src/global'
+
+function makeSource(overrides: Partial<NmemSourceInfo> = {}): NmemSourceInfo {
+  return {
+    id: 'src-1',
+    name: '测试书 [bookId=book-1]',
+    status: 'ready',
+    ...overrides
+  }
+}
+
+function makeLocalState(overrides: Partial<BookSyncState> = {}): BookSyncState {
+  return {
+    sourceId: 'src-1',
+    contentHash: 'abc123',
+    status: 'searchable',
+    updatedAt: '2026-08-08T00:00:00.000Z',
+    fingerprint: 'fp-1',
+    ...overrides
+  }
+}
+
+function makeInput(overrides: Partial<ReconcileInput> = {}): ReconcileInput {
+  return {
+    online: true,
+    sources: [],
+    status: {},
+    bookIndex: [{ id: 'book-1', fingerprint: 'fp-1', sentenceCount: 10, title: '测试书' }],
+    bookTitles: new Map([['book-1', '测试书']]),
+    vectors: new Map(),
+    ...overrides
+  }
+}
+
+function makeBook(overrides: Partial<BookData> = {}): BookData {
+  const sentences = overrides.sentences || [
+    '第一句关于经济危机。',
+    '第二句关于社会变革。',
+    '第三句关于政治整合。'
+  ]
+  return {
+    id: 'book-1',
+    title: '测试之书',
+    author: '作者',
+    filePath: '',
+    format: 'txt',
+    sentences,
+    chapters: [
+      { title: '第一章', startIndex: 0, sentenceCount: 1 },
+      { title: '第二章', startIndex: 1, sentenceCount: 1 },
+      { title: '第三章', startIndex: 2, sentenceCount: 1 }
+    ],
+    currentChapterIndex: 0,
+    currentSentenceIndex: 0,
+    progressPercent: 0,
+    isCompleted: false,
+    addedAt: '2026-07-27T00:00:00.000Z',
+    lastReadAt: '2026-07-27T00:00:00.000Z',
+    ...overrides
+  }
+}
+
+class FakeNmem {
+  calls: Array<{ content: string; name: string; sourceType: string }> = []
+  sources = new Map<string, NmemSourceInfo>()
+  nextId = 1
+  offline = false
+
+  async checkHealth() {
+    if (this.offline) throw new Error('offline')
+    return { status: 'online' as const, checkedAt: new Date().toISOString() }
+  }
+
+  async ingestContent(input: {
+    content: string
+    name: string
+    sourceType: string
+  }): Promise<NmemIngestResult> {
+    if (this.offline) throw new Error('offline')
+    this.calls.push(input)
+    const id = `src-${this.nextId++}`
+    this.sources.set(id, { id, name: input.name, status: 'ready' })
+    return { sourceId: id, isDuplicate: false }
+  }
+
+  async getSource(sourceId: string): Promise<NmemSourceInfo | null> {
+    if (this.offline) throw new Error('offline')
+    return this.sources.get(sourceId) || null
+  }
+
+  async listSources(): Promise<NmemSourceInfo[]> {
+    return [...this.sources.values()]
+  }
+
+  async deleteSource(sourceId: string): Promise<boolean> {
+    if (this.sources.has(sourceId)) {
+      this.sources.delete(sourceId)
+      return true
+    }
+    return false
+  }
+
+  async search(): Promise<never[]> {
+    return []
+  }
+}
+
+async function main(): Promise<void> {
+  console.log('\nKB Reconcile')
+
+  // 在线 + 远程有源 → ready
+  {
+    const result = buildReconcileModel(makeInput({
+      sources: [makeSource({ id: 'src-1', status: 'ready', version: 1 })],
+      status: { 'book-1': makeLocalState({ sourceId: 'src-1' }) }
+    }))
+    assert.equal(result.online, true)
+    assert.equal(result.rows.length, 1)
+    assert.equal(result.rows[0].remoteStatus, 'ready')
+    assert.equal(result.rows[0].remoteVersion, 1)
+    assert.equal(result.rows[0].duplicateCount, 0)
+    assert.equal(result.orphans.length, 0)
+    console.log('  ok online with ready source → ready')
+  }
+
+  // 在线 + 远程 processing → indexing
+  {
+    const result = buildReconcileModel(makeInput({
+      sources: [makeSource({ status: 'processing' })]
+    }))
+    assert.equal(result.rows[0].remoteStatus, 'indexing')
+    console.log('  ok online with processing source → indexing')
+  }
+
+  // 在线 + 远程 failed → failed with error
+  {
+    const result = buildReconcileModel(makeInput({
+      sources: [makeSource({ status: 'failed', error: 'parse error' })]
+    }))
+    assert.equal(result.rows[0].remoteStatus, 'failed')
+    assert.equal(result.rows[0].remoteError, 'parse error')
+    console.log('  ok online with failed source → failed with error')
+  }
+
+  // 在线 + 远程无源 → missing
+  {
+    const result = buildReconcileModel(makeInput({
+      sources: []
+    }))
+    assert.equal(result.rows[0].remoteStatus, 'missing')
+    console.log('  ok online with no source → missing')
+  }
+
+  // 在线 + 重复源 → duplicateCount = N-1
+  {
+    const result = buildReconcileModel(makeInput({
+      sources: [
+        makeSource({ id: 's1', status: 'ready', version: 2 }),
+        makeSource({ id: 's2', status: 'ready', version: 1 }),
+        makeSource({ id: 's3', status: 'processing', version: 3 })
+      ],
+      status: { 'book-1': makeLocalState({ sourceId: 's1' }) }
+    }))
+    assert.equal(result.rows[0].duplicateCount, 2)
+    // pickPreferredSource: ready + higher version wins
+    assert.equal(result.rows[0].remoteVersion, 2)
+    assert.equal(result.rows[0].remoteStatus, 'ready')
+    console.log('  ok duplicate sources → duplicateCount=2, picks ready v2')
+  }
+
+  // 在线 + 孤儿源（远程有 bookId 但书架无此书）
+  {
+    const result = buildReconcileModel(makeInput({
+      sources: [
+        makeSource({ id: 's1', name: '旧书 [bookId=ghost-1]', status: 'ready' }),
+        makeSource({ id: 's2', name: '旧书 [bookId=ghost-1]', status: 'ready', version: 2 })
+      ]
+    }))
+    assert.equal(result.rows.length, 1) // 只有书架里的 book-1
+    assert.equal(result.orphans.length, 2) // 两个 ghost-1 源
+    console.log('  ok orphan sources detected')
+  }
+
+  // 内容变更：双边 fingerprint 都有且不等 → contentChanged=true
+  {
+    const result = buildReconcileModel(makeInput({
+      sources: [makeSource()],
+      status: { 'book-1': makeLocalState({ fingerprint: 'old-fp' }) },
+      bookIndex: [{ id: 'book-1', fingerprint: 'new-fp', sentenceCount: 10 }]
+    }))
+    assert.equal(result.rows[0].contentChanged, true)
+    console.log('  ok content changed detected when both fingerprints exist')
+  }
+
+  // 内容不变：fingerprint 相同 → contentChanged=false
+  {
+    const result = buildReconcileModel(makeInput({
+      sources: [makeSource()],
+      status: { 'book-1': makeLocalState({ fingerprint: 'same-fp' }) },
+      bookIndex: [{ id: 'book-1', fingerprint: 'same-fp', sentenceCount: 10 }]
+    }))
+    assert.equal(result.rows[0].contentChanged, false)
+    console.log('  ok content unchanged when fingerprints match')
+  }
+
+  // 旧记录无 fingerprint → contentChanged=false（不误报）
+  {
+    const result = buildReconcileModel(makeInput({
+      sources: [makeSource()],
+      status: { 'book-1': makeLocalState({ fingerprint: undefined }) },
+      bookIndex: [{ id: 'book-1', fingerprint: 'new-fp', sentenceCount: 10 }]
+    }))
+    assert.equal(result.rows[0].contentChanged, false)
+    console.log('  ok no fingerprint → no false content-changed alarm')
+  }
+
+  // 离线 → 所有书 remoteStatus=unknown，无孤儿
+  {
+    const result = buildReconcileModel(makeInput({
+      online: false,
+      error: 'Connection refused',
+      status: { 'book-1': makeLocalState() }
+    }))
+    assert.equal(result.online, false)
+    assert.equal(result.error, 'Connection refused')
+    assert.equal(result.rows.length, 1)
+    assert.equal(result.rows[0].remoteStatus, 'unknown')
+    assert.equal(result.orphans.length, 0)
+    // 本地账本仍然展示
+    assert.ok(result.rows[0].local)
+    console.log('  ok offline → unknown status, local state still shown')
+  }
+
+  // 向量元信息合并
+  {
+    const result = buildReconcileModel(makeInput({
+      sources: [makeSource()],
+      vectors: new Map([['book-1', { exists: true, model: 'text-embedding-3-small', dimension: 1536, chunkCount: 42, createdAt: '2026-08-01' }]])
+    }))
+    assert.equal(result.rows[0].vector.exists, true)
+    assert.equal(result.rows[0].vector.model, 'text-embedding-3-small')
+    assert.equal(result.rows[0].vector.chunkCount, 42)
+    console.log('  ok vector metadata merged into row')
+  }
+
+  // 多本书混合状态
+  {
+    const result = buildReconcileModel(makeInput({
+      sources: [
+        makeSource({ id: 's1', name: '书A [bookId=a]', status: 'ready', version: 1 }),
+        makeSource({ id: 's2', name: '书B [bookId=b]', status: 'processing' })
+      ],
+      status: {
+        'a': makeLocalState({ sourceId: 's1' }),
+        'b': makeLocalState({ sourceId: 's2' })
+      },
+      bookIndex: [
+        { id: 'a', fingerprint: 'fp-a', sentenceCount: 10 },
+        { id: 'b', fingerprint: 'fp-b', sentenceCount: 20 }
+      ],
+      bookTitles: new Map([['a', '书A'], ['b', '书B']]),
+      vectors: new Map([
+        ['a', { exists: true, model: 'm1', dimension: 128, chunkCount: 5 }],
+        ['b', { exists: false }]
+      ])
+    }))
+    assert.equal(result.rows.length, 2)
+    const rowA = result.rows.find(r => r.bookId === 'a')!
+    const rowB = result.rows.find(r => r.bookId === 'b')!
+    assert.equal(rowA.remoteStatus, 'ready')
+    assert.equal(rowB.remoteStatus, 'indexing')
+    assert.equal(rowA.vector.chunkCount, 5)
+    assert.equal(rowB.vector.exists, false)
+    console.log('  ok multi-book mixed statuses')
+  }
+
+  // 非 ting-ear 源被跳过
+  {
+    const result = buildReconcileModel(makeInput({
+      sources: [
+        makeSource({ id: 's1', name: '别人的笔记.txt', status: 'ready' }),
+        makeSource({ id: 's2', name: '书 [bookId=book-1]', status: 'ready' })
+      ]
+    }))
+    assert.equal(result.orphans.length, 0)
+    assert.equal(result.rows[0].remoteStatus, 'ready')
+    console.log('  ok non-ting-ear sources skipped')
+  }
+
+  // ── overview：本地即时总览（不打网络） ──
+  {
+    const root = mkdtempSync(join(tmpdir(), 'ting-ear-overview-'))
+    try {
+      const nmem = new FakeNmem()
+      const ingest = new IngestService(nmem as unknown as NmemBridge)
+      const book = makeBook()
+      const scheduler = new IngestScheduler(
+        () => root,
+        nmem as unknown as NmemBridge,
+        ingest,
+        () => [book],
+        () => undefined,
+        () => [{ id: book.id, fingerprint: 'fp-1', sentenceCount: 3 }]
+      )
+
+      // 先建本地账本（模拟已同步过）
+      const status = {
+        'book-1': {
+          sourceId: 'src-1',
+          contentHash: 'abc123',
+          status: 'searchable',
+          updatedAt: '2026-08-08T00:00:00.000Z'
+        } as BookSyncState
+      }
+      writeFileSync(join(root, 'ingest-status.json'), JSON.stringify(status), 'utf-8')
+
+      // 写一个向量元文件
+      mkdirSync(join(root, 'vectors'), { recursive: true })
+      writeFileSync(
+        join(root, 'vectors', 'book-1.json'),
+        JSON.stringify({
+          bookId: 'book-1',
+          model: 'bge-m3',
+          dimension: 1024,
+          createdAt: '2026-08-01T00:00:00.000Z',
+          chunks: [{ text: 'x', vec: [], chapter: 0, chapterTitle: '第一章' }]
+        }),
+        'utf-8'
+      )
+
+      const overview = await scheduler.overview()
+      assert.equal(overview.online, false)
+      assert.equal(overview.rows.length, 1)
+      const row = overview.rows[0]
+      assert.equal(row.bookId, 'book-1')
+      assert.equal(row.title, '测试之书')
+      assert.equal(row.local?.sourceId, 'src-1')
+      assert.equal(row.vector.exists, true)
+      assert.equal(row.vector.model, 'bge-m3')
+      assert.equal(row.vector.chunkCount, 1)
+      // overview 不碰网络：FakeNmem 无任何调用
+      assert.equal(nmem.calls.length, 0)
+      console.log('  ok overview returns shelf + ledger + vector meta without network')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  // ── syncBooksById：skipped 语义（hash 匹配 → skipped=true；不匹配 → 真上传） ──
+  {
+    const root = mkdtempSync(join(tmpdir(), 'ting-ear-skipped-'))
+    try {
+      const nmem = new FakeNmem()
+      const ingest = new IngestService(nmem as unknown as NmemBridge)
+      const book = makeBook()
+      const scheduler = new IngestScheduler(
+        () => root,
+        nmem as unknown as NmemBridge,
+        ingest,
+        () => [book],
+        () => undefined
+      )
+
+      // 首次：无记录 → 真上传（ok=true, 无 skipped）
+      const first = await scheduler.syncBooksById([book.id])
+      assert.equal(first.results.length, 1)
+      assert.equal(first.results[0].ok, true)
+      assert.equal(first.results[0].skipped, undefined)
+      assert.equal(first.synced, 1)
+      assert.equal(first.skipped, 0)
+      assert.equal(nmem.calls.length, 1)
+
+      // 第二次：内容未变 → skipped=true，不再上传
+      const second = await scheduler.syncBooksById([book.id])
+      assert.equal(second.results[0].ok, true)
+      assert.equal(second.results[0].skipped, true)
+      assert.equal(second.synced, 0)
+      assert.equal(second.skipped, 1)
+      assert.equal(nmem.calls.length, 1, 'skipped must not re-upload')
+
+      // force → 真重传（skipped 不存在）
+      const forced = await scheduler.syncBooksById([book.id], { force: true })
+      assert.equal(forced.results[0].skipped, undefined)
+      assert.equal(forced.synced, 1)
+      assert.equal(nmem.calls.length, 2)
+
+      // 内容变更 → 真上传（不 skipped）
+      const changed = makeBook({ sentences: [...(book.sentences ?? []), '新增一句关于市场。'] })
+      const changedScheduler = new IngestScheduler(
+        () => root,
+        nmem as unknown as NmemBridge,
+        ingest,
+        () => [changed],
+        () => undefined
+      )
+      const afterChange = await changedScheduler.syncBooksById(['book-1'])
+      assert.equal(afterChange.results[0].ok, true)
+      assert.equal(afterChange.results[0].skipped, undefined)
+      assert.equal(nmem.calls.length, 3, 'content change must re-upload')
+      console.log('  ok syncBooksById skipped semantics (skip on unchanged, upload on first/force/change)')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  // ── getBookIngestStatus：远程核对（unknown / 离线信任账本） ──
+  {
+    const root = mkdtempSync(join(tmpdir(), 'ting-ear-bookstatus-'))
+    try {
+      const nmem = new FakeNmem()
+      const ingest = new IngestService(nmem as unknown as NmemBridge)
+      const book = makeBook()
+      const scheduler = new IngestScheduler(
+        () => root,
+        nmem as unknown as NmemBridge,
+        ingest,
+        () => [book],
+        () => undefined
+      )
+      writeFileSync(
+        join(root, 'ingest-status.json'),
+        JSON.stringify({
+          'book-1': {
+            sourceId: 'src-missing',
+            contentHash: 'abc123',
+            status: 'searchable',
+            updatedAt: '2026-08-08T00:00:00.000Z'
+          }
+        }),
+        'utf-8'
+      )
+
+      // 账本有 sourceId 但远程没有该源 → unknown
+      const unknown = await scheduler.getBookIngestStatus('book-1')
+      assert.equal(unknown.status, 'unknown')
+      assert.ok(unknown.error?.includes('远程未找到'))
+
+      // 远程核对成功 → 返回账本状态
+      nmem.sources.set('src-real', { id: 'src-real', name: 'x [bookId=book-1]', status: 'ready' })
+      writeFileSync(
+        join(root, 'ingest-status.json'),
+        JSON.stringify({
+          'book-1': {
+            sourceId: 'src-real',
+            contentHash: 'abc123',
+            status: 'searchable',
+            updatedAt: '2026-08-08T00:00:00.000Z'
+          }
+        }),
+        'utf-8'
+      )
+      const ok = await scheduler.getBookIngestStatus('book-1')
+      assert.equal(ok.status, 'searchable')
+
+      // nmem 离线 → 信任账本（不报错、不 unknown）
+      nmem.offline = true
+      const offline = await scheduler.getBookIngestStatus('book-1')
+      assert.equal(offline.status, 'searchable')
+      console.log('  ok getBookIngestStatus verifies remote (unknown on missing, ledger trusted on offline)')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  console.log('KB Reconcile result: 16 passed')
+}
+
+void main()

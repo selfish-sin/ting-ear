@@ -21,10 +21,13 @@ import {
 } from '../services/ai/outline-batch'
 import { LibraryStorage } from '../services/library-storage'
 import { ingestBookLocal } from '../services/ai/local-ingest'
-import { hasVectors, deleteVectors, searchBookVectors, VectorCompatError } from '../services/ai/vector-store'
+import { hasVectors, deleteVectors, searchBookVectors, readVectorMeta, VectorCompatError } from '../services/ai/vector-store'
 import { callEmbedding } from '../services/ai/embedding-caller'
 import { McpHost } from '../services/ai/mcp-host'
 import type { AiMcpServerConfig } from '../../src/global'
+
+/** 本地向量索引运行状态：bookId → AbortController。跨面板共享（AI 面板 + 知识库 tab） */
+export const localIngestRunning = new Map<string, AbortController>()
 
 export function registerAiHandlers(settingsService: SettingsService, logService: LogService): void {
   const history = new JsonAiHistoryRepository(getDataDir)
@@ -38,12 +41,17 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     query: string,
     limit: number,
     signal: AbortSignal,
-    options: { bookId?: string; chapterIndex?: number; category?: AiQuestionCategory } = {}
+    options: { bookId?: string; chapterIndex?: number; category?: AiQuestionCategory } = {},
+    onRetrievalError?: (message: string) => void
   ) => {
     const aiSettings = mergeAiSettings(settingsService.get().ai)
     const { bookId, chapterIndex, category } = options
     const nmemPromise = aiSettings.nmem.enabled
-      ? nmem.search(query, limit, signal).catch(() => [])
+      ? nmem.search(query, limit, signal).catch((err) => {
+          // nmem 离线/出错不阻断对话（本地向量兜底），但通知上层记录降级原因
+          onRetrievalError?.(err instanceof Error ? err.message : String(err))
+          return []
+        })
       : Promise.resolve([])
 
     let vecPromise: Promise<Array<{ id: string; content: string; source: string; score: number }>> =
@@ -103,7 +111,8 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
   const service = new AiService({
     getSettings: () => mergeAiSettings(settingsService.get().ai),
     history,
-    retrieve: (query, limit, signal, bookId) => combinedRetrieve(query, limit, signal, bookId),
+    retrieve: (query, limit, signal, options, onRetrievalError) =>
+      combinedRetrieve(query, limit, signal, options, onRetrievalError),
     mcpHost,
     onRetrievalError: (error) => {
       logService.warn('AI', `知识库检索降级为普通对话: ${error instanceof Error ? error.message : String(error)}`)
@@ -123,7 +132,7 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     }
   })
 
-  const localIngestRunning = new Map<string, AbortController>()
+  // localIngestRunning 已移到模块级导出，供 kbHandlers 共享
 
   ipcMain.handle('ai:chat', (event, requestId: string, payload: AiChatPayload) => {
     if (!requestId || !payload?.bookId || !Array.isArray(payload.messages)) {
@@ -269,7 +278,7 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
   ipcMain.handle('ai:models:list', (_event, config: AiLlmSettings) => fetchModels(config))
   ipcMain.handle('ai:model:test', (_event, config: AiLlmSettings) => fetchModels(config))
 
-  ipcMain.handle('ai:nmem:ingest', async (event, value: BookData) => {
+  ipcMain.handle('ai:nmem:ingest', async (event, value: BookData, options?: { force?: boolean }) => {
     const book = normalizeBookData(value)
     if (!book) return { success: false, error: '书籍数据无效' }
 
@@ -283,7 +292,7 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       return { success: false, error: '知识库调度器未就绪，请稍后重试' }
     }
     try {
-      const ok = await scheduler.tryIngest(book)
+      const ok = await scheduler.tryIngest(book, { force: Boolean(options?.force) })
       logService.info(
         'AI',
         `知识库整本导入: 《${book.title}》${ok ? '完成' : '失败（将在连接后自动重试）'}`
@@ -451,8 +460,11 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
 
   // === 本地向量知识库 ===
 
-  ipcMain.handle('ai:vec:status', (_event, bookId: string) => {
-    return { exists: hasVectors(getDataDir, bookId), running: localIngestRunning.has(bookId) }
+  ipcMain.handle('ai:vec:status', async (_event, bookId: string) => {
+    // 返回完整向量元信息（model/dimension/chunkCount/createdAt），
+    // 前端据此判断当前 embedding 配置是否与已建向量库兼容（模型变更需重建）
+    const meta = await readVectorMeta(getDataDir, bookId)
+    return { ...meta, running: localIngestRunning.has(bookId) }
   })
 
   ipcMain.handle('ai:vec:ingest', async (event, value: BookData) => {

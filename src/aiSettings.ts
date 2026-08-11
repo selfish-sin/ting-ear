@@ -81,20 +81,8 @@ export const AI_DEFAULTS: AiSettings = {
   },
   mcp: {
     enabled: false,
-    servers: [
-      {
-        id: 'zotero',
-        name: 'Zotero MCP',
-        enabled: false,
-        transport: 'stdio',
-        command: 'uvx',
-        args: ['zotero-mcp'],
-        env: {},
-        timeoutMs: 30000,
-        description:
-          '需本机已装 Zotero 与 uv/uvx。启用 MCP 总开关 + 本服务后，对话可检索你的文献库。'
-      }
-    ]
+    /** 预置模板已移除（Zotero 不再内置）；用户自定义服务从设置页添加 */
+    servers: []
   },
   agent: {
     mode: 'auto',
@@ -114,7 +102,6 @@ export const AI_DEFAULTS: AiSettings = {
     sciverseEnabled: false,
     sciverseApiKey: '',
     sciverseBaseUrl: 'https://api.sciverse.space',
-    customSources: [],
     prompt:
       '你已启用联网搜索。回答时请区分书籍内容与网络搜索结果，网络信息需注明来源（可用站点名）。优先以书籍内容为准，网络搜索仅作补充。'
   },
@@ -169,40 +156,20 @@ type AiSettingsInput = {
 }
 
 /**
- * 纠正不可用的 MCP 配置（例如 transport=http 但 url 为空、zotero 丢了 command）。
- * 历史设置里曾出现「HTTP + 空 URL」导致探测/调用永远失败。
+ * 纠正不可用的 MCP 配置（字段归一化）。
+ * 注意：不再悄悄改 transport——用户选了 HTTP 但 URL 为空时保留选择，
+ * 由 `isMcpServerConfigured` 明确报「HTTP 传输需要填写 URL」，
+ * 避免「保存后静默变回 stdio」的假象。
  */
 export function healMcpServerConfig(raw: AiMcpServerConfig): AiMcpServerConfig {
   const id =
     typeof raw.id === 'string' && raw.id.trim()
       ? raw.id.trim()
       : `mcp-${Date.now().toString(36)}`
-  let transport: 'stdio' | 'http' = raw.transport === 'http' ? 'http' : 'stdio'
-  let command = typeof raw.command === 'string' ? raw.command.trim() : ''
-  let args = Array.isArray(raw.args) ? raw.args.map(String) : []
-  let url = typeof raw.url === 'string' ? raw.url.trim() : ''
-  const zoteroDefault = AI_DEFAULTS.mcp.servers.find((s) => s.id === 'zotero')
-
-  // HTTP 无 URL：无法调用。若有 command 则回退 stdio；zotero 恢复模板。
-  if (transport === 'http' && !url) {
-    if (command) {
-      transport = 'stdio'
-    } else if (id === 'zotero' && zoteroDefault) {
-      transport = 'stdio'
-      command = zoteroDefault.command || 'uvx'
-      args = Array.isArray(zoteroDefault.args) ? [...zoteroDefault.args] : ['zotero-mcp']
-    } else {
-      transport = 'stdio'
-    }
-  }
-
-  // zotero stdio 缺 command 时补默认
-  if (id === 'zotero' && transport === 'stdio' && !command && zoteroDefault) {
-    command = zoteroDefault.command || 'uvx'
-    if (args.length === 0) {
-      args = Array.isArray(zoteroDefault.args) ? [...zoteroDefault.args] : ['zotero-mcp']
-    }
-  }
+  const transport: 'stdio' | 'http' = raw.transport === 'http' ? 'http' : 'stdio'
+  const command = typeof raw.command === 'string' ? raw.command.trim() : ''
+  const args = Array.isArray(raw.args) ? raw.args.map(String) : []
+  const url = typeof raw.url === 'string' ? raw.url.trim() : ''
 
   return {
     id,
@@ -239,22 +206,17 @@ export function isMcpServerConfigured(server: AiMcpServerConfig): { ok: boolean;
   return { ok: true }
 }
 
+/** 已移除的预置模板 id：加载旧设置时自动清理，不再补回 */
+const REMOVED_MCP_TEMPLATE_IDS = new Set(['zotero'])
+
 function normalizeMcpServers(input: AiMcpServerConfig[] | undefined): AiMcpServerConfig[] {
-  const defaults = AI_DEFAULTS.mcp.servers
   const list = Array.isArray(input) ? input : []
-  const normalized = list
-    .filter((s) => s && typeof s === 'object')
+  return list
+    .filter((s) => s && typeof s === 'object' && !REMOVED_MCP_TEMPLATE_IDS.has(String(s.id || '')))
     .map((raw) => healMcpServerConfig(raw as AiMcpServerConfig))
-  const ids = new Set(normalized.map((s) => s.id))
-  for (const tmpl of defaults) {
-    if (!ids.has(tmpl.id)) {
-      normalized.push(healMcpServerConfig(tmpl))
-    }
-  }
-  return normalized
 }
 
-const WEB_SEARCH_BACKENDS = new Set(['auto', 'ollama', 'zhipu', 'zhipu-native', 'ddg', 'none'])
+const WEB_SEARCH_BACKENDS = new Set(['auto', 'ollama', 'zhipu', 'ddg', 'none'])
 
 function normalizeWebSearchBackend(
   value: unknown
@@ -264,41 +226,6 @@ function normalizeWebSearchBackend(
     return raw as NonNullable<AiSettings['webSearch']['backend']>
   }
   return AI_DEFAULTS.webSearch.backend || 'auto'
-}
-
-function normalizeCustomSources(
-  input: AiSettings['webSearch']['customSources'] | undefined
-): NonNullable<AiSettings['webSearch']['customSources']> {
-  if (!Array.isArray(input)) return []
-  return input
-    .filter((item) => item && typeof item === 'object')
-    .map((item) => {
-      const id =
-        typeof item.id === 'string' && item.id.trim()
-          ? item.id.trim()
-          : `src-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
-      const name = typeof item.name === 'string' ? item.name.trim() : ''
-      const url = typeof item.url === 'string' ? item.url.trim() : ''
-      const sourceType =
-        typeof item.sourceType === 'string' && item.sourceType.trim()
-          ? item.sourceType.trim()
-          : '网页'
-      const status =
-        item.status === 'pending' || item.status === 'rejected' || item.status === 'approved'
-          ? item.status
-          : 'approved'
-      const weight =
-        typeof item.weight === 'number' && Number.isFinite(item.weight)
-          ? Math.max(0, Math.min(100, Math.floor(item.weight)))
-          : undefined
-      const createdAt =
-        typeof item.createdAt === 'string' && item.createdAt
-          ? item.createdAt
-          : new Date().toISOString()
-      return { id, name: name || url || '未命名来源', url, sourceType, status, weight, createdAt }
-    })
-    .filter((item) => item.url || item.name)
-    .slice(0, 50)
 }
 
 /** 引擎是否具备可发起请求的最小配置 */
@@ -453,7 +380,6 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
         typeof input?.webSearch?.sciverseBaseUrl === 'string' && input.webSearch.sciverseBaseUrl.trim()
           ? sanitizeLlmBaseUrl(input.webSearch.sciverseBaseUrl)
           : AI_DEFAULTS.webSearch.sciverseBaseUrl || 'https://api.sciverse.space',
-      customSources: normalizeCustomSources(input?.webSearch?.customSources),
       prompt:
         typeof input?.webSearch?.prompt === 'string' && input.webSearch.prompt.trim()
           ? input.webSearch.prompt

@@ -152,7 +152,7 @@ export interface Api {
   aiNmemStatus: (force?: boolean) => Promise<AiNmemStatus>
   /** 本书知识库同步状态（本地记录） */
   aiNmemBookStatus: (bookId: string) => Promise<AiBookIngestStatus>
-  aiNmemIngest: (book: BookData) => Promise<{
+  aiNmemIngest: (book: BookData, options?: { force?: boolean }) => Promise<{
     success: boolean
     ingested?: number
     duplicates?: number
@@ -174,7 +174,38 @@ export interface Api {
     scanned?: number
     error?: string
   }>
-  aiVecStatus: (bookId: string) => Promise<{ exists: boolean; running: boolean }>
+  kbReconcile: () => Promise<KbReconcileResult>
+  /** 本地即时总览（不打网络）：书架全部书 + 本地账本 + 向量元信息 */
+  kbOverview: () => Promise<KbOverviewResult>
+  kbSyncBooks: (payload: { bookIds: string[]; force?: boolean }) => Promise<{
+    synced: number
+    failed: number
+    skipped: number
+    results: Array<{ bookId: string; title: string; ok: boolean; skipped?: boolean; error?: string }>
+    error?: string
+  }>
+  kbRemoveBook: (bookId: string) => Promise<{ success: boolean; removed: number; error?: string }>
+  kbDeleteSources: (sourceIds: string[]) => Promise<{ removed: number; failed: number }>
+  kbVecIngest: (payload: { bookIds: string[] }) => Promise<{
+    success: boolean
+    results: Array<{ bookId: string; title: string; ok: boolean; error?: string }>
+    error?: string
+  }>
+  onKbSyncProgress: (callback: (progress: {
+    done: number
+    total: number
+    bookId: string
+    title: string
+    ok: boolean
+  }) => void) => () => void
+  aiVecStatus: (bookId: string) => Promise<{
+    exists: boolean
+    running: boolean
+    model?: string
+    dimension?: number
+    chunkCount?: number
+    createdAt?: string
+  }>
   aiVecIngest: (book: BookData) => Promise<{ success: boolean; error?: string }>
   aiVecDelete: (bookId: string) => Promise<{ success: boolean }>
   aiVecCancel: (bookId: string) => Promise<{ success: boolean; error?: string }>
@@ -813,10 +844,9 @@ export interface AiSettings {
      * 搜索后端：与对话模型完全解耦。
      * - auto：按可用 Key 自动切换（Ollama → 智谱 → DuckDuckGo）
      * - ollama / zhipu / ddg：强制指定
-     * - zhipu-native：旧兼容（对话引擎为智谱时下发 tool）
      * - none：不发起真实搜索
      */
-    backend?: 'auto' | 'ollama' | 'zhipu' | 'zhipu-native' | 'ddg' | 'none'
+    backend?: 'auto' | 'ollama' | 'zhipu' | 'ddg' | 'none'
     /** 每次搜索最多返回条数 1–10 */
     maxResults?: number
     /** Ollama Cloud API Key（https://ollama.com/settings/keys） */
@@ -831,11 +861,6 @@ export interface AiSettings {
     zhipuApiKey?: string
     /** 智谱 API 地址，默认 open.bigmodel.cn */
     zhipuBaseUrl?: string
-    /**
-     * 用户自定义外部源（URL 白名单 / 偏好展示名）。
-     * 本地桌面端：status 默认 approved。
-     */
-    customSources?: AiExternalSourceConfig[]
     /**
      * Semantic Scholar 学术论文检索（免费，社科/理工通用）。
      * 可与普通联网并行；无需 Key，可选填 Key 提高配额。
@@ -930,26 +955,12 @@ export interface AiWebSourceRef {
 
 /** 本轮工具调用痕迹（内置 + MCP），给 UI 展示「到底调了什么」 */
 export interface AiToolTrace {
-  /** 工具名，如 search_book / web_search / mcp_zotero_xxx */
+  /** 工具名，如 search_book / web_search / mcp_服务名_工具名 */
   name: string
   ok: boolean
   durationMs?: number
   /** 一行摘要，如「命中 3 条」「失败: 超时」 */
   summary?: string
-}
-
-/** 用户可配置的外部源偏好项 */
-export interface AiExternalSourceConfig {
-  id: string
-  name: string
-  /** 域名或完整 URL */
-  url: string
-  sourceType: string
-  /** approved | pending | rejected — 本地默认 approved */
-  status: 'approved' | 'pending' | 'rejected'
-  /** 可选权重 0–100，仅影响展示排序，不改检索算法 */
-  weight?: number
-  createdAt: string
 }
 
 export interface AiTextPart {
@@ -1015,9 +1026,77 @@ export interface AiNmemStatus {
   error?: string
 }
 
+/** 本地账本同步状态（镜像 ingest-service.ts BookSyncState） */
+export interface BookSyncState {
+  sourceId: string
+  contentHash: string
+  status: 'submitting' | 'indexing' | 'searchable' | 'failed'
+  error?: string
+  updatedAt: string
+  fingerprint?: string
+  chapters?: Record<string, { sourceId: string; contentHash: string; status: string; error?: string; updatedAt: string }>
+}
+
+/** 知识库对账：向量库元信息 */
+export interface KbVectorMeta {
+  exists: boolean
+  model?: string
+  dimension?: number
+  chunkCount?: number
+  createdAt?: string
+}
+
+/** 知识库对账：每本书的行 */
+export interface KbBookRow {
+  bookId: string
+  title: string
+  remoteStatus: 'ready' | 'indexing' | 'failed' | 'missing' | 'unknown'
+  remoteVersion?: number
+  remoteError?: string
+  duplicateCount: number
+  local: BookSyncState | null
+  contentChanged: boolean
+  vector: KbVectorMeta
+}
+
+/** 知识库对账：孤儿源 */
+export interface KbOrphanSource {
+  id: string
+  name: string
+  status: 'pending' | 'processing' | 'ready' | 'failed'
+  version?: number
+  error?: string
+}
+
+/** 知识库对账结果 */
+export interface KbReconcileResult {
+  online: boolean
+  checkedAt: string
+  error?: string
+  rows: KbBookRow[]
+  orphans: KbOrphanSource[]
+  /** 游离源：nmem 中未带 [bookId=] 标签的源（通常用户在 nmem web 手动添加）。听伴无法识别、不会代管；仅展示+提示。 */
+  unrecognized: KbOrphanSource[]
+}
+
+/** 本地即时总览：每本书的行（无远程状态，remoteStatus 由后续 reconcile 补充） */
+export interface KbOverviewRow {
+  bookId: string
+  title: string
+  local: BookSyncState | null
+  vector: KbVectorMeta
+}
+
+/** 本地即时总览结果（online 恒为 false，前端据此显示「远程检查中」） */
+export interface KbOverviewResult {
+  online: false
+  checkedAt: string
+  rows: KbOverviewRow[]
+}
+
 /** 单本书在知识库中的本地同步状态 */
 export interface AiBookIngestStatus {
-  status: 'none' | 'submitting' | 'indexing' | 'searchable' | 'failed'
+  status: 'none' | 'submitting' | 'indexing' | 'searchable' | 'failed' | 'unknown'
   sourceId?: string
   error?: string
   updatedAt?: string
@@ -1101,6 +1180,11 @@ export interface BackgroundSettings {
    * AI 阅读 + 听书共用 .reader-stage
    */
   contentOpacity?: number
+  /**
+   * 深色模式下的正文遮罩浓度 0.4–1，默认 0.65。
+   * 独立于浅色浓度：dark 下过高会糊成黑底，默认偏透。
+   */
+  darkContentOpacity?: number
   /** 组件/正文毛玻璃（更强模糊） */
   glass?: boolean
 

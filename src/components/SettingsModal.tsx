@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import { useSettingsStore } from '../stores/settingsStore'
 import CleanRulesSettings from './CleanRulesSettings'
 import AiSettingsPanel from './settings/AiSettingsPanel'
+import KbSettingsPanel from './settings/KbSettingsPanel'
 import BackgroundSettingsPanel from './settings/BackgroundSettingsPanel'
 import GeneralSettingsPanel from './settings/GeneralSettingsPanel'
 import TtsSettingsPanel from './settings/TtsSettingsPanel'
@@ -13,13 +14,14 @@ interface SettingsModalProps {
   showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
 }
 
-type Tab = 'general' | 'background' | 'tts' | 'ai' | 'clean'
+type Tab = 'general' | 'background' | 'tts' | 'ai' | 'kb' | 'clean'
 
 const tabs: Array<{ key: Tab; label: string }> = [
   { key: 'general', label: '常规' },
   { key: 'background', label: '背景' },
   { key: 'tts', label: '朗读' },
   { key: 'ai', label: 'AI' },
+  { key: 'kb', label: '知识库' },
   { key: 'clean', label: '清洗' }
 ]
 
@@ -70,6 +72,7 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
           {activeTab === 'ai' && (
             <AiSettingsPanel value={mergeAiSettings(settings.ai)} onChange={(ai) => setSettings({ ai })} />
           )}
+          {activeTab === 'kb' && <KbSettingsPanel showToast={showToast} />}
           {activeTab === 'tts' && <TtsSettingsPanel showToast={showToast} />}
           {activeTab === 'clean' && <CleanRulesSettings showToast={showToast} />}
         </div>

@@ -37,6 +37,8 @@ const defaultBackground: BackgroundSettings = {
   panelOpacity: 0.72,
   /** 阅读正文遮罩（AI+听书共用） */
   contentOpacity: 0.9,
+  /** 深色模式正文遮罩（独立于浅色，默认偏透防黑底） */
+  darkContentOpacity: 0.65,
   /** 毛玻璃关 */
   glass: false
 }
@@ -64,6 +66,10 @@ function normalizeBackground(raw: BackgroundSettings | undefined): BackgroundSet
       typeof merged.contentOpacity === 'number'
         ? clamp01(merged.contentOpacity, 0.5, 1)
         : defaultBackground.contentOpacity,
+    darkContentOpacity:
+      typeof merged.darkContentOpacity === 'number'
+        ? clamp01(merged.darkContentOpacity, 0.4, 1)
+        : defaultBackground.darkContentOpacity,
     baseColor: merged.baseColor ?? 'auto'
   }
 }

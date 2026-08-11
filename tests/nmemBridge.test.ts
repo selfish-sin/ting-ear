@@ -217,7 +217,58 @@ async function run(): Promise<void> {
       console.log('  ok listSources stops when pagination stalls')
     }
 
-    console.log('nmem bridge result: 6 passed')
+    // 回归：listSources 中间页含解析失败条目时不得漏掉后续页的源
+    {
+      const requestedOffsets: number[] = []
+      // 第 0 页放 100 条，其中 index 5 是坏条目（无 id → parseNmemSourceInfo null）
+      const all = Array.from({ length: 205 }, (_, i) => ({
+        id: `src_page_${i}`,
+        original_name: `书${i} [bookId=book-${i}].md`,
+        lifecycle_state: 'indexed'
+      }))
+      // @ts-expect-error 故意塞一条不可解析的坏条目
+      all[5] = { original_name: '坏条目无id' }
+      globalThis.fetch = async (input) => {
+        const url = String(input)
+        if (!url.includes('/sources?')) return new Response('{"status":"ok"}')
+        const u = new URL(url)
+        const offset = Number(u.searchParams.get('offset') || '0')
+        requestedOffsets.push(offset)
+        const slice = all.slice(offset, offset + 100)
+        return Response.json({ sources: slice, total: all.length })
+      }
+      const listBridge = new NmemBridge(() => AI_DEFAULTS.nmem)
+      const sources = await listBridge.listSources()
+      assert.equal(sources.length, 204, 'must keep parsing later pages even when one entry fails')
+      assert.ok(requestedOffsets.includes(100), 'must advance to offset=100 by raw page size')
+      assert.ok(requestedOffsets.includes(200), 'must advance to offset=200 by raw page size')
+      assert.ok(sources.some((s) => s.id === 'src_page_200'), 'must include sources beyond the broken entry')
+      console.log('  ok listSources keeps paginating past unparseable entries')
+    }
+
+    // 回归：getSource 对 HTTP 404 返回 null（源不存在 ≠ nmem 离线）
+    {
+      globalThis.fetch = async () => new Response('{"detail":"Source not found: src_gone"}', { status: 404 })
+      const bridge404 = new NmemBridge(() => AI_DEFAULTS.nmem)
+      const found = await bridge404.getSource('src_gone')
+      assert.equal(found, null, '404 must return null, not throw')
+      console.log('  ok getSource returns null on HTTP 404 (source missing, not offline)')
+    }
+
+    // 回归：getSource 对网络级失败仍抛 nmem_offline（调用方按离线信任账本）
+    {
+      globalThis.fetch = async () => {
+        throw new TypeError('fetch failed')
+      }
+      const bridgeOffline = new NmemBridge(() => AI_DEFAULTS.nmem)
+      await assert.rejects(
+        () => bridgeOffline.getSource('src_x'),
+        (error: unknown) => error instanceof NmemBridgeError && error.code === 'nmem_offline'
+      )
+      console.log('  ok getSource still throws on network-level offline')
+    }
+
+    console.log('nmem bridge result: 9 passed')
   } finally {
     globalThis.fetch = originalFetch
   }

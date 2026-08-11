@@ -233,7 +233,7 @@ export async function getCachedVectors(
     vectorCache.delete(bookId)
     return null
   }
-  let mtimeMs = 0
+  let mtimeMs: number
   try {
     mtimeMs = statSync(p).mtimeMs
   } catch {
@@ -252,6 +252,65 @@ export async function getCachedVectors(
   } catch {
     vectorCache.delete(bookId)
     return null
+  }
+}
+
+// ── 向量元信息（轻量读取，不加载全文） ───────────────────────────
+
+export interface VectorMeta {
+  exists: boolean
+  model?: string
+  dimension?: number
+  chunkCount?: number
+  createdAt?: string
+}
+
+/** mtime 缓存：避免对账时每书都重读 JSON */
+interface CachedMeta {
+  mtimeMs: number
+  meta: VectorMeta
+}
+const metaCache = new Map<string, CachedMeta>()
+
+/**
+ * 轻量读取向量库元信息：仅取 model/dimension/createdAt/chunks.length，
+ * 不加载向量数据。带 mtime 缓存（与 getCachedVectors 同口径）。
+ * 文件缺失或损坏 → { exists: false }。
+ */
+export async function readVectorMeta(
+  getDataDir: () => string,
+  bookId: string
+): Promise<VectorMeta> {
+  const p = bookPath(getDataDir, bookId)
+  if (!existsSync(p)) {
+    metaCache.delete(bookId)
+    return { exists: false }
+  }
+  let mtimeMs: number
+  try {
+    mtimeMs = statSync(p).mtimeMs
+  } catch {
+    metaCache.delete(bookId)
+    return { exists: false }
+  }
+  const cached = metaCache.get(bookId)
+  if (cached && cached.mtimeMs === mtimeMs) return cached.meta
+
+  try {
+    const raw = await readFile(p, 'utf-8')
+    const data = JSON.parse(raw) as VectorBookData
+    const meta: VectorMeta = {
+      exists: true,
+      model: data.model,
+      dimension: data.dimension,
+      chunkCount: data.chunks?.length,
+      createdAt: data.createdAt
+    }
+    metaCache.set(bookId, { mtimeMs, meta })
+    return meta
+  } catch {
+    metaCache.delete(bookId)
+    return { exists: false }
   }
 }
 

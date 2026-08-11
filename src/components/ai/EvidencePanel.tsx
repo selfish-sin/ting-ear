@@ -45,8 +45,7 @@ function hostLabel(url: string, title: string): string {
 function toolLabel(name: string): string {
   if (name === 'search_book') return '书内检索'
   if (name === 'web_search') return '联网搜索'
-  if (name === 'semantic_scholar') return 'Semantic Scholar'
-  if (name === 'sciverse') return 'SciVerse'
+  if (name === 'academic_search') return '学术检索'
   if (name.startsWith('mcp_')) {
     const rest = name.slice(4)
     const idx = rest.indexOf('_')
@@ -59,7 +58,7 @@ function toolLabel(name: string): string {
 function toolKind(name: string): 'book' | 'web' | 'academic' | 'mcp' | 'other' {
   if (name === 'search_book') return 'book'
   if (name === 'web_search') return 'web'
-  if (name === 'semantic_scholar' || name === 'sciverse') return 'academic'
+  if (name === 'academic_search') return 'academic'
   if (name.startsWith('mcp_')) return 'mcp'
   return 'other'
 }
@@ -267,7 +266,7 @@ export default function EvidencePanel({
           {hasBook && (
             <section>
               <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
-                书内记忆（nmem / 本地向量）
+                书内记忆（Nowledge Mem / 本地向量）
               </div>
               <ul className="space-y-1.5">
                 {sources.map((source) => (
