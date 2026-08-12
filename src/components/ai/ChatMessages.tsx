@@ -12,11 +12,18 @@ import {
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { AiChatMessage, AiSourceRef } from '../../global'
+import type { AiChatMessage, AiSourceRef, AiTurnStep, AiWebSourceRef } from '../../global'
 import { cn } from '../../utils/cn'
+import { findWebSource, withCitationLinks } from '../../utils/aiCitations'
+import { hydrateTurnSteps } from '../../utils/aiTurnSteps'
 import CitationPopover from './CitationPopover'
-import ReasoningBlock from './ReasoningBlock'
 import EvidencePanel from './EvidencePanel'
+import ReasoningBlock from './ReasoningBlock'
+import ToolTraceCard from './ToolTraceCard'
+import WebCitationPopover from './WebCitationPopover'
+
+/** 首屏只画最近若干条，避免打开侧栏时 markdown 全量提交卡成未响应 */
+export const CHAT_INITIAL_VISIBLE = 40
 
 interface ChatMessagesProps {
   messages: AiChatMessage[]
@@ -31,13 +38,91 @@ interface ChatMessagesProps {
   onRetry?: (messageId: string) => Promise<boolean>
 }
 
-function withCitationLinks(content: string, sources: AiSourceRef[]): string {
-  if (sources.length === 0) return content
-  const available = new Set(sources.map((source) => source.index))
-  return content.replace(/\[(\d+)](?!\()/g, (match, value: string) => {
-    const index = Number(value)
-    return available.has(index) ? `[${index}](#ting-ear-citation-${index})` : match
-  })
+function AssistantMarkdown({
+  content,
+  sources,
+  webSources,
+  onNavigateSource
+}: {
+  content: string
+  sources?: AiSourceRef[]
+  webSources?: AiWebSourceRef[]
+  onNavigateSource: (source: AiSourceRef) => void
+}) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        a: ({ href, children }) => {
+          const bookMatch = /^#ting-ear-citation-(\d+)$/.exec(href || '')
+          if (bookMatch) {
+            const source = sources?.find((item) => item.index === Number(bookMatch[1]))
+            return source ? (
+              <CitationPopover source={source} onNavigate={onNavigateSource} />
+            ) : (
+              <span>{children}</span>
+            )
+          }
+          const webMatch = /^#ting-ear-web-([WA]\d+)$/.exec(href || '')
+          if (webMatch) {
+            const source = findWebSource(webSources, webMatch[1])
+            return source ? <WebCitationPopover source={source} /> : <span>{children}</span>
+          }
+          return (
+            <a href={href} draggable={false} onDragStart={(e) => e.preventDefault()}>
+              {children}
+            </a>
+          )
+        },
+        img: ({ src, alt }) => (
+          <img
+            src={src}
+            alt={alt || ''}
+            draggable={false}
+            onDragStart={(e) => e.preventDefault()}
+          />
+        )
+      }}
+    >
+      {withCitationLinks(content, sources || [], webSources || [])}
+    </ReactMarkdown>
+  )
+}
+
+function TimelineStep({
+  step,
+  message,
+  onNavigateSource
+}: {
+  step: AiTurnStep
+  message: AiChatMessage
+  onNavigateSource: (source: AiSourceRef) => void
+}) {
+  if (step.type === 'reasoning') {
+    return (
+      <ReasoningBlock
+        reasoning={step.text}
+        defaultOpen={message.status === 'streaming'}
+      />
+    )
+  }
+  if (step.type === 'tool') {
+    return (
+      <ToolTraceCard
+        index={1}
+        trace={step.trace}
+      />
+    )
+  }
+  if (!step.text) return null
+  return (
+    <AssistantMarkdown
+      content={step.text}
+      sources={message.sources}
+      webSources={message.webSources}
+      onNavigateSource={onNavigateSource}
+    />
+  )
 }
 
 function ActionButton({
@@ -94,6 +179,13 @@ export default function ChatMessages({
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
+  const [showAllHistory, setShowAllHistory] = useState(false)
+  const hiddenCount =
+    !showAllHistory && messages.length > CHAT_INITIAL_VISIBLE
+      ? messages.length - CHAT_INITIAL_VISIBLE
+      : 0
+  const visibleMessages = hiddenCount > 0 ? messages.slice(-CHAT_INITIAL_VISIBLE) : messages
+  const lastMessageId = messages[messages.length - 1]?.id
   const toggleSpeech = (messageId: string, content: string) => {
     if (!onSpeakRaw) return
     if (speakingMessageId === messageId) {
@@ -157,12 +249,22 @@ export default function ChatMessages({
   return (
     <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
       <div className="space-y-4">
-        {messages.map((message, index) => {
+        {hiddenCount > 0 ? (
+          <button
+            type="button"
+            data-chat-load-earlier="true"
+            onClick={() => setShowAllHistory(true)}
+            className="mx-auto block rounded-md px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-100 hover:text-primary dark:hover:bg-white/5"
+          >
+            显示更早的 {hiddenCount} 条
+          </button>
+        ) : null}
+        {visibleMessages.map((message) => {
           const content = message.parts.map((part) => part.text).join('')
           const isUser = message.role === 'user'
           const isLastAssistant =
             !isUser &&
-            index === messages.length - 1 &&
+            message.id === lastMessageId &&
             message.role === 'assistant'
           const showActions =
             !isStreaming &&
@@ -229,48 +331,26 @@ export default function ChatMessages({
                 ) : (
                   <div className="ai-markdown break-words">
                     <EvidencePanel
+                      variant="chips"
                       status={message.retrievalStatus}
                       sources={message.sources}
                       webSources={message.webSources}
                       webSearchUsed={message.webSearchUsed}
                       toolTraces={message.toolTraces}
                       error={message.retrievalError}
+                      streaming={message.status === 'streaming'}
                       onNavigateSource={onNavigateSource}
                     />
-                    {message.reasoning && (
-                      <ReasoningBlock
-                        reasoning={message.reasoning}
-                        defaultOpen={message.status === 'streaming'}
-                      />
-                    )}
-                    <ReactMarkdown
-                      remarkPlugins={[remarkGfm]}
-                      components={{
-                        a: ({ href, children }) => {
-                          const match = /^#ting-ear-citation-(\d+)$/.exec(href || '')
-                          const source = match
-                            ? message.sources?.find((item) => item.index === Number(match[1]))
-                            : undefined
-                          return source ? (
-                            <CitationPopover source={source} onNavigate={onNavigateSource} />
-                          ) : (
-                            <a href={href} draggable={false} onDragStart={(e) => e.preventDefault()}>
-                              {children}
-                            </a>
-                          )
-                        },
-                        img: ({ src, alt }) => (
-                          <img
-                            src={src}
-                            alt={alt || ''}
-                            draggable={false}
-                            onDragStart={(e) => e.preventDefault()}
-                          />
-                        )
-                      }}
-                    >
-                      {withCitationLinks(content, message.sources || [])}
-                    </ReactMarkdown>
+                    <div className="space-y-2">
+                      {hydrateTurnSteps(message).map((step) => (
+                        <TimelineStep
+                          key={step.id}
+                          step={step}
+                          message={message}
+                          onNavigateSource={onNavigateSource}
+                        />
+                      ))}
+                    </div>
                     {message.status === 'streaming' && (
                       <span className="ml-0.5 inline-block h-4 w-0.5 animate-pulse bg-emerald-600 align-middle" />
                     )}

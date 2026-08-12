@@ -151,9 +151,24 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
   // === 多会话管理 ===
   ipcMain.handle('ai:conv:list', (_event, bookId: string) => history.listConversations(bookId))
   ipcMain.handle('ai:conv:load', (_event, bookId: string, convId: string) => history.loadConversation(bookId, convId))
-  ipcMain.handle('ai:conv:create', (_event, bookId: string, title?: string) => history.createConversation(bookId, title))
-  /** 打开书/面板：恢复上次会话，没有才创建 */
-  ipcMain.handle('ai:conv:ensure', (_event, bookId: string) => history.ensureActiveConversation(bookId))
+  ipcMain.handle(
+    'ai:conv:create',
+    (
+      _event,
+      bookId: string,
+      title?: string,
+      options?: { scope?: 'chapter' | 'book'; chapterKey?: string }
+    ) => history.createConversation(bookId, title, options)
+  )
+  /** 打开书/面板：恢复上次会话；可按章/全书指定 */
+  ipcMain.handle(
+    'ai:conv:ensure',
+    (
+      _event,
+      bookId: string,
+      options?: { scope?: 'chapter' | 'book'; chapterKey?: string; chapterTitle?: string }
+    ) => history.ensureActiveConversation(bookId, options)
+  )
 
   // === MCP 宿主 ===
   ipcMain.handle('ai:mcp:list-tools', async () => {

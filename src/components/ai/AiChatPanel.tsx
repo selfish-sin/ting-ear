@@ -15,7 +15,9 @@ import {
 import type { AiChatMessage, AiSourceRef, BookData } from '../../global'
 import { useAiStore } from '../../stores/aiStore'
 import { useBookStore } from '../../stores/bookStore'
+import { usePlayerStore } from '../../stores/playerStore'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { chapterDisplayTitle, chapterKey, findChapterIndex } from '../../utils/bookData'
 import { cn } from '../../utils/cn'
 import ChatInput from './ChatInput'
 import ChatMessages from './ChatMessages'
@@ -503,6 +505,14 @@ export default function AiChatPanel({
   onStopRaw?: () => void
 }) {
   const currentBook = useBookStore((state) => state.currentBook)
+  const chapters = useBookStore((state) => state.chapters)
+  const sentenceIndex = usePlayerStore((state) => state.currentSentenceIndex)
+  const chapterIndex = chapters.length ? findChapterIndex(chapters, sentenceIndex) : 0
+  const chapterMeta = chapters[chapterIndex]
+  const activeChapterKey = chapterMeta ? chapterKey(chapterMeta, chapterIndex) : ''
+  const activeChapterTitle = chapterMeta
+    ? chapterDisplayTitle(chapterMeta, `第${chapterIndex + 1}章`)
+    : ''
   const aiSettings = useSettingsStore((state) => state.settings.ai)
   const {
     messages,
@@ -513,6 +523,7 @@ export default function AiChatPanel({
     bookIngestError,
     nmemManualSyncing,
     initialize,
+    syncChapter,
     refreshNmemStatus,
     syncCurrentBookToNmem,
     sendMessage,
@@ -532,9 +543,18 @@ export default function AiChatPanel({
 
   useEffect(() => {
     if (!currentBook) return
-    void initialize(currentBook.id, currentBook.title)
+    void initialize(
+      currentBook.id,
+      currentBook.title,
+      activeChapterKey ? { key: activeChapterKey, title: activeChapterTitle } : undefined
+    )
     return dispose
   }, [currentBook?.id, currentBook?.title, initialize, dispose])
+
+  useEffect(() => {
+    if (!currentBook || !activeChapterKey) return
+    void syncChapter(activeChapterKey, activeChapterTitle)
+  }, [currentBook?.id, activeChapterKey, activeChapterTitle, syncChapter])
 
   useEffect(() => {
     const intervalMs = aiSettings?.nmem.statusCacheMs

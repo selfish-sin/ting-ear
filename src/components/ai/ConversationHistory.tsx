@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, History, MessageSquarePlus, Pencil, Trash2, X } from 'lucide-react'
+import { BookOpen, Check, History, MessageSquarePlus, Pencil, Trash2, X } from 'lucide-react'
 import { useAiStore } from '../../stores/aiStore'
 import { cn } from '../../utils/cn'
 
@@ -21,12 +21,30 @@ export default function ConversationHistory({
   const {
     conversations,
     activeConvId,
+    currentChapterKey,
     loadConversations,
     newConversation,
     switchConversation,
     deleteConversation,
-    renameConversation
+    renameConversation,
+    openBookWideConversation
   } = useAiStore()
+
+  const bookWide = conversations.find((conv) => (conv.scope || 'book') === 'book')
+  const chapterConvs = conversations.filter((conv) => {
+    if (conv.scope === 'chapter') {
+      return !currentChapterKey || conv.chapterKey === currentChapterKey
+    }
+    return false
+  })
+  const visible = [...(bookWide ? [bookWide] : []), ...chapterConvs]
+
+  const displayTitle = (conv: (typeof conversations)[number]) => {
+    if ((conv.scope || 'book') === 'book') {
+      return !conv.title || conv.title === '新对话' ? '全书问答' : conv.title
+    }
+    return conv.title || '新对话'
+  }
 
   useEffect(() => {
     if (embedded) {
@@ -75,11 +93,25 @@ export default function ConversationHistory({
 
       <div className="my-1 border-t border-gray-100 dark:border-dark-border" />
 
-      {conversations.length === 0 ? (
+      {!bookWide && (
+        <button
+          type="button"
+          onClick={() => {
+            void openBookWideConversation()
+            close()
+          }}
+          className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-gray-600 transition-colors hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
+        >
+          <BookOpen className="h-3.5 w-3.5 text-primary" />
+          全书问答
+        </button>
+      )}
+
+      {visible.length === 0 ? (
         <p className="px-3 py-3 text-center text-[11px] text-gray-400">暂无对话记录</p>
       ) : (
         <div className={embedded ? '' : 'max-h-72 overflow-y-auto'}>
-          {conversations.map((conv) => (
+          {visible.map((conv) => (
             <div
               key={conv.id}
               className={cn(
@@ -125,7 +157,7 @@ export default function ConversationHistory({
                       close()
                     }}
                     className="min-w-0 flex-1 px-1 text-left"
-                    title={`${conv.title}\n${new Date(conv.createdAt).toLocaleString()} · ${conv.messageCount} 条消息`}
+                    title={`${displayTitle(conv)}\n${new Date(conv.createdAt).toLocaleString()} · ${conv.messageCount} 条消息`}
                   >
                     <span
                       className={cn(
@@ -135,7 +167,8 @@ export default function ConversationHistory({
                           : 'text-gray-700 dark:text-gray-300'
                       )}
                     >
-                      {conv.title}
+                      {(conv.scope || 'book') === 'book' ? '全书 · ' : ''}
+                      {displayTitle(conv)}
                     </span>
                     <span className="block text-[10px] text-gray-400">
                       {new Date(conv.createdAt).toLocaleDateString()} · {conv.messageCount} 条

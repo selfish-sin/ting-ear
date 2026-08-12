@@ -39,7 +39,7 @@ async function run(): Promise<void> {
   const searching = renderToStaticMarkup(
     createElement(EvidencePanel, { status: 'searching', sources: [] })
   )
-  assert.match(searching, /本轮引用/)
+  assert.match(searching, /本轮过程/)
   assert.match(searching, /检索中|书内/)
   const done = renderToStaticMarkup(
     createElement(EvidencePanel, {
@@ -58,12 +58,19 @@ async function run(): Promise<void> {
         }
       ],
       toolTraces: [
-        { name: 'search_book', ok: true, summary: '命中 1 条' },
+        {
+          name: 'search_book',
+          ok: true,
+          summary: '命中 1 条',
+          arguments: '{"query":"辩证法"}',
+          result: '命中片段正文',
+          phase: 'done'
+        },
         { name: 'mcp_zotero_search_items', ok: true, summary: '命中 2 条' }
       ]
     })
   )
-  assert.match(done, /本轮引用/)
+  assert.match(done, /本轮过程/)
   assert.match(done, /书内 1/)
   assert.match(done, /联网 1/)
   assert.match(done, /MCP/)
@@ -72,8 +79,56 @@ async function run(): Promise<void> {
   assert.match(done, /书内检索/)
   assert.match(done, /命中 1 条/)
   assert.match(done, /MCP·zotero·search_items/)
+  assert.match(done, /如何调用/)
+  assert.match(done, /辩证法/)
+  assert.match(done, /返回结果/)
+  assert.match(done, /命中片段正文/)
   // 来源并入工具行后不再有「书内记忆」标题；书内片段仍在 search_book 行内
   assert.doesNotMatch(done, /书内记忆/)
+
+  const { default: ChatMessages } = await import('../src/components/ai/ChatMessages')
+  const citedAnswer = renderToStaticMarkup(
+    createElement(ChatMessages, {
+      messages: [
+        {
+          id: 'a-cite',
+          role: 'assistant',
+          parts: [{ type: 'text', text: '书内 [1] 网页 [W1] 论文 [A1]' }],
+          createdAt: '2026-08-13T00:00:00.000Z',
+          status: 'complete',
+          sources: [source],
+          webSources: [
+            {
+              index: 1,
+              citeKey: 'W1',
+              kind: 'web',
+              title: '示例网页',
+              url: 'https://example.com/a',
+              snippet: '摘要',
+              provider: 'ddg',
+              sourceType: '网页',
+              fetchedAt: '2026-01-01T00:00:00.000Z'
+            },
+            {
+              index: 2,
+              citeKey: 'A1',
+              kind: 'academic',
+              title: '示例论文',
+              url: 'https://example.com/p',
+              snippet: '论文摘要',
+              provider: 'semantic-scholar',
+              sourceType: '学术',
+              fetchedAt: '2026-01-01T00:00:00.000Z'
+            }
+          ]
+        }
+      ],
+      isStreaming: false
+    })
+  )
+  assert.match(citedAnswer, /ting-ear-citation-1|查看书内来源/)
+  assert.match(citedAnswer, /ting-ear-web-W1|查看网页来源/)
+  assert.match(citedAnswer, /ting-ear-web-A1|查看论文来源/)
 
   const citation = renderToStaticMarkup(
     createElement(CitationPopover, { source, onNavigate: () => undefined })

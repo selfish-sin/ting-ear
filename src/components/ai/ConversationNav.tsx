@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { MessageSquarePlus, Pencil, Trash2 } from 'lucide-react'
+import { BookOpen, MessageSquarePlus, Pencil, Trash2 } from 'lucide-react'
 import { useAiStore } from '../../stores/aiStore'
 import { cn } from '../../utils/cn'
 
@@ -14,11 +14,13 @@ export default function ConversationNav() {
     conversations,
     activeConvId,
     isStreaming,
+    currentChapterKey,
     loadConversations,
     newConversation,
     switchConversation,
     deleteConversation,
-    renameConversation
+    renameConversation,
+    openBookWideConversation
   } = useAiStore()
   const [hoverId, setHoverId] = useState<string | null>(null)
   const [renamingId, setRenamingId] = useState<string | null>(null)
@@ -27,6 +29,15 @@ export default function ConversationNav() {
   useEffect(() => {
     void loadConversations()
   }, [loadConversations])
+
+  const bookWide = conversations.find((conv) => (conv.scope || 'book') === 'book')
+  const chapterConvs = conversations.filter((conv) => {
+    if (conv.scope === 'chapter') {
+      return !currentChapterKey || conv.chapterKey === currentChapterKey
+    }
+    return false
+  })
+  const visible = [...(bookWide ? [bookWide] : []), ...chapterConvs]
 
   const submitRename = async (id: string) => {
     const ok = await renameConversation(id, renameDraft)
@@ -52,10 +63,22 @@ export default function ConversationNav() {
       </div>
 
       <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1">
-        {conversations.length === 0 ? (
+        {!bookWide && (
+          <button
+            type="button"
+            disabled={isStreaming}
+            onClick={() => void openBookWideConversation()}
+            className="mb-1 flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-[11px] text-gray-500 hover:bg-white hover:text-primary dark:hover:bg-dark-surface"
+            title="打开全书问答"
+          >
+            <BookOpen className="h-3 w-3 flex-shrink-0" />
+            全书问答
+          </button>
+        )}
+        {visible.length === 0 ? (
           <p className="px-2 py-4 text-center text-[10px] text-gray-400">暂无会话</p>
         ) : (
-          conversations.map((conv) => {
+          visible.map((conv) => {
             const active = conv.id === activeConvId
             const hovered = hoverId === conv.id
             return (
@@ -93,7 +116,11 @@ export default function ConversationNav() {
                     title={`${conv.title}\n${new Date(conv.createdAt).toLocaleString()} · ${conv.messageCount} 条`}
                   >
                     <span className="truncate text-[11px] font-medium leading-tight">
-                      {conv.title || '新对话'}
+                      {(conv.scope || 'book') === 'book'
+                        ? conv.title === '新对话'
+                          ? '全书问答'
+                          : conv.title || '全书问答'
+                        : conv.title || '新对话'}
                     </span>
                     <span
                       className={cn(

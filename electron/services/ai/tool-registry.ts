@@ -209,6 +209,7 @@ export async function executeBuiltinTool(
       const payload = {
         count: sources.length,
         results: sources.map((s) => ({
+          cite: `[${s.index}]`,
           index: s.index,
           chapter: s.chapterTitle,
           score: s.score,
@@ -330,13 +331,13 @@ function formatWebToolResult(
   }
   const payload = {
     count: results.length,
-    results: results.map((r, i) => ({
-      index: i + 1,
-      title: r.title,
-      url: r.url,
-      snippet: r.snippet,
-      provider: r.provider,
-      sourceType: r.sourceType
+    results: webSources.map((source) => ({
+      cite: source.citeKey || `W${source.index}`,
+      title: source.title,
+      url: source.url,
+      snippet: source.snippet,
+      provider: source.provider,
+      sourceType: source.sourceType
     }))
   }
   return {
@@ -346,15 +347,32 @@ function formatWebToolResult(
   }
 }
 
+/** 预检索已命中书内证据时，本轮不再下发 search_book，避免同一轮查两次 */
+export function excludePrefetchedBookTool(
+  tools: OpenAiToolDef[],
+  bookAlreadyRetrieved: boolean
+): OpenAiToolDef[] {
+  if (!bookAlreadyRetrieved) return tools
+  return tools.filter((tool) => tool.function.name !== BUILTIN_TOOL_NAMES.searchBook)
+}
+
 /** 注入 system 提示：告诉模型可用工具 */
-export function toolsSystemPrompt(toolNames: string[]): AiPromptMessage | null {
+export function toolsSystemPrompt(
+  toolNames: string[],
+  options?: { bookEvidenceAlreadyInjected?: boolean }
+): AiPromptMessage | null {
   if (toolNames.length === 0) return null
+  const bookHint = options?.bookEvidenceAlreadyInjected
+    ? '书内证据已注入本轮上下文，不要再调用 search_book，除非用户明确要查其他章节。'
+    : '需要书中原文时调用 search_book；'
   return {
     role: 'system',
     content:
-      '你可以使用工具获取证据。需要书中原文时调用 search_book；需要网络事实时调用 web_search；' +
-      '需要学术论文时调用 academic_search；外部 MCP 工具（如 Zotero）名称以 mcp_ 开头。' +
-      '先判断是否需要工具，再回答。引用书内证据用 [N]，网络/学术用来源标题或链接。' +
+      '你可以使用工具获取证据。' +
+      bookHint +
+      '需要网络事实时调用 web_search；' +
+      '需要学术论文时调用 academic_search；外部 MCP 工具名称以 mcp_ 开头。' +
+      '先判断是否需要工具，再回答。引用书内证据用 [N]，网页用 [W1]，论文用 [A1]，必须在用过的句子旁标出。' +
       `当前可用工具：${toolNames.join(', ')}。`
   }
 }

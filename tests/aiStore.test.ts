@@ -7,6 +7,7 @@ import type {
   AiChatSourcesEvent,
   Api
 } from '../src/global'
+import { textFromSteps } from '../src/utils/aiTurnSteps'
 
 const persistedSource = {
   index: 1,
@@ -244,9 +245,11 @@ async function run(): Promise<void> {
   assert.equal(useAiStore.getState().messages.at(-1)?.sources?.length, 1)
   assert.equal(useAiStore.getState().messages.at(-1)?.retrievalStatus, 'done')
 
+  assert.equal(useAiStore.getState().messages.at(-1)?.webSearchUsed, false)
   chunkListener?.({ requestId, seq: 0, text: '流式' })
   chunkListener?.({ requestId, seq: 1, text: '回答' })
   assert.equal(useAiStore.getState().messages.at(-1)?.parts[0].text, '流式回答')
+  assert.equal(textFromSteps(useAiStore.getState().messages.at(-1)?.steps), '流式回答')
   doneListener?.({ requestId, cancelled: false })
   assert.equal(useAiStore.getState().isStreaming, false)
   assert.equal(useAiStore.getState().messages.at(-1)?.status, 'complete')

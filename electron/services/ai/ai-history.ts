@@ -1,9 +1,19 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AiConversation, AiHistoryMessage, AiHistoryRepository, AiSourceRef } from '../../../src/global'
+import type {
+  AiConvEnsureOptions,
+  AiConvScope,
+  AiConvScopeOptions,
+  AiConvSummary,
+  AiConversation,
+  AiHistoryMessage,
+  AiHistoryRepository,
+  AiSourceRef,
+  AiTurnStep
+} from '../../../src/global'
 
 const MAX_MESSAGES_PER_CONVERSATION = 200
-const MAX_CONVERSATIONS_PER_BOOK = 20
+const MAX_CONVERSATIONS_PER_BOOK = 80
 
 /** 每本书：活跃会话 + 会话列表 */
 type BookHistoryState = {
@@ -78,12 +88,30 @@ function isHistoryMessage(value: unknown): value is AiHistoryMessage {
             typeof (t as { name?: unknown }).name === 'string' &&
             typeof (t as { ok?: unknown }).ok === 'boolean'
         ))) &&
+    (candidate.steps === undefined ||
+      (Array.isArray(candidate.steps) && candidate.steps.every(isTurnStep))) &&
     (candidate.thinkingMode === undefined || typeof candidate.thinkingMode === 'boolean') &&
     (candidate.reasoning === undefined || typeof candidate.reasoning === 'string') &&
     (candidate.retrievalStatus === undefined ||
       HISTORY_RETRIEVAL_STATUSES.has(candidate.retrievalStatus)) &&
     (candidate.retrievalError === undefined || typeof candidate.retrievalError === 'string')
   )
+}
+
+function isTurnStep(value: unknown): value is AiTurnStep {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const step = value as { id?: unknown; type?: unknown; text?: unknown; trace?: unknown }
+  if (typeof step.id !== 'string') return false
+  if (step.type === 'reasoning' || step.type === 'text') return typeof step.text === 'string'
+  if (step.type === 'tool') {
+    const trace = step.trace
+    return (
+      !!trace &&
+      typeof trace === 'object' &&
+      typeof (trace as { name?: unknown }).name === 'string'
+    )
+  }
+  return false
 }
 
 function isConversation(value: unknown): value is AiConversation {
@@ -94,7 +122,9 @@ function isConversation(value: unknown): value is AiConversation {
     typeof c.title === 'string' &&
     typeof c.createdAt === 'string' &&
     Array.isArray(c.messages) &&
-    c.messages.every(isHistoryMessage)
+    c.messages.every(isHistoryMessage) &&
+    (c.scope === undefined || c.scope === 'chapter' || c.scope === 'book') &&
+    (c.chapterKey === undefined || typeof c.chapterKey === 'string')
   )
 }
 
@@ -334,12 +364,16 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
 
   listConversations(bookId: string): {
     activeId: string | null
-    conversations: Array<{ id: string; title: string; createdAt: string; messageCount: number }>
+    conversations: AiConvSummary[]
   } {
     const history = this.readAll()
     const book = this.getBook(history, bookId)
-    const pruned = pruneEmptyNewConversations(book.conversations)
-    if (pruned.length !== book.conversations.length) {
+    const migrated = migrateConversationScopes(book.conversations)
+    const pruned = pruneEmptyNewConversations(migrated)
+    if (
+      pruned.length !== book.conversations.length ||
+      pruned.some((c, i) => c.scope !== book.conversations[i]?.scope)
+    ) {
       book.conversations = pruned
       if (book.activeId && !pruned.some((c) => c.id === book.activeId)) {
         book.activeId = pruned[0]?.id ?? null
@@ -354,7 +388,9 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
         id: c.id,
         title: c.title,
         createdAt: c.createdAt,
-        messageCount: c.messages.length
+        messageCount: c.messages.length,
+        scope: c.scope || 'book',
+        chapterKey: c.chapterKey
       }))
     }
   }
@@ -365,18 +401,26 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
     return conv?.messages || []
   }
 
-  createConversation(bookId: string, title?: string): AiConversation {
+  createConversation(
+    bookId: string,
+    title?: string,
+    options?: AiConvScopeOptions
+  ): AiConversation {
     const history = this.readAll()
     const book = this.getBook(history, bookId)
+    book.conversations = migrateConversationScopes(book.conversations)
     // 新建时丢掉其它空「新对话」，只保留有内容的会话 + 这一条新会话
     book.conversations = book.conversations.filter((c) => !isEmptyNewConversation(c))
     const now = new Date().toISOString()
+    const scope: AiConvScope = options?.scope || (options?.chapterKey ? 'chapter' : 'book')
     const conv: AiConversation = {
       id: `conv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      title: title || '新对话',
+      title: title || (scope === 'book' ? '全书问答' : '新对话'),
       createdAt: now,
       updatedAt: now,
-      messages: []
+      messages: [],
+      scope,
+      ...(scope === 'chapter' && options?.chapterKey ? { chapterKey: options.chapterKey } : {})
     }
     book.conversations.unshift(conv)
     book.activeId = conv.id
@@ -431,15 +475,58 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
 
   /**
    * 确保该书至少有一个活跃会话。
-   * - 有历史：返回 active（或最近一条），绝不重复创建空会话
-   * - 无会话：创建一条
-   * - 顺带清理多个空「新对话」残留
+   * - 无 options：恢复 active（旧行为），绝不重复创建空会话
+   * - scope=book：找/建「全书问答」
+   * - chapterKey：找/建该章会话，并清掉其它章的空会话
    */
-  ensureActiveConversation(bookId: string): AiConversation {
+  ensureActiveConversation(bookId: string, options?: AiConvEnsureOptions): AiConversation {
     const history = this.readAll()
     const book = this.getBook(history, bookId)
     const before = book.conversations.length
-    book.conversations = pruneEmptyNewConversations(book.conversations)
+    book.conversations = pruneEmptyNewConversations(
+      migrateConversationScopes(book.conversations)
+    )
+
+    const wantBook = options?.scope === 'book'
+    const chapterKey = options?.chapterKey
+    const wantChapter = Boolean(chapterKey) && !wantBook
+
+    if (wantChapter) {
+      book.conversations = book.conversations.filter((conv) => {
+        if (conv.scope === 'chapter' && !conv.messages?.length && conv.chapterKey !== chapterKey) {
+          return false
+        }
+        return true
+      })
+      const existing = book.conversations.find(
+        (conv) => conv.scope === 'chapter' && conv.chapterKey === chapterKey
+      )
+      if (existing) {
+        book.activeId = existing.id
+        if (book.conversations.length !== before || history[bookId]?.activeId !== existing.id) {
+          history[bookId] = book
+          this.writeAll(history)
+        }
+        return existing
+      }
+      return this.createConversation(bookId, options?.chapterTitle || '本章对话', {
+        scope: 'chapter',
+        chapterKey
+      })
+    }
+
+    if (wantBook) {
+      const existing = book.conversations.find((conv) => (conv.scope || 'book') === 'book')
+      if (existing) {
+        book.activeId = existing.id
+        if (book.conversations.length !== before || history[bookId]?.activeId !== existing.id) {
+          history[bookId] = book
+          this.writeAll(history)
+        }
+        return existing
+      }
+      return this.createConversation(bookId, '全书问答', { scope: 'book' })
+    }
 
     const activeId = this.resolveTargetId(book)
     if (activeId) {
@@ -463,10 +550,19 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
   }
 }
 
+function migrateConversationScopes(conversations: AiConversation[]): AiConversation[] {
+  return conversations.map((conv) =>
+    conv.scope ? conv : { ...conv, scope: 'book' as const }
+  )
+}
+
 function isEmptyNewConversation(conv: AiConversation): boolean {
   return (
     !conv.messages?.length &&
-    (!conv.title || conv.title === '新对话' || conv.title.trim() === '新对话')
+    (!conv.title ||
+      conv.title === '新对话' ||
+      conv.title.trim() === '新对话' ||
+      conv.title === '本章对话')
   )
 }
 

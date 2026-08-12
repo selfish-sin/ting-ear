@@ -9,6 +9,7 @@ import type {
   AiSettings,
   AiToolCall,
   AiToolTrace,
+  AiTurnStep,
   AiWebSourceRef
 } from '../../../src/global'
 import {
@@ -26,6 +27,7 @@ import { sciverseMetaSearch } from './sciverse-service'
 import { resolveWebSearchHttpBackend } from '../../../src/webSearch'
 import {
   executeBuiltinTool,
+  excludePrefetchedBookTool,
   isBuiltinTool,
   listBuiltinToolDefs,
   toolsSystemPrompt,
@@ -103,12 +105,56 @@ export function classifyQuestion(
   return 'general'
 }
 
+/** 书内预检索：问候跳过；已注入本章且不是全书问题则跳过（正文已在 prompt 里） */
+export function shouldPrefetchBookRetrieve(
+  category: AiQuestionCategory,
+  hasChapterFullText: boolean
+): boolean {
+  if (category === 'greeting') return false
+  if (hasChapterFullText && category !== 'book_wide') return false
+  return true
+}
+
+/**
+ * 联网/学术预检索：只在旧 prefetch 模式挡首字。
+ * auto/tools 交给模型按需 tool，避免每问都等 Semantic Scholar。
+ */
+export function shouldPrefetchExternalEvidence(
+  category: AiQuestionCategory,
+  agentMode: AiSettings['agent']['mode'] | undefined
+): boolean {
+  if (category === 'greeting') return false
+  return (agentMode || 'auto') === 'prefetch'
+}
+
+/** 书内预检索最多等这么久，超时先出字，避免 nmem 30s 把整轮拖死 */
+const PREFETCH_RETRIEVE_BUDGET_MS = 4000
+
+function retrieveWithBudget<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(null), ms)
+    work.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      }
+    )
+  })
+}
+
 import {
+  assignWebCiteKeys,
   buildSourceRefs,
+  isAcademicWebSource,
   parseSourceMetadata,
   toWebSourceRefs,
   type SourceMetadata
 } from './source-utils'
+import { TurnTimeline } from './turn-timeline'
 
 export {
   buildSourceRefs,
@@ -146,9 +192,10 @@ function sourcePrompt(
 
 function webResultsPrompt(results: WebSearchResult[]): AiPromptMessage[] {
   if (results.length === 0) return []
-  const sections = results.map(
-    (r, i) =>
-      `[W${i + 1}] ${r.title}（${r.sourceType || '网页'}）\n${r.snippet}\n链接: ${r.url || '无'}`
+  const refs = toWebSourceRefs(results)
+  const sections = refs.map(
+    (r) =>
+      `[${r.citeKey || `W${r.index}`}] ${r.title}（${r.sourceType || '网页'}）\n${r.snippet}\n链接: ${r.url || '无'}`
   )
   return [
     {
@@ -187,31 +234,29 @@ function selectionPrompt(payload: AiChatPayload, policyPrompt: string): AiPrompt
   ]
 }
 
-export function buildRetrievalQuery(payload: AiChatPayload): string {
+export function buildRetrievalQuery(
+  payload: AiChatPayload,
+  category: AiQuestionCategory = 'general'
+): string {
   const lastUserText = [...payload.messages]
     .reverse()
     .find((message) => message.role === 'user')?.content || ''
   const parts: string[] = []
-  // 书名有助于全书级问题命中正确源
-  if (payload.bookTitle?.trim()) parts.push(payload.bookTitle.trim())
   if (lastUserText.trim()) parts.push(lastUserText.trim())
   const quotes = normalizedQuotes(payload)
   if (quotes.length > 0) parts.push(quotes.join(' '))
-  if (payload.autoContext?.trim()) {
-    // 从 autoContext 中提取当前句和章节标题
-    const lines = payload.autoContext.split('\n')
-    for (const line of lines) {
+  // 书名只在全书问题里帮忙锁定源；当前句只在「解释这句」时附加
+  if (category === 'book_wide' && payload.bookTitle?.trim()) {
+    parts.push(payload.bookTitle.trim())
+  }
+  if (category === 'current_sentence' && payload.autoContext?.trim()) {
+    for (const line of payload.autoContext.split('\n')) {
       const trimmed = line.trim()
-      if (
-        trimmed.startsWith('当前句：') ||
-        trimmed.startsWith('章节：') ||
-        trimmed.startsWith('书籍：')
-      ) {
-        parts.push(trimmed.replace(/^(当前句：|章节：|书籍：)/, ''))
+      if (trimmed.startsWith('当前句：')) {
+        parts.push(trimmed.replace(/^当前句：/, ''))
       }
     }
   }
-  // 去重并限制总长，避免检索 query 过长
   const unique = [...new Set(parts.map((p) => p.trim()).filter(Boolean))]
   return unique.join(' ').slice(0, 800)
 }
@@ -510,7 +555,7 @@ export class AiService {
       tools
     } = args
 
-    // 宿主预检索：书内 + 联网 + 学术先跑一轮并注入 prompt（不依赖模型心情决定是否用外部源）
+    // 预检索按需：章内问题有全文则跳过书内检索；联网/学术仅 prefetch 模式挡首字
     const prefetched = await this.prefetchEvidence({
       requestId,
       payload,
@@ -525,11 +570,15 @@ export class AiService {
     let webSearchUsed = prefetched.externalSearchUsed
     let toolTraces: AiToolTrace[] = prefetched.toolTraces
     let retrievalStatus: AiHistoryMessage['retrievalStatus'] = prefetched.retrievalStatus
+    const timeline = new TurnTimeline()
+    for (const trace of toolTraces) timeline.startTool({ ...trace, phase: 'done' })
     let answer = ''
     let reasoning = ''
     let seq = 0
 
-    const toolNames = tools.map((t) => t.function.name)
+    const bookAlreadyRetrieved = prefetched.sources.length > 0
+    const agentTools = excludePrefetchedBookTool(tools, bookAlreadyRetrieved)
+    const toolNames = agentTools.map((t) => t.function.name)
     const budgetInfo: { webTrimmed?: boolean; webDropped?: boolean } = {}
     const baseMessages = buildPromptMessages(
       settings,
@@ -546,7 +595,9 @@ export class AiService {
           : t
       )
     }
-    const toolHint = toolsSystemPrompt(toolNames)
+    const toolHint = toolsSystemPrompt(toolNames, {
+      bookEvidenceAlreadyInjected: bookAlreadyRetrieved
+    })
     const working: AiPromptMessage[] = toolHint
       ? [toolHint, ...baseMessages]
       : [...baseMessages]
@@ -557,14 +608,11 @@ export class AiService {
       if (controller.signal.aborted) break
 
       let roundText = ''
-      let roundReasoning = ''
       let pendingToolCalls: StreamToolCall[] | null = null
 
       // 最后一轮不再给 tools，强制出最终回答
       const isLastRound = round >= maxRounds - 1
-      const roundTools = isLastRound ? undefined : tools
-      // 可能仍有 tool_calls 时先缓冲；最后一轮可边收边推
-      const liveStream = isLastRound
+      const roundTools = isLastRound ? undefined : agentTools
 
       for await (const raw of this.stream(chatEngine, working, controller.signal, {
         tools: roundTools,
@@ -578,46 +626,46 @@ export class AiService {
           continue
         }
         if (part.reasoning) {
-          roundReasoning += part.reasoning
-          if (liveStream) {
-            reasoning += part.reasoning
-            sender.send('ai:chat:chunk', { requestId, seq, reasoning: part.reasoning })
-            seq += 1
-          }
+          reasoning += part.reasoning
+          timeline.pushReasoning(part.reasoning)
+          sender.send('ai:chat:chunk', { requestId, seq, reasoning: part.reasoning })
+          seq += 1
         }
         if (part.text) {
           roundText += part.text
-          if (liveStream) {
-            answer += part.text
-            sender.send('ai:chat:chunk', { requestId, seq, text: part.text })
-            seq += 1
-          }
+          answer += part.text
+          timeline.pushText(part.text)
+          sender.send('ai:chat:chunk', { requestId, seq, text: part.text })
+          seq += 1
         }
       }
 
       if (controller.signal.aborted) break
 
       if (!pendingToolCalls || pendingToolCalls.length === 0) {
-        if (!liveStream) {
-          if (roundReasoning) {
-            reasoning += roundReasoning
-            sender.send('ai:chat:chunk', { requestId, seq, reasoning: roundReasoning })
-            seq += 1
-          }
-          if (roundText) {
-            answer = roundText
-            sender.send('ai:chat:chunk', { requestId, seq, text: roundText })
-          }
-        }
         break
       }
 
-      // 有 tool_calls：回填 assistant + 执行（本轮 text 不展示给用户）
-      if (!liveStream && roundReasoning) {
-        reasoning += roundReasoning
-        sender.send('ai:chat:chunk', { requestId, seq, reasoning: roundReasoning })
-        seq += 1
-      }
+      const runningTraces = pendingToolCalls.map((tc) =>
+        makeToolTrace(tc.name, {
+          id: tc.id,
+          ok: true,
+          durationMs: 0,
+          summary: '调用中…',
+          arguments: tc.arguments,
+          phase: 'running'
+        })
+      )
+      for (const trace of runningTraces) timeline.startTool(trace)
+      sender.send('ai:chat:sources', {
+        requestId,
+        status: 'searching',
+        sources,
+        webSources,
+        webSearchUsed,
+        toolTraces: [...toolTraces, ...runningTraces],
+        steps: timeline.snapshot()
+      })
       const openaiToolCalls: AiToolCall[] = pendingToolCalls.map((tc) => ({
         id: tc.id,
         type: 'function',
@@ -698,15 +746,17 @@ export class AiService {
           })
         }
 
-        toolTraces = [
-          ...toolTraces,
-          {
-            name: tc.name,
-            ok: toolOk,
-            durationMs: Date.now() - started,
-            summary: summarizeToolResult(resultContent)
-          }
-        ]
+        const doneTrace = makeToolTrace(tc.name, {
+          id: tc.id,
+          ok: toolOk,
+          durationMs: Date.now() - started,
+          summary: summarizeToolResult(resultContent),
+          arguments: tc.arguments,
+          result: resultContent,
+          phase: 'done'
+        })
+        toolTraces = [...toolTraces, doneTrace]
+        timeline.finishTool(tc.id, doneTrace)
 
         working.push({
           role: 'tool',
@@ -723,7 +773,8 @@ export class AiService {
         sources,
         webSources,
         webSearchUsed,
-        toolTraces
+        toolTraces,
+        steps: timeline.snapshot()
       })
     }
 
@@ -736,9 +787,11 @@ export class AiService {
       sources,
       webSources,
       webSearchUsed,
-      toolTraces
+      toolTraces,
+      steps: timeline.snapshot()
     })
 
+    const assistantSteps: AiTurnStep[] = timeline.snapshot()
     const assistantMessage: AiHistoryMessage = {
       id: `msg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       role: 'assistant',
@@ -748,6 +801,7 @@ export class AiService {
       webSources,
       webSearchUsed,
       toolTraces: toolTraces.length ? toolTraces : undefined,
+      steps: assistantSteps.length ? assistantSteps : undefined,
       retrievalStatus
     }
     const completedMessages: AiHistoryMessage[] = [...recentMessages, assistantMessage]
@@ -771,8 +825,8 @@ export class AiService {
   }
 
   /**
-   * 宿主预检索（prefetch 与 agent 共用）：书内 + 联网 + 学术三渠道并行，跟随设置开关。
-   * 结果注入 prompt、合成 toolTraces 供 UI 展示；greeting 跳过；任一渠道失败不阻断其余。
+   * 宿主预检索：书内按需，联网/学术仅旧 prefetch 模式。
+   * greeting 跳过；已注入本章且非全书问题不挡首字；检索超时 4s 先出字。
    */
   private async prefetchEvidence(args: {
     requestId: string
@@ -802,25 +856,41 @@ export class AiService {
     }
     if (category === 'greeting') return base
 
-    const retrievalOn = Boolean(settings.retrieval?.enabled) && Boolean(this.dependencies.retrieve)
-    const webOn = Boolean(settings.webSearch?.enabled)
-    const academicOn = Boolean(settings.webSearch?.academicEnabled)
-    const sciverseOn = Boolean(
-      settings.webSearch?.sciverseEnabled && settings.webSearch?.sciverseApiKey?.trim()
-    )
+    const hasFullText = Boolean(payload.injectFullText && payload.fullText?.trim())
+    const agentMode = settings.agent?.mode || 'auto'
+    const retrievalEnabled =
+      Boolean(settings.retrieval?.enabled) && Boolean(this.dependencies.retrieve)
+    const retrievalOn =
+      retrievalEnabled && shouldPrefetchBookRetrieve(category, hasFullText)
+    const allowExternal = shouldPrefetchExternalEvidence(category, agentMode)
+    const webOn = allowExternal && Boolean(settings.webSearch?.enabled)
+    const academicOn = allowExternal && Boolean(settings.webSearch?.academicEnabled)
+    const sciverseOn =
+      allowExternal &&
+      Boolean(settings.webSearch?.sciverseEnabled && settings.webSearch?.sciverseApiKey?.trim())
     const externalOn = webOn || academicOn || sciverseOn
-    if (!retrievalOn && !externalOn) return base
+    if (!retrievalOn && !externalOn) {
+      sender.send('ai:chat:sources', {
+        requestId,
+        status: 'skipped',
+        sources: [],
+        webSources: [],
+        webSearchUsed: false,
+        toolTraces: []
+      })
+      return base
+    }
 
     sender.send('ai:chat:sources', {
       requestId,
       status: 'searching',
       sources: [],
       webSources: [],
-      webSearchUsed: externalOn,
+      webSearchUsed: false,
       toolTraces: []
     })
 
-    const rawQuery = buildRetrievalQuery(payload)
+    const rawQuery = buildRetrievalQuery(payload, category)
     // 外部搜索用优化后的专题关键词；书内检索保留完整语义 query（向量检索需要上下文）
     const extQuery = optimizeSearchQuery(rawQuery)
     const maxResults = Math.min(10, Math.max(1, settings.webSearch?.maxResults ?? 5))
@@ -895,23 +965,30 @@ export class AiService {
 
     if (retrievalOn) {
       try {
-        const memories = await this.dependencies.retrieve!(
-          rawQuery,
-          settings.retrieval.topK,
-          controller.signal,
-          {
-            bookId: payload.bookId,
-            chapterIndex: payload.currentChapterIndex,
-            category
-          },
-          (message) => this.dependencies.onRetrievalError?.(message)
+        const memories = await retrieveWithBudget(
+          this.dependencies.retrieve!(
+            rawQuery,
+            settings.retrieval.topK,
+            controller.signal,
+            {
+              bookId: payload.bookId,
+              chapterIndex: payload.currentChapterIndex,
+              category
+            },
+            (message) => this.dependencies.onRetrievalError?.(message)
+          ),
+          PREFETCH_RETRIEVE_BUDGET_MS
         )
-        sources = buildSourceRefs(memories, {
-          bookId: payload.bookId,
-          currentChapterIndex: Math.max(0, payload.currentChapterIndex ?? 0),
-          category
-        })
-        retrievalStatus = 'done'
+        if (memories) {
+          sources = buildSourceRefs(memories, {
+            bookId: payload.bookId,
+            currentChapterIndex: Math.max(0, payload.currentChapterIndex ?? 0),
+            category
+          })
+          retrievalStatus = 'done'
+        } else {
+          retrievalStatus = 'skipped'
+        }
       } catch (error) {
         if (
           controller.signal.aborted ||
@@ -922,7 +999,7 @@ export class AiService {
             status: 'skipped',
             sources: [],
             webSources: [],
-            webSearchUsed: externalOn,
+            webSearchUsed: false,
             toolTraces: []
           })
           sender.send('ai:chat:done', { requestId, cancelled: true })
@@ -936,52 +1013,84 @@ export class AiService {
       }
     }
 
+    const bookQueryArgs = JSON.stringify({ query: rawQuery, via: 'prefetch' })
     // 书内痕迹（真实耗时）
     if (retrievalOn) {
       if (sources.length > 0) {
-        toolTraces.push({
-          name: 'search_book',
-          ok: true,
-          durationMs: Date.now() - bookStarted,
-          summary: `命中 ${sources.length} 条`
-        })
+        toolTraces.push(
+          makeToolTrace('search_book', {
+            ok: true,
+            durationMs: Date.now() - bookStarted,
+            summary: `命中 ${sources.length} 条`,
+            arguments: bookQueryArgs,
+            result: sources.map((s, i) => `[${i + 1}] ${s.chapterTitle}\n${s.content}`).join('\n\n')
+          })
+        )
       } else if (retrievalStatus === 'offline' || retrievalStatus === 'error') {
-        toolTraces.push({
-          name: 'search_book',
-          ok: false,
-          durationMs: Date.now() - bookStarted,
-          summary: retrievalStatus === 'offline' ? '知识库离线' : '检索失败'
-        })
+        toolTraces.push(
+          makeToolTrace('search_book', {
+            ok: false,
+            durationMs: Date.now() - bookStarted,
+            summary: retrievalStatus === 'offline' ? '知识库离线' : '检索失败',
+            arguments: bookQueryArgs
+          })
+        )
+      } else if (retrievalStatus === 'skipped') {
+        toolTraces.push(
+          makeToolTrace('search_book', {
+            ok: true,
+            durationMs: Date.now() - bookStarted,
+            summary: '超时跳过，先作答',
+            arguments: bookQueryArgs
+          })
+        )
       } else {
-        toolTraces.push({
-          name: 'search_book',
-          ok: true,
-          durationMs: Date.now() - bookStarted,
-          summary: '未命中片段'
-        })
+        toolTraces.push(
+          makeToolTrace('search_book', {
+            ok: true,
+            durationMs: Date.now() - bookStarted,
+            summary: '未命中片段',
+            arguments: bookQueryArgs
+          })
+        )
       }
     }
 
     const { results: webResults, ms: extMs } = await webPromise
     const webSources = toWebSourceRefs(webResults)
-    const nWeb = webSources.filter((s) => !isAcademicSource(s)).length
+    const nWeb = webSources.filter((s) => !isAcademicWebSource(s)).length
     const nAcademic = webSources.length - nWeb
+    const extArgs = JSON.stringify({ query: extQuery, via: 'prefetch' })
     if (webOn) {
-      toolTraces.push({
-        name: 'web_search',
-        ok: true,
-        durationMs: extMs,
-        summary: nWeb > 0 ? `命中 ${nWeb} 条` : '未命中'
-      })
+      toolTraces.push(
+        makeToolTrace('web_search', {
+          ok: true,
+          durationMs: extMs,
+          summary: nWeb > 0 ? `命中 ${nWeb} 条` : '未命中',
+          arguments: extArgs,
+          result: webSources
+            .filter((s) => !isAcademicWebSource(s))
+            .map((s) => `${s.title}\n${s.snippet || ''}\n${s.url || ''}`)
+            .join('\n\n')
+        })
+      )
     }
     if (academicOn || sciverseOn) {
-      toolTraces.push({
-        name: 'academic_search',
-        ok: true,
-        durationMs: extMs,
-        summary: nAcademic > 0 ? `命中 ${nAcademic} 条` : '未命中'
-      })
+      toolTraces.push(
+        makeToolTrace('academic_search', {
+          ok: true,
+          durationMs: extMs,
+          summary: nAcademic > 0 ? `命中 ${nAcademic} 条` : '未命中',
+          arguments: extArgs,
+          result: webSources
+            .filter(isAcademicWebSource)
+            .map((s) => `${s.title}\n${s.snippet || ''}\n${s.url || ''}`)
+            .join('\n\n')
+        })
+      )
     }
+
+    const externalSearchUsed = Boolean(webOn || academicOn || sciverseOn)
 
     sender.send('ai:chat:sources', {
       requestId,
@@ -991,7 +1100,7 @@ export class AiService {
           : 'done',
       sources,
       webSources,
-      webSearchUsed: externalOn,
+      webSearchUsed: externalSearchUsed,
       toolTraces
     })
 
@@ -1001,7 +1110,7 @@ export class AiService {
       webSources,
       toolTraces,
       retrievalStatus,
-      externalSearchUsed: externalOn,
+      externalSearchUsed,
       aborted: false
     }
   }
@@ -1041,6 +1150,8 @@ export class AiService {
     const { sources, webResults, webSources, toolTraces } = prefetched
     const retrievalStatus = prefetched.retrievalStatus
     const webSearchUsed = prefetched.externalSearchUsed
+    const timeline = new TurnTimeline()
+    for (const trace of toolTraces) timeline.startTool({ ...trace, phase: 'done' })
     let answer = ''
     let reasoning = ''
     let seq = 0
@@ -1053,16 +1164,19 @@ export class AiService {
         typeof raw === 'string' ? { text: raw } : raw && typeof raw === 'object' ? raw : {}
       if (part.reasoning) {
         reasoning += part.reasoning
+        timeline.pushReasoning(part.reasoning)
         sender.send('ai:chat:chunk', { requestId, seq, reasoning: part.reasoning })
         seq += 1
       }
       if (part.text) {
         answer += part.text
+        timeline.pushText(part.text)
         sender.send('ai:chat:chunk', { requestId, seq, text: part.text })
         seq += 1
       }
     }
 
+    const assistantSteps = timeline.snapshot()
     const assistantMessage: AiHistoryMessage = {
       id: `msg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       role: 'assistant',
@@ -1072,6 +1186,7 @@ export class AiService {
       webSources,
       webSearchUsed,
       toolTraces: toolTraces.length ? toolTraces : undefined,
+      steps: assistantSteps.length ? assistantSteps : undefined,
       retrievalStatus
     }
     const completedMessages: AiHistoryMessage[] = [...recentMessages, assistantMessage]
@@ -1092,6 +1207,48 @@ export class AiService {
       payload.conversationId
     )
     sender.send('ai:chat:done', { requestId, cancelled: false })
+  }
+}
+
+const TOOL_RESULT_STORE_LIMIT = 4000
+
+export function formatToolArguments(raw: string | undefined): string | undefined {
+  const text = (raw || '').trim()
+  if (!text || text === '{}') return undefined
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2)
+  } catch {
+    return text.slice(0, 2000)
+  }
+}
+
+export function clipToolResult(content: string, max = TOOL_RESULT_STORE_LIMIT): string {
+  const text = (content || '').trim()
+  if (text.length <= max) return text
+  return `${text.slice(0, max)}\n…(已截断，共 ${text.length} 字)`
+}
+
+function makeToolTrace(
+  name: string,
+  options: {
+    id?: string
+    ok: boolean
+    durationMs?: number
+    summary?: string
+    arguments?: string
+    result?: string
+    phase?: 'running' | 'done'
+  }
+): AiToolTrace {
+  return {
+    id: options.id,
+    name,
+    ok: options.ok,
+    durationMs: options.durationMs,
+    summary: options.summary,
+    arguments: formatToolArguments(options.arguments),
+    result: options.result ? clipToolResult(options.result) : undefined,
+    phase: options.phase || 'done'
   }
 }
 
@@ -1150,14 +1307,7 @@ function mergeWebSources(
     const key = s.url || s.title
     if (seen.has(key)) continue
     seen.add(key)
-    merged.push({ ...s, index: merged.length + 1 })
+    merged.push(s)
   }
-  return merged
-}
-
-/** 学术来源判定（与渲染层 isAcademic 同判据：provider 或 sourceType 含学术字样） */
-function isAcademicSource(s: AiWebSourceRef): boolean {
-  if (s.provider === 'semantic-scholar' || s.provider === 'sciverse') return true
-  const t = (s.sourceType || '').toLowerCase()
-  return t.includes('学术') || t.includes('论文') || t.includes('scholar')
+  return assignWebCiteKeys(merged)
 }

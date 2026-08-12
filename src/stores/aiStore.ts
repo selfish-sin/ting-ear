@@ -6,21 +6,23 @@ import type {
   AiChatErrorEvent,
   AiChatMessage,
   AiChatSourcesEvent,
+  AiConvSummary,
   AiHistoryMessage,
   AiSourceRef,
 } from '../global'
+import {
+  applyChunkToSteps,
+  applyToolTracesToSteps,
+  hydrateTurnSteps,
+  textFromSteps
+} from '../utils/aiTurnSteps'
 import { buildChapterFullText, shouldInjectFullText } from '../aiSettings'
 import { findChapterIndex } from '../utils/bookData'
 import { useBookStore } from './bookStore'
 import { usePlayerStore } from './playerStore'
 import { useSettingsStore } from './settingsStore'
 
-interface ConvSummary {
-  id: string
-  title: string
-  createdAt: string
-  messageCount: number
-}
+type ConvSummary = AiConvSummary
 
 interface AiState {
   bookId: string | null
@@ -46,12 +48,19 @@ interface AiState {
   pendingChatFocusRequestId: number | null
   conversations: ConvSummary[]
   activeConvId: string | null
+  currentChapterKey: string | null
   addQuote: (text: string) => void
   removeQuote: (index: number) => void
   clearQuotes: () => void
   requestChatFocus: () => void
   consumeChatFocusRequest: (requestId: number) => void
-  initialize: (bookId: string, bookTitle: string) => Promise<void>
+  initialize: (
+    bookId: string,
+    bookTitle: string,
+    chapter?: { key: string; title: string }
+  ) => Promise<void>
+  syncChapter: (chapterKey: string, chapterTitle: string) => Promise<void>
+  openBookWideConversation: () => Promise<void>
   refreshNmemStatus: (force?: boolean) => Promise<void>
   refreshBookIngestStatus: () => Promise<void>
   syncCurrentBookToNmem: () => Promise<boolean>
@@ -91,7 +100,7 @@ function newId(prefix: string): string {
 }
 
 function textOf(message: AiChatMessage): string {
-  return message.parts.map((part) => part.text).join('')
+  return textFromSteps(message.steps) || message.parts.map((part) => part.text).join('')
 }
 
 function toHistoryMessages(messages: AiChatMessage[]): AiHistoryMessage[] {
@@ -105,6 +114,7 @@ function toHistoryMessages(messages: AiChatMessage[]): AiHistoryMessage[] {
       webSources: message.webSources,
       webSearchUsed: message.webSearchUsed,
       toolTraces: message.toolTraces,
+      steps: message.steps,
       reasoning: message.reasoning,
       retrievalStatus:
         message.retrievalStatus === 'searching' ? 'skipped' : message.retrievalStatus,
@@ -124,6 +134,7 @@ function toChatMessage(message: AiHistoryMessage): AiChatMessage | null {
     webSources: message.webSources,
     webSearchUsed: message.webSearchUsed,
     toolTraces: message.toolTraces,
+    steps: hydrateTurnSteps(message),
     reasoning: message.reasoning,
     retrievalStatus: message.retrievalStatus,
     retrievalError: message.retrievalError
@@ -169,7 +180,8 @@ function appendChunkPart(
     parts: part.text
       ? [{ type: 'text', text: `${textOf(m)}${part.text}` }]
       : m.parts,
-    reasoning: part.reasoning ? `${m.reasoning || ''}${part.reasoning}` : m.reasoning
+    reasoning: part.reasoning ? `${m.reasoning || ''}${part.reasoning}` : m.reasoning,
+    steps: applyChunkToSteps(m.steps || [], part)
   })
   if (!last || last.requestId !== requestId) {
     return updateAssistant(msgs, requestId, apply)
@@ -237,6 +249,11 @@ export const useAiStore = create<AiState>((set, get) => {
               event.toolTraces && event.toolTraces.length > 0
                 ? event.toolTraces
                 : message.toolTraces,
+            steps: event.steps?.length
+              ? event.steps
+              : event.toolTraces && event.toolTraces.length > 0
+                ? applyToolTracesToSteps(message.steps || [], event.toolTraces)
+                : message.steps,
             retrievalStatus: event.status,
             retrievalError: event.error
           })),
@@ -361,7 +378,8 @@ export const useAiStore = create<AiState>((set, get) => {
       parts: [{ type: 'text', text: '' }],
       sources: [],
       webSources: [],
-      webSearchUsed: Boolean(aiSettings?.webSearch?.enabled),
+      webSearchUsed: false,
+      steps: [],
       retrievalStatus: 'searching',
       error: undefined
     }
@@ -428,6 +446,7 @@ export const useAiStore = create<AiState>((set, get) => {
     pendingChatFocusRequestId: null,
     conversations: [],
     activeConvId: null,
+    currentChapterKey: null,
 
     addQuote: (rawText) => {
       const text = rawText.trim()
@@ -542,7 +561,7 @@ export const useAiStore = create<AiState>((set, get) => {
       }
     },
 
-    initialize: async (bookId, bookTitle) => {
+    initialize: async (bookId, bookTitle, chapter) => {
       const generation = ++initializationGeneration
       conversationSwitchGeneration += 1
       bindListeners()
@@ -554,9 +573,14 @@ export const useAiStore = create<AiState>((set, get) => {
         const [convResult, nmem, ingest] = await Promise.all([
           (async () => {
             try {
-              // ensure：有历史则恢复 active，无则建一条；绝不并发狂建空会话
+              // ensure：有历史则恢复 active，无则建一条；给了章则切到该章会话
               const ensured = window.api?.aiConvEnsure
-                ? await window.api.aiConvEnsure(bookId)
+                ? await window.api.aiConvEnsure(
+                    bookId,
+                    chapter
+                      ? { chapterKey: chapter.key, chapterTitle: chapter.title }
+                      : undefined
+                  )
                 : null
               if (ensured) {
                 const listed = await window.api?.aiConvList(bookId)
@@ -649,7 +673,8 @@ export const useAiStore = create<AiState>((set, get) => {
           bookIngestStatus: ingest.status,
           bookIngestError: 'error' in ingest ? ingest.error || null : null,
           conversations: convResult.conversations,
-          activeConvId: convResult.activeId
+          activeConvId: convResult.activeId,
+          currentChapterKey: chapter?.key ?? get().currentChapterKey
         })
       } catch (error) {
         if (generation !== initializationGeneration) return
@@ -661,10 +686,70 @@ export const useAiStore = create<AiState>((set, get) => {
           currentRequestId: null,
           conversations: [],
           activeConvId: null,
+          currentChapterKey: chapter?.key ?? null,
           bookIngestStatus: 'none',
           bookIngestError: null
         })
       }
+    },
+
+    syncChapter: async (chapterKey, chapterTitle) => {
+      const bookId = get().bookId
+      if (!bookId || !chapterKey) return
+      const active = get().conversations.find((c) => c.id === get().activeConvId)
+      // 用户正在看全书问答时，切章不硬拽走
+      if (active?.scope === 'book' && get().currentChapterKey) {
+        set({ currentChapterKey: chapterKey })
+        return
+      }
+      if (get().currentChapterKey === chapterKey && get().activeConvId) {
+        const current = get().conversations.find((c) => c.id === get().activeConvId)
+        if (current?.scope === 'chapter' && current.chapterKey === chapterKey) return
+      }
+      if (get().isStreaming) await get().cancelStream()
+      const generation = ++conversationSwitchGeneration
+      const ensured = window.api?.aiConvEnsure
+        ? await window.api.aiConvEnsure(bookId, { chapterKey, chapterTitle })
+        : null
+      if (generation !== conversationSwitchGeneration || get().bookId !== bookId) return
+      if (!ensured) {
+        set({ currentChapterKey: chapterKey })
+        return
+      }
+      const history = await window.api?.aiConvLoad(bookId, ensured.id)
+      if (generation !== conversationSwitchGeneration || get().bookId !== bookId) return
+      const listed = await window.api?.aiConvList(bookId)
+      set({
+        currentChapterKey: chapterKey,
+        activeConvId: ensured.id,
+        messages: (history || []).map(toChatMessage).filter((m): m is AiChatMessage => !!m),
+        conversations: listed?.conversations ?? get().conversations,
+        currentSources: [],
+        isStreaming: false,
+        currentRequestId: null
+      })
+    },
+
+    openBookWideConversation: async () => {
+      const bookId = get().bookId
+      if (!bookId) return
+      if (get().isStreaming) await get().cancelStream()
+      const generation = ++conversationSwitchGeneration
+      const ensured = window.api?.aiConvEnsure
+        ? await window.api.aiConvEnsure(bookId, { scope: 'book' })
+        : await window.api?.aiConvCreate(bookId, '全书问答', { scope: 'book' })
+      if (!ensured || generation !== conversationSwitchGeneration || get().bookId !== bookId) return
+      const history = await window.api?.aiConvLoad(bookId, ensured.id)
+      if (generation !== conversationSwitchGeneration || get().bookId !== bookId) return
+      const listed = await window.api?.aiConvList(bookId)
+      set({
+        activeConvId: ensured.id,
+        messages: (history || []).map(toChatMessage).filter((m): m is AiChatMessage => !!m),
+        conversations: listed?.conversations ?? get().conversations,
+        currentSources: [],
+        isStreaming: false,
+        currentRequestId: null
+      })
     },
 
     sendMessage: async (rawText) => {
@@ -770,7 +855,18 @@ export const useAiStore = create<AiState>((set, get) => {
       if (!bookId) return
       conversationSwitchGeneration += 1
       if (get().isStreaming) await get().cancelStream()
-      const conv = await window.api?.aiConvCreate(bookId)
+      const active = get().conversations.find((c) => c.id === get().activeConvId)
+      const inBookWide = active?.scope === 'book'
+      const chapterKey = get().currentChapterKey
+      const conv = await window.api?.aiConvCreate(
+        bookId,
+        inBookWide ? '全书问答' : '新对话',
+        inBookWide
+          ? { scope: 'book' }
+          : chapterKey
+            ? { scope: 'chapter', chapterKey }
+            : undefined
+      )
       if (conv) {
         set((state) => ({
           activeConvId: conv.id,
@@ -781,7 +877,9 @@ export const useAiStore = create<AiState>((set, get) => {
               id: conv.id,
               title: conv.title,
               createdAt: conv.createdAt,
-              messageCount: 0
+              messageCount: 0,
+              scope: conv.scope,
+              chapterKey: conv.chapterKey
             },
             ...state.conversations
           ]

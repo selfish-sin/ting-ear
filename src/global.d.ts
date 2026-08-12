@@ -118,12 +118,12 @@ export interface Api {
   aiHistoryClear: (bookId?: string) => Promise<{ success: boolean; error?: string }>
   aiConvList: (bookId: string) => Promise<{
     activeId: string | null
-    conversations: Array<{ id: string; title: string; createdAt: string; messageCount: number }>
+    conversations: AiConvSummary[]
   }>
   aiConvLoad: (bookId: string, convId: string) => Promise<AiHistoryMessage[]>
-  aiConvCreate: (bookId: string, title?: string) => Promise<AiConversation>
-  /** 恢复该书上次会话；没有才新建 */
-  aiConvEnsure: (bookId: string) => Promise<AiConversation>
+  aiConvCreate: (bookId: string, title?: string, options?: AiConvScopeOptions) => Promise<AiConversation>
+  /** 恢复该书上次会话；可按章/全书指定 scope */
+  aiConvEnsure: (bookId: string, options?: AiConvEnsureOptions) => Promise<AiConversation>
   aiMcpListTools: () => Promise<{
     success: boolean
     tools: Array<{
@@ -769,6 +769,8 @@ export interface AiHistoryMessage {
   webSearchUsed?: boolean
   /** 本轮工具调用痕迹（含 MCP） */
   toolTraces?: AiToolTrace[]
+  /** 本轮按时间排列的思考/工具/正文；旧历史可缺省，加载时从 reasoning+toolTraces+content 合成 */
+  steps?: AiTurnStep[]
   /** 模型原生思考链（DeepSeek-R1 等 reasoning_content） */
   reasoning?: string
   /** @deprecated 旧伪思考模式字段，加载时忽略 */
@@ -783,6 +785,9 @@ export interface AiConversation {
   createdAt: string
   updatedAt?: string
   messages: AiHistoryMessage[]
+  /** 缺省视为全书会话（旧数据迁移） */
+  scope?: AiConvScope
+  chapterKey?: string
 }
 
 export interface AiLlmSettings {
@@ -943,6 +948,9 @@ export interface AiSourceRef {
 /** 联网 / 外部信息源条目（挂在助手消息上，可点击展开） */
 export interface AiWebSourceRef {
   index: number
+  /** 回答里的引用符，如 W1 / A1 */
+  citeKey?: string
+  kind?: 'web' | 'academic'
   title: string
   url: string
   snippet: string
@@ -955,12 +963,46 @@ export interface AiWebSourceRef {
 
 /** 本轮工具调用痕迹（内置 + MCP），给 UI 展示「到底调了什么」 */
 export interface AiToolTrace {
+  /** 稳定 id，running → done 用同一条 */
+  id?: string
   /** 工具名，如 search_book / web_search / mcp_服务名_工具名 */
   name: string
   ok: boolean
   durationMs?: number
   /** 一行摘要，如「命中 3 条」「失败: 超时」 */
   summary?: string
+  /** 调用参数（JSON 或原文） */
+  arguments?: string
+  /** 工具返回正文（已截断） */
+  result?: string
+  /** running = 调用中，未完成 */
+  phase?: 'running' | 'done'
+}
+
+/** 助手消息里按发生顺序排列的一步：思考 / 工具 / 正文 */
+export type AiTurnStep =
+  | { id: string; type: 'reasoning'; text: string }
+  | { id: string; type: 'tool'; trace: AiToolTrace }
+  | { id: string; type: 'text'; text: string }
+
+export type AiConvScope = 'chapter' | 'book'
+
+export interface AiConvScopeOptions {
+  scope?: AiConvScope
+  chapterKey?: string
+}
+
+export interface AiConvEnsureOptions extends AiConvScopeOptions {
+  chapterTitle?: string
+}
+
+export interface AiConvSummary {
+  id: string
+  title: string
+  createdAt: string
+  messageCount: number
+  scope?: AiConvScope
+  chapterKey?: string
 }
 
 export interface AiTextPart {
@@ -981,6 +1023,8 @@ export interface AiChatMessage {
   webSearchUsed?: boolean
   /** 本轮工具调用痕迹（含 MCP） */
   toolTraces?: AiToolTrace[]
+  /** 按时间排列的思考/工具/正文 */
+  steps?: AiTurnStep[]
   /** 模型原生思考过程全文 */
   reasoning?: string
   thinkingMode?: boolean
@@ -1017,6 +1061,8 @@ export interface AiChatSourcesEvent {
   webSearchUsed?: boolean
   /** 本轮已执行的工具（逐步推送） */
   toolTraces?: AiToolTrace[]
+  /** 当前完整时间线（含思考/工具/已出正文） */
+  steps?: AiTurnStep[]
   error?: string
 }
 

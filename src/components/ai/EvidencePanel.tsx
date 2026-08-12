@@ -14,7 +14,9 @@ import {
 } from 'lucide-react'
 import type { AiChatMessage, AiSourceRef, AiToolTrace, AiWebSourceRef } from '../../global'
 import CitationPopover from './CitationPopover'
+import ReasoningBlock from './ReasoningBlock'
 import SourcePopover from './SourcePopover'
+import ToolTraceCard, { toolKind } from './ToolTraceCard'
 import { useSettingsStore } from '../../stores/settingsStore'
 
 interface EvidencePanelProps {
@@ -24,6 +26,10 @@ interface EvidencePanelProps {
   webSearchUsed?: boolean
   toolTraces?: AiToolTrace[]
   error?: string
+  reasoning?: string
+  streaming?: boolean
+  /** card=完整过程卡；chips=只保留摘要胶囊 */
+  variant?: 'card' | 'chips'
   onNavigateSource?: (source: AiSourceRef) => void
 }
 
@@ -44,29 +50,8 @@ function hostLabel(url: string, title: string): string {
   }
 }
 
-function toolLabel(name: string): string {
-  if (name === 'search_book') return '书内检索'
-  if (name === 'web_search') return '联网搜索'
-  if (name === 'academic_search') return '学术检索'
-  if (name.startsWith('mcp_')) {
-    const rest = name.slice(4)
-    const idx = rest.indexOf('_')
-    if (idx > 0) return `MCP·${rest.slice(0, idx)}·${rest.slice(idx + 1)}`
-    return `MCP·${rest}`
-  }
-  return name
-}
-
-function toolKind(name: string): 'book' | 'web' | 'academic' | 'mcp' | 'other' {
-  if (name === 'search_book') return 'book'
-  if (name === 'web_search') return 'web'
-  if (name === 'academic_search') return 'academic'
-  if (name.startsWith('mcp_')) return 'mcp'
-  return 'other'
-}
-
 /**
- * 本轮证据总览：书内 / 联网 / 学术 / MCP 工具，一眼看清引用了什么。
+ * 本轮过程：思考 → 工具调用（参数/结果）→ 引用摘要。
  */
 export default function EvidencePanel({
   status,
@@ -75,6 +60,9 @@ export default function EvidencePanel({
   webSearchUsed = false,
   toolTraces = [],
   error,
+  reasoning,
+  streaming = false,
+  variant = 'card',
   onNavigateSource = () => undefined
 }: EvidencePanelProps) {
   const academicSources = webSources.filter(isAcademic)
@@ -91,9 +79,10 @@ export default function EvidencePanel({
   const hasAcademic = academicSources.length > 0
   const hasMcp = mcpTraces.length > 0
   const hasAnyTrace = toolTraces.length > 0
-  const hasAnyEvidence = hasBook || hasWeb || hasAcademic || hasMcp || hasAnyTrace || webSearchUsed
+  const hasReasoning = Boolean(reasoning?.trim())
+  const hasAnyEvidence = hasBook || hasWeb || hasAcademic || hasMcp || hasAnyTrace || webSearchUsed || hasReasoning
 
-  // 完全无检索/工具痕迹时不占位（纯闲聊）
+  // 完全无检索/工具/思考时不占位（纯闲聊）
   if (!isSearching && !hasError && !hasAnyEvidence && status !== 'done' && status !== 'skipped') {
     return null
   }
@@ -179,6 +168,24 @@ export default function EvidencePanel({
   const canExpand =
     hasBook || hasWeb || hasAcademic || hasMcp || toolTraces.length > 0 || Boolean(error)
 
+  if (variant === 'chips') {
+    if (!isSearching && !hasError && !hasAnyEvidence && !status) return null
+    return (
+      <div className="mb-2 flex flex-wrap items-center gap-1">
+        {chips.map((c) => (
+          <span
+            key={c.key}
+            title={c.title}
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${c.tone}`}
+          >
+            {c.icon}
+            {c.label}
+          </span>
+        ))}
+      </div>
+    )
+  }
+
   return (
     <div className="mb-2 rounded-md border border-gray-200 bg-gray-50 text-xs text-gray-600 dark:border-dark-border dark:bg-dark-muted dark:text-gray-300">
       <div className="flex items-start gap-2 px-2.5 py-2">
@@ -191,7 +198,7 @@ export default function EvidencePanel({
         )}
         <div className="min-w-0 flex-1">
           <div className="mb-1 flex flex-wrap items-center gap-1">
-            <span className="font-medium text-gray-700 dark:text-gray-200">本轮引用</span>
+            <span className="font-medium text-gray-700 dark:text-gray-200">本轮过程</span>
             {hasError && (
               <span className="text-[10px] text-red-500">
                 {error || (status === 'offline' ? '知识库离线' : '检索异常')}
@@ -231,116 +238,92 @@ export default function EvidencePanel({
         </div>
       </div>
 
-      {expanded && canExpand && (
-        <div className="space-y-2.5 border-t border-gray-200 px-2.5 py-2 dark:border-dark-border">
-          {/* 工具调用：合成时间线（agent 有真实 tool_trace；prefetch 有合成 trace） */}
+      {(hasReasoning || toolTraces.length > 0) && (
+        <div className="space-y-2 border-t border-gray-200 px-2.5 py-2 dark:border-dark-border">
+          {hasReasoning ? (
+            <ReasoningBlock reasoning={reasoning || ''} defaultOpen={streaming} />
+          ) : null}
           {toolTraces.length > 0 && (
-            <section>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
-                工具调用
-              </div>
-              <ul className="space-y-1">
-                {toolTraces.map((t, i) => (
-                  <li
-                    key={`trace-${i}-${t.name}`}
-                    className="rounded border border-gray-100 bg-white/80 px-2 py-1 dark:border-dark-border dark:bg-dark-surface/60"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {toolKind(t.name) === 'mcp' ? (
-                        <Plug className="h-3 w-3 text-violet-600" />
-                      ) : toolKind(t.name) === 'web' ? (
-                        <Globe className="h-3 w-3 text-sky-600" />
-                      ) : toolKind(t.name) === 'academic' ? (
-                        <GraduationCap className="h-3 w-3 text-amber-600" />
-                      ) : (
-                        <BookOpen className="h-3 w-3 text-emerald-600" />
-                      )}
-                      <span className="font-medium text-gray-800 dark:text-gray-100">
-                        {toolLabel(t.name)}
-                      </span>
-                      <span
-                        className={`rounded px-1 text-[9px] ${
-                          t.ok
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-                            : 'bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300'
-                        }`}
-                      >
-                        {t.ok ? '成功' : '失败'}
-                      </span>
-                      {typeof t.durationMs === 'number' && (
-                        <span className="text-[10px] text-gray-400">{t.durationMs}ms</span>
-                      )}
-                      {t.summary && (
-                        <span className="min-w-0 flex-1 truncate text-[10px] text-gray-500">
-                          {t.summary}
-                        </span>
-                      )}
-                    </div>
-                    {/* 该工具的命中内容（书内片段 / 网页 / 学术），合并进工具行 */}
-                    {t.name === 'search_book' && sources.length > 0 && (
-                      <ul className="mt-1.5 space-y-1 border-t border-gray-100 pt-1.5 dark:border-dark-border">
-                        {sources.map((source) => (
-                          <li
-                            key={`book-src-${source.index}-${source.memoryId}`}
-                            className="flex items-start gap-1.5"
-                          >
-                            <BookOpen className="mt-0.5 h-3 w-3 flex-shrink-0 text-emerald-600" />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1">
-                                <CitationPopover source={source} onNavigate={onNavigateSource} />
-                                <span className="font-medium text-gray-800 dark:text-gray-100">
-                                  {source.chapterTitle ||
-                                    (source.chapterIndex < 0
-                                      ? '全书'
-                                      : `第 ${source.chapterIndex + 1} 章`)}
-                                </span>
-                                {Number.isFinite(source.score) && source.score > 0 && (
-                                  <span className="text-[10px] text-gray-400">
-                                    相关度 {(source.score * 100).toFixed(0)}%
-                                  </span>
-                                )}
-                              </div>
-                              <p className="mt-0.5 line-clamp-2 text-[11px] leading-5 text-gray-500 dark:text-gray-400">
-                                {source.content}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => onNavigateSource(source)}
-                                className="mt-1 text-[10px] font-medium text-primary hover:opacity-80"
+            <ol className="space-y-1.5">
+              {toolTraces.map((t, i) => (
+                <ToolTraceCard
+                  key={`trace-${i}-${t.name}-${t.phase || 'done'}`}
+                  index={i + 1}
+                  trace={t}
+                  renderHits={
+                    t.name === 'search_book' && sources.length > 0
+                      ? () => (
+                          <ul className="space-y-1">
+                            {sources.map((source) => (
+                              <li
+                                key={`book-src-${source.index}-${source.memoryId}`}
+                                className="flex items-start gap-1.5"
                               >
-                                定位原文
-                              </button>
+                                <BookOpen className="mt-0.5 h-3 w-3 flex-shrink-0 text-emerald-600" />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <CitationPopover source={source} onNavigate={onNavigateSource} />
+                                    <span className="font-medium text-gray-800 dark:text-gray-100">
+                                      {source.chapterTitle ||
+                                        (source.chapterIndex < 0
+                                          ? '全书'
+                                          : `第 ${source.chapterIndex + 1} 章`)}
+                                    </span>
+                                    {Number.isFinite(source.score) && source.score > 0 && (
+                                      <span className="text-[10px] text-gray-400">
+                                        相关度 {(source.score * 100).toFixed(0)}%
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-5 text-gray-500 dark:text-gray-400">
+                                    {source.content}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => onNavigateSource(source)}
+                                    className="mt-1 text-[10px] font-medium text-primary hover:opacity-80"
+                                  >
+                                    定位原文
+                                  </button>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )
+                      : t.name === 'web_search' && plainWebSources.length > 0
+                        ? () => (
+                            <div className="flex flex-wrap gap-1.5">
+                              {plainWebSources.map((source) => (
+                                <WebChip
+                                  key={`web-${source.index}-${source.url || source.title}`}
+                                  source={source}
+                                />
+                              ))}
                             </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {t.name === 'web_search' && plainWebSources.length > 0 && (
-                      <div className="mt-1.5 flex flex-wrap gap-1.5 border-t border-gray-100 pt-1.5 dark:border-dark-border">
-                        {plainWebSources.map((source) => (
-                          <WebChip
-                            key={`web-${source.index}-${source.url || source.title}`}
-                            source={source}
-                          />
-                        ))}
-                      </div>
-                    )}
-                    {t.name === 'academic_search' && academicSources.length > 0 && (
-                      <div className="mt-1.5 flex flex-wrap gap-1.5 border-t border-gray-100 pt-1.5 dark:border-dark-border">
-                        {academicSources.map((source) => (
-                          <WebChip
-                            key={`acad-${source.index}-${source.url || source.title}`}
-                            source={source}
-                            academic
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
+                          )
+                        : t.name === 'academic_search' && academicSources.length > 0
+                          ? () => (
+                              <div className="flex flex-wrap gap-1.5">
+                                {academicSources.map((source) => (
+                                  <WebChip
+                                    key={`acad-${source.index}-${source.url || source.title}`}
+                                    source={source}
+                                    academic
+                                  />
+                                ))}
+                              </div>
+                            )
+                          : undefined
+                  }
+                />
+              ))}
+            </ol>
           )}
+        </div>
+      )}
+
+      {expanded && canExpand && toolTraces.length === 0 && (
+        <div className="space-y-2.5 border-t border-gray-200 px-2.5 py-2 dark:border-dark-border">
 
           {/* 书内（无工具痕迹时的旧块保留，避免行为回退） */}
           {hasBook && toolTraces.length === 0 && (

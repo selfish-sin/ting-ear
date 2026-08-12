@@ -1,6 +1,6 @@
 # 听伴 (TingEar) CONTEXT
 
-> 最近核对：2026-08-11 | 外部信息源收敛（Zotero 模板删除、MCP 不再静默改 transport、智谱 citations 带 URL、设置工具服务 UI 中文化瘦身）
+> 最近核对：2026-08-13 | 对话按章会话 + 思考/工具时间线 + 外部引用 [W]/[A] + 首轮真流式
 
 ## 一分钟速览
 
@@ -23,7 +23,9 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/reader/ChapterOutlinePanel.tsx` | **唯一挂载**的当前章大纲 UI（Brief 渲染/升级/重试/改名）；关系纵览 tab 已删 | 改大纲面板 |
 | `src/components/reader/ChapterOutline.tsx` / `SectionNav.tsx` | **已删除**（曾未挂载） | — |
 | `src/components/reader/ModeSwitch.tsx` / `ReaderHeader.tsx` | AI 阅读/听书切换；阅读页顶栏 | 改模式控件/页头 |
-| `src/components/ai/*` | 侧栏、消息、引用、选区、检索、nmem 横幅、`KnowledgeBaseButton`（每书本地知识库入口：未建/建中/已建+重建·删除） | 改 AI 对话交互 |
+| `src/components/ai/*` | 侧栏、消息、引用、选区、检索、nmem 横幅、`KnowledgeBaseButton`；`WebCitationPopover` 点开 [W]/[A] | 改 AI 对话交互 |
+| `src/utils/aiCitations.ts` / `src/utils/aiTurnSteps.ts` | 统一 [N]/[W]/[A] 链接；时间线 hydrate/合并 | 改引用或思考链 |
+| `electron/services/ai/turn-timeline.ts` | 主进程按发生顺序攒思考/工具/正文 | 改 agent 流式时间线 |
 | `src/components/settings/AiSettingsPanel.tsx` / `src/aiSettings.ts` | AI 表单与默认值/深合并/路由正则 | 改 AI 配置或 prompt |
 | `src/hooks/useTTS.ts` | 书籍播放、ttsSkip、唯一 Audio、`speakRaw`/`stopRaw`、系统兜底 | 改 TTS 生命周期 |
 | `src/utils/audioOutput.ts` / `ttsSkip.ts` / `ttsSession.ts` / `contentHash.ts` / `uiReady.ts` | GainNode、跳过导航、raw 互斥、SHA-256 前 16 位、`waitForReaderReady` | 改音量/跳过/哈希/打开就绪 |
@@ -93,9 +95,9 @@ useTTS.playSentence
 
 - 打开书时 `readerMode` 默认 `ai-reading`；模式切换**不**重置播放索引
 - 三栏：`ChapterOutlinePanel` + `ContentCards` + `AiChatPanel`；沉浸时隐藏 chrome，AI 面板稳定挂载以免取消流式回答
-- **打开缓冲**：`isLoading` 时全局 `LoadingOverlay` 盖住；**禁止**卸载 `ContentCards`。就绪用 `waitForReaderReady`（等 `[data-content-cards]` 有高度），不是只等 rAF
+- **打开缓冲**：`isLoading` 时全局 `LoadingOverlay` 盖住；**禁止**卸载 `ContentCards`。就绪用 `waitForReaderReady`（等 `[data-content-cards]` 有高度，`minMs=0`）。进书只挂 AI 阅读；听书首次切入才挂 `PlayerView`（hidden 仍画 500 行是「未响应」主因）
 - **布局关口（防「修完又盖回去」）**：`isUnhealthyBookLayout` / `healBookLayoutForReading` / `normalizeAndHealBook`。读盘(`loadBookFile`)、导入、reparse、`loadFullBook`、进入阅读**同一把尺子**；导入时病态旧 structure **不得**因 contentHash 未变而沿用
-- **打开热路径**：heal → `enterPlayerSession` 一次写 store → `prepareForBook`；主文本治愈后后台 persist 瘦身
+- **打开热路径**：heal → `startTransition(enterPlayerSession + prepareForBook)`；主文本治愈后后台 persist 瘦身
 - 无 `structure` / 巨书：章骨架（`blocks:[]`）+ 当前章 `ensureChapterBlocks` 懒建；`generatePseudoStructure` 对超大书也改骨架
 - 接受 structure：trusted 打开只做章级轻量检查；完整 block 校验留给非 trusted。structure 若单章超长**不得**覆盖已切开的 `chapters`
 - 分章（`buildChaptersByMode`）：`original` 保留书签并**切开 >400**；`merged` 套 35~400。`regroupStructuredChapters` **单章巨 blob 也必须切**（旧 early-return 是事故根因）。`refineChapters` 默认 `skipOversizedSplit=true` 仅兼容旧调用
@@ -108,14 +110,17 @@ useTTS.playSentence
 aiStore.sendMessage
  -> ai:chat → AiService.chat
  -> classifyQuestion(...)
+ -> prefetchEvidence：问候跳过；已注入本章且非全书问题不查书内；联网/学术仅 prefetch 模式挡首字；书内检索最多等 4s
  -> agent.mode=auto|tools 且有可用工具：
-      注册内置 tools（search_book / web_search / semantic_scholar / sciverse）
-      + MCP 宿主 tools/list（stdio/HTTP 通用自定义服务，**预置模板已删**）
+      预检索已命中书内则本轮不下发 search_book（防双查）；web/学术仍可 tool
+      每轮思考/正文都 live stream；工具 running→done 插入同一条时间线
       → streamChat(tools) → tool_calls → 执行 → 再 stream（最多 maxToolRounds）
  -> agent.mode=prefetch 或无工具：旧预检索路径
-      combinedRetrieve（nmem ‖ 本地向量 RRF）+ 并行联网/学术 → 注入 prompt → stream
+      combinedRetrieve（nmem ‖ 本地向量 RRF）→ 注入 prompt → stream
  -> sources 事件 → chunk → done/error
-会话：ai:conv:ensure 恢复 active；清理重复空「新对话」
+会话：默认按章（bookId+chapterKey）；切章换会话；「全书问答」是独立 scope=book
+webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置）
+正文引用：书内 [N]、网页 [W1]、论文 [A1]，均可点开
 ```
 
 - 200 响应中的 error envelope 或空正文算失败；主模型失败可试一次备用模型
@@ -217,7 +222,7 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 - 本地向量检索：双源 nmem‖local 并行 → **RRF 融合**（不比绝对分数，只比排名）；本地有进程内缓存、章节过滤、相对分数阈值；embedding 模型/维度变更须重建知识库（`VectorCompatError`）
 - Electron 主进程 `fetch` 不读代理环境变量；检测到代理时模型请求走 axios（见 `llm-caller.ts`）
 - 智谱旧别名 `GLM-4.7-Flash` → 请求层映射 `glm-4.7`
-- **外部信息源**（设置 → AI → 工具服务，`external-source-refactor`）：UI 按意图收敛为「网页 / 论文」两条入口，Key 收进 `<details>` 高级配置；MCP 为通用自定义服务（stdio/HTTP），**Zotero 预置模板已删**（旧 `zotero` 配置加载时自动清理，`REMOVED_MCP_TEMPLATE_IDS`）。**坑（已修）**：`healMcpServerConfig` 不再把「HTTP+空 URL」静默改回 stdio——保留用户选择的 transport，由 `isMcpServerConfigured` 明确报「HTTP 传输需要填写 URL」。智谱搜索（`web-search-service.ts`）解析 `message.citations` 按 `[citation:N]` 切块，产出带真实 URL 的多条结果（旧响应无 citations 时兜底单条）；DDG lite 跳转链接 `uddg=` 解码 + 超时 8s（国内不可达时快速失败）。对话栏胶囊：书内 / 记忆库 / 联网 / 学术 / MCP
+- **外部信息源**（设置 → AI → 工具服务，`external-source-refactor`）：UI 按意图收敛为「网页 / 论文」两条入口，Key 收进 `<details>` 高级配置；MCP 为通用自定义服务（stdio/HTTP），**Zotero 预置模板已删**（旧 `zotero` 配置加载时自动清理，`REMOVED_MCP_TEMPLATE_IDS`）。**坑（已修）**：`healMcpServerConfig` 不再把「HTTP+空 URL」静默改回 stdio——保留用户选择的 transport，由 `isMcpServerConfigured` 明确报「HTTP 传输需要填写 URL」。智谱搜索（`web-search-service.ts`）解析 `message.citations` 按 `[citation:N]` 切块，产出带真实 URL 的多条结果（旧响应无 citations 时兜底单条）；DDG lite 跳转链接 `uddg=` 解码 + 超时 8s（国内不可达时快速失败）。对话栏胶囊：书内 / 记忆库 / 联网 / 学术 / MCP。学术默认关；auto 模式不预检索论文，需要时模型调 `academic_search`
 - 背景设置 4 段：选「无背景」即关（无启用复选框）；删除自定义图落到无背景有效态（`presetId:null`+`enabled:false`）；「取自底图」在无背景时禁用并提示。旧 `fit/overlayColor/panelColor` 读入时静默丢弃，`panelEffect` 仅兼容 frost
 - 主题色设置已移除：固定太古蓝 `#4F6EF7`（`globals.css` 静态变量；旧 `settings.themeColor` 读入即丢弃）。实心 `bg-primary` 按钮图标/文字用 `text-[rgb(var(--on-primary-rgb))]`（纯 CSS：浅色=深变体、深色=白）；侧栏选中态 `nav-item-active` 本身是 `text-primary`，图标随 `currentColor`
 - MOBI 依赖本机 Calibre；**PDF 仅文字层**（扫描版需 OCR，导入会提示）；不要把书籍/API Key/日志/缓存提交 Git

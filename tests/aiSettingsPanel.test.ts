@@ -60,7 +60,7 @@ async function run(): Promise<void> {
   }
   assert.match(aiHandlersSource, /ipcMain\.handle\('ai:model:test'/)
   assert.match(aiHandlersSource, /ipcMain\.handle\('ai:nmem:status'/)
-  assert.match(aiHandlersSource, /ipcMain\.handle\('ai:conv:ensure'/)
+  assert.match(aiHandlersSource, /ipcMain\.handle\(\s*'ai:conv:ensure'/)
   assert.match(aiHandlersSource, /ipcMain\.handle\('ai:mcp:probe'/)
   assert.match(fileHandlersSource, /ipcMain\.handle\('ai:nmem:sync-all'/)
   console.log('  ok AI settings actions wired through preload and IPC')

@@ -102,15 +102,43 @@ export function buildSourceRefs(
   })
 }
 
+export function isAcademicWebSource(source: {
+  provider?: string
+  sourceType?: string
+  kind?: string
+}): boolean {
+  if (source.kind === 'academic') return true
+  if (source.provider === 'semantic-scholar' || source.provider === 'sciverse') return true
+  const type = (source.sourceType || '').toLowerCase()
+  return type.includes('学术') || type.includes('论文') || type.includes('scholar')
+}
+
+export function assignWebCiteKeys(sources: AiWebSourceRef[]): AiWebSourceRef[] {
+  let web = 0
+  let academic = 0
+  return sources.map((source, index) => {
+    const academicSource = isAcademicWebSource(source)
+    const n = academicSource ? ++academic : ++web
+    return {
+      ...source,
+      index: index + 1,
+      kind: academicSource ? 'academic' : 'web',
+      citeKey: `${academicSource ? 'A' : 'W'}${n}`
+    }
+  })
+}
+
 export function toWebSourceRefs(results: WebSearchResult[]): AiWebSourceRef[] {
   const now = new Date().toISOString()
-  return results.map((r, i) => ({
-    index: i + 1,
-    title: r.title || r.url || `来源 ${i + 1}`,
-    url: r.url || '',
-    snippet: r.snippet || '',
-    provider: r.provider || 'unknown',
-    sourceType: r.sourceType || '网页',
-    fetchedAt: r.fetchedAt || now
-  }))
+  return assignWebCiteKeys(
+    results.map((r, i) => ({
+      index: i + 1,
+      title: r.title || r.url || `来源 ${i + 1}`,
+      url: r.url || '',
+      snippet: r.snippet || '',
+      provider: r.provider || 'unknown',
+      sourceType: r.sourceType || '网页',
+      fetchedAt: r.fetchedAt || now
+    }))
+  )
 }

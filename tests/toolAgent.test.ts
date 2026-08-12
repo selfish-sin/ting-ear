@@ -6,7 +6,9 @@ import { AI_DEFAULTS, mergeAiSettings } from '../src/aiSettings'
 import {
   listBuiltinToolDefs,
   executeBuiltinTool,
-  isBuiltinTool
+  excludePrefetchedBookTool,
+  isBuiltinTool,
+  toolsSystemPrompt
 } from '../electron/services/ai/tool-registry'
 import { extractStreamMeta, streamPartFromData } from '../electron/services/ai/llm-caller'
 import { exposeMcpToolName } from '../electron/services/ai/mcp-host'
@@ -42,6 +44,12 @@ console.log('\nTool agent + MCP host + conv ensure')
   )
   assert.equal(isBuiltinTool('search_book'), true)
   assert.equal(isBuiltinTool('mcp_zotero_x'), false)
+  const withoutBook = excludePrefetchedBookTool(listBuiltinToolDefs(allOn), true).map(
+    (t) => t.function.name
+  )
+  assert.equal(withoutBook.includes('search_book'), false)
+  const hint = toolsSystemPrompt(['web_search'], { bookEvidenceAlreadyInjected: true })
+  assert.match(hint?.content || '', /不要再调用 search_book/)
   console.log('  ok builtin tool defs respect switches')
 }
 
@@ -97,6 +105,7 @@ console.log('\nTool agent + MCP host + conv ensure')
   const m = mergeAiSettings({})
   assert.equal(m.agent.mode, 'auto')
   assert.equal(m.agent.maxToolRounds, 4)
+  assert.equal(m.webSearch.academicEnabled, false, 'academic off by default so chat is not blocked')
   assert.equal(m.mcp.enabled, false)
   assert.deepEqual(m.mcp.servers, [], 'no built-in MCP template anymore')
   console.log('  ok MCP expose names + no default templates in mergeAiSettings')
@@ -218,6 +227,7 @@ async function runAgentLoopTest(): Promise<void> {
           ((toolsOrOptions as { tools: unknown[] }).tools?.length || 0) > 0)
 
       if (streamRound === 1 && hasTools) {
+        yield { reasoning: '先去网上查一下' }
         yield {
           toolCalls: [
             {
@@ -290,10 +300,96 @@ async function runAgentLoopTest(): Promise<void> {
 
     const chunks = events.filter((e) => e.channel === 'ai:chat:chunk')
     const text = chunks.map((c) => String(c.payload.text || '')).join('')
+    const reasoning = chunks.map((c) => String(c.payload.reasoning || '')).join('')
     assert.match(text, /根据搜索结果/)
+    assert.match(reasoning, /先去网上查一下/, 'intermediate tool round must stream reasoning')
+    const calling = events.find(
+      (e) =>
+        e.channel === 'ai:chat:sources' &&
+        Array.isArray(e.payload.toolTraces) &&
+        (e.payload.toolTraces as Array<{ summary?: string }>).some((t) => t.summary === '调用中…')
+    )
+    assert.ok(calling, 'should emit in-progress tool status before executing')
     assert.ok(streamRound >= 2, `expected >=2 stream rounds, got ${streamRound}`)
+    const saved = history.loadConversation('book-agent', conv.activeId || '')
+    const last = saved.at(-1)
+    assert.ok(last?.steps?.some((s) => s.type === 'reasoning'), 'saved steps include reasoning')
+    assert.ok(last?.steps?.some((s) => s.type === 'tool'), 'saved steps include tool')
+    assert.ok(last?.steps?.some((s) => s.type === 'text'), 'saved steps include text')
     history.flushSync()
     console.log('  ok agent loop executes tool_call then answers')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+async function runDirectAnswerStreams(): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'ting-ear-agent-stream-'))
+  try {
+    const history = new JsonAiHistoryRepository(dir)
+    const events: Array<{ channel: string; payload: Record<string, unknown> }> = []
+    async function* mockStream(): AsyncGenerator<StreamPart> {
+      yield { reasoning: '章内能答' }
+      yield { text: '第一段' }
+      yield { text: '第二段' }
+    }
+    const service = new AiService({
+      getSettings: () =>
+        mergeAiSettings({
+          ...AI_DEFAULTS,
+          agent: { mode: 'tools', maxToolRounds: 4 },
+          retrieval: { enabled: false },
+          webSearch: {
+            enabled: true,
+            academicEnabled: false,
+            sciverseEnabled: false,
+            backend: 'none'
+          },
+          engines: [
+            {
+              id: 'default',
+              name: 't',
+              baseUrl: 'https://example.test/v1',
+              apiKey: 'k',
+              model: 'm',
+              fallbackModel: '',
+              temperature: 0.3,
+              timeoutMs: 5000
+            }
+          ]
+        }),
+      history,
+      stream: mockStream
+    })
+    history.createConversation('book-direct', '测试')
+    await service.chat(
+      'req-direct',
+      {
+        bookId: 'book-direct',
+        bookTitle: '测试书',
+        messages: [{ id: 'u1', role: 'user', content: '这句话什么意思' }]
+      },
+      { send: (channel, payload) => events.push({ channel, payload }) }
+    )
+    const textChunks = events.filter(
+      (e) => e.channel === 'ai:chat:chunk' && e.payload.text
+    )
+    assert.ok(textChunks.length >= 2, `direct answer should live-stream, got ${textChunks.length}`)
+    assert.equal(
+      textChunks.map((c) => String(c.payload.text || '')).join(''),
+      '第一段第二段'
+    )
+    const searching = events.find(
+      (e) => e.channel === 'ai:chat:sources' && e.payload.status === 'searching'
+    )
+    if (searching) {
+      assert.equal(searching.payload.webSearchUsed, false)
+    }
+    const doneSources = [...events]
+      .reverse()
+      .find((e) => e.channel === 'ai:chat:sources')
+    assert.equal(doneSources?.payload.webSearchUsed, false)
+    console.log('  ok first-round answer streams live and webSearchUsed stays false')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -311,6 +407,7 @@ async function runBuiltinValidate(): Promise<void> {
 void (async () => {
   await runBuiltinValidate()
   await runAgentLoopTest()
+  await runDirectAnswerStreams()
   console.log('Tool agent result: passed')
 })().catch((error) => {
   console.error(error)

@@ -164,7 +164,38 @@ try {
   assert.equal(migrated.listConversations('book-v2').activeId, 'c1')
   console.log('  ok migrates V2 conversation arrays to V3 book state')
 
-  console.log('AI history result: 8 passed')
+  const scoped = new JsonAiHistoryRepository(testDir)
+  const ch3 = scoped.ensureActiveConversation('book-scope', {
+    chapterKey: '2:10:20',
+    chapterTitle: '第三章'
+  })
+  assert.equal(ch3.scope, 'chapter')
+  assert.equal(ch3.chapterKey, '2:10:20')
+  assert.equal(ch3.title, '第三章')
+  const ch3Again = scoped.ensureActiveConversation('book-scope', {
+    chapterKey: '2:10:20',
+    chapterTitle: '第三章'
+  })
+  assert.equal(ch3Again.id, ch3.id)
+  const ch8 = scoped.ensureActiveConversation('book-scope', {
+    chapterKey: '7:80:20',
+    chapterTitle: '第八章'
+  })
+  assert.notEqual(ch8.id, ch3.id)
+  const bookWide = scoped.ensureActiveConversation('book-scope', { scope: 'book' })
+  assert.equal(bookWide.scope, 'book')
+  assert.equal(bookWide.title, '全书问答')
+  const listedScope = scoped.listConversations('book-scope')
+  assert.ok(listedScope.conversations.some((c) => c.scope === 'book'))
+  assert.ok(listedScope.conversations.some((c) => c.chapterKey === '7:80:20'))
+  // 旧无 scope 会话视为全书
+  const legacy = listedScope.conversations.find((c) => c.id === 'c1')
+  assert.equal(legacy, undefined)
+  const v2Listed = migrated.listConversations('book-v2')
+  assert.equal(v2Listed.conversations[0]?.scope, 'book')
+  console.log('  ok chapter-scoped ensure does not share conversation across chapters')
+
+  console.log('AI history result: 9 passed')
 } finally {
   rmSync(testDir, { recursive: true, force: true })
 }

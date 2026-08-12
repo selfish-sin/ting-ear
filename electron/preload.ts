@@ -86,8 +86,10 @@ const api = {
   aiHistoryClear: (bookId?: string) => ipcRenderer.invoke('ai:history:clear', bookId),
   aiConvList: (bookId: string) => ipcRenderer.invoke('ai:conv:list', bookId),
   aiConvLoad: (bookId: string, convId: string) => ipcRenderer.invoke('ai:conv:load', bookId, convId),
-  aiConvCreate: (bookId: string, title?: string) => ipcRenderer.invoke('ai:conv:create', bookId, title),
-  aiConvEnsure: (bookId: string) => ipcRenderer.invoke('ai:conv:ensure', bookId),
+  aiConvCreate: (bookId: string, title?: string, options?: unknown) =>
+    ipcRenderer.invoke('ai:conv:create', bookId, title, options),
+  aiConvEnsure: (bookId: string, options?: unknown) =>
+    ipcRenderer.invoke('ai:conv:ensure', bookId, options),
   aiConvSave: (bookId: string, convId: string, messages: unknown[]) => ipcRenderer.invoke('ai:conv:save', bookId, convId, messages),
   aiMcpListTools: () => ipcRenderer.invoke('ai:mcp:list-tools'),
   aiMcpProbe: (server: unknown) => ipcRenderer.invoke('ai:mcp:probe', server),
