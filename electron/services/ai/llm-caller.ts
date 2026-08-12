@@ -107,6 +107,49 @@ function httpError(status: number, details: string): AiServiceError {
 }
 
 /**
+ * 从模型服务的错误响应体提取可读详情。
+ *
+ * axios 在 responseType:'stream' 下，非 2xx 会抛 AxiosError，其 response.data 是
+ * **未消费的可读流**（IncomingMessage）而非字符串；部分适配器/非 stream 模式则会
+ * 预解析成 JSON 对象。旧代码只认 string，导致这两类响应体被吞成空详情，
+ * 用户只看到「HTTP 402:」却看不到服务端返回的「Token 额度不足」等关键信息。
+ *
+ * 支持三种形态：
+ * - string：直接截断 300（保留旧行为）
+ * - 可读流（含 pipe / asyncIterator）：异步读出再截断 300
+ * - 对象：优先取 error.message → 顶层 message → 否则 JSON.stringify
+ */
+export async function extractErrorDetails(data: unknown): Promise<string> {
+  if (typeof data === 'string') return data.slice(0, 300)
+  if (data == null) return ''
+  // 可读流：axios stream 模式下的 IncomingMessage
+  if (
+    (typeof (data as { pipe?: unknown }).pipe === 'function' ||
+      typeof (data as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === 'function')
+  ) {
+    let result = ''
+    for await (const chunk of data as AsyncIterable<Buffer | string>) {
+      result += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+      if (result.length >= 300) break
+    }
+    return result.slice(0, 300)
+  }
+  // JSON 对象：提取 error.message / message，否则整体序列化
+  if (typeof data === 'object') {
+    const obj = data as { error?: { message?: unknown }; message?: unknown }
+    const errMsg = obj.error?.message
+    if (typeof errMsg === 'string' && errMsg.trim()) return errMsg.slice(0, 300)
+    if (typeof obj.message === 'string' && obj.message.trim()) return obj.message.slice(0, 300)
+    try {
+      return JSON.stringify(data).slice(0, 300)
+    } catch {
+      return ''
+    }
+  }
+  return String(data).slice(0, 300)
+}
+
+/**
  * 清洗代理环境变量。Windows 上常被写成带引号的：
  *   HTTPS_PROXY="http://127.0.0.1:7897"
  * 引号会进 process.env，axios 解析时报 Invalid URL。
@@ -199,19 +242,20 @@ function useElectronProxyTransport(): boolean {
   return Boolean(process.versions.electron && resolveAxiosProxyConfig())
 }
 
-function axiosError(
+async function axiosError(
   error: unknown,
   signal: AbortSignal,
   timedOut: boolean,
   requestUrl?: string
-): AiServiceError {
+): Promise<AiServiceError> {
   if (error instanceof AiServiceError) return error
   if (signal.aborted) return new AiServiceError('cancelled', '请求已取消')
   if (timedOut || (axios.isAxiosError(error) && error.code === 'ECONNABORTED')) {
     return new AiServiceError('timeout', '模型请求超时')
   }
   if (axios.isAxiosError(error) && error.response) {
-    const details = typeof error.response.data === 'string' ? error.response.data.slice(0, 300) : ''
+    // stream 模式下 response.data 是未消费的可读流，必须异步读才能拿到服务端错误正文
+    const details = await extractErrorDetails(error.response.data)
     return httpError(error.response.status, details)
   }
   const detail = error instanceof Error ? error.message : String(error)
@@ -273,7 +317,7 @@ export async function listModels(config: AiLlmSettings): Promise<string[]> {
       return [...new Set(models)].sort((left, right) => left.localeCompare(right))
     } catch (error) {
       if (error instanceof AiServiceError) throw error
-      throw axiosError(error, new AbortController().signal, false, modelsEndpoint(config.baseUrl))
+      throw await axiosError(error, new AbortController().signal, false, modelsEndpoint(config.baseUrl))
     }
   }
 
@@ -820,7 +864,7 @@ async function* requestModelViaAxios(
     }
   } catch (error) {
     if (error instanceof AiServiceError) throw error
-    throw axiosError(error, signal, timedOut, requestUrl)
+    throw await axiosError(error, signal, timedOut, requestUrl)
   } finally {
     clearTimeout(timeout)
     signal.removeEventListener('abort', onAbort)

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { Readable } from 'node:stream'
 import {
   AiServiceError,
+  extractErrorDetails,
   listModels,
   resolveAxiosProxyConfig,
   sanitizeProxyUrl,
@@ -196,7 +198,50 @@ async function run(): Promise<void> {
     }
     console.log('  ok sanitizes quoted proxy env vars for axios')
 
-    console.log('LLM caller result: 8 passed')
+    // extractErrorDetails：axios stream 模式下非 2xx 的 error.response.data 可能是
+    // 未消费的可读流（IncomingMessage）或 JSON 对象，不能只认 string——否则详情被吞成空。
+    // 真实案例：LongCat 额度耗尽返回 HTTP 402 + stream body
+    // {"error":{"message":"调用失败：Token 额度不足…"}}，但旧代码只 typeof==='string' 丢成了空。
+    assert.equal(
+      await extractErrorDetails('plain text error body'),
+      'plain text error body'
+    )
+    assert.equal(
+      await extractErrorDetails('x'.repeat(500)),
+      'x'.repeat(300),
+      'string 详情应截断到 300 字符'
+    )
+
+    // 可读流（模拟 axios responseType:'stream' 下的 IncomingMessage）
+    const streamBody = '{"error":{"message":"调用失败：Token 额度不足"}}'
+    const stream = Readable.from([Buffer.from(streamBody)])
+    assert.equal(
+      await extractErrorDetails(stream),
+      streamBody,
+      'stream 类型的 response.data 应读出正文作为详情'
+    )
+
+    // JSON 对象（axios 非 stream 模式 / 部分适配器会预解析）
+    assert.equal(
+      await extractErrorDetails({ error: { message: 'Token 额度不足' } }),
+      'Token 额度不足',
+      'JSON 对象应提取 error.message 作为详情'
+    )
+    assert.equal(
+      await extractErrorDetails({ message: '直接 message 字段' }),
+      '直接 message 字段',
+      'JSON 对象无 error 时回退到顶层 message'
+    )
+    assert.equal(
+      await extractErrorDetails({ unrelated: 1 }),
+      '{"unrelated":1}',
+      'JSON 对象无可识别错误字段时回退到 JSON 字符串'
+    )
+    assert.equal(await extractErrorDetails(null), '', 'null 详情为空字符串')
+    assert.equal(await extractErrorDetails(undefined), '', 'undefined 详情为空字符串')
+    console.log('  ok extractErrorDetails reads string/stream/object error bodies')
+
+    console.log('LLM caller result: 9 passed')
   } finally {
     globalThis.fetch = originalFetch
   }

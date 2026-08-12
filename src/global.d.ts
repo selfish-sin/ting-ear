@@ -487,22 +487,27 @@ export interface ChapterOutlineRecord {
   chapterIndex: number
   contentHash: string
   status: ChapterOutlineStatus
-  minimumSections: number
-  sections: ChapterOutlineSection[]
   /**
-   * 产物形态版本（软标记）。
-   * 1/缺省 = 旧目录式；2 = ChapterBrief（thesis/whyItMatters/hinges）。
-   * 旧 schema 仍算缓存命中，禁止因此强制重算 LLM。
+   * 产物形态版本。
+   * 3 = 纯文本内容简述（summary/summaryLength）；2 = ChapterBrief（旧）；1/缺省 = 旧目录式。
+   * 命中规则：只有 schemaVersion >= 3 才算命中；旧 schema 视为 miss 触发重生。
    */
   schemaVersion?: number
+  /** schema=3：纯文本内容简述 */
+  summary?: string
+  /** schema=3：生成时的目标字数档位 */
+  summaryLength?: number
+  generatedAt?: string
+  error?: string
+  // 以下旧字段保留为可选（schema=3 不再写入，仅旧记录读取时有值）
+  minimumSections?: number
+  sections?: ChapterOutlineSection[]
   /** schema=2：本章一句话主张 */
   thesis?: string
   /** schema=2：读懂本章差在哪（为何重要） */
   whyItMatters?: string
   /** schema=2：1～3 个阿基米德支点 */
   hinges?: ChapterHinge[]
-  generatedAt?: string
-  error?: string
 }
 
 export interface ChapterOutlineGenerateRequest {
@@ -511,6 +516,8 @@ export interface ChapterOutlineGenerateRequest {
   chapterKey: string
   /** true = 忽略已有缓存，强制重新生成 */
   force?: boolean
+  /** 覆盖智能路由的目标字数；不传则按章节字符数自动选择 */
+  summaryLength?: number
 }
 
 /** 批量大纲生成进度事件（与 electron/services/ai/outline-batch.ts 保持一致） */
@@ -899,6 +906,8 @@ export interface AiSettings {
     fullTextMaxChars: number
     /** 大纲生成 system 提示词 */
     outlineSystemPrompt: string
+    /** 大纲简述字数路由：按章节字符数分档决定目标字数。按 maxChars 升序，命中第一个 maxChars >= 章字符数的档位 */
+    outlineLengthTiers: Array<{ maxChars: number; targetWords: number }>
     maxHistoryMessages: number
     greetingPatterns: string[]
     chapterPatterns: string[]

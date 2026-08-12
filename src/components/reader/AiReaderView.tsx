@@ -180,7 +180,7 @@ export function AiReaderContent({
   )
   const [chapterRecords, setChapterRecords] = useState<Map<string, ChapterOutlineRecord>>(new Map())
   const [outlineStates, setOutlineStates] = useState<Record<string, { loading: boolean; generating?: boolean; progress?: number; error?: string }>>({})
-  const [outlineCollapsed, setOutlineCollapsed] = useState(false)
+  const [outlineCollapsed, setOutlineCollapsed] = useState(true)
   const [chapterDropdownOpen, setChapterDropdownOpen] = useState(false)
   /** 章节下拉锚点：createPortal 到 body 后需按钮的窗口坐标来 fixed 定位 */
   const [chapterDropdownRect, setChapterDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null)
@@ -201,10 +201,7 @@ export function AiReaderContent({
   const bookOutlineCancelRef = useRef(false)
   const bookOutlineRunningRef = useRef(false)
   const activeIntervalsRef = useRef<number[]>([])
-  const playState = usePlayerStore((state) => state.playState)
   const setCurrentSentenceIndex = usePlayerStore((state) => state.setCurrentSentenceIndex)
-  const renameChapter = useBookStore((state) => state.renameChapter)
-  const restoreChapterTitle = useBookStore((state) => state.restoreChapterTitle)
 
   // 卸载时清理所有伪进度 interval，防止 IPC 未返回时 timer 泄漏
   useEffect(() => () => { activeIntervalsRef.current.forEach(window.clearInterval) }, [])
@@ -352,7 +349,7 @@ export function AiReaderContent({
     // outlineStates / chapterRecords 故意不进依赖，避免自触发循环
   }, [requestBookId, requestChapterIndex, requestChapterKey])
 
-  const generateOutline = useCallback((force?: boolean) => {
+  const generateOutline = useCallback((force?: boolean, summaryLength?: number) => {
     if (!request || !window.api?.aiOutlineGenerate) return
     if (bookOutlineRunningRef.current) {
       window.alert('全书大纲正在生成中，请稍候或先取消。')
@@ -378,7 +375,7 @@ export function AiReaderContent({
     }, 400)
     activeIntervalsRef.current.push(tick)
 
-    window.api.aiOutlineGenerate({ ...request, force: effectiveForce }).then((result) => {
+    window.api.aiOutlineGenerate({ ...request, force: effectiveForce, ...(summaryLength ? { summaryLength } : {}) }).then((result) => {
       window.clearInterval(tick)
       if (result.record) setChapterRecords((records) => new Map(records).set(key, result.record!))
       loadedKeysRef.current.add(key)
@@ -404,6 +401,18 @@ export function AiReaderContent({
       }))
     })
   }, [request])
+
+  // 展开懒触发：面板展开（collapsed→false）时，若该章无缓存且未在生成，自动生成简述
+  useEffect(() => {
+    if (outlineCollapsed) return
+    if (!request || !window.api?.aiOutlineGenerate) return
+    const key = request.chapterKey
+    if (chapterRecords.has(key)) return
+    if (outlineStates[key]?.generating) return
+    generateOutline(false)
+    // generateOutline / outlineStates / chapterRecords 故意不进依赖，避免自触发循环
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outlineCollapsed, request])
 
   const cancelBookOutlineJob = useCallback(() => {
     if (!bookOutlineRunningRef.current) return
@@ -590,20 +599,6 @@ export function AiReaderContent({
     seekOnly(start)
   }, [structure, seekOnly])
 
-  const selectSection = useCallback((startOffset: number) => {
-    const globalStart = rangeStart + startOffset
-    if (playState === 'playing' && playFrom) {
-      playFrom(globalStart)
-    } else {
-      seekOnly(globalStart)
-    }
-  }, [rangeStart, playState, playFrom, seekOnly])
-
-  const updateRecord = useCallback((record: ChapterOutlineRecord) => {
-    setChapterRecords((records) => new Map(records).set(record.chapterKey, record))
-    void window.api?.aiOutlineUpdate(record)
-  }, [])
-
   // 字数：本章即时算；全书延后到空闲再算，避免进书瞬间扫全量句子
   const chapterCharCount = useMemo(() => {
     if (!chapter) return 0
@@ -771,7 +766,6 @@ export function AiReaderContent({
         {!immersive && chapter && (
           <ChapterOutlinePanel
             chapter={chapter}
-            currentSentenceIndex={currentSentenceIndex}
             record={record}
             loading={state?.loading}
             generating={state?.generating}
@@ -780,18 +774,6 @@ export function AiReaderContent({
             collapsed={outlineCollapsed}
             onCollapsedChange={setOutlineCollapsed}
             onGenerate={generateOutline}
-            onSelectSection={selectSection}
-            onUpdateRecord={updateRecord}
-            onRenameChapter={(title) => {
-              const idx = currentBook?.chapters.findIndex((c) => c.startIndex === rangeStart) ?? -1
-              if (currentBook && idx >= 0) void renameChapter(currentBook.id, idx, title)
-            }}
-            onRestoreChapter={() => {
-              const idx = currentBook?.chapters.findIndex((c) => c.startIndex === rangeStart) ?? -1
-              if (currentBook && idx >= 0) void restoreChapterTitle(currentBook.id, idx)
-            }}
-            chapterOriginalTitle={chapterIdentity.originalTitle}
-            chapterCustomTitle={chapterIdentity.customTitle}
           />
         )}
         <main className="flex min-w-0 flex-1 flex-col p-2 sm:p-2.5">

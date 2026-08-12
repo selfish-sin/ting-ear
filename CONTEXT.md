@@ -15,8 +15,10 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/PlayerView.tsx` | 听书模式选章、句子列表、顶栏工具；沉浸时顶栏上移 | 改听书正文 UI |
 | `src/components/BookShelf.tsx` | 书架编排：状态/批量/专辑/右键；卡片 UI 在 `bookshelf/` | 改书架流程 |
 | `src/components/bookshelf/*` | 缩放常量、网格/列表卡、继续阅读、批量栏 | 改书架卡片 UI |
-| `src/components/SettingsModal.tsx` | 设置弹窗壳（6 tabs：常规/背景/朗读/AI/清洗/**知识库**），`h-[80vh]` 定高 | 改设置入口 |
-| `src/components/settings/*` | General/Background/TTS/Ai/**Kb** 分面板 | 改各设置页 |
+| `src/components/SettingsModal.tsx` | 设置壳：左导航 7 页 + 搜索，`h-[85vh] max-w-5xl`，`panel-surface` | 改设置入口/导航 |
+| `src/components/settings/catalog.ts` | 导航分组、搜索词、锚点 | 改设置分组或搜索 |
+| `src/components/settings/primitives.tsx` | 统一分组/行/开关/滑条 | 改设置控件皮肤 |
+| `src/components/settings/*` | Appearance/Models（对话引擎+嵌入卡片+朗读）/Chat/Tools/Kb/System + Background/TTS/Ai/Kb 分面板 | 改各设置页 |
 | `src/components/ui/ContextMenu.tsx` | Portal 右键菜单（视口钳制、键盘、焦点恢复） | 改任何右键/溢出菜单 |
 | `src/components/reader/AiReaderView.tsx` | AI 阅读三栏；大纲面板、连续正文、AI 侧栏；旧书伪结构 | 改 AI 阅读布局/生命周期 |
 | `src/components/reader/ContentCards.tsx` / `ContentCard.tsx` | 章节标题去重、正文右键、连续排版、当前句/raw 高亮 | 改正文/高亮/滚动 |
@@ -45,7 +47,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `electron/services/ai/nmem-bridge.ts` | nmem health/search/ingest HTTP | 改知识库协议 |
 | `electron/services/ai/local-ingest.ts` / `vector-store.ts` / `embedding-caller.ts` | **本地向量知识库**：按章分块(≤800字+2句重叠+章名拼进 embedding)→OpenAI 兼容 embedding→`vectors/{bookId}.json`(base64 Float32)；检索=进程内缓存(mtime 失效)+cosine+章节过滤+相对分数阈值；`readVectorMeta` 供 KbSettingsPanel 展示模型/维度/块数 | 改本地索引/分块/检索 |
 | `electron/services/ai/ingest-service.ts` / `ingest-scheduler.ts` / `kb-reconcile.ts` | **整本**一书一源同步、`ingest-status.json`、排队重试；`BookSyncState.fingerprint` 对账内容变更；`kb-reconcile.ts` 纯函数 `buildReconcileModel`（远程源↔书架↔向量元数据对账：ready/indexing/failed/missing/unknown + 重复计数 + 孤儿源）；scheduler 新增 `overview()`（本地即时层，不打网络）与 `syncBooksById` skipped 语义（hash 匹配 → `{ok:true, skipped:true}` 不发起上传） | 改知识库导入/手动同步对账 |
-| `electron/services/ai/outline-*.ts` | 生成规则、输入校验、FIFO 队列、v4 缓存（可读 v3～当前） | 改大纲流水线 |
+| `electron/services/ai/outline-*.ts` | 生成规则、输入校验、FIFO 队列、v4 缓存（可读 v3～当前）；产物=纯文本内容简述（schema=3） | 改大纲流水线 |
 | `electron/services/ai/ai-history.ts` / `ai-config.ts` | `ai-history.json`；主进程 AI 配置入口 | 改历史或配置读取 |
 | `electron/ipc/ttsHandlers.ts` + `tts-engines/*` | 合成/引擎 CRUD；Edge/千问/HTTP | 改 TTS |
 | `electron/services/parsers/*` | 各格式解析、`structureBuilder`、`textPreprocessor`、mobi→Calibre | 改导入解析/清洗 |
@@ -148,25 +150,23 @@ webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置
 - 历史：`ai-history.json` 每书最多 200 条；损坏文件整体抛错，禁止静默覆盖
 - `speakRaw`：卡片/回答朗读，不写 `currentSentenceIndex`/历史/字幕；`rawSpeechActive` 隔离书籍会话
 
-## 章节大纲（repository v4，ChapterBrief schema=2）
+## 章节大纲（repository v4，纯文本内容简述 schema=3）
 
 | 模块 | 作用 |
 |---|---|
 | `outline-input.ts` | 从分片库重载当前章，校验 chapterKey，不信任 renderer 正文；`sentences: string[]` |
-| `outline-generator.ts` | 纯 LLM 生成（短章策略、分块、偏移校验）；**不落盘**。产出 ChapterBrief（thesis/whyItMatters/hinges + sections） |
+| `outline-generator.ts` | 纯 LLM 生成（短章策略、整章一次、字数智能路由）；**不落盘**。产出纯文本 `summary` + `summaryLength` |
 | `outline-queue.ts` | 进程级 FIFO 单飞行 |
-| `outline-batch.ts` | 单章/批量生成编排，`generateChapterOutlineRecord` 写 repository；新写入 `schemaVersion=2` |
-| `outline-repository.ts` | `outlines/<bookId>.json`，写入 `OUTLINE_CACHE_VERSION=4`，**可读 v3～当前**；`schemaVersion` 软标记 |
+| `outline-batch.ts` | 单章/批量生成编排，`generateChapterOutlineRecord` 写 repository；新写入 `schemaVersion=3` |
+| `outline-repository.ts` | `outlines/<bookId>.json`，写入 `OUTLINE_CACHE_VERSION=4`，**可读 v3～当前**；`schemaVersion` 命中标记 |
 | IPC | `ai:outline:get/generate/update`（另有 legacy-generate 兼容） |
 
-切章只读缓存，不自动生成。缓存键：`bookId + chapterKey + sentenceContentHash`。  
-**命中规则（性价比）**：hash 匹配且 status∈{generated,short_chapter} → 跳过 LLM；`schemaVersion` 旧（legacy=1）也算命中（软失效），绝不因缺 thesis/hinges 而重烧。  
-**禁止**再因文件 version 严格等于 N 而整库作废（v3 曾因此全 miss）。日志：`[outline-cache] hit|miss|force|write`。  
-旧 generator 内整书 CACHE_VERSION=2 已移除，避免双缓存。
+切章只读缓存，不自动生成。**展开大纲面板时若无缓存则自动触发（懒触发）**。缓存键：`bookId + chapterKey + sentenceContentHash`。  
+**命中规则**：hash 匹配 + `schemaVersion >= 3` + status∈{generated, short_chapter} → 跳过 LLM。旧 schema（1/2）**有意作废**（形态完全不同）→ 视为 miss，触发重生。日志：`[outline-cache] hit|miss|force|write`。  
 
-**产物形态**：schema=2（ChapterBrief）= `thesis`(一句话主张) + `whyItMatters`(为何重要) + `hinges`(0～3 阿基米德支点) + `sections`(2～4 论证脊骨)。schema=1（legacy）= 旧目录式 title/point/summary。新字段全可选，legacy 记录零迁移。  
-**生成策略**：单 JSON 对象（非数组）一次产出完整 Brief；`CHUNK_SIZE=8000` 让多数中短章单次调用，长章才分块（块间 1.5s）。旧默认 prompt 已 persist 时自动迁移到新默认（识别旧全文，不破坏自定义）。  
-**UI**：`ChapterOutlinePanel` 单面板（关系纵览 tab 已删）；schema=2 显示 thesis→为何重要→脊骨→支点，schema=1 兼容显示 title/point + 「升级为阅读简报」按钮。单章按钮：无缓存 `force=false`，有缓存 `force=true`（重新生成/升级）。
+**产物形态**：schema=3 = markdown 格式内容简述（`summary` + `summaryLength`），一句总起 + 2~4 个加粗小标题段落 + 小结收束，有实质内容。  
+**生成策略**：整章一次（不分块）；`chooseSummaryLength(charCount, tiers)` 按章字符数智能路由目标字数，路由档位可在设置→AI→大纲编辑（`outlineLengthTiers`，默认：≤2000 不生成 / ≤4000→100 / ≤8000→500 / ≤20000→1000 / ≤50000→2000 / >50000→5000）；阅读器面板也可手动选字数覆盖路由；`maxTokens = 目标字数 × 2.5`（最低 1024）；prompt 含 `{N}` 占位符运行时替换。旧默认 prompt（目录式 + ChapterBrief，含被编辑过的）通过关键词检测自动迁移到新默认。  
+**UI**：`ChapterOutlinePanel` 单面板，默认收起；展开时若无缓存自动生成。有 summary 用 `ReactMarkdown`（复用 `.ai-markdown` 样式）渲染，无缓存显示「展开时自动生成」+ 手动按钮。
 
 ## 音量注意
 
@@ -219,13 +219,13 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 - 在线 Edge/千问/HTTP + 系统 Web Speech 临时兜底；引擎管理与导入导出可用
 - 清洗纯规则；音量 0~200%；封面 `COVER_STYLE_VERSION=v2-light`
 - AI 阅读 A–F、共享右键菜单、连续阅读排版、章节标题去重、全局 focus-visible 已完成
-- 大纲按当前章按需生成，缓存 **v4**（可读 v3～当前），产物 schema=2 ChapterBrief（thesis/hinges）；`ChapterOutlinePanel` 为唯一大纲 UI（旧 `ChapterOutline`/`SectionNav`/关系纵览 tab 已删）
+- 大纲按当前章按需生成，缓存 **v4**（可读 v3～当前），产物 schema=3 纯文本内容简述（summary/summaryLength）；`ChapterOutlinePanel` 为唯一大纲 UI（默认收起，展开懒触发；旧 `ChapterOutline`/`SectionNav`/关系纵览 tab 已删）
 - TTS 内存预取缓存 LRU 上限 50 句；听书大章仅渲染当前句附近窗口
-- 知识库 **整本**同步（非按章）；**纯手动**（导入/探针自动同步已移除）：入口=书架右键「同步到知识库」+ 批量栏「同步知识库」+ 设置「知识库」tab 行内。源名 `书名 [bookId=id]`（`parseSourceMetadata` 同时兼容旧前缀格式）；nmem 默认 `127.0.0.1:14242`。`IngestScheduler` 提供 `reconcile/removeFromRemote/deleteSourcesById/syncBooksById`，「知识库」tab **打开即看板**（本地 `kb:overview` 即时渲染 + 自动 `kb:reconcile` 补远程真实状态；`fingerprint` 内容变更检测 + 向量元数据兼容性 + 孤儿源），离线降级「nmem 离线」黄标。`syncBooksById` 带 skipped 语义（已最新不假报成功）；`getBookIngestStatus` 核对远程可出 `unknown`（横幅可 force 重传）。**nmem 在线状态只由健康检查决定**——检索 `done` 事件不再把 nmemStatus 置 online（防本地向量兜底成功造成假在线）。删书不动远程，手动清理
+- 知识库 **整本**同步（非按章）；**纯手动**（导入/探针自动同步已移除）：入口=书架右键「同步到知识库」+ 批量栏「同步知识库」+ 设置「知识库」页行内。源名 `书名 [bookId=id]`（`parseSourceMetadata` 同时兼容旧前缀格式）；nmem 默认 `127.0.0.1:14242`。`IngestScheduler` 提供 `reconcile/removeFromRemote/deleteSourcesById/syncBooksById`，「知识库」页 **打开即看板**（本地 `kb:overview` 即时渲染 + 自动 `kb:reconcile` 补远程真实状态；`fingerprint` 内容变更检测 + 向量元数据兼容性 + 孤儿源），离线降级「nmem 离线」黄标。`syncBooksById` 带 skipped 语义（已最新不假报成功）；`getBookIngestStatus` 核对远程可出 `unknown`（横幅可 force 重传）。**nmem 在线状态只由健康检查决定**——检索 `done` 事件不再把 nmemStatus 置 online（防本地向量兜底成功造成假在线）。删书不动远程，手动清理
 - 本地向量检索：双源 nmem‖local 并行 → **RRF 融合**（不比绝对分数，只比排名）；本地有进程内缓存、章节过滤、相对分数阈值；embedding 模型/维度变更须重建知识库（`VectorCompatError`）
 - Electron 主进程 `fetch` 不读代理环境变量；检测到代理时模型请求走 axios（见 `llm-caller.ts`）
 - 智谱旧别名 `GLM-4.7-Flash` → 请求层映射 `glm-4.7`
-- **外部信息源**（设置 → AI → 工具服务，`external-source-refactor`）：UI 按意图收敛为「网页 / 论文」两条入口，Key 收进 `<details>` 高级配置；MCP 为通用自定义服务（stdio/HTTP），**Zotero 预置模板已删**（旧 `zotero` 配置加载时自动清理，`REMOVED_MCP_TEMPLATE_IDS`）。**坑（已修）**：`healMcpServerConfig` 不再把「HTTP+空 URL」静默改回 stdio——保留用户选择的 transport，由 `isMcpServerConfigured` 明确报「HTTP 传输需要填写 URL」。智谱搜索（`web-search-service.ts`）解析 `message.citations` 按 `[citation:N]` 切块，产出带真实 URL 的多条结果（旧响应无 citations 时兜底单条）；DDG lite 跳转链接 `uddg=` 解码 + 超时 8s（国内不可达时快速失败）。对话栏胶囊：书内 / 记忆库 / 联网 / 学术 / MCP。学术默认关；auto 模式不预检索论文，需要时模型调 `academic_search`
+- **外部信息源**（设置 → 工具，`external-source-refactor`）：UI 按意图收敛为「网页 / 论文」两条入口，Key 收进 `<details>` 高级配置；MCP 为通用自定义服务（stdio/HTTP），**Zotero 预置模板已删**（旧 `zotero` 配置加载时自动清理，`REMOVED_MCP_TEMPLATE_IDS`）。**坑（已修）**：`healMcpServerConfig` 不再把「HTTP+空 URL」静默改回 stdio——保留用户选择的 transport，由 `isMcpServerConfigured` 明确报「HTTP 传输需要填写 URL」。智谱搜索（`web-search-service.ts`）解析 `message.citations` 按 `[citation:N]` 切块，产出带真实 URL 的多条结果（旧响应无 citations 时兜底单条）；DDG lite 跳转链接 `uddg=` 解码 + 超时 8s（国内不可达时快速失败）。对话栏胶囊：书内 / 记忆库 / 联网 / 学术 / MCP。学术默认关；auto 模式不预检索论文，需要时模型调 `academic_search`
 - 背景设置 4 段：选「无背景」即关（无启用复选框）；删除自定义图落到无背景有效态（`presetId:null`+`enabled:false`）；「取自底图」在无背景时禁用并提示。旧 `fit/overlayColor/panelColor` 读入时静默丢弃，`panelEffect` 仅兼容 frost
 - 主题色设置已移除：固定太古蓝 `#4F6EF7`（`globals.css` 静态变量；旧 `settings.themeColor` 读入即丢弃）。实心 `bg-primary` 按钮图标/文字用 `text-[rgb(var(--on-primary-rgb))]`（纯 CSS：浅色=深变体、深色=白）；侧栏选中态 `nav-item-active` 本身是 `text-primary`，图标随 `currentColor`
 - MOBI 依赖本机 Calibre；**PDF 仅文字层**（扫描版需 OCR，导入会提示）；不要把书籍/API Key/日志/缓存提交 Git

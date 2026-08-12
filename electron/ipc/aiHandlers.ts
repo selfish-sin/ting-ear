@@ -336,6 +336,7 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
   const outlineGen = new OutlineGenerator({
     getSettings: () => resolveEngine(mergeAiSettings(settingsService.get().ai), 'outline'),
     getOutlineSystemPrompt: () => mergeAiSettings(settingsService.get().ai).chat.outlineSystemPrompt,
+    getOutlineLengthTiers: () => mergeAiSettings(settingsService.get().ai).chat.outlineLengthTiers,
     getDataDir,
     onProgress: (chapterIndex, total) => {
       logService.info('AI', `大纲生成进度: ${chapterIndex + 1}/${total}`)
@@ -395,11 +396,17 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     if (!request) return { success: false, error: '大纲请求参数无效' }
     const force =
       Boolean(rawRequest && typeof rawRequest === 'object' && (rawRequest as { force?: unknown }).force)
+    const summaryLengthRaw =
+      rawRequest && typeof rawRequest === 'object' && (rawRequest as { summaryLength?: unknown }).summaryLength
+    const summaryLength =
+      typeof summaryLengthRaw === 'number' && Number.isFinite(summaryLengthRaw) && summaryLengthRaw > 0
+        ? Math.floor(summaryLengthRaw)
+        : undefined
     const resolved = resolveCanonicalOutlineInput(getDataDir(), request)
     if (!resolved.input) return { success: false, error: resolved.error }
     const input = resolved.input
     try {
-      const result = await generateChapterOutlineRecord(getDataDir, outlineGen, input, force)
+      const result = await generateChapterOutlineRecord(getDataDir, outlineGen, input, force, summaryLength)
       if (result.status === 'failed') {
         logService.error('AI', `大纲生成失败: ${result.error ?? 'unknown'}`)
         return { success: false, error: result.error }
@@ -408,12 +415,12 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
         if (result.cache === 'hit' || result.status === 'skipped') {
           logService.info(
             'AI',
-            `大纲缓存命中: ${input.bookId} 第${input.chapterIndex + 1}章，${result.record.sections.length}节 schema=${result.record.schemaVersion ?? 1}`
+            `大纲缓存命中: ${input.bookId} 第${input.chapterIndex + 1}章，schema=${result.record.schemaVersion ?? 1} summary=${result.record.summary ? result.record.summary.length + '字' : 'short'}`
           )
         } else {
           logService.info(
             'AI',
-            `大纲生成完成: ${input.bookId} 第${input.chapterIndex + 1}章，${result.record.sections.length}节 cache=${result.cache ?? 'write'}`
+            `大纲生成完成: ${input.bookId} 第${input.chapterIndex + 1}章，summary=${result.record.summary ? result.record.summary.length + '字' : 'short'} cache=${result.cache ?? 'write'}`
           )
         }
       }
@@ -464,7 +471,7 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
         : [{ title: normalized.title || '正文', startIndex: 0, sentenceCount: normalized.sentences.length }]
       const idx = typeof chapterIndex === 'number' ? chapterIndex : 0
       const outline = await outlineGen.generateChapter(normalized.id, normalized.sentences, chapters, idx)
-      logService.info('AI', `大纲生成完成: ${normalized.title} 第${idx + 1}章，${outline.sections.length} 节`)
+      logService.info('AI', `大纲生成完成: ${normalized.title} 第${idx + 1}章，${outline.summary ? outline.summary.length + '字' : 'short'}`)
       return { success: true, outline }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

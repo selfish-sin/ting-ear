@@ -1,11 +1,32 @@
 import type { AiEngine, AiLlmSettings, AiMcpServerConfig, AiSettings } from './global'
 
 /**
- * 当前大纲默认提示词（ChapterBrief 形态：单 JSON 对象）。
+ * 当前大纲默认提示词（markdown 结构化内容简述形态）。
  * 与 electron/services/ai/outline-generator.ts 的 DEFAULT_OUTLINE_SYSTEM_PROMPT 保持同步；
  * 不跨端 import 以免把 axios/LLM 调用链拉进 renderer bundle。
+ * {N} 占位符在运行时替换为目标字数（chooseSummaryLength）。
  */
-const CURRENT_OUTLINE_SYSTEM_PROMPT = `你是文本结构分析助手。根据一章中带编号的句子，产出本章的「阅读简报」。
+const CURRENT_OUTLINE_SYSTEM_PROMPT = `你是阅读助手。根据本章带编号的句子，写一段约 {N} 字的中文内容简述。
+
+输出格式（markdown）：
+- 第一行：一句话总起，概括本章核心主题
+- 之后 2～4 段，每段以 **加粗小标题** 开头，紧跟该部分的具体内容
+- 最后一段可用 **小结** 收束
+
+要求：
+- 简体中文，通顺连贯
+- 每段要有实质内容：具体讲了什么概念、什么论点、什么过程，不要空话套话
+- 小标题 ≤8 字，概括该段主题
+- 不要复述原文句子，要提炼归纳
+- 不要输出 JSON、不要代码块、不要解释，直接输出简述正文`
+
+/**
+ * 旧版大纲提示词全文（ChapterBrief 形态：单 JSON 对象）。
+ * 用于识别「用户 settings 里存的是旧默认」并自动切到新默认——
+ * 避免改代码默认后，已 persist 旧文案的用户永远用不上新 prompt。
+ * 用户自定义文案（不等于任何一代默认全文）不受影响。
+ */
+const LEGACY_OUTLINE_BRIEF_SYSTEM_PROMPT = `你是文本结构分析助手。根据一章中带编号的句子，产出本章的「阅读简报」。
 
 只输出一个完整 JSON 对象，不要 markdown、不要解释：
 {"thesis":"本章一句话主张","whyItMatters":"为何重要：读懂差在哪","hinges":[{"at":0,"insight":"为何这是支点"}],"sections":[{"title":"小节标题","startOffset":0,"point":"核心论点","summary":"论证角色"}]}
@@ -21,10 +42,8 @@ const CURRENT_OUTLINE_SYSTEM_PROMPT = `你是文本结构分析助手。根据�
 - 必须闭合每个字符串/对象和最外层 }，禁止半截 JSON`
 
 /**
- * 旧版大纲提示词全文（目录式 JSON 数组）。
- * 用于识别「用户 settings 里存的是旧默认」并自动切到新默认——
- * 避免改代码默认后，已 persist 旧文案的用户永远用不上新 prompt。
- * 用户自定义文案（不等于此全文）不受影响。
+ * 更旧的目录式大纲提示词全文（JSON 数组）。
+ * 同样用于迁移识别。
  */
 const LEGACY_OUTLINE_SYSTEM_PROMPT = `你是文本结构分析助手。根据一章中带编号的句子，把「本部分」划分成有逻辑先后关系的论述小节。
 
@@ -129,6 +148,14 @@ export const AI_DEFAULTS: AiSettings = {
       '结合检索片段、用户问题与对话历史作答；细节优先以本章正文为准。',
     fullTextMaxChars: 15000,
     outlineSystemPrompt: CURRENT_OUTLINE_SYSTEM_PROMPT,
+    outlineLengthTiers: [
+      { maxChars: 2000, targetWords: 0 },
+      { maxChars: 4000, targetWords: 100 },
+      { maxChars: 8000, targetWords: 500 },
+      { maxChars: 20000, targetWords: 1000 },
+      { maxChars: 50000, targetWords: 2000 },
+      { maxChars: Infinity, targetWords: 5000 }
+    ],
     maxHistoryMessages: 10,
     greetingPatterns: ['^(你好|您好|嗨|hello|hi)[！!。.，, ]*$'],
     chapterPatterns: [
@@ -416,8 +443,43 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
         if (typeof stored !== 'string' || !stored.trim()) return AI_DEFAULTS.chat.outlineSystemPrompt
         // 旧默认全文锁死迁移：用户从未自定义、只是 persist 了旧默认 → 切到新默认。
         // 用户自定义文案（不等于任何一代默认全文）原样保留。
-        if (stored.trim() === LEGACY_OUTLINE_SYSTEM_PROMPT.trim()) return AI_DEFAULTS.chat.outlineSystemPrompt
+        const trimmed = stored.trim()
+        if (
+          trimmed === LEGACY_OUTLINE_SYSTEM_PROMPT.trim() ||
+          trimmed === LEGACY_OUTLINE_BRIEF_SYSTEM_PROMPT.trim()
+        ) return AI_DEFAULTS.chat.outlineSystemPrompt
+        // 宽松兜底：旧 prompt 哪怕被用户编辑过（删了某条规则），只要含有
+        // 旧产物的特征指令（要求输出 JSON / sections / startOffset / 小节划分），
+        // 就认定是旧形态 → 迁移到新纯文本简述 prompt。
+        // 新 prompt 不会含这些关键词，不会误伤。
+        if (/JSON|sections|startOffset|划分.*小节|阅读简报|thesis|hinges/.test(trimmed)) {
+          return AI_DEFAULTS.chat.outlineSystemPrompt
+        }
         return stored
+      })(),
+      outlineLengthTiers: (() => {
+        const stored = input?.chat?.outlineLengthTiers
+        if (!Array.isArray(stored) || stored.length === 0) return AI_DEFAULTS.chat.outlineLengthTiers
+        // 逐项校验：maxChars 正数（最后一项允许 Infinity）、targetWords 非负整数
+        const tiers = stored
+          .filter(
+            (t): t is { maxChars: number; targetWords: number } =>
+              !!t &&
+              typeof t === 'object' &&
+              typeof t.maxChars === 'number' &&
+              Number.isFinite(t.maxChars || Infinity) &&
+              t.maxChars > 0 &&
+              typeof t.targetWords === 'number' &&
+              Number.isInteger(t.targetWords) &&
+              t.targetWords >= 0
+          )
+          .map((t) => ({
+            maxChars: t.maxChars,
+            targetWords: t.targetWords
+          }))
+          .sort((a, b) => a.maxChars - b.maxChars)
+        // 至少需要一档兜底，否则用默认
+        return tiers.length > 0 ? tiers : AI_DEFAULTS.chat.outlineLengthTiers
       })(),
       greetingPatterns:
         Array.isArray(input?.chat?.greetingPatterns)

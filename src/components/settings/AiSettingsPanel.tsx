@@ -9,14 +9,24 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  X,
   Zap
 } from 'lucide-react'
 import type { AiEngine, AiMcpServerConfig, AiProvider, AiSettings } from '../../global'
-import { PROVIDER_PRESETS, detectProvider } from '../../aiProvider'
+import {
+  EMBEDDING_MODEL_PRESETS,
+  PROVIDER_PRESETS,
+  detectProvider,
+  looksLikeEmbeddingModel
+} from '../../aiProvider'
+
+export type AiSettingsSection = 'models' | 'chat' | 'tools' | 'kb'
 
 interface AiSettingsPanelProps {
   value: AiSettings
   onChange: (value: AiSettings) => void
+  /** 设置壳按页切开；缺省=模型（兼容旧测试只渲引擎列表） */
+  section?: AiSettingsSection
 }
 
 const inputClass =
@@ -105,7 +115,7 @@ function maskKey(key: string): string {
   return `${t.slice(0, 3)}···${t.slice(-4)}`
 }
 
-export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProps) {
+export default function AiSettingsPanel({ value, onChange, section = 'models' }: AiSettingsPanelProps) {
   const [showKeys, setShowKeys] = useState<Set<string>>(new Set())
   const [modelsMap, setModelsMap] = useState<Record<string, string[]>>({})
   const [modelsState, setModelsState] = useState<Record<string, AsyncState>>({})
@@ -120,11 +130,8 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
   })
   /** 当前展开编辑的引擎；null = 只显示缩略卡 */
   const [editingEngineId, setEditingEngineId] = useState<string | null>(null)
-  /**
-   * 子分类（避免一长页）：
-   * models=对话模型 · tools=知识/联网/学术服务 · chat=检索与提示词 · advanced=超时与模式
-   */
-  const [subTab, setSubTab] = useState<'models' | 'tools' | 'chat' | 'advanced'>('models')
+  /** 嵌入只有一台：和对话引擎一样，默认卡片，点编辑才展开 */
+  const [editingEmbedding, setEditingEmbedding] = useState(false)
 
   const engines = value.engines?.length ? value.engines : [{ id: 'default', name: '默认引擎', ...value.llm }]
   const editingEngine = engines.find((e) => e.id === editingEngineId) || null
@@ -152,6 +159,7 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
         timeoutMs: 60000
       }
     ])
+    setEditingEmbedding(false)
     setEditingEngineId(id)
   }
 
@@ -416,43 +424,58 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
   const outlineEngineName =
     engineDisplayName(engines.find((e) => e.id === (value.taskAssignment?.outline || engines[0]?.id)) || engines[0])
 
-  const subTabs: Array<{ id: typeof subTab; label: string; hint: string }> = [
-    { id: 'models', label: '模型', hint: '对话/大纲引擎' },
-    { id: 'tools', label: '工具服务', hint: '知识库·联网·学术' },
-    { id: 'chat', label: '对话', hint: '引用条数·提示词' },
-    { id: 'advanced', label: '高级', hint: '超时·匹配规则' }
-  ]
-
   const toolOn = (on: boolean) =>
     on
       ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
       : 'bg-gray-100 text-gray-400 dark:bg-gray-700 dark:text-gray-500'
 
+  const agentCard = (
+        <div className={`${cardClass} space-y-2`} data-settings-anchor="agent">
+          <div className="text-xs font-medium text-gray-800 dark:text-gray-100">工具调用模式</div>
+          <p className="text-[10px] text-gray-400">
+            auto：有可用工具时让模型自己选工具；tools：强制 agent；prefetch：旧行为（宿主先查再答）。
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {([
+              ['auto', '自动 (推荐)'],
+              ['tools', '强制工具'],
+              ['prefetch', '预检索']
+            ] as const).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => updateAgent({ mode })}
+                className={`${btnClass} border ${
+                  (value.agent?.mode || 'auto') === mode
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : 'border-gray-200 bg-white text-gray-600 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+            最大工具轮数
+            <input
+              type="number"
+              min={1}
+              max={8}
+              value={value.agent?.maxToolRounds ?? 4}
+              onChange={(e) =>
+                updateAgent({ maxToolRounds: Math.min(8, Math.max(1, Number(e.target.value) || 4)) })
+              }
+              className="w-16 rounded border border-gray-200 px-2 py-1 dark:border-gray-600 dark:bg-gray-700"
+            />
+          </label>
+        </div>
+  )
+
   return (
     <div className="space-y-3">
-      {/* 子导航：像 Cherry 一样分区，避免一屏塞满 */}
-      <div className="flex gap-1 overflow-x-auto rounded-lg border border-gray-200 bg-gray-50 p-1 dark:border-gray-700 dark:bg-gray-900/40">
-        {subTabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setSubTab(t.id)}
-            className={`min-w-0 flex-1 rounded-md px-2 py-1.5 text-center transition-colors ${
-              subTab === t.id
-                ? 'bg-white text-primary shadow-sm dark:bg-gray-800'
-                : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-            }`}
-            title={t.hint}
-          >
-            <span className="block text-xs font-medium">{t.label}</span>
-            <span className="mt-0.5 hidden text-[10px] text-gray-400 sm:block">{t.hint}</span>
-          </button>
-        ))}
-      </div>
-
       {/* ===== 模型 ===== */}
-      {subTab === 'models' && (
-      <section className="space-y-2.5">
+      {section === 'models' && (
+      <section className="space-y-2.5" data-settings-anchor="ai-engines">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">AI 引擎</h3>
@@ -511,7 +534,10 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
                         <div className="flex shrink-0 flex-col gap-1">
                           <button
                             type="button"
-                            onClick={() => setEditingEngineId(engine.id)}
+                            onClick={() => {
+                              setEditingEmbedding(false)
+                              setEditingEngineId(engine.id)
+                            }}
                             className={`${btnClass} border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
                             title="编辑引擎"
                           >
@@ -811,32 +837,288 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
                 </select>
               </label>
             </div>
+
+            {/* 嵌入模型：只有一台，卡片+编辑，不跟对话引擎混成可增删列表 */}
+            <div data-settings-anchor="embedding" className="space-y-2">
+              <div>
+                <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">嵌入模型</h3>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-gray-400">
+                  给书做本地向量检索。走 /embeddings，不是对话接口。换模型或维度后，已建向量库必须重建。
+                </p>
+              </div>
+
+              {!editingEmbedding ? (
+                <div className={cardClass}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
+                        {value.embedding.model || '未配置嵌入模型'}
+                      </div>
+                      <div className="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400">
+                        {PROVIDER_PRESETS.find(
+                          (p) => p.provider === detectProvider(value.embedding.baseUrl)
+                        )?.label || '自定义'}
+                        {' · '}
+                        {value.embedding.model || '未选模型'}
+                      </div>
+                      <div className="mt-0.5 truncate text-[11px] text-gray-400">
+                        {hostHint(value.embedding.baseUrl)} · {maskKey(value.embedding.apiKey)}
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                          本地向量
+                        </span>
+                        <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-gray-700 dark:text-gray-300">
+                          {value.embedding.dimension > 0
+                            ? `${value.embedding.dimension} 维`
+                            : '默认维度'}
+                        </span>
+                        <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-gray-700 dark:text-gray-300">
+                          批量 {value.embedding.batchSize || 32}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingEngineId(null)
+                        setEditingEmbedding(true)
+                      }}
+                      className={`${btnClass} border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                      title="编辑嵌入模型"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      编辑
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className={`${cardClass} space-y-2.5 border-primary/30`}>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingEmbedding(false)}
+                      className={`${btnClass} text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700`}
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      返回列表
+                    </button>
+                    <span className="truncate text-xs text-gray-400">编辑嵌入模型</span>
+                  </div>
+
+                  <select
+                    value={detectProvider(value.embedding.baseUrl)}
+                    onChange={(e) => {
+                      const preset = PROVIDER_PRESETS.find((p) => p.provider === e.target.value)
+                      const embedPreset =
+                        EMBEDDING_MODEL_PRESETS[(e.target.value || 'other') as AiProvider]
+                      if (preset && preset.baseUrl) {
+                        updateEmbedding({
+                          baseUrl: preset.baseUrl,
+                          model: embedPreset?.model || value.embedding.model
+                        })
+                      } else if (preset) {
+                        updateEmbedding({
+                          model: embedPreset?.model || value.embedding.model
+                        })
+                      }
+                    }}
+                    className={inputClass}
+                  >
+                    {PROVIDER_PRESETS.map((p) => (
+                      <option key={p.provider} value={p.provider}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="text"
+                    value={value.embedding.baseUrl}
+                    onChange={(e) => updateEmbedding({ baseUrl: e.target.value })}
+                    onBlur={(e) => {
+                      let next = e.target.value
+                        .replace(/^\uFEFF/, '')
+                        .replace(/[\u200B-\u200D\uFEFF]/g, '')
+                        .trim()
+                      if (
+                        (next.startsWith('"') && next.endsWith('"')) ||
+                        (next.startsWith("'") && next.endsWith("'"))
+                      ) {
+                        next = next.slice(1, -1).trim()
+                      }
+                      next = next.replace(/\s+/g, '')
+                      if (next !== value.embedding.baseUrl) updateEmbedding({ baseUrl: next })
+                    }}
+                    className={inputClass}
+                    placeholder="API 地址，如 https://api.openai.com/v1（不要带引号）"
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                  {value.embedding.baseUrl?.trim() ? (
+                    <p className="truncate text-[11px] text-gray-400 dark:text-gray-500">
+                      实际请求：
+                      {value.embedding.baseUrl.replace(/^["']|["']$/g, '').replace(/\/+$/, '')}
+                      /embeddings
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                      请填写嵌入服务地址。这是 /embeddings，不要填成只支持对话的地址。
+                    </p>
+                  )}
+
+                  <div className="relative">
+                    <input
+                      type={showKeys.has('embedding') ? 'text' : 'password'}
+                      value={value.embedding.apiKey}
+                      onChange={(e) => updateEmbedding({ apiKey: e.target.value })}
+                      className={`${inputClass} pr-8`}
+                      placeholder="API Key"
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => toggleKey('embedding')}
+                      className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
+                    >
+                      {showKeys.has('embedding') ? (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void fetchEmbedModels()}
+                      disabled={embedModelsState.status === 'loading'}
+                      className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${embedModelsState.status === 'loading' ? 'animate-spin' : ''}`}
+                      />
+                      获取模型
+                    </button>
+                    <label className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">嵌入模型</span>
+                      <input
+                        type="text"
+                        list="embedding-models"
+                        value={value.embedding.model}
+                        onChange={(e) => updateEmbedding({ model: e.target.value })}
+                        placeholder={
+                          EMBEDDING_MODEL_PRESETS[detectProvider(value.embedding.baseUrl)]?.model ||
+                          'text-embedding-3-small'
+                        }
+                        className={`${inputClass} min-w-0 flex-1`}
+                        spellCheck={false}
+                      />
+                      <datalist id="embedding-models">
+                        {(() => {
+                          const provider = detectProvider(value.embedding.baseUrl)
+                          const preset = EMBEDDING_MODEL_PRESETS[provider]?.suggestions || []
+                          const fetched = embedModels
+                          const embedFirst = fetched.filter(looksLikeEmbeddingModel)
+                          const rest = fetched.filter((id) => !looksLikeEmbeddingModel(id))
+                          const set = new Set<string>()
+                          const out: string[] = []
+                          for (const id of [
+                            value.embedding.model,
+                            ...preset,
+                            ...embedFirst,
+                            ...rest
+                          ]) {
+                            if (id && !set.has(id)) {
+                              set.add(id)
+                              out.push(id)
+                            }
+                          }
+                          return out.map((m) => <option key={m} value={m} />)
+                        })()}
+                      </datalist>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void testEmbedding()}
+                      disabled={embedTest.status === 'loading'}
+                      className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                    >
+                      <Zap className="h-3 w-3" />
+                      测试连接
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-gray-400">
+                    必须填嵌入模型名。对话模型（如 gpt-4o、glm-4）不能用来建向量库。
+                  </p>
+                  {value.embedding.model && !looksLikeEmbeddingModel(value.embedding.model) && (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                      「{value.embedding.model}」看起来不像嵌入模型，向量化可能失败或得到垃圾分数。
+                    </p>
+                  )}
+
+                  {(embedTest.status !== 'idle' || embedModelsState.status !== 'idle') && (
+                    <div className="flex items-center gap-3 text-xs">
+                      {embedModelsState.status !== 'idle' && (
+                        <span className="text-gray-500">模型：{statusDot(embedModelsState)}</span>
+                      )}
+                      {embedTest.status !== 'idle' && (
+                        <span className="text-gray-500">连接：{statusDot(embedTest)}</span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block">
+                      <span className="mb-1 block text-[11px] text-gray-500">向量维度（0=模型默认）</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={value.embedding.dimension}
+                        onChange={(e) =>
+                          updateEmbedding({ dimension: Number(e.target.value) || 0 })
+                        }
+                        className={inputClass}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-[11px] text-gray-500">批量条数</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={value.embedding.batchSize}
+                        onChange={(e) =>
+                          updateEmbedding({
+                            batchSize: Math.max(1, Number(e.target.value) || 32)
+                          })
+                        }
+                        className={inputClass}
+                      />
+                    </label>
+                  </div>
+                  <p className="text-[10px] text-gray-400">
+                    改模型或维度后，知识库里已建的书要点「重建向量库」，否则检索分数不可信。没有温度和备用模型。
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => setEditingEmbedding(false)}
+                    className={`${btnClass} w-full justify-center bg-primary text-[rgb(var(--on-primary-rgb))] hover:bg-primary/90`}
+                  >
+                    完成编辑
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
       </section>
       )}
 
-      {/* ===== 工具服务（统一管理：内置知识 + 联网 + 学术，类 MCP 卡片） ===== */}
-      {subTab === 'tools' && (
+      {/* ===== 工具服务：联网 / 论文 / MCP（知识库存知识库页） ===== */}
+      {section === 'tools' && (
       <section className="space-y-3">
-        <div>
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">工具与服务</h3>
-          <p className="mt-0.5 text-[11px] leading-5 text-gray-400">
-            内置工具（书内检索 / 网页 / 论文）会注册给模型，由模型真实 tool call 调用；
-            下方「我的文献库 / 自定义服务」用 MCP 协议拉起外部进程（stdio / HTTP）。Agent 模式默认 auto。
-          </p>
-        </div>
-
-        {/* 总览条：网格保证 nmem / MCP 等不被挤没 */}
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-          <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(value.retrieval.enabled)}`}>
-            书内检索 {value.retrieval.enabled ? '开' : '关'}
-          </span>
-          <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(value.nmem.enabled)}`}>
-            Nowledge Mem {value.nmem.enabled ? '开' : '关'}
-          </span>
-          <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(Boolean(value.embedding.baseUrl))}`}>
-            本地向量 {value.embedding.baseUrl ? '已配' : '未配'}
-          </span>
           <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(value.webSearch?.enabled ?? false)}`}>
             联网 {value.webSearch?.enabled ? '开' : '关'}
           </span>
@@ -849,54 +1131,10 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
           <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(value.mcp?.enabled ?? false)}`}>
             MCP {value.mcp?.enabled ? '开' : '关'}
           </span>
-          <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn((value.agent?.mode || 'auto') !== 'prefetch')}`}>
-            Agent {value.agent?.mode || 'auto'}
-          </span>
-        </div>
-
-        {/* Agent 模式 */}
-        <div className={`${cardClass} space-y-2`}>
-          <div className="text-xs font-medium text-gray-800 dark:text-gray-100">工具调用模式</div>
-          <p className="text-[10px] text-gray-400">
-            auto：有可用工具时让模型自己选工具；tools：强制 agent；prefetch：旧行为（宿主先查再答）。
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {([
-              ['auto', '自动 (推荐)'],
-              ['tools', '强制工具'],
-              ['prefetch', '预检索']
-            ] as const).map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => updateAgent({ mode })}
-                className={`${btnClass} border ${
-                  (value.agent?.mode || 'auto') === mode
-                    ? 'border-primary bg-primary/10 text-primary'
-                    : 'border-gray-200 bg-white text-gray-600 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-            最大工具轮数
-            <input
-              type="number"
-              min={1}
-              max={8}
-              value={value.agent?.maxToolRounds ?? 4}
-              onChange={(e) =>
-                updateAgent({ maxToolRounds: Math.min(8, Math.max(1, Number(e.target.value) || 4)) })
-              }
-              className="w-16 rounded border border-gray-200 px-2 py-1 dark:border-gray-600 dark:bg-gray-700"
-            />
-          </label>
         </div>
 
         {/* MCP 宿主 */}
-        <div className={`${cardClass} space-y-2.5`}>
+        <div className={`${cardClass} space-y-2.5`} data-settings-anchor="mcp">
           <div className="flex items-center justify-between gap-2">
             <div>
               <div className="text-xs font-medium text-gray-800 dark:text-gray-100">
@@ -1063,179 +1301,8 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
           </button>
         </div>
 
-        <div className="space-y-2">
-          {/* 卡片：书内检索总闸 */}
-          <div className={cardClass}>
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-gray-800 dark:text-gray-100">书内检索总开关</div>
-                <div className="text-[10px] text-gray-400">关闭后对话不再查知识库（仍可用本章正文）</div>
-              </div>
-              <Switch
-                on={value.retrieval.enabled}
-                onChange={(v) => updateRetrieval({ enabled: v })}
-                label="书内检索总开关"
-              />
-            </div>
-          </div>
-
-        <div className="mt-0 space-y-2">
-          {/* 检索总开关已上移；下方保留嵌入与 nmem 详情 */}
-
-          {/* 嵌入模型（本地向量） */}
-          <div className={`${cardClass} space-y-2.5`}>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-medium text-gray-700 dark:text-gray-200">嵌入模型（本地向量检索）</span>
-              <span className="text-[10px] text-gray-400">
-                {value.embedding.baseUrl ? hostHint(value.embedding.baseUrl) : '未配置'}
-                {value.embedding.model ? ` · ${value.embedding.model}` : ''}
-              </span>
-            </div>
-
-            <input
-              type="text"
-              value={value.embedding.baseUrl}
-              onChange={(e) => updateEmbedding({ baseUrl: e.target.value })}
-              className={inputClass}
-              placeholder="API 地址，如 https://api.openai.com/v1"
-              spellCheck={false}
-            />
-
-            <div className="relative">
-              <input
-                type={showKeys.has('embedding') ? 'text' : 'password'}
-                value={value.embedding.apiKey}
-                onChange={(e) => updateEmbedding({ apiKey: e.target.value })}
-                className={`${inputClass} pr-8`}
-                placeholder="API Key"
-                autoComplete="off"
-              />
-              <button
-                type="button"
-                onClick={() => toggleKey('embedding')}
-                className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
-              >
-                {showKeys.has('embedding') ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void fetchEmbedModels()}
-                disabled={embedModelsState.status === 'loading'}
-                className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
-              >
-                <RefreshCw className={`h-3 w-3 ${embedModelsState.status === 'loading' ? 'animate-spin' : ''}`} />
-                获取模型
-              </button>
-
-              <label className="flex min-w-0 flex-1 items-center gap-1.5">
-                <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">模型</span>
-                <input
-                  type="text"
-                  list="embedding-models"
-                  value={value.embedding.model}
-                  onChange={(e) => updateEmbedding({ model: e.target.value })}
-                  placeholder="text-embedding-3-small"
-                  className={`${inputClass} min-w-0 flex-1`}
-                  spellCheck={false}
-                />
-                <datalist id="embedding-models">
-                  {(embedModels.length ? embedModels : ['text-embedding-3-small', 'text-embedding-3-large', 'embedding-3', 'embedding-2']).map((m) => (
-                    <option key={m} value={m} />
-                  ))}
-                </datalist>
-              </label>
-
-              <button
-                type="button"
-                onClick={() => void testEmbedding()}
-                disabled={embedTest.status === 'loading'}
-                className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
-              >
-                <Zap className="h-3 w-3" />
-                测试连接
-              </button>
-            </div>
-
-            {(embedTest.status !== 'idle' || embedModelsState.status !== 'idle') && (
-              <div className="flex items-center gap-3 text-xs">
-                {embedModelsState.status !== 'idle' && <span className="text-gray-500">模型：{statusDot(embedModelsState)}</span>}
-                {embedTest.status !== 'idle' && <span className="text-gray-500">连接：{statusDot(embedTest)}</span>}
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block">
-                <span className="mb-1 block text-[11px] text-gray-500">向量维度（0=模型默认）</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={value.embedding.dimension}
-                  onChange={(e) => updateEmbedding({ dimension: Number(e.target.value) || 0 })}
-                  className={inputClass}
-                />
-              </label>
-              <label className="block">
-                <span className="mb-1 block text-[11px] text-gray-500">批量条数</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={value.embedding.batchSize}
-                  onChange={(e) => updateEmbedding({ batchSize: Math.max(1, Number(e.target.value) || 32) })}
-                  className={inputClass}
-                />
-              </label>
-            </div>
-          </div>
-
-          {/* Nowledge Mem 外部知识库 */}
-          <div className={`${cardClass} space-y-2.5`}>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="truncate text-xs font-medium text-gray-700 dark:text-gray-200">
-                  Nowledge Mem 外部知识库
-                </span>
-                <span className="shrink-0 text-[10px] text-gray-400">{hostHint(value.nmem.baseUrl)}</span>
-              </div>
-              <Switch
-                on={value.nmem.enabled}
-                onChange={(v) => updateNmem({ enabled: v })}
-                label="Nowledge Mem 开关"
-              />
-            </div>
-
-            <input
-              type="url"
-              value={value.nmem.baseUrl}
-              onChange={(e) => updateNmem({ baseUrl: e.target.value })}
-              className={inputClass}
-              placeholder="http://127.0.0.1:14242"
-            />
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void testNmem()}
-                disabled={nmemTest.status === 'loading'}
-                className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
-              >
-                <Zap className="h-3 w-3" />
-                测试连接
-              </button>
-              {statusDot(nmemTest)}
-            </div>
-          </div>
-
-          <p className="text-[10px] text-gray-400">
-            引用条数 / 提示词请到上方「对话」分类调整。
-          </p>
-        </div>
-        </div>
-
       {/* 外部信息源：网页 / 论文 两条意图入口；MCP（自定义服务）在上方 */}
-      <div className="space-y-2 border-t border-gray-100 pt-3 dark:border-gray-700">
+      <div className="space-y-2">
         <div className="flex items-center gap-2">
           <h4 className="text-xs font-semibold text-gray-700 dark:text-gray-200">外部信息源</h4>
           <span className="truncate text-[10px] text-gray-400">
@@ -1248,7 +1315,7 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
         </p>
 
         {/* 网页（外部搜索） */}
-        <div className={`${cardClass} space-y-2`}>
+        <div className={`${cardClass} space-y-2`} data-settings-anchor="web">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <Globe className="h-4 w-4 shrink-0 text-sky-600" />
@@ -1399,7 +1466,7 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
         </div>
 
         {/* 论文（学术检索） */}
-        <div className={`${cardClass} space-y-2`}>
+        <div className={`${cardClass} space-y-2`} data-settings-anchor="academic">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <GraduationCap className="h-4 w-4 shrink-0 text-amber-600" />
@@ -1529,16 +1596,11 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
       )}
 
       {/* ===== 对话参数 ===== */}
-      {subTab === 'chat' && (
+      {section === 'chat' && (
       <section className="space-y-3">
-        <div>
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">对话与引用</h3>
-          <p className="mt-0.5 text-[11px] text-gray-400">
-            控制每轮带多少书内记忆、历史消息，以及系统提示词。
-          </p>
-        </div>
+        {agentCard}
 
-        <div className={`${cardClass} space-y-2.5`}>
+        <div className={`${cardClass} space-y-2.5`} data-settings-anchor="retrieval-params">
           <span className="text-xs font-medium text-gray-700 dark:text-gray-200">检索与引用参数</span>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <label className="block">
@@ -1612,7 +1674,7 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
           </div>
         </div>
 
-        <div className={`${cardClass} space-y-3`}>
+        <div className={`${cardClass} space-y-3`} data-settings-anchor="prompts">
           <span className="text-xs font-medium text-gray-700 dark:text-gray-200">提示词</span>
           <label className="block">
             <span className="mb-1 block text-[11px] font-medium text-gray-500">系统提示词</span>
@@ -1642,139 +1704,216 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
             </label>
           ))}
           <label className="block">
-            <span className="mb-1 block text-[11px] font-medium text-gray-500">大纲生成提示词</span>
+            <span className="mb-1 block text-[11px] font-medium text-gray-500">大纲生成提示词（{`{N}`} = 目标字数，运行时自动替换）</span>
             <textarea
-              rows={3}
+              rows={5}
               value={value.chat.outlineSystemPrompt}
               onChange={(e) => updateChat({ outlineSystemPrompt: e.target.value })}
               className={`${inputClass} resize-y font-mono text-[11px] leading-5`}
             />
           </label>
+          {/* 字数路由表：按章节字符数分档决定目标字数 */}
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-medium text-gray-500">
+              简述字数路由（章字符数 ≤ 阈值 → 目标字数；0 = 不生成）
+            </span>
+            <div className="space-y-1">
+              {value.chat.outlineLengthTiers.map((tier, idx) => {
+                const isLast = idx === value.chat.outlineLengthTiers.length - 1
+                return (
+                  <div key={idx} className="flex items-center gap-1.5">
+                    <span className="shrink-0 text-[10px] text-gray-400">≤</span>
+                    <input
+                      type="text"
+                      value={isLast ? '∞' : String(tier.maxChars)}
+                      disabled={isLast}
+                      onChange={(e) => {
+                        const n = Number(e.target.value)
+                        if (!Number.isFinite(n) || n <= 0) return
+                        const tiers = value.chat.outlineLengthTiers.map((t, i) =>
+                          i === idx ? { ...t, maxChars: n } : t
+                        )
+                        updateChat({ outlineLengthTiers: tiers })
+                      }}
+                      className={`${inputClass} w-20 px-1.5 py-0.5 text-[11px] ${isLast ? 'opacity-50' : ''}`}
+                    />
+                    <span className="shrink-0 text-[10px] text-gray-400">字 →</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={tier.targetWords}
+                      onChange={(e) => {
+                        const n = Math.max(0, Math.floor(Number(e.target.value) || 0))
+                        const tiers = value.chat.outlineLengthTiers.map((t, i) =>
+                          i === idx ? { ...t, targetWords: n } : t
+                        )
+                        updateChat({ outlineLengthTiers: tiers })
+                      }}
+                      className={`${inputClass} w-20 px-1.5 py-0.5 text-[11px]`}
+                    />
+                    <span className="shrink-0 text-[10px] text-gray-400">字简述</span>
+                    {!isLast && (
+                      <button
+                        type="button"
+                        className="icon-btn h-5 w-5 shrink-0 text-gray-400 hover:text-red-500"
+                        title="删除此档"
+                        onClick={() => {
+                          const tiers = value.chat.outlineLengthTiers.filter((_, i) => i !== idx)
+                          updateChat({ outlineLengthTiers: tiers })
+                        }}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+            <button
+              type="button"
+              className="text-[10px] text-primary hover:underline"
+              onClick={() => {
+                const tiers = [...value.chat.outlineLengthTiers]
+                const last = tiers.pop()!
+                tiers.push({ maxChars: Math.floor(last.maxChars / 2) || 10000, targetWords: 300 })
+                tiers.push(last)
+                updateChat({ outlineLengthTiers: tiers })
+              }}
+            >
+              + 添加档位
+            </button>
+          </div>
         </div>
+
+        <details className={`${cardClass}`} data-settings-anchor="routing">
+          <summary className="cursor-pointer select-none text-xs font-medium text-gray-700 dark:text-gray-200">
+            问题分类正则（一般不用改）
+          </summary>
+          <div className="mt-3 space-y-3">
+            {(
+              [
+                ['greetingPatterns', '问候语路由正则'],
+                ['chapterPatterns', '当前章路由正则'],
+                ['bookWidePatterns', '全书路由正则']
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="block">
+                <span className="mb-1 block text-[11px] font-medium text-gray-500">{label}</span>
+                <textarea
+                  rows={2}
+                  value={value.chat[key].join('\n')}
+                  onChange={(e) =>
+                    updateChat({
+                      [key]: e.target.value
+                        .split(/\r?\n/)
+                        .map((p) => p.trim())
+                        .filter(Boolean)
+                    })
+                  }
+                  className={`${inputClass} resize-y font-mono leading-6`}
+                />
+              </label>
+            ))}
+          </div>
+        </details>
       </section>
       )}
 
-      {/* ===== 高级 ===== */}
-      {subTab === 'advanced' && (
+      {/* ===== 知识库配置：钥匙和仓库在同一页 ===== */}
+      {section === 'kb' && (
       <section className="space-y-3">
-        <div>
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">高级</h3>
-          <p className="mt-0.5 text-[11px] text-gray-400">问题分类正则、超时与重复参数（一般不用改）。</p>
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+          <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(value.retrieval.enabled)}`}>
+            书内检索 {value.retrieval.enabled ? '开' : '关'}
+          </span>
+          <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(value.nmem.enabled)}`}>
+            Nowledge Mem {value.nmem.enabled ? '开' : '关'}
+          </span>
+          <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(Boolean(value.embedding.baseUrl))}`}>
+            本地向量 {value.embedding.baseUrl ? '已配' : '未配'}
+          </span>
         </div>
-        <div className="space-y-4">
-            <div className={`${cardClass} space-y-3`}>
-              <h4 className="text-xs font-medium text-gray-500 dark:text-gray-400">问题分类正则</h4>
-              {(
-                [
-                  ['greetingPatterns', '问候语路由正则'],
-                  ['chapterPatterns', '当前章路由正则'],
-                  ['bookWidePatterns', '全书路由正则']
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key} className="block">
-                  <span className="mb-1 block text-[11px] font-medium text-gray-500">{label}</span>
-                  <textarea
-                    rows={2}
-                    value={value.chat[key].join('\n')}
-                    onChange={(e) =>
-                      updateChat({
-                        [key]: e.target.value
-                          .split(/\r?\n/)
-                          .map((p) => p.trim())
-                          .filter(Boolean)
-                      })
-                    }
-                    className={`${inputClass} resize-y font-mono leading-6`}
-                  />
-                </label>
-              ))}
-            </div>
 
-            <div className="space-y-3">
-              <h4 className="text-xs font-medium text-gray-500 dark:text-gray-400">检索与对话</h4>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <label className="block">
-                  <span className="mb-1 block text-[11px] font-medium text-gray-500">检索条数</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="20"
-                    value={value.retrieval.topK}
-                    onChange={(e) =>
-                      updateRetrieval({
-                        topK: Math.min(20, Math.max(1, Number(e.target.value)))
-                      })
-                    }
-                    className={inputClass}
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-[11px] font-medium text-gray-500">
-                    上下文字符上限
-                  </span>
-                  <input
-                    type="number"
-                    min="1000"
-                    max="50000"
-                    step="1000"
-                    value={value.retrieval.maxContextChars}
-                    onChange={(e) =>
-                      updateRetrieval({
-                        maxContextChars: Math.min(50000, Math.max(1000, Number(e.target.value)))
-                      })
-                    }
-                    className={inputClass}
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-[11px] font-medium text-gray-500">
-                    保留对话条数
-                  </span>
-                  <input
-                    type="number"
-                    min="2"
-                    max="100"
-                    step="2"
-                    value={value.chat.maxHistoryMessages}
-                    onChange={(e) =>
-                      updateChat({ maxHistoryMessages: Math.max(2, Number(e.target.value)) })
-                    }
-                    className={inputClass}
-                  />
-                </label>
-              </div>
+        <div className={cardClass} data-settings-anchor="kb-retrieval">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-gray-800 dark:text-gray-100">书内检索总开关</div>
+              <div className="text-[10px] text-gray-400">关闭后对话不再查知识库（仍可用本章正文）</div>
             </div>
-
-            <div className="space-y-3">
-              <h4 className="text-xs font-medium text-gray-500 dark:text-gray-400">知识库超时</h4>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {(
-                  [
-                    ['healthTimeoutMs', '连接超时'],
-                    ['searchTimeoutMs', '检索超时'],
-                    ['ingestTimeoutMs', '导入超时'],
-                    ['statusCacheMs', '状态缓存']
-                  ] as const
-                ).map(([key, label]) => (
-                  <label key={key} className="block">
-                    <span className="mb-1 block text-[11px] font-medium text-gray-500">
-                      {label}（秒）
-                    </span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="600"
-                      value={Math.round(value.nmem[key] / 1000)}
-                      onChange={(e) =>
-                        updateNmem({ [key]: Math.max(1000, Number(e.target.value) * 1000) })
-                      }
-                      className={inputClass}
-                    />
-                  </label>
-                ))}
-              </div>
-            </div>
+            <Switch
+              on={value.retrieval.enabled}
+              onChange={(v) => updateRetrieval({ enabled: v })}
+              label="书内检索总开关"
+            />
           </div>
+        </div>
+
+        <div className={`${cardClass} space-y-2.5`} data-settings-anchor="nmem">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-xs font-medium text-gray-700 dark:text-gray-200">
+                Nowledge Mem 外部知识库
+              </span>
+              <span className="shrink-0 text-[10px] text-gray-400">{hostHint(value.nmem.baseUrl)}</span>
+            </div>
+            <Switch
+              on={value.nmem.enabled}
+              onChange={(v) => updateNmem({ enabled: v })}
+              label="Nowledge Mem 开关"
+            />
+          </div>
+          <input
+            type="url"
+            value={value.nmem.baseUrl}
+            onChange={(e) => updateNmem({ baseUrl: e.target.value })}
+            className={inputClass}
+            placeholder="http://127.0.0.1:14242"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void testNmem()}
+              disabled={nmemTest.status === 'loading'}
+              className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+            >
+              <Zap className="h-3 w-3" />
+              测试连接
+            </button>
+            {statusDot(nmemTest)}
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(
+              [
+                ['healthTimeoutMs', '连接超时'],
+                ['searchTimeoutMs', '检索超时'],
+                ['ingestTimeoutMs', '导入超时'],
+                ['statusCacheMs', '状态缓存']
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="block">
+                <span className="mb-1 block text-[11px] font-medium text-gray-500">
+                  {label}（秒）
+                </span>
+                <input
+                  type="number"
+                  min="1"
+                  max="600"
+                  value={Math.round(value.nmem[key] / 1000)}
+                  onChange={(e) =>
+                    updateNmem({ [key]: Math.max(1000, Number(e.target.value) * 1000) })
+                  }
+                  className={inputClass}
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <p className="text-[11px] text-gray-400">
+          嵌入模型在「模型」页配置
+          {value.embedding.model ? `（当前 ${value.embedding.model}）` : '（尚未配置）'}
+          。换模型后请在下方重建向量库。
+        </p>
       </section>
       )}
     </div>
