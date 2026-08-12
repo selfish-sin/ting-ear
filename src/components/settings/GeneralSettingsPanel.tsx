@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Ban, Database, FolderOpen, Check, AlertCircle, RefreshCw, RotateCcw, ChevronDown, Trash2 } from 'lucide-react'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useBookStore } from '../../stores/bookStore'
@@ -50,6 +50,9 @@ export default function GeneralSettingsPanel({ showToast }: Props) {
   const [dirInput, setDirInput] = useState('')
   const [dirValid, setDirValid] = useState<null | { valid: boolean; error?: string; path?: string }>(null)
   const [dirValidating, setDirValidating] = useState(false)
+  // 目录校验：防抖定时器 + 序号守卫（旧 IPC 结果不得覆盖新输入）
+  const dirValidateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dirValidateSeqRef = useRef<number>(0)
   const [migrating, setMigrating] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [dirHistory, setDirHistory] = useState<string[]>([])
@@ -114,14 +117,18 @@ export default function GeneralSettingsPanel({ showToast }: Props) {
 
   const validateDir = async (path: string) => {
     if (!path.trim()) { setDirValid(null); return }
+    // 校验序号守卫：快速输入时旧 IPC 结果晚到，不得覆盖新输入的结果
+    const seq = ++dirValidateSeqRef.current
     setDirValidating(true)
     try {
       const result = await window.api?.dataDirValidate(path)
+      if (seq !== dirValidateSeqRef.current) return
       setDirValid(result || null)
     } catch {
+      if (seq !== dirValidateSeqRef.current) return
       setDirValid({ valid: false, error: '验证失败', path })
     } finally {
-      setDirValidating(false)
+      if (seq === dirValidateSeqRef.current) setDirValidating(false)
     }
   }
 
@@ -136,7 +143,9 @@ export default function GeneralSettingsPanel({ showToast }: Props) {
   const handleDirInputChange = (value: string) => {
     setDirInput(value)
     setDirValid(null)
-    window.setTimeout(() => validateDir(value), 400)
+    // 真防抖：取消上一个未触发的定时器，只校验最新输入
+    if (dirValidateTimerRef.current) clearTimeout(dirValidateTimerRef.current)
+    dirValidateTimerRef.current = setTimeout(() => validateDir(value), 400)
   }
 
   const handleSaveDir = async () => {

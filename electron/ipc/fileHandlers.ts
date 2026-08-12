@@ -1078,6 +1078,7 @@ export function registerFileHandlers(
 
   // Save a cover image (base64 data URL or file path) for a book
   ipcMain.handle('cover:save', async (_event, bookId: string, dataUrl: string) => {
+    if (!isBookId(bookId)) return { success: false, error: '无效书籍 ID' }
     try {
       const base64Data = dataUrl.replace(/^data:image\/\w+;base64,/, '')
       const buf = Buffer.from(base64Data, 'base64')
@@ -1091,6 +1092,7 @@ export function registerFileHandlers(
 
   // Copy an image file as book cover
   ipcMain.handle('cover:upload', async (_event, bookId: string) => {
+    if (!isBookId(bookId)) return { success: false, error: '无效书籍 ID' }
     try {
       const win = BrowserWindow.getFocusedWindow()
       if (!win) {
@@ -1116,6 +1118,7 @@ export function registerFileHandlers(
 
   // Get cover path for a book
   ipcMain.handle('cover:get', async (_event, bookId: string) => {
+    if (!isBookId(bookId)) return null
     const coverPath = join(getCoversDir(), `${bookId}.png`)
     if (existsSync(coverPath)) {
       return coverPath
@@ -1125,6 +1128,7 @@ export function registerFileHandlers(
 
   // Get cover as data URL (for renderer display, bypasses file:// restriction)
   ipcMain.handle('cover:getDataUrl', async (_event, bookId: string) => {
+    if (!isBookId(bookId)) return null
     try {
       const coverPath = join(getCoversDir(), `${bookId}.png`)
       if (!existsSync(coverPath)) return null

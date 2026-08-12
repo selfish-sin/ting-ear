@@ -5,7 +5,6 @@ import { useBookStore } from '../stores/bookStore'
 interface UseKeyboardOptions {
   onPlay: () => void
   onPause: () => void
-  onStop: () => void
 }
 
 /**
@@ -13,11 +12,12 @@ interface UseKeyboardOptions {
  * 注意：方向键的「上一句/下一句」导航**不再**由本钩子处理 —— 已由全局快捷键
  * （默认 Ctrl+Alt+方向键，可在设置中改）统一接管，避免两者叠加导致一次按键跳两句。
  * 若在此处保留无修饰键的方向键绑定，按 Ctrl+方向键时会同时触发内部与全局两份逻辑。
+ * Escape 只暂停（不 stop）：关闭弹层/右键菜单的 Escape 会冒泡到这里，
+ * stop 会把索引重置到章节开头，用户只是关菜单不应丢位置。
  */
 export function useKeyboard({
   onPlay,
-  onPause,
-  onStop
+  onPause
 }: UseKeyboardOptions) {
   const playState = usePlayerStore((s) => s.playState)
 
@@ -47,15 +47,18 @@ export function useKeyboard({
           break
         }
         case 'Escape':
+          // 逃生键只暂停、不重置进度：stop 会把索引重置到范围起点，
+          // 关闭右键菜单/弹层（ContextMenu 等）时 Escape 事件仍会冒泡到这里，
+          // 若触发 stop 会直接把阅读位置丢回章节开头
           e.preventDefault()
-          onStop()
+          if (playState === 'playing') onPause()
           break
       }
     }
 
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [playState, onPlay, onPause, onStop])
+  }, [playState, onPlay, onPause])
 }
 
 /**

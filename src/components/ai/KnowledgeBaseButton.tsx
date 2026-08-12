@@ -40,6 +40,9 @@ export default function KnowledgeBaseButton() {
       if (cancelled) return
       setMeta(s)
       setState(s.running ? 'building' : s.exists ? 'built' : 'idle')
+    }).catch(() => {
+      // IPC 异常按「未建」降级展示，不弹 unhandled rejection
+      if (!cancelled) setState('idle')
     })
     return () => {
       cancelled = true
@@ -73,6 +76,9 @@ export default function KnowledgeBaseButton() {
         setState('idle')
         setError(r.error || '建立失败')
       }
+    }).catch(() => {
+      setState('idle')
+      setError('建立失败（IPC 异常）')
     })
   }
 
@@ -86,7 +92,10 @@ export default function KnowledgeBaseButton() {
     if (!bookId) return
     setMenuOpen(false)
     if (!window.confirm('删除本书本地知识库？删除后全书检索将返回 0 条，可随时重建。')) return
-    void window.api.aiVecDelete(bookId).then(() => setState('idle'))
+    void window.api.aiVecDelete(bookId).then(() => setState('idle')).catch(() => {
+      setState('idle')
+      setError('删除失败（IPC 异常）')
+    })
   }
 
   const handleRebuild = () => {

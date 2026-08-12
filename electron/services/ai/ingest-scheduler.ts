@@ -195,6 +195,24 @@ export class IngestScheduler {
   }
 
   /**
+   * 在串行队列内对整本账本做一次读-改-写。
+   * dedupeSources / removeFromRemote 曾绕过队列直接 saveStatus，
+   * 会与排队中的状态更新基于旧快照互相覆盖（丢状态 → 重传 → nmem 升版本）。
+   */
+  private async mutateStatus(mutator: (status: SyncStatusV2) => void): Promise<void> {
+    const run = this.statusWriteChain.then(async () => {
+      const current = await this.loadStatus()
+      mutator(current)
+      await this.saveStatus(current)
+    })
+    this.statusWriteChain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    await run
+  }
+
+  /**
    * 删除同一 bookId 下除 keepSourceId 以外的所有 nmem 源（含历史 v1 孤儿）。
    * listSources 失败时退回只删 knownOldSourceId。
    */
@@ -435,7 +453,8 @@ export class IngestScheduler {
     }
     let removed = 0
     let kept = 0
-    let statusDirty = false
+    // 只合并「sourceId 实际变更」的书；整表旧快照合并会覆盖队列中其他书的新状态
+    const sourceIdUpdates = new Map<string, string>()
     for (const [bookId, list] of groups) {
       const preferId = localStatus[bookId]?.sourceId
       const winner = pickPreferredSource(list, preferId)
@@ -448,15 +467,21 @@ export class IngestScheduler {
       // 本地 sourceId 指向已删副本时，改到保留的那条，避免后续误删唯一源
       const local = localStatus[bookId]
       if (local && local.sourceId && local.sourceId !== winner.id) {
-        localStatus[bookId] = { ...local, sourceId: winner.id, updatedAt: new Date().toISOString() }
-        statusDirty = true
+        sourceIdUpdates.set(bookId, winner.id)
       } else if (local && !local.sourceId && winner.id) {
-        localStatus[bookId] = { ...local, sourceId: winner.id, updatedAt: new Date().toISOString() }
-        statusDirty = true
+        sourceIdUpdates.set(bookId, winner.id)
       }
     }
-    if (statusDirty) {
-      await this.saveStatus(localStatus)
+    if (sourceIdUpdates.size > 0) {
+      await this.mutateStatus((current) => {
+        // 与排队中的状态更新串行合并，防止整表旧快照覆盖丢状态
+        for (const [bookId, sourceId] of sourceIdUpdates) {
+          const local = current[bookId]
+          if (local) {
+            current[bookId] = { ...local, sourceId, updatedAt: new Date().toISOString() }
+          }
+        }
+      })
     }
     if (removed > 0) {
       this.log(
@@ -581,12 +606,10 @@ export class IngestScheduler {
       if (ok) removed++
     }
 
-    // 清除本地账本条目
-    const status = await this.loadStatus()
-    if (status[bookId]) {
+    // 清除本地账本条目（走串行队列，防止与排队中的状态更新互相覆盖）
+    await this.mutateStatus((status) => {
       delete status[bookId]
-      await this.saveStatus(status)
-    }
+    })
 
     this.log('info', `知识库移除: ${bookId} → 删除 ${removed} 个远程源`)
     return { removed }

@@ -20,6 +20,10 @@ function detectHtmlEncoding(htmlBytes: Buffer): string {
 /**
  * 解析 HTML 文件。自动检测编码，消毒控制字符。
  */
+// 数字实体超范围（如 &#99999999;）会让 fromCodePoint 抛 RangeError → 整本导入失败
+const safeFromCodePoint = (n: number): string =>
+  n > 0x10ffff || Number.isNaN(n) ? '�' : String.fromCodePoint(n)
+
 export function parseHtml(filePath: string): BookData {
   const htmlBytes = readFileSync(filePath)
   const encoding = detectHtmlEncoding(htmlBytes)
@@ -73,8 +77,8 @@ export function parseHtml(filePath: string): BookData {
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (_, code) => safeFromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => safeFromCodePoint(Number.parseInt(code, 16)))
     .replace(/\n{3,}/g, '\n\n') // Collapse multiple newlines
 
   // Parse as markdown-style (reuse similar logic as mdParser)

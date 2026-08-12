@@ -305,8 +305,7 @@ export default function App() {
   // 否则按 Ctrl+方向键会同时触发内部与全局两份逻辑。
   useKeyboard({
     onPlay: tts.play,
-    onPause: tts.pause,
-    onStop: tts.stop
+    onPause: tts.pause
   })
 
   // === Start reading arbitrary text (from clipboard/hotkey) ===
@@ -677,6 +676,39 @@ export default function App() {
     chapterIndex: number
   } | null>(null)
 
+  // 落一条收听历史并清空会话起点。切书时 cleanup 顺序问题会先清 ref 丢记录，
+  // 因此这里收敛成单一函数：切书前先 flush，再清 ref。
+  const flushSessionHistory = useCallback(() => {
+    const start = sessionStartRef.current
+    if (!start) return
+    sessionStartRef.current = null
+    const book = useBookStore.getState().currentBook
+    const player = usePlayerStore.getState()
+    if (!book) return
+
+    // 记录本次会话实际使用的引擎（含千问/自定义）
+    const engine = player.useSystemTTS ? 'system' : player.ttsEngine
+    const chapter = book.chapters[start.chapterIndex]
+    const endPreview = book.sentences[player.currentSentenceIndex]?.slice(0, 100) || ''
+    const duration = Math.round((Date.now() - new Date(start.time).getTime()) / 1000)
+    if (duration < 5) return
+    useHistoryStore.getState().addHistory({
+      bookId: book.id,
+      bookTitle: book.title,
+      chapterIndex: start.chapterIndex,
+      chapterTitle: chapter?.title || '',
+      startSentenceIndex: start.sentenceIndex,
+      endSentenceIndex: player.currentSentenceIndex,
+      startTime: start.time,
+      endTime: new Date().toISOString(),
+      durationSeconds: duration,
+      contentPreview: endPreview,
+      isCompleted: false,
+      engineUsed: engine,
+      sentenceRange: useBookStore.getState().sentenceRange
+    })
+  }, [])
+
   useEffect(() => {
     if (!shouldPublishBookPlaybackState(rawSpeechActive)) return
     const book = useBookStore.getState().currentBook
@@ -696,41 +728,16 @@ export default function App() {
       (playState === 'paused' || playState === 'stopped' || playState === 'idle') &&
       sessionStartRef.current
     ) {
-      const player = usePlayerStore.getState()
-      const start = sessionStartRef.current
-      sessionStartRef.current = null
-
-      // 记录本次会话实际使用的引擎（含千问/自定义）
-      const engine = player.useSystemTTS ? 'system' : player.ttsEngine
-
-      const chapter = book.chapters[start.chapterIndex]
-      const endPreview = book.sentences[player.currentSentenceIndex]?.slice(0, 100) || ''
-      const duration = Math.round((Date.now() - new Date(start.time).getTime()) / 1000)
-      if (duration < 5) return
-      useHistoryStore.getState().addHistory({
-        bookId: book.id,
-        bookTitle: book.title,
-        chapterIndex: start.chapterIndex,
-        chapterTitle: chapter?.title || '',
-        startSentenceIndex: start.sentenceIndex,
-        endSentenceIndex: player.currentSentenceIndex,
-        startTime: start.time,
-        endTime: new Date().toISOString(),
-        durationSeconds: duration,
-        contentPreview: endPreview,
-        isCompleted: false,
-        engineUsed: engine,
-        sentenceRange: useBookStore.getState().sentenceRange
-      })
+      flushSessionHistory()
     }
-  }, [playState, rawSpeechActive])
+  }, [playState, rawSpeechActive, flushSessionHistory])
 
-  // Cleanup session on book change
+  // Cleanup session on book change：先完整落一条历史，再清空起点
   useEffect(() => {
     return () => {
-      sessionStartRef.current = null
+      flushSessionHistory()
     }
-  }, [currentBook?.id])
+  }, [currentBook?.id, flushSessionHistory])
 
   // 并发/批量导入：引用计数，避免「先结束的一本 setLoading(false)」或
   // 迟到的 import-progress 在 finally 之后又 setLoading(true) 导致遮罩卡死
@@ -783,7 +790,7 @@ export default function App() {
           // Auto-generate cover if none exists
           if (!newBook.coverPath) {
             const dataUrl = generateCoverDataUrl(newBook.title, newBook.author)
-            window.api?.saveCover(newBook.id, dataUrl).then((res) => {
+            window.api?.saveCover?.(newBook.id, dataUrl)?.then((res) => {
               if (res?.success && res.coverPath) {
                 newBook.coverPath = res.coverPath
                 useBookStore.getState().updateBook(newBook)

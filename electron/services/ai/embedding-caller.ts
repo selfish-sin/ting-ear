@@ -57,18 +57,28 @@ async function postEmbeddingBatchWithRetry(
       return resp.data
     } catch (error) {
       lastError = error
-      if (signal?.aborted) throw new Error('cancelled')
+      if (signal?.aborted) throw new Error('cancelled', { cause: error })
       if (!isRetryableEmbeddingError(error) || attempt === maxAttempts) {
-        throw new Error(describeEmbeddingError(error))
+        throw new Error(describeEmbeddingError(error), { cause: error })
       }
       // 指数退避 + 抖动：800ms → 1.6s → 3.2s …
       const delay = baseDelayMs * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 200)
       await new Promise<void>((resolve, reject) => {
-        const t = setTimeout(resolve, delay)
+        let settled = false
+        const finish = (): void => {
+          if (settled) return
+          settled = true
+          signal?.removeEventListener('abort', onAbort)
+          clearTimeout(t)
+          resolve()
+        }
         const onAbort = (): void => {
+          if (settled) return
+          settled = true
           clearTimeout(t)
           reject(new Error('cancelled'))
         }
+        const t = setTimeout(finish, delay)
         signal?.addEventListener('abort', onAbort, { once: true })
       })
     }

@@ -62,9 +62,9 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
   }, [])
 
   useEffect(() => {
-    const unsub = window.api.onKbSyncProgress((p) => {
+    const unsub = window.api.onKbSyncProgress?.((p) => {
       setProgress({ done: p.done, total: p.total })
-    })
+    }) ?? (() => undefined)
     return unsub
   }, [])
 

@@ -408,10 +408,15 @@ requests.post("https://api.openai.com/v1/audio/speech",
                           <button
                             onClick={async () => {
                               setEngineTesting(eng.id)
-                              const ok = await window.api?.ttsTestEngine(eng.id)
-                              if (ok) showToast('success', `${eng.name} 连接成功`)
-                              else showToast('error', `${eng.name} 连接失败`)
-                              setEngineTesting(null)
+                              try {
+                                const ok = await window.api?.ttsTestEngine(eng.id)
+                                if (ok) showToast('success', `${eng.name} 连接成功`)
+                                else showToast('error', `${eng.name} 连接失败`)
+                              } catch (err) {
+                                showToast('error', `${eng.name} 测试异常：${String(err)}`)
+                              } finally {
+                                setEngineTesting(null)
+                              }
                             }}
                             disabled={engineTesting === eng.id}
                             className="p-1 text-gray-400 hover:text-primary rounded"

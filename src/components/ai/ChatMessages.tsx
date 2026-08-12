@@ -89,11 +89,11 @@ export default function ChatMessages({
   onRetry
 }: ChatMessagesProps) {
   const endRef = useRef<HTMLDivElement>(null)
+  const scrollerRef = useRef<HTMLDivElement>(null)
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
-
   const toggleSpeech = (messageId: string, content: string) => {
     if (!onSpeakRaw) return
     if (speakingMessageId === messageId) {
@@ -133,6 +133,12 @@ export default function ChatMessages({
   }
 
   useEffect(() => {
+    // 用户上滚回看历史时不强制拽底：仅当容器已贴近底部才自动跟随
+    const scroller = scrollerRef.current
+    if (scroller) {
+      const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 80
+      if (!atBottom) return
+    }
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, isStreaming])
 
@@ -149,7 +155,7 @@ export default function ChatMessages({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+    <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
       <div className="space-y-4">
         {messages.map((message, index) => {
           const content = message.parts.map((part) => part.text).join('')

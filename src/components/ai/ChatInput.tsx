@@ -26,7 +26,12 @@ export default function ChatInput({
 
   const submit = async () => {
     if (!isConfigured || isStreaming || !text.trim()) return
-    if (await onSend(text)) setText('')
+    // 只在输入框内容仍等于发送快照时才清空：
+    // await 期间用户继续打字的新内容不能被无条件清掉
+    const snapshot = text
+    if (await onSend(snapshot)) {
+      setText((current) => (current === snapshot ? '' : current))
+    }
   }
 
   return (

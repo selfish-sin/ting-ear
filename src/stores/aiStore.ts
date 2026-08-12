@@ -82,6 +82,8 @@ let nextSequence = 0
 const seqBuffer = new Map<number, { text?: string; reasoning?: string }>()
 let initializationGeneration = 0
 let nextChatFocusRequestId = 0
+/** 会话切换代际：每次 switch/delete/new/换书都递增，加载完成的旧结果据此丢弃 */
+let conversationSwitchGeneration = 0
 
 function newId(prefix: string): string {
   const id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -257,6 +259,8 @@ export const useAiStore = create<AiState>((set, get) => {
         // 乱序缓冲：按 seq 重组，避免 IPC 乱序导致后续全部静默丢弃
         if (event.seq < nextSequence) return
         if (!event.text && !event.reasoning) return
+        // 与已缓冲的 seq 相同：新片覆盖旧的（主进程末轮重发过完整末段，
+        // 丢弃它会把该轮 text 整体丢掉 → 工具循环后回答为空）
         seqBuffer.set(event.seq, { text: event.text, reasoning: event.reasoning })
         set((state) => {
           let messages = state.messages
@@ -310,7 +314,10 @@ export const useAiStore = create<AiState>((set, get) => {
           messages: updateAssistant(state.messages, event.requestId, (message) => ({
             ...message,
             status: 'error',
-            error: event.message
+            error: event.message,
+            // 停止"检索中…"假转圈（EvidencePanel 对 searching 永远渲染 spinner）
+            retrievalStatus:
+              message.retrievalStatus === 'searching' ? 'skipped' : message.retrievalStatus
           })),
           isStreaming: false,
           currentRequestId: null
@@ -392,7 +399,10 @@ export const useAiStore = create<AiState>((set, get) => {
         messages: updateAssistant(current.messages, requestId, (item) => ({
           ...item,
           status: 'error',
-          error: message
+          error: message,
+          // 停止"检索中…"假转圈（与 onAiChatError 一致）
+          retrievalStatus:
+            item.retrievalStatus === 'searching' ? 'skipped' : item.retrievalStatus
         })),
         isStreaming: false,
         currentRequestId: null
@@ -534,6 +544,7 @@ export const useAiStore = create<AiState>((set, get) => {
 
     initialize: async (bookId, bookTitle) => {
       const generation = ++initializationGeneration
+      conversationSwitchGeneration += 1
       bindListeners()
       if (get().isStreaming) {
         await get().cancelStream()
@@ -757,6 +768,7 @@ export const useAiStore = create<AiState>((set, get) => {
     newConversation: async () => {
       const bookId = get().bookId
       if (!bookId) return
+      conversationSwitchGeneration += 1
       if (get().isStreaming) await get().cancelStream()
       const conv = await window.api?.aiConvCreate(bookId)
       if (conv) {
@@ -781,8 +793,11 @@ export const useAiStore = create<AiState>((set, get) => {
       const bookId = get().bookId
       if (!bookId) return
       if (get().isStreaming) await get().cancelStream()
+      const generation = ++conversationSwitchGeneration
       const history = await window.api?.aiConvLoad(bookId, convId)
       if (history === undefined) return
+      // 竞态守卫：加载期间又切了别的会话/换了书/开了新对话，旧结果直接丢弃
+      if (generation !== conversationSwitchGeneration || get().bookId !== bookId) return
       await window.api?.aiConvSetActive(bookId, convId)
       set({
         activeConvId: convId,
@@ -798,6 +813,7 @@ export const useAiStore = create<AiState>((set, get) => {
     deleteConversation: async (convId) => {
       const bookId = get().bookId
       if (!bookId) return
+      conversationSwitchGeneration += 1
       const state = get()
       if (state.isStreaming && state.activeConvId === convId) {
         await get().cancelStream()
@@ -877,7 +893,7 @@ export const useAiStore = create<AiState>((set, get) => {
       const index = state.messages.findIndex((m) => m.id === messageId)
       if (index < 0) return
       const target = state.messages[index]
-      let next = [...state.messages]
+      const next = [...state.messages]
       if (target.role === 'user') {
         // 删除用户消息及其后紧跟的助手回复
         const removeCount =

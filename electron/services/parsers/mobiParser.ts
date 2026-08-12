@@ -3,7 +3,7 @@
 
 import { execFile } from 'child_process'
 import { promisify } from 'util'
-import { mkdtempSync, existsSync } from 'fs'
+import { mkdtempSync, existsSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, basename } from 'path'
 import { parseEpub } from './epubParser'
@@ -71,8 +71,23 @@ export async function parseMobi(filePath: string, cacheDir: string): Promise<Par
   }
 
   if (!existsSync(epubPath)) {
+    // 转换失败但生成了残留文件时也要清理（历史 bug：每次导入都在 temp 留一个完整 EPUB）
+    try {
+      rmSync(tmpDir, { recursive: true, force: true })
+    } catch {
+      /* ignore */
+    }
     throw new Error('MOBI 转换未生成 EPUB，文件可能已损坏或受 DRM 保护。')
   }
 
-  return parseEpub(epubPath, cacheDir)
+  try {
+    return parseEpub(epubPath, cacheDir)
+  } finally {
+    // 解析成功/失败都删临时目录，避免系统 temp 持续累积 ting-ear-mobi-*
+    try {
+      rmSync(tmpDir, { recursive: true, force: true })
+    } catch {
+      /* ignore */
+    }
+  }
 }

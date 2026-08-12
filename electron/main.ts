@@ -47,6 +47,7 @@ import { registerTextCleanHandlers } from './ipc/textCleanHandlers'
 import { registerSubtitleHandlers } from './ipc/subtitleHandlers'
 import { SHORTCUT_ACTION_LIST, normalizeShortcuts } from '../src/shortcuts'
 import { safeOpenExternal } from './utils/safeOpenExternal'
+import { isBookId } from './utils/ipcValidate'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -255,7 +256,8 @@ app.whenReady().then(async () => {
       // pathname 形如 /{bookId} 或 /{bookId}.png
       const raw = decodeURIComponent(u.pathname.replace(/^\//, '')).replace(/\.png$/i, '')
       const bookId = raw || u.hostname
-      if (!bookId || bookId === 'x') {
+      // 防路径穿越：bookId 只允许普通字符（uuid/历史 id），不允许路径分隔符
+      if (!isBookId(bookId) || bookId === 'x') {
         return new Response('missing id', { status: 400 })
       }
       const coverPath = join(getDataDir(), 'covers', `${bookId}.png`)

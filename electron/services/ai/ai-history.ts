@@ -270,7 +270,7 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
   save(bookId: string, messages: AiHistoryMessage[], conversationId?: string): void {
     const history = this.readAll()
     const book = this.getBook(history, bookId)
-    let targetId = this.resolveTargetId(book, conversationId)
+    const targetId = this.resolveTargetId(book, conversationId)
 
     if (!targetId) {
       if (conversationId) {

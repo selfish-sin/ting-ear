@@ -203,7 +203,7 @@ export default function BookShelf({
     missingCoverIdsRef.current.add(book.id)
     try {
       const dataUrl = generateCoverDataUrl(book.title, book.author)
-      await window.api?.saveCover(book.id, dataUrl)
+      await window.api?.saveCover?.(book.id, dataUrl)
       setStoredCoverHash(book.id, currentHash)
       setCoverUrls((prev) => ({ ...prev, [book.id]: dataUrl }))
     } catch {
@@ -830,7 +830,7 @@ export default function BookShelf({
   const handleRegenerateCover = async (book: BookData) => {
     setContextMenu(null)
     const dataUrl = generateCoverDataUrl(book.title, book.author)
-    const res = await window.api?.saveCover(book.id, dataUrl)
+    const res = await window.api?.saveCover?.(book.id, dataUrl)
     setCoverUrls((prev) => ({ ...prev, [book.id]: dataUrl }))
     // 同步更新哈希缓存
     setStoredCoverHash(book.id, computeCoverHash(book.title, book.author))

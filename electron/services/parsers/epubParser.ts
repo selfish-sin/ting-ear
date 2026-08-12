@@ -59,6 +59,9 @@ interface ParseResult {
   structureMeta?: StructureMeta
 }
 
+const safeFromCodePoint = (n: number): string =>
+  n > 0x10ffff || Number.isNaN(n) ? '�' : String.fromCodePoint(n)
+
 // Strip HTML tags and entities -> plain text
 function stripHtml(html: string): string {
   return html
@@ -71,8 +74,8 @@ function stripHtml(html: string): string {
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => String.fromCodePoint(Number.parseInt(n, 16)))
+    .replace(/&#(\d+);/g, (_, n) => safeFromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => safeFromCodePoint(Number.parseInt(n, 16)))
     .replace(/\s+/g, ' ')
     .trim()
 }

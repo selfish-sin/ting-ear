@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { ChevronDown, Volume2, Loader2, Check } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useSettingsStore } from '../stores/settingsStore'
+import { detectAudioKind } from '../hooks/useTTS'
 import type { TTSVoice, TTSEngineConfig, ToastItem } from '../global'
 
 interface VoiceSelectorProps {
@@ -56,6 +57,8 @@ export default function VoiceSelector({
   const [loading, setLoading] = useState(true)
   const [previewingId, setPreviewingId] = useState<string | null>(null)
   const previewAudioRef = useRef<HTMLAudioElement | null>(null)
+  // 预览代际：快速连点试听时丢弃过期结果，避免新旧试听重叠/状态互串
+  const previewTokenRef = useRef(0)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   /** 触发按钮锚点（portal 定位用） */
   const [anchorRect, setAnchorRect] = useState<{ top: number; bottom: number; right: number } | null>(null)
@@ -153,24 +156,32 @@ export default function VoiceSelector({
   const handlePreview = useCallback(
     async (engine: TTSEngineConfig, voice: TTSVoice, e: React.MouseEvent) => {
       e.stopPropagation()
-      // 停止上一个试听
+      const token = ++previewTokenRef.current
+      // 停止上一个试听（无论它在等待 IPC 还是正在播放）
       if (previewAudioRef.current) {
         previewAudioRef.current.pause()
         previewAudioRef.current.src = ''
+        previewAudioRef.current = null
       }
       setPreviewingId(voice.id)
       try {
         const result = await window.api?.ttsPreviewVoice(engine.id, voice.id)
+        // 过期结果（期间又点了别的试听）直接丢弃
+        if (token !== previewTokenRef.current) return
         if (result?.success && result.audio) {
-          const mime = result.audioFormat === 'wav' ? 'audio/wav' : 'audio/mp3'
+          const mime = detectAudioKind(result.audio) === 'wav' ? 'audio/wav' : 'audio/mp3'
           const audio = new Audio(`data:${mime};base64,${result.audio}`)
           previewAudioRef.current = audio
-          audio.onended = () => setPreviewingId(null)
+          audio.onended = () => {
+            if (token === previewTokenRef.current) setPreviewingId(null)
+          }
           audio.onerror = () => {
+            if (token !== previewTokenRef.current) return
             setPreviewingId(null)
             showToast('error', '试听失败')
           }
           await audio.play().catch(() => {
+            if (token !== previewTokenRef.current) return
             setPreviewingId(null)
             showToast('warning', '试听播放失败')
           })
@@ -179,6 +190,7 @@ export default function VoiceSelector({
           showToast('warning', result?.error || '试听失败，可能需要配置 API Key')
         }
       } catch (err) {
+        if (token !== previewTokenRef.current) return
         setPreviewingId(null)
         showToast('error', `试听失败: ${String(err)}`)
       }

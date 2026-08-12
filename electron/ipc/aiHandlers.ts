@@ -505,7 +505,8 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     const ac = localIngestRunning.get(bookId)
     if (!ac) return { success: false, error: '该书没有正在进行的本地索引' }
     ac.abort()
-    localIngestRunning.delete(bookId)
+    // 不在这里删除锁：in-flight 的 ingest 收到 abort 后会在 finally 里删除。
+    // 立即删除会让用户可重复点击「建立」→ 同一本书向量文件被两次并发写。
     if (!event.sender.isDestroyed()) {
       event.sender.send('ai:vec:progress', {
         bookId, phase: 'error', current: 0, total: 0, totalChunks: 0, error: '已取消'

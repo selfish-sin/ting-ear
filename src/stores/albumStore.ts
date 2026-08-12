@@ -70,7 +70,7 @@ export const useAlbumStore = create<AlbumState>((set, get) => ({
     runAlbumOp(async () => {
       try {
         const raw = await window.api?.loadAlbums()
-        let albums = validateAlbums(raw ?? [])
+        const albums = validateAlbums(raw ?? [])
         let { albums: ensured, changed } = ensureSystemAlbums(albums)
 
         const legacy = readLegacyFavoriteIds()
@@ -88,10 +88,11 @@ export const useAlbumStore = create<AlbumState>((set, get) => ({
           await writeAlbums(ensured)
         }
       } catch {
-        // 坏数据：仍提供空壳收藏，避免整栏消失
+        // 坏数据：仍提供空壳收藏，避免整栏消失。
+        // 注意：绝不能把空壳写盘——读取失败可能是磁盘瞬时抖动/文件被占用，
+        // 若把「仅系统专辑」覆盖回 albums.json，用户全部自定义专辑就永久丢了
         const { albums: fallback } = ensureSystemAlbums([])
         set({ albums: fallback, hydrated: true })
-        await writeAlbums(fallback)
       }
     }),
 

@@ -153,6 +153,8 @@ export default function ProgressBar({ onSeek, onPause, onResume }: ProgressBarPr
     setIsDragging(false)
     setHoverTimeMs(null)
     if (wasPlayingBeforeDrag && onResume) {
+      // 恢复定时器不能放在上面的 effect cleanup 里：setIsDragging(false) 会让
+      // cleanup 立即执行并清掉刚设置的定时器，导致拖完进度条永远停在暂停态
       resumeTimerRef.current = setTimeout(() => onResume(), 60)
     }
     setWasPlayingBeforeDrag(false)
@@ -165,10 +167,6 @@ export default function ProgressBar({ onSeek, onPause, onResume }: ProgressBarPr
     return () => {
       window.removeEventListener('mousemove', handleGlobalMouseMove)
       window.removeEventListener('mouseup', handleGlobalMouseUp)
-      if (resumeTimerRef.current) {
-        clearTimeout(resumeTimerRef.current)
-        resumeTimerRef.current = null
-      }
     }
   }, [isDragging, handleGlobalMouseMove, handleGlobalMouseUp])
 

@@ -102,7 +102,8 @@ export class EdgeAdapter implements ITTSAdapter {
   }
 
   private getCacheKey(text: string, voice: string, speed: number): string {
-    return createHash('md5').update(text + '|' + voice + '|' + speed.toFixed(1)).digest('hex')
+    // toFixed(2) 与 http-adapter 一致：1.05 与 1.14 若按 1 位小数会碰撞，命中错误语速缓存
+    return createHash('md5').update(text + '|' + voice + '|' + speed.toFixed(2)).digest('hex')
   }
 
   async synthesize(text: string, voiceId: string, speed: number, volume: number): Promise<TTSResult> {

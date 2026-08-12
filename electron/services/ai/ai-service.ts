@@ -227,7 +227,7 @@ export function optimizeSearchQuery(raw: string, maxLen = 200): string {
     ''
   )
   q = q.replace(/^(什么是|啥是|为什么|为何|怎么|如何|怎么样|解释一下|介绍一下|说说|讲讲)\s*/g, '')
-  q = q.replace(/[？?！!。，,\.\s]+$/g, '').trim()
+  q = q.replace(/[？?！!。，,.\s]+$/g, '').trim()
   q = q.replace(/\s+/g, ' ')
   return q.slice(0, maxLen) || (raw || '').trim().slice(0, maxLen)
 }
@@ -607,7 +607,6 @@ export class AiService {
           if (roundText) {
             answer = roundText
             sender.send('ai:chat:chunk', { requestId, seq, text: roundText })
-            seq += 1
           }
         }
         break
@@ -633,8 +632,8 @@ export class AiService {
       for (const tc of pendingToolCalls) {
         if (controller.signal.aborted) break
         const started = Date.now()
-        let resultContent = ''
-        let toolOk = true
+        let resultContent: string
+        let toolOk: boolean
         try {
           if (isBuiltinTool(tc.name)) {
             const result = await executeBuiltinTool(tc.name, tc.arguments || '{}', {

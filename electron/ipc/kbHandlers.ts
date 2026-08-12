@@ -140,7 +140,7 @@ export function registerKbHandlers(settingsService: SettingsService, logService:
           if (!event.sender.isDestroyed()) {
             event.sender.send('ai:vec:progress', { ...progress, bookId })
           }
-        })
+        }, ac.signal)
         results.push({ bookId, title: (book as BookData).title || bookId, ok: true })
         okCount++
       } catch (e) {

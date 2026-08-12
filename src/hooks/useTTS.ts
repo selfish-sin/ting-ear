@@ -39,6 +39,27 @@ export function normalizeRawSpeechText(text: string): string {
     .trim()
 }
 
+/**
+ * 用字节魔数判断音频真实格式（RIFF/WAVE → wav，否则 mp3）。
+ * 自定义 HTTP 引擎可能把 WAV 缓存标成 mp3（http-adapter 缓存命中分支用配置扩展名），
+ * 按错误的 MIME 建 Blob 会永久解码失败；这里不信 result.audioFormat，以字节为准。
+ */
+export function detectAudioKind(base64: string): 'wav' | 'mp3' {
+  try {
+    const raw = atob(base64)
+    if (
+      raw.length >= 12 &&
+      raw.charCodeAt(0) === 0x52 /* R */ &&
+      raw.charCodeAt(1) === 0x49 /* I */
+    ) {
+      return 'wav'
+    }
+  } catch {
+    /* 解码失败走 mp3，后续自然报错兜底 */
+  }
+  return 'mp3'
+}
+
 interface UseTTSOptions {
   showToast: (type: ToastItem['type'], message: string) => void
 }
@@ -318,7 +339,8 @@ export function useTTS({ showToast }: UseTTSOptions) {
           if (myGen !== genIdRef.current) return
 
           if (result?.success && result.audio) {
-            const mime = result.audioFormat === 'wav' ? 'audio/wav' : 'audio/mp3'
+            // 按真实字节判定格式（不信主进程标注，见 detectAudioKind 注释）
+            const mime = detectAudioKind(result.audio) === 'wav' ? 'audio/wav' : 'audio/mp3'
             // 快速 base64 → Uint8Array（分块处理避免主线程长时间阻塞）
             const binaryStr = atob(result.audio)
             const len = binaryStr.length
@@ -407,22 +429,30 @@ export function useTTS({ showToast }: UseTTSOptions) {
               }
             }
 
-            audio.onerror = () => {
-              if (myGen !== genIdRef.current) return
-              console.error('Audio playback error')
+            // 同一句的在线失败只兜底一次：audio.onerror 与 play().catch 都会触发，
+            // 双通道调用两次 playWithSystemTTS 会互相 cancel，导致跳句（历史 bug）
+            let fellBackForThisSentence = false
+            const fallbackOnce = () => {
+              if (myGen !== genIdRef.current || fellBackForThisSentence) return
+              fellBackForThisSentence = true
               showToast('warning', '在线音频播放失败，本句使用离线语音')
               playWithSystemTTS(text, sentIndex, myGen)
             }
 
-            await audio.play().catch(() => {
+            audio.onerror = () => {
               if (myGen !== genIdRef.current) return
-              showToast('warning', '在线音频播放失败，本句使用离线语音')
-              playWithSystemTTS(text, sentIndex, myGen)
+              console.error('Audio playback error')
+              fallbackOnce()
+            }
+
+            await audio.play().catch(() => {
+              fallbackOnce()
             })
             return
-            } else if (result?.fallback) {
+            } else {
+              // 合成失败（fallback 标志或非成功结果）：带原因提示 + 兜底
               if (myGen !== genIdRef.current) return
-              const reason = result.error
+              const reason = result?.error
               if (reason === TTSError.API_KEY_INVALID) {
                 showToast('error', 'API Key 无效，本句使用离线 TTS')
               } else if (reason === TTSError.QUOTA_EXCEEDED) {
@@ -432,11 +462,6 @@ export function useTTS({ showToast }: UseTTSOptions) {
               } else {
                 showToast('warning', `在线 TTS 失败，本句使用离线语音${reason ? `（${reason}）` : ''}`)
               }
-              playWithSystemTTS(text, sentIndex, myGen)
-              return
-            } else {
-              if (myGen !== genIdRef.current) return
-              showToast('warning', `在线 TTS 失败，本句使用离线语音${result?.error ? `（${result.error}）` : ''}`)
               playWithSystemTTS(text, sentIndex, myGen)
               return
             }
@@ -502,6 +527,9 @@ export function useTTS({ showToast }: UseTTSOptions) {
 
       utterance.onerror = (event) => {
         if (gen !== genIdRef.current) return
+        // interrupted/canceled = 被新的 speak 调用顶掉（如双通道兜底第二次 cancel），
+        // 不是真的朗读失败——此时第二次 utterance 仍在正常播，绝不能前进索引跳句
+        if (event.error === 'interrupted' || event.error === 'canceled') return
         console.error('Speech synthesis error:', event)
         if (isPlayingRef.current) {
           playSentenceRef.current(currentIndexRef.current + 1)
@@ -579,7 +607,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
         }
         const blobUrl = URL.createObjectURL(
           new Blob([bytes], {
-            type: result.audioFormat === 'wav' ? 'audio/wav' : 'audio/mp3'
+            type: detectAudioKind(result.audio) === 'wav' ? 'audio/wav' : 'audio/mp3'
           })
         )
         const resumed = await waitForRawOperation(resumeAudioContext())
