@@ -75,38 +75,31 @@ const basicPayload: AiChatPayload = {
   bookTitle: '测试',
   messages: [{ role: 'user', content: '辩证法是什么' }]
 }
-// 书名会并入 query，便于全书级命中正确源
-assert.equal(buildRetrievalQuery(basicPayload), '测试 辩证法是什么')
-console.log('  ok uses book title + user question')
+assert.equal(buildRetrievalQuery(basicPayload), '辩证法是什么')
+assert.equal(buildRetrievalQuery(basicPayload, 'general'), '辩证法是什么')
+assert.equal(buildRetrievalQuery(basicPayload, 'book_wide'), '辩证法是什么 测试')
+console.log('  ok defaults to question only; book title only for book_wide')
 
 const contextPayload: AiChatPayload = {
   ...basicPayload,
   autoContext: '书籍：测试\n章节：第二章\n当前句：世界是物质的'
 }
-const contextQuery = buildRetrievalQuery(contextPayload)
-assert.ok(contextQuery.includes('辩证法是什么'))
-assert.ok(contextQuery.includes('第二章'))
-assert.ok(contextQuery.includes('世界是物质的'))
-console.log('  ok combines question + chapter title + current sentence')
+const generalCtx = buildRetrievalQuery(contextPayload, 'chapter')
+assert.equal(generalCtx, '辩证法是什么')
+const sentenceQuery = buildRetrievalQuery(contextPayload, 'current_sentence')
+assert.ok(sentenceQuery.includes('辩证法是什么'))
+assert.ok(sentenceQuery.includes('世界是物质的'))
+assert.equal(sentenceQuery.includes('第二章'), false)
+console.log('  ok current-sentence adds the sentence, not chapter title')
 
 const quotePayload: AiChatPayload = {
   ...basicPayload,
   quotes: ['选中的文本片段']
 }
-const quoteQuery = buildRetrievalQuery(quotePayload)
+const quoteQuery = buildRetrievalQuery(quotePayload, 'selection')
 assert.ok(quoteQuery.includes('辩证法是什么'))
 assert.ok(quoteQuery.includes('选中的文本片段'))
-console.log('  ok includes selected quotes')
-
-const fullPayload: AiChatPayload = {
-  ...contextPayload,
-  quotes: ['选中内容']
-}
-const fullQuery = buildRetrievalQuery(fullPayload)
-assert.ok(fullQuery.includes('辩证法是什么'))
-assert.ok(fullQuery.includes('选中内容'))
-assert.ok(fullQuery.includes('第二章'))
-assert.ok(fullQuery.includes('世界是物质的'))
-console.log('  ok combines all four signals')
+assert.equal(quoteQuery.includes('测试'), false)
+console.log('  ok includes selected quotes without stuffing book title')
 
 console.log('source filter + retrieval query result: 7 passed')

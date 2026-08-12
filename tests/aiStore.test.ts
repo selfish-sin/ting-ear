@@ -31,6 +31,8 @@ let canceledRequestId = ''
 let chatShouldSucceed = true
 let pendingChatResponse: Promise<{ success: boolean; error?: string }> | null = null
 let historyLoadError: Error | null = null
+/** 最近一次 aiConvLoad 的 (bookId, convId) —— 用来断言 syncChapter 真的重载了会话 */
+let lastConvLoad: { bookId: string; convId: string } | null = null
 
 const fakeApi: Partial<Api> = {
   aiHistoryGet: async () => {
@@ -55,8 +57,13 @@ const fakeApi: Partial<Api> = {
       ]
     }
   },
-  aiConvLoad: async () => {
+  aiConvLoad: async (bookId, convId) => {
     if (historyLoadError) throw historyLoadError
+    lastConvLoad = { bookId, convId }
+    // 章会话（id 形如 conv-<chapterKey>）返回空；全书/历史会话返回固定历史
+    if (typeof convId === 'string' && convId.startsWith('conv-') && convId !== 'conv-1' && convId !== 'conv-new') {
+      return [] as never
+    }
     return [
       { id: 'u-hist', role: 'user', content: '历史问题' },
       {
@@ -68,12 +75,34 @@ const fakeApi: Partial<Api> = {
       }
     ] as never
   },
-  aiConvCreate: async () => ({
+  aiConvCreate: async (_bookId, _title, options) => ({
     id: 'conv-new',
     title: '新对话',
     createdAt: new Date().toISOString(),
-    messages: []
-  }),
+    messages: [],
+    scope: options?.scope,
+    chapterKey: options?.chapterKey
+  }) as never,
+  aiConvEnsure: async (_bookId, options) => {
+    // 无章 key：复用既有 conv-1（历史会话），保证 initialize 仍能加载历史
+    if (!options?.chapterKey && !options?.scope) {
+      return {
+        id: 'conv-1',
+        title: '历史对话',
+        createdAt: '2020-01-01T00:00:00.000Z',
+        messages: [],
+        scope: 'book'
+      } as never
+    }
+    return {
+      id: options?.chapterKey ? `conv-${options.chapterKey}` : 'conv-ensure',
+      title: options?.chapterTitle || '本章对话',
+      createdAt: new Date().toISOString(),
+      messages: [],
+      scope: options?.scope || (options?.chapterKey ? 'chapter' : 'book'),
+      chapterKey: options?.chapterKey
+    } as never
+  },
   aiConvSave: async () => ({ success: true }),
   aiConvDelete: async () => ({ success: true }),
   aiConvRename: async () => ({ success: true }),
@@ -338,8 +367,39 @@ async function run(): Promise<void> {
   assert.equal(useAiStore.getState().pendingChatFocusRequestId, null)
   console.log('  ok keeps a chat focus request pending until the matching panel consumes it')
 
+  // forceTools：sendMessage 带 options 时 payload.forceTools === true；不带时为 false
+  assert.equal(await useAiStore.getState().sendMessage('强制这一轮', { forceTools: true }), true)
+  const forcePayload = sentRequest?.payload as AiChatPayload
+  assert.equal(forcePayload.forceTools, true, 'sendMessage(text, {forceTools:true}) must set payload.forceTools')
+  const forceReqId = useAiStore.getState().currentRequestId
+  assert.ok(forceReqId)
+  doneListener?.({ requestId: forceReqId, cancelled: false })
+
+  assert.equal(await useAiStore.getState().sendMessage('不强制'), true)
+  const normalPayload = sentRequest?.payload as AiChatPayload
+  assert.equal(normalPayload.forceTools, false, 'sendMessage without options must set payload.forceTools=false')
+  const normalReqId = useAiStore.getState().currentRequestId
+  doneListener?.({ requestId: normalReqId, cancelled: false })
+  console.log('  ok forwards forceTools to the chat payload (true when set, false otherwise)')
+
+  // 按章会话：syncChapter(A)→syncChapter(B)→syncChapter(A,{force}) 会再 aiConvLoad A
+  useAiStore.setState({ activeConvId: null, messages: [], currentChapterKey: null, conversations: [] })
+  await useAiStore.getState().syncChapter('0:0:10', '第一章')
+  assert.equal(useAiStore.getState().currentChapterKey, '0:0:10')
+  const chapAId = useAiStore.getState().activeConvId
+  assert.ok(chapAId, 'syncChapter ensures a chapter conversation')
+  await useAiStore.getState().syncChapter('1:10:20', '第二章')
+  assert.equal(useAiStore.getState().currentChapterKey, '1:10:20')
+  assert.notEqual(useAiStore.getState().activeConvId, chapAId, 'switching chapter switches active conversation')
+  // force 重载第一章：必须再 aiConvLoad 第一章会话
+  lastConvLoad = null
+  await useAiStore.getState().syncChapter('0:0:10', '第一章', { force: true })
+  assert.equal(useAiStore.getState().activeConvId, chapAId, 'force reload restores chapter A conversation')
+  assert.equal(lastConvLoad?.convId, chapAId, 'force reload re-loads chapter A messages from disk')
+  console.log('  ok syncChapter force-reloads the target chapter conversation on demand')
+
   useAiStore.getState().dispose()
-  console.log('AI store result: 12 passed')
+  console.log('AI store result: 14 passed')
 }
 
 void run()

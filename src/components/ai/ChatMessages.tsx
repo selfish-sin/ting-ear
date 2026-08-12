@@ -16,6 +16,7 @@ import type { AiChatMessage, AiSourceRef, AiTurnStep, AiWebSourceRef } from '../
 import { cn } from '../../utils/cn'
 import { findWebSource, withCitationLinks } from '../../utils/aiCitations'
 import { hydrateTurnSteps } from '../../utils/aiTurnSteps'
+import { openExternalUrl } from '../../utils/openExternalUrl'
 import CitationPopover from './CitationPopover'
 import EvidencePanel from './EvidencePanel'
 import ReasoningBlock from './ReasoningBlock'
@@ -68,8 +69,20 @@ function AssistantMarkdown({
             const source = findWebSource(webSources, webMatch[1])
             return source ? <WebCitationPopover source={source} /> : <span>{children}</span>
           }
+          // 普通 http(s) 链接：点开用系统浏览器；非法协议渲染成普通文本，不做成假链接
+          if (!/^https?:\/\//i.test(href || '')) {
+            return <span>{children}</span>
+          }
           return (
-            <a href={href} draggable={false} onDragStart={(e) => e.preventDefault()}>
+            <a
+              href={href}
+              draggable={false}
+              onDragStart={(e) => e.preventDefault()}
+              onClick={(event) => {
+                event.preventDefault()
+                openExternalUrl(href || '')
+              }}
+            >
               {children}
             </a>
           )

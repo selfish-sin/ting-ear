@@ -26,7 +26,7 @@ const btnClass =
   'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors'
 
 const cardClass =
-  'rounded-xl border border-gray-200 bg-white p-3 shadow-sm dark:border-gray-600 dark:bg-gray-800/60'
+  'rounded-xl border border-gray-200/80 bg-white/50 p-3 shadow-sm dark:border-gray-600/80 dark:bg-white/5'
 
 /** 明显的开关（toggle）控件 */
 function Switch({
@@ -1443,7 +1443,7 @@ export default function AiSettingsPanel({ value, onChange }: AiSettingsPanelProp
                 <label className="flex items-center gap-1.5 text-xs">
                   <input
                     type="checkbox"
-                    checked={value.webSearch?.academicEnabled ?? true}
+                    checked={value.webSearch?.academicEnabled ?? false}
                     onChange={(e) => updateWebSearch({ academicEnabled: e.target.checked })}
                     className="h-3.5 w-3.5 accent-primary"
                   />

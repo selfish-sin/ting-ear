@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, Check, History, MessageSquarePlus, Pencil, Trash2, X } from 'lucide-react'
+import { Check, History, MessageSquarePlus, Pencil, Trash2, X } from 'lucide-react'
 import { useAiStore } from '../../stores/aiStore'
 import { cn } from '../../utils/cn'
 
@@ -26,22 +26,21 @@ export default function ConversationHistory({
     newConversation,
     switchConversation,
     deleteConversation,
-    renameConversation,
-    openBookWideConversation
+    renameConversation
   } = useAiStore()
 
-  const bookWide = conversations.find((conv) => (conv.scope || 'book') === 'book')
-  const chapterConvs = conversations.filter((conv) => {
+  // 只显示当前章的会话（无「全书问答」入口；旧 book 会话不自动合并，留在列表里可删）
+  const visible = conversations.filter((conv) => {
     if (conv.scope === 'chapter') {
       return !currentChapterKey || conv.chapterKey === currentChapterKey
     }
-    return false
+    // 旧 scope=book 会话：仍展示（标成旧对话可删），但不再置顶入口
+    return true
   })
-  const visible = [...(bookWide ? [bookWide] : []), ...chapterConvs]
 
   const displayTitle = (conv: (typeof conversations)[number]) => {
     if ((conv.scope || 'book') === 'book') {
-      return !conv.title || conv.title === '新对话' ? '全书问答' : conv.title
+      return !conv.title || conv.title === '新对话' ? '旧对话' : conv.title
     }
     return conv.title || '新对话'
   }
@@ -92,20 +91,6 @@ export default function ConversationHistory({
       </button>
 
       <div className="my-1 border-t border-gray-100 dark:border-dark-border" />
-
-      {!bookWide && (
-        <button
-          type="button"
-          onClick={() => {
-            void openBookWideConversation()
-            close()
-          }}
-          className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-gray-600 transition-colors hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
-        >
-          <BookOpen className="h-3.5 w-3.5 text-primary" />
-          全书问答
-        </button>
-      )}
 
       {visible.length === 0 ? (
         <p className="px-3 py-3 text-center text-[11px] text-gray-400">暂无对话记录</p>
@@ -167,7 +152,7 @@ export default function ConversationHistory({
                           : 'text-gray-700 dark:text-gray-300'
                       )}
                     >
-                      {(conv.scope || 'book') === 'book' ? '全书 · ' : ''}
+                      {(conv.scope || 'book') === 'book' ? '旧 · ' : ''}
                       {displayTitle(conv)}
                     </span>
                     <span className="block text-[10px] text-gray-400">

@@ -173,6 +173,8 @@ interface PlayerViewProps {
   subtitleEnabled?: boolean
   /** 沉浸模式：隐藏顶/底栏；进出开关在 App 层 fixed 悬浮，不在此渲染 */
   immersive?: boolean
+  /** false 时不画句子列表（CSS hidden 仍会提交 500 行，进书未响应的主因） */
+  active?: boolean
 }
 
 export default function PlayerView({
@@ -183,7 +185,8 @@ export default function PlayerView({
   onReselectRange,
   onToggleSubtitle,
   subtitleEnabled,
-  immersive = false
+  immersive = false,
+  active = true
 }: PlayerViewProps) {
   // selector 订阅：避免 timeMap/volume 等无关字段拖着整页重渲染
   const sentences = useBookStore((s) => s.sentences)
@@ -191,8 +194,8 @@ export default function PlayerView({
   const sentenceRange = useBookStore((s) => s.sentenceRange)
   const loadBooks = useBookStore((s) => s.loadBooks)
   const getRangeBounds = useBookStore((s) => s.getRangeBounds)
-  const currentSentenceIndex = usePlayerStore((s) => s.currentSentenceIndex)
-  const playState = usePlayerStore((s) => s.playState)
+  const currentSentenceIndex = usePlayerStore((s) => (active ? s.currentSentenceIndex : -1))
+  const playState = usePlayerStore((s) => (active ? s.playState : 'idle'))
   const currentChapterIndex = usePlayerStore((s) => s.currentChapterIndex)
   const setCurrentChapterIndex = usePlayerStore((s) => s.setCurrentChapterIndex)
   const pageIndex = usePlayerStore((s) => s.pageIndex)
@@ -926,7 +929,7 @@ export default function PlayerView({
             </button>
           </div>
         )}
-        {(() => {
+        {active ? (() => {
           // 正常分章后单章 ≤400 句：整章渲染，滚轮可滚完全章。
           // 仅遗留「未治愈的巨章」才窗口裁剪，避免假列表（看得见提示却滚不进去）。
           const FULL_RENDER_MAX = 500
@@ -983,7 +986,7 @@ export default function PlayerView({
             )
           }
           return rows
-        })()}
+        })() : null}
 
         {/* End of page/chapter: show appropriate message */}
         {currentSentenceIndex === bounds.end - 1 && playState !== 'idle' && (

@@ -453,12 +453,15 @@ export class AiService {
         return
       }
 
-      const tools = category === 'greeting' ? [] : await this.collectTools(settings, controller.signal)
+      const forceTools = payload.forceTools === true
+      // 问候默认跳过工具；但用户点了「本轮强制」时仍收集并下发工具
+      // （用户明确要搜，不要因为「你好」被跳过）
+      const tools = category === 'greeting' && !forceTools ? [] : await this.collectTools(settings, controller.signal)
       const agentMode = settings.agent?.mode || 'auto'
       const useAgent =
-        category !== 'greeting' &&
+        (category !== 'greeting' || forceTools) &&
         tools.length > 0 &&
-        (agentMode === 'tools' || agentMode === 'auto')
+        (agentMode === 'tools' || agentMode === 'auto' || forceTools)
 
       if (useAgent) {
         await this.chatWithAgent({
@@ -469,7 +472,8 @@ export class AiService {
           settings,
           chatEngine,
           recentMessages,
-          tools
+          tools,
+          forceTools
         })
       } else {
         await this.chatWithPrefetch({
@@ -543,6 +547,7 @@ export class AiService {
     chatEngine: AiLlmSettings
     recentMessages: AiHistoryMessage[]
     tools: OpenAiToolDef[]
+    forceTools?: boolean
   }): Promise<void> {
     const {
       requestId,
@@ -552,7 +557,8 @@ export class AiService {
       settings,
       chatEngine,
       recentMessages,
-      tools
+      tools,
+      forceTools
     } = args
 
     // 预检索按需：章内问题有全文则跳过书内检索；联网/学术仅 prefetch 模式挡首字
@@ -613,10 +619,18 @@ export class AiService {
       // 最后一轮不再给 tools，强制出最终回答
       const isLastRound = round >= maxRounds - 1
       const roundTools = isLastRound ? undefined : agentTools
+      // 本轮强制：第一轮 toolChoice=required（供应商要求至少一次 function call）；
+      // 后续轮仍 auto。最后一轮不给 tools，逼出最终回答。
+      const forceRequired =
+        forceTools && round === 0 && roundTools && roundTools.length > 0
 
       for await (const raw of this.stream(chatEngine, working, controller.signal, {
         tools: roundTools,
-        toolChoice: roundTools && roundTools.length > 0 ? 'auto' : undefined
+        toolChoice: forceRequired
+          ? 'required'
+          : roundTools && roundTools.length > 0
+            ? 'auto'
+            : undefined
       })) {
         if (controller.signal.aborted) break
         const part: StreamPart =

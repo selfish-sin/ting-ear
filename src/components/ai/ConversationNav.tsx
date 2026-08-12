@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, MessageSquarePlus, Pencil, Trash2 } from 'lucide-react'
+import { MessageSquarePlus, Pencil, Trash2 } from 'lucide-react'
 import { useAiStore } from '../../stores/aiStore'
 import { cn } from '../../utils/cn'
 
@@ -19,8 +19,7 @@ export default function ConversationNav() {
     newConversation,
     switchConversation,
     deleteConversation,
-    renameConversation,
-    openBookWideConversation
+    renameConversation
   } = useAiStore()
   const [hoverId, setHoverId] = useState<string | null>(null)
   const [renamingId, setRenamingId] = useState<string | null>(null)
@@ -30,14 +29,13 @@ export default function ConversationNav() {
     void loadConversations()
   }, [loadConversations])
 
-  const bookWide = conversations.find((conv) => (conv.scope || 'book') === 'book')
-  const chapterConvs = conversations.filter((conv) => {
+  // 只显示当前章会话；旧 book 会话标成「旧对话」可删，不再置顶入口
+  const visible = conversations.filter((conv) => {
     if (conv.scope === 'chapter') {
       return !currentChapterKey || conv.chapterKey === currentChapterKey
     }
-    return false
+    return true
   })
-  const visible = [...(bookWide ? [bookWide] : []), ...chapterConvs]
 
   const submitRename = async (id: string) => {
     const ok = await renameConversation(id, renameDraft)
@@ -63,18 +61,6 @@ export default function ConversationNav() {
       </div>
 
       <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1">
-        {!bookWide && (
-          <button
-            type="button"
-            disabled={isStreaming}
-            onClick={() => void openBookWideConversation()}
-            className="mb-1 flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-[11px] text-gray-500 hover:bg-white hover:text-primary dark:hover:bg-dark-surface"
-            title="打开全书问答"
-          >
-            <BookOpen className="h-3 w-3 flex-shrink-0" />
-            全书问答
-          </button>
-        )}
         {visible.length === 0 ? (
           <p className="px-2 py-4 text-center text-[10px] text-gray-400">暂无会话</p>
         ) : (
@@ -118,8 +104,8 @@ export default function ConversationNav() {
                     <span className="truncate text-[11px] font-medium leading-tight">
                       {(conv.scope || 'book') === 'book'
                         ? conv.title === '新对话'
-                          ? '全书问答'
-                          : conv.title || '全书问答'
+                          ? '旧对话'
+                          : conv.title || '旧对话'
                         : conv.title || '新对话'}
                     </span>
                     <span

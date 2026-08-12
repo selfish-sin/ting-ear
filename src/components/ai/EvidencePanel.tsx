@@ -18,6 +18,7 @@ import ReasoningBlock from './ReasoningBlock'
 import SourcePopover from './SourcePopover'
 import ToolTraceCard, { toolKind } from './ToolTraceCard'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { openExternalUrl } from '../../utils/openExternalUrl'
 
 interface EvidencePanelProps {
   status?: AiChatMessage['retrievalStatus']
@@ -456,7 +457,7 @@ function WebChip({ source, academic = false }: { source: AiWebSourceRef; academi
           className="mt-2 inline-flex items-center gap-1 font-medium text-primary hover:opacity-80"
           onClick={(e) => {
             e.preventDefault()
-            window.open(source.url, '_blank', 'noopener,noreferrer')
+            openExternalUrl(source.url)
           }}
         >
           <ExternalLink className="h-3.5 w-3.5" />

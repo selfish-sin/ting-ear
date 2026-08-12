@@ -1,5 +1,7 @@
 import { defaultSettings, useSettingsStore } from '../src/stores/settingsStore'
 import type { BackgroundSettings } from '../src/global'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 let passed = 0
 let failed = 0
@@ -100,6 +102,24 @@ assert('默认配置不含旧 fit/overlayColor/panelColor 字段', () => {
     'panelColor' in bg === false &&
     bg.panelEffect === undefined
   )
+})
+
+assert('背景页不再有组件浓度单独高亮框（bg-primary/[0.04]）', () => {
+  // 渲染 BackgroundSettingsPanel 需要 window.api；改为静态源码断言：
+  // 组件浓度 section 不再带 bg-primary/[0.04] 高亮框，与其它三段同一套 section 样式。
+  const src = readFileSync(
+    join(__dirname, '..', 'src', 'components', 'settings', 'BackgroundSettingsPanel.tsx'),
+    'utf8'
+  )
+  return !src.includes('bg-primary/[0.04]')
+})
+
+assert('设置弹窗外壳改用 panel-surface（不再 bg-white shadow-2xl dark:bg-gray-800）', () => {
+  const src = readFileSync(
+    join(__dirname, '..', 'src', 'components', 'SettingsModal.tsx'),
+    'utf8'
+  )
+  return src.includes('panel-surface') && !src.includes('bg-white shadow-2xl dark:bg-gray-800')
 })
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -188,14 +188,75 @@ try {
   const listedScope = scoped.listConversations('book-scope')
   assert.ok(listedScope.conversations.some((c) => c.scope === 'book'))
   assert.ok(listedScope.conversations.some((c) => c.chapterKey === '7:80:20'))
-  // 旧无 scope 会话视为全书
-  const legacy = listedScope.conversations.find((c) => c.id === 'c1')
-  assert.equal(legacy, undefined)
-  const v2Listed = migrated.listConversations('book-v2')
-  assert.equal(v2Listed.conversations[0]?.scope, 'book')
   console.log('  ok chapter-scoped ensure does not share conversation across chapters')
 
-  console.log('AI history result: 9 passed')
+  // 按章记忆：章 A 写入再 ensure 章 B 再 ensure 章 A，消息还在
+  const mem = new JsonAiHistoryRepository(testDir)
+  const memConvA = mem.ensureActiveConversation('book-mem', {
+    chapterKey: '3:30:5',
+    chapterTitle: '章A'
+  })
+  mem.saveConversation('book-mem', memConvA.id, [
+    { id: 'ua', role: 'user', content: '章A问题' },
+    { id: 'aa', role: 'assistant', content: '章A回答' }
+  ])
+  mem.ensureActiveConversation('book-mem', { chapterKey: '4:40:5', chapterTitle: '章B' })
+  // 回到章 A：消息还在
+  const memConvAReloaded = mem.ensureActiveConversation('book-mem', {
+    chapterKey: '3:30:5',
+    chapterTitle: '章A'
+  })
+  assert.equal(memConvAReloaded.id, memConvA.id, 'chapter A conversation id is stable across switches')
+  assert.equal(
+    mem.loadConversation('book-mem', memConvA.id).at(-1)?.content,
+    '章A回答',
+    'chapter A messages survive switching to B and back'
+  )
+  console.log('  ok per-chapter memory survives switching chapters and back')
+
+  // save 不丢 chapterKey：章会话更新消息后 scope/chapterKey 仍在
+  const beforeScope = mem.listConversations('book-mem').conversations.find((c) => c.id === memConvA.id)
+  assert.equal(beforeScope?.scope, 'chapter')
+  assert.equal(beforeScope?.chapterKey, '3:30:5')
+  mem.save('book-mem', [
+    { id: 'ua', role: 'user', content: '章A问题' },
+    { id: 'aa', role: 'assistant', content: '章A回答改' }
+  ], memConvA.id)
+  const afterScope = mem.listConversations('book-mem').conversations.find((c) => c.id === memConvA.id)
+  assert.equal(afterScope?.scope, 'chapter', 'save preserves chapter scope')
+  assert.equal(afterScope?.chapterKey, '3:30:5', 'save preserves chapterKey')
+  console.log('  ok save preserves scope/chapterKey on existing chapter conversation')
+
+  // 旧单条 book 会话（带消息）在该章无会话时被改挂到该章
+  const mig = new JsonAiHistoryRepository(testDir)
+  const bookConv = mig.createConversation('book-migrate', '全书问答', { scope: 'book' })
+  mig.saveConversation('book-migrate', bookConv.id, [
+    { id: 'um', role: 'user', content: '旧全书问题' },
+    { id: 'am', role: 'assistant', content: '旧全书回答' }
+  ])
+  const attached = mig.ensureActiveConversation('book-migrate', {
+    chapterKey: '5:50:5',
+    chapterTitle: '第五章'
+  })
+  assert.equal(attached.id, bookConv.id, 'single book conversation is reattached to the chapter')
+  assert.equal(attached.scope, 'chapter', 'reattached conversation becomes chapter-scoped')
+  assert.equal(attached.chapterKey, '5:50:5')
+  assert.equal(
+    mig.loadConversation('book-migrate', bookConv.id).at(-1)?.content,
+    '旧全书回答',
+    'reattached conversation keeps its messages'
+  )
+  console.log('  ok single legacy book conversation is reattached to a chapter with no conversation')
+
+  // 有消息的章会话不被 prune（ensure 别的章不删它）
+  const keepList = mig.listConversations('book-migrate')
+  assert.ok(
+    keepList.conversations.some((c) => c.id === bookConv.id && c.messageCount > 0),
+    'chapter conversation with messages is not pruned'
+  )
+  console.log('  ok chapter conversation with messages is not pruned by ensure')
+
+  console.log('AI history result: 13 passed')
 } finally {
   rmSync(testDir, { recursive: true, force: true })
 }

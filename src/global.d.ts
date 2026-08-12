@@ -924,6 +924,8 @@ export interface AiChatPayload {
   fullText?: string
   /** 本轮是否开启思考模式（分步推理提示） */
   thinkingMode?: boolean
+  /** 本轮强制模型先调至少一个工具再答；缺省=false。只影响下一条消息，不写回设置 */
+  forceTools?: boolean
 }
 
 export type AiQuestionCategory =

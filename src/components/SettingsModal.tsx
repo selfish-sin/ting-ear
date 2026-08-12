@@ -34,7 +34,7 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
       {/* 仅遮罩，不响应点击关闭 —— 必须点右上角/底部关闭按钮 */}
       <div className="absolute inset-0 bg-black/50" aria-hidden="true" />
 
-      <div className="relative z-10 flex h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl dark:bg-gray-800">
+      <div className="panel-surface relative z-10 flex h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl shadow-2xl">
         <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3 dark:border-gray-700">
           <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100">设置</h2>
           <button

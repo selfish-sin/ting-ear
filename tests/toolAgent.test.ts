@@ -404,10 +404,159 @@ async function runBuiltinValidate(): Promise<void> {
   console.log('  ok executeBuiltinTool validates query')
 }
 
+async function runForceToolsTest(): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'ting-ear-force-'))
+  try {
+    const history = new JsonAiHistoryRepository(dir)
+    const events: Array<{ channel: string; payload: Record<string, unknown> }> = []
+    /** 每轮 stream 收到的 toolChoice（断言强制第一轮 = required） */
+    const seenToolChoices: Array<string | undefined> = []
+    let streamRound = 0
+
+    async function* mockStream(
+      _config: AiLlmSettings,
+      _messages: AiPromptMessage[],
+      _signal: AbortSignal,
+      toolsOrOptions?: unknown
+    ): AsyncGenerator<StreamPart> {
+      streamRound += 1
+      const opts = (toolsOrOptions && typeof toolsOrOptions === 'object'
+        ? toolsOrOptions
+        : {}) as { toolChoice?: string; tools?: unknown[] }
+      seenToolChoices.push(opts.toolChoice)
+      if (streamRound === 1 && Array.isArray(opts.tools) && opts.tools.length > 0) {
+        yield {
+          toolCalls: [
+            {
+              id: 'call_force_1',
+              name: 'web_search',
+              arguments: JSON.stringify({ query: '强制查询' })
+            }
+          ],
+          finishReason: 'tool_calls'
+        }
+        return
+      }
+      yield { text: '强制答案' }
+    }
+
+    const service = new AiService({
+      getSettings: () =>
+        mergeAiSettings({
+          ...AI_DEFAULTS,
+          agent: { mode: 'auto', maxToolRounds: 4 },
+          retrieval: { enabled: false },
+          webSearch: {
+            enabled: true,
+            academicEnabled: false,
+            sciverseEnabled: false,
+            backend: 'none'
+          },
+          engines: [
+            {
+              id: 'default',
+              name: 't',
+              baseUrl: 'https://example.test/v1',
+              apiKey: 'k',
+              model: 'm',
+              fallbackModel: '',
+              temperature: 0.3,
+              timeoutMs: 5000
+            }
+          ]
+        }),
+      history,
+      stream: mockStream
+    })
+
+    history.createConversation('book-force', '测试')
+    const conv = history.listConversations('book-force')
+    await service.chat(
+      'req-force',
+      {
+        bookId: 'book-force',
+        bookTitle: '测试书',
+        conversationId: conv.activeId || undefined,
+        messages: [{ id: 'u1', role: 'user', content: '你好' }],
+        forceTools: true
+      },
+      { send: (channel, payload) => events.push({ channel, payload }) }
+    )
+    // 强制第一轮 toolChoice=required
+    assert.equal(seenToolChoices[0], 'required', 'forceTools: first round toolChoice must be required')
+    // 问候 + 强制仍下发工具（第一轮带 tools），所以走了 agent 而非被跳过
+    assert.ok(seenToolChoices.length >= 1, 'forceTools + greeting must still dispatch tools')
+    const done = events.find((e) => e.channel === 'ai:chat:done')
+    assert.ok(done, 'forceTools should emit done')
+    const text = events
+      .filter((e) => e.channel === 'ai:chat:chunk')
+      .map((c) => String(c.payload.text || ''))
+      .join('')
+    assert.match(text, /强制答案/)
+    history.flushSync()
+    console.log('  ok forceTools sets toolChoice=required on round 1 and still dispatches tools for greetings')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+async function runForceToolsNoToolsTest(): Promise<void> {
+  // 强制但没有任何可用工具：不崩，退回无工具路径
+  const dir = mkdtempSync(join(tmpdir(), 'ting-ear-force-notools-'))
+  try {
+    const history = new JsonAiHistoryRepository(dir)
+    const events: Array<{ channel: string; payload: Record<string, unknown> }> = []
+    async function* mockStream(): AsyncGenerator<StreamPart> {
+      yield { text: '没有工具也能答' }
+    }
+    const service = new AiService({
+      getSettings: () =>
+        mergeAiSettings({
+          ...AI_DEFAULTS,
+          agent: { mode: 'auto', maxToolRounds: 4 },
+          retrieval: { enabled: false },
+          webSearch: { enabled: false, academicEnabled: false, sciverseEnabled: false },
+          engines: [
+            {
+              id: 'default',
+              name: 't',
+              baseUrl: 'https://example.test/v1',
+              apiKey: 'k',
+              model: 'm',
+              fallbackModel: '',
+              temperature: 0.3,
+              timeoutMs: 5000
+            }
+          ]
+        }),
+      history,
+      stream: mockStream
+    })
+    history.createConversation('book-notools', '测试')
+    await service.chat(
+      'req-notools',
+      {
+        bookId: 'book-notools',
+        bookTitle: '测试书',
+        messages: [{ id: 'u1', role: 'user', content: '你好' }],
+        forceTools: true
+      },
+      { send: (channel, payload) => events.push({ channel, payload }) }
+    )
+    const done = events.find((e) => e.channel === 'ai:chat:done')
+    assert.ok(done, 'forceTools with no tools must not crash; still emits done')
+    console.log('  ok forceTools with no available tools falls back gracefully')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 void (async () => {
   await runBuiltinValidate()
   await runAgentLoopTest()
   await runDirectAnswerStreams()
+  await runForceToolsTest()
+  await runForceToolsNoToolsTest()
   console.log('Tool agent result: passed')
 })().catch((error) => {
   console.error(error)

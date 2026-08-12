@@ -97,7 +97,7 @@ export const AI_DEFAULTS: AiSettings = {
     ollamaBaseUrl: 'https://ollama.com',
     zhipuApiKey: '',
     zhipuBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    academicEnabled: true,
+    academicEnabled: false,
     semanticScholarApiKey: '',
     sciverseEnabled: false,
     sciverseApiKey: '',
@@ -363,7 +363,7 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
       academicEnabled:
         typeof input?.webSearch?.academicEnabled === 'boolean'
           ? input.webSearch.academicEnabled
-          : (AI_DEFAULTS.webSearch.academicEnabled ?? true),
+          : (AI_DEFAULTS.webSearch.academicEnabled ?? false),
       semanticScholarApiKey:
         typeof input?.webSearch?.semanticScholarApiKey === 'string'
           ? input.webSearch.semanticScholarApiKey.trim()

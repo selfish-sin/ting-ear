@@ -25,6 +25,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/reader/ModeSwitch.tsx` / `ReaderHeader.tsx` | AI 阅读/听书切换；阅读页顶栏 | 改模式控件/页头 |
 | `src/components/ai/*` | 侧栏、消息、引用、选区、检索、nmem 横幅、`KnowledgeBaseButton`；`WebCitationPopover` 点开 [W]/[A] | 改 AI 对话交互 |
 | `src/utils/aiCitations.ts` / `src/utils/aiTurnSteps.ts` | 统一 [N]/[W]/[A] 链接；时间线 hydrate/合并 | 改引用或思考链 |
+| `src/utils/openExternalUrl.ts` | 渲染层统一外链打开（仅放行 http(s)→`window.open`→主进程 `safeOpenExternal`） | 改外链打开行为 |
 | `electron/services/ai/turn-timeline.ts` | 主进程按发生顺序攒思考/工具/正文 | 改 agent 流式时间线 |
 | `src/components/settings/AiSettingsPanel.tsx` / `src/aiSettings.ts` | AI 表单与默认值/深合并/路由正则 | 改 AI 配置或 prompt |
 | `src/hooks/useTTS.ts` | 书籍播放、ttsSkip、唯一 Audio、`speakRaw`/`stopRaw`、系统兜底 | 改 TTS 生命周期 |
@@ -118,9 +119,11 @@ aiStore.sendMessage
  -> agent.mode=prefetch 或无工具：旧预检索路径
       combinedRetrieve（nmem ‖ 本地向量 RRF）→ 注入 prompt → stream
  -> sources 事件 → chunk → done/error
-会话：默认按章（bookId+chapterKey）；切章换会话；「全书问答」是独立 scope=book
+会话：按章（`bookId + chapterKey`），切走再回来加载该章会话；收起侧栏后再展开带 `force` 重载当前章。无「全书问答」入口；旧 `scope=book` 在该章尚无会话时一次性改挂到当前章
 webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置）
-正文引用：书内 [N]、网页 [W1]、论文 [A1]，均可点开
+正文引用：书内 [N]、网页 [W1]、论文 [A1]，均可点开；回答正文普通 http(s) 链接点开走系统浏览器（`openExternalUrl` → `setWindowOpenHandler` → `safeOpenExternal`）
+对话输入框「强制」：仅本轮 `toolChoice=required`（第一轮），发送成功后复位；不写回设置
+`ToolTraceCard` 成功默认收起（一行摘要），调用中/失败默认展开
 ```
 
 - 200 响应中的 error envelope 或空正文算失败；主模型失败可试一次备用模型

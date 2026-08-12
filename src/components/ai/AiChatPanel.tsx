@@ -32,9 +32,13 @@ interface AiChatPanelContentProps {
   messages: AiChatMessage[]
   isStreaming: boolean
   isConfigured: boolean
-  onSend: (text: string) => Promise<boolean>
+  /** 是否有任何可用能力（书内检索/联网/学术/MCP 任一开启） */
+  hasAnyCapability?: boolean
+  onSend: (text: string, options?: { forceTools?: boolean }) => Promise<boolean>
   onCancel: () => Promise<void>
   onClear: () => Promise<void>
+  /** 展开（collapsed false←true）时按当前章强制重载 */
+  onExpandReload: () => Promise<void>
   nmemStatus?: 'checking' | 'online' | 'offline'
   nmemError?: string | null
   bookIngestStatus?: import('../../global').AiBookIngestStatus['status'] | 'checking'
@@ -307,9 +311,11 @@ export function AiChatPanelContent({
   messages,
   isStreaming,
   isConfigured,
+  hasAnyCapability = true,
   onSend,
   onCancel,
   onClear,
+  onExpandReload,
   nmemStatus = 'online',
   nmemError = null,
   bookIngestStatus = 'none',
@@ -410,7 +416,12 @@ export function AiChatPanelContent({
         <div className="flex h-full flex-col items-center gap-2 py-2">
           <button
             type="button"
-            onClick={() => setCollapsed(false)}
+            onClick={() => {
+              setCollapsed(false)
+              // 收起期间若切了章、或磁盘刚写完，展开必须看到当前章会话
+              // 正在流式输出时不强制重载（避免冲掉半句话）
+              if (!isStreaming) void onExpandReload()
+            }}
             className={headerIconBtn}
             title="展开 AI 对话"
           >
@@ -485,6 +496,7 @@ export function AiChatPanelContent({
           <ChatInput
             isStreaming={isStreaming}
             isConfigured={isConfigured}
+            hasAnyCapability={hasAnyCapability}
             onSend={onSend}
             onCancel={onCancel}
             quotes={quotes}
@@ -575,6 +587,16 @@ export default function AiChatPanel({
         aiSettings?.llm
   const isConfigured = Boolean(chatEngine?.baseUrl?.trim() && chatEngine?.model?.trim())
 
+  // 「强制」开关的灰掉条件之一：没有任何可用能力
+  const mergedAi = mergeAiSettings(aiSettings)
+  const hasAnyCapability =
+    Boolean(mergedAi.retrieval?.enabled) ||
+    Boolean(mergedAi.nmem?.enabled) ||
+    Boolean(mergedAi.webSearch?.enabled) ||
+    Boolean(mergedAi.webSearch?.academicEnabled) ||
+    Boolean(mergedAi.webSearch?.sciverseEnabled && mergedAi.webSearch?.sciverseApiKey?.trim()) ||
+    Boolean(mergedAi.mcp?.enabled)
+
   const navigateSource = (source: AiSourceRef) => {
     if (!currentBook) return
     const blockId = findSourceBlockId(currentBook, source)
@@ -590,8 +612,13 @@ export default function AiChatPanel({
       messages={messages}
       isStreaming={isStreaming}
       isConfigured={isConfigured}
+      hasAnyCapability={hasAnyCapability}
       onSend={sendMessage}
       onCancel={cancelStream}
+      onExpandReload={async () => {
+        if (!activeChapterKey) return
+        await syncChapter(activeChapterKey, activeChapterTitle, { force: true })
+      }}
       nmemStatus={nmemStatus}
       nmemError={nmemError}
       bookIngestStatus={bookIngestStatus}

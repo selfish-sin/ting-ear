@@ -75,15 +75,15 @@ async function run(): Promise<void> {
   assert.match(done, /联网 1/)
   assert.match(done, /MCP/)
   assert.match(done, /工具 2/)
-  assert.match(done, /第二章/)
+  // 工具卡片默认收起（成功且已结束）：一行摘要仍在，展开正文（如何调用/返回结果/命中片段）默认不渲染
   assert.match(done, /书内检索/)
   assert.match(done, /命中 1 条/)
   assert.match(done, /MCP·zotero·search_items/)
-  assert.match(done, /如何调用/)
-  assert.match(done, /辩证法/)
-  assert.match(done, /返回结果/)
-  assert.match(done, /命中片段正文/)
-  // 来源并入工具行后不再有「书内记忆」标题；书内片段仍在 search_book 行内
+  assert.doesNotMatch(done, /如何调用/)
+  assert.doesNotMatch(done, /返回结果/)
+  assert.doesNotMatch(done, /辩证法/)
+  assert.doesNotMatch(done, /命中片段正文/)
+  // 来源并入工具行后不再有「书内记忆」标题；书内片段仍在 search_book 行内（展开后可见）
   assert.doesNotMatch(done, /书内记忆/)
 
   const { default: ChatMessages } = await import('../src/components/ai/ChatMessages')

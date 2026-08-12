@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import TitleBar from './components/TitleBar'
 import SideNav from './components/SideNav'
 import BookShelf from './components/BookShelf'
@@ -107,11 +107,22 @@ export default function App() {
 
   // === 播放器沉浸模式（正文区右上 fixed 悬浮开关；开启后隐藏顶/底栏） ===
   const [playerImmersive, setPlayerImmersive] = useState(false)
+  /** 听书页首次切入才挂载，避免进 AI 阅读时同时提交 500 行句子把主线程卡成「未响应」 */
+  const [listeningViewMounted, setListeningViewMounted] = useState(false)
 
   useEffect(() => {
     // 离开播放器时退出沉浸，避免下次进来状态错乱
-    if (currentView !== 'player') setPlayerImmersive(false)
+    if (currentView !== 'player') {
+      setPlayerImmersive(false)
+      setListeningViewMounted(false)
+    }
   }, [currentView])
+
+  useEffect(() => {
+    if (currentView === 'player' && readerMode === 'listening') {
+      setListeningViewMounted(true)
+    }
+  }, [currentView, readerMode])
 
   // === Toast helpers ===
   const showToast = useCallback((type: ToastItem['type'], message: string, duration?: number) => {
@@ -136,7 +147,7 @@ export default function App() {
         setVolume(s.defaultVolume)
         setVoiceId(s.voiceId)
         // 书架 React 渲染/虚拟列表布局可能仍卡主线程 —— 遮罩盖到绘制完成
-        await waitUntilUiSettled({ minMs: 800, frames: 4, startedAt })
+        await waitUntilUiSettled({ minMs: 0, frames: 2, startedAt })
       } finally {
         if (!cancelled) setAppBooting(false)
       }
@@ -276,13 +287,15 @@ export default function App() {
       )
       const chapterIndex = findChapterIndex(book.chapters, sentenceIndex)
 
-      // 各 store 一次写入，避免 6+ 次 set 连环重渲染
-      enterPlayerSession(book, normalizedRange, versionId)
-      usePlayerStore.getState().prepareForBook({
-        totalSentences: book.sentences.length,
-        sentenceIndex,
-        chapterIndex,
-        timeMap: book.timeMap || []
+      // 一次写入 + startTransition：让遮罩先画完，再提交重阅读树，避免进书未响应
+      startTransition(() => {
+        enterPlayerSession(book, normalizedRange, versionId)
+        usePlayerStore.getState().prepareForBook({
+          totalSentences: book.sentences.length,
+          sentenceIndex,
+          chapterIndex,
+          timeMap: book.timeMap || []
+        })
       })
 
       // 主文本布局被治愈：后台写回瘦身后的 chapters/structure（不阻塞遮罩）。
@@ -926,7 +939,7 @@ export default function App() {
         : displayBook.currentSentenceIndex
       activateReadingBook(displayBook, normalizedRange, requestedIndex, recordId || '__original__')
       // 关键：遮罩必须盖到真实正文容器挂载并完成首帧量高，而不是 loading 占位页
-      await waitForReaderReady({ minMs: 600, frames: 4, startedAt, timeoutMs: 12000 })
+      await waitForReaderReady({ minMs: 0, frames: 3, startedAt, timeoutMs: 12000 })
       } finally {
         setLoading(false)
       }
@@ -973,7 +986,7 @@ export default function App() {
           return
         }
         setRangeSelectorData({ book: normalized })
-        await waitUntilUiSettled({ minMs: 450, frames: 3, startedAt })
+        await waitUntilUiSettled({ minMs: 0, frames: 2, startedAt })
       } finally {
         // 若已进入 handleChapterConfirm，其 finally 会 setLoading(false)；
         // 这里再清一次保证选章页路径也会关掉。
@@ -1185,7 +1198,7 @@ export default function App() {
           )}
 
           <div className={currentView === 'player' ? 'flex-1 flex flex-col min-h-0 relative overflow-hidden' : 'hidden'}>
-              {/* 双视图常驻，CSS 切换避免卸载重建卡顿 */}
+              {/* AI 阅读常驻（保流式对话）；听书首次切入才挂载，避免进书双树未响应 */}
               <div className={readerMode === 'ai-reading' ? 'contents' : 'hidden'}>
                 <AiReaderView
                   immersive={playerImmersive}
@@ -1209,8 +1222,10 @@ export default function App() {
                   }}
                 />
               </div>
+              {listeningViewMounted ? (
               <div className={readerMode === 'listening' ? 'contents' : 'hidden'}>
                 <PlayerView
+                  active={readerMode === 'listening'}
                   showToast={showToast}
                   onSeekToChapter={tts.playFrom}
                   onSelectVersion={(recordId) => {
@@ -1229,6 +1244,7 @@ export default function App() {
                   immersive={playerImmersive}
                 />
               </div>
+              ) : null}
 
               {shouldShowFullPlaybackBar(readerMode) && (
                 <div

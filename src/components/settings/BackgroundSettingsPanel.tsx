@@ -310,7 +310,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
       </section>
 
       {/* ③ 组件浓度 + 毛玻璃 */}
-      <section className="rounded-xl border border-primary/15 bg-primary/[0.04] p-3 dark:border-primary/20 dark:bg-primary/10">
+      <section>
         <h3 className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-200">组件浓度</h3>
         <p className="mb-3 text-[11px] leading-relaxed text-gray-400">
           侧栏 / 工具条 / 卡片的底，与毛玻璃开关并排。

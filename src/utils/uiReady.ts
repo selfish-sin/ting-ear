@@ -24,7 +24,7 @@ export function waitMs(ms: number): Promise<void> {
 }
 
 export interface UiSettleOptions {
-  /** 遮罩最短展示时间（ms），避免一闪而过且给重渲染留窗口。默认 600 */
+  /** 遮罩最短展示时间（ms）。默认 0：只等真实绘制，不再人为多等 */
   minMs?: number
   /** 连续 rAF 次数，默认 3 */
   frames?: number
@@ -35,11 +35,11 @@ export interface UiSettleOptions {
 }
 
 /**
- * 等到：多帧绘制 + 一次事件循环让步 + 最短展示时长。
- * 在 setState / 切换大视图之后调用，再关掉 LoadingOverlay。
+ * 等到：多帧绘制 + 一次事件循环让步。
+ * 不再用最短时长假装「缓冲完了」——那盖不住主线程未响应。
  */
 export async function waitUntilUiSettled(options: UiSettleOptions = {}): Promise<void> {
-  const minMs = options.minMs ?? 600
+  const minMs = options.minMs ?? 0
   const frames = options.frames ?? 3
   const yieldMacrotask = options.yieldMacrotask !== false
   const startedAt = options.startedAt ?? performance.now()
@@ -94,7 +94,7 @@ export interface ReaderReadyOptions extends UiSettleOptions {
  * 条件：存在可滚动正文容器且 clientHeight>0，再补几帧让虚拟列表量高。
  */
 export async function waitForReaderReady(options: ReaderReadyOptions = {}): Promise<void> {
-  const minMs = options.minMs ?? 500
+  const minMs = options.minMs ?? 0
   const frames = options.frames ?? 3
   const timeoutMs = options.timeoutMs ?? 10000
   const selector =

@@ -1,6 +1,7 @@
 import { ExternalLink, Globe } from 'lucide-react'
 import type { AiWebSourceRef } from '../../global'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { openExternalUrl } from '../../utils/openExternalUrl'
 
 interface WebSourceTagsProps {
   sources: AiWebSourceRef[]
@@ -91,7 +92,7 @@ export default function WebSourceTags({ sources, webSearchUsed }: WebSourceTagsP
                     onClick={(e) => {
                       e.preventDefault()
                       // 走 setWindowOpenHandler → safeOpenExternal
-                      window.open(source.url, '_blank', 'noopener,noreferrer')
+                      openExternalUrl(source.url)
                     }}
                   >
                     <ExternalLink className="h-3.5 w-3.5" />

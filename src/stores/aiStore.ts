@@ -59,12 +59,15 @@ interface AiState {
     bookTitle: string,
     chapter?: { key: string; title: string }
   ) => Promise<void>
-  syncChapter: (chapterKey: string, chapterTitle: string) => Promise<void>
-  openBookWideConversation: () => Promise<void>
+  syncChapter: (
+    chapterKey: string,
+    chapterTitle: string,
+    options?: { force?: boolean }
+  ) => Promise<void>
   refreshNmemStatus: (force?: boolean) => Promise<void>
   refreshBookIngestStatus: () => Promise<void>
   syncCurrentBookToNmem: () => Promise<boolean>
-  sendMessage: (text: string) => Promise<boolean>
+  sendMessage: (text: string, options?: { forceTools?: boolean }) => Promise<boolean>
   cancelStream: () => Promise<void>
   clearHistory: () => Promise<void>
   loadConversations: () => Promise<void>
@@ -346,7 +349,8 @@ export const useAiStore = create<AiState>((set, get) => {
   /** 内部：用已有消息列表发起生成（不追加 user 消息） */
   const startGeneration = async (
     promptMessages: AiHistoryMessage[],
-    assistantPlaceholder: AiChatMessage
+    assistantPlaceholder: AiChatMessage,
+    options?: { forceTools?: boolean }
   ): Promise<boolean> => {
     const state = get()
     if (!state.bookId || !state.activeConvId || state.isStreaming) return false
@@ -400,6 +404,7 @@ export const useAiStore = create<AiState>((set, get) => {
         quotes,
         injectFullText,
         fullText: injectFullText ? fullText : undefined,
+        forceTools: Boolean(options?.forceTools),
         ...readingContext
       })
       if (result.success) {
@@ -693,18 +698,21 @@ export const useAiStore = create<AiState>((set, get) => {
       }
     },
 
-    syncChapter: async (chapterKey, chapterTitle) => {
+    syncChapter: async (chapterKey, chapterTitle, options) => {
       const bookId = get().bookId
       if (!bookId || !chapterKey) return
-      const active = get().conversations.find((c) => c.id === get().activeConvId)
-      // 用户正在看全书问答时，切章不硬拽走
-      if (active?.scope === 'book' && get().currentChapterKey) {
-        set({ currentChapterKey: chapterKey })
-        return
+      // force=true 时忽略「已在该章」的 early return，从磁盘重载该章消息
+      // （收起侧栏期间切章、或磁盘刚写完时，展开必须看到当前章会话）
+      if (options?.force !== true) {
+        if (get().currentChapterKey === chapterKey && get().activeConvId) {
+          const current = get().conversations.find((c) => c.id === get().activeConvId)
+          if (current?.scope === 'chapter' && current.chapterKey === chapterKey) return
+        }
       }
-      if (get().currentChapterKey === chapterKey && get().activeConvId) {
-        const current = get().conversations.find((c) => c.id === get().activeConvId)
-        if (current?.scope === 'chapter' && current.chapterKey === chapterKey) return
+      // 切章前若当前会话有消息，先落盘，防 ensure 误判为空会话被清掉
+      const prevConvId = get().activeConvId
+      if (prevConvId && get().messages.length > 0) {
+        await persistMessages(bookId, prevConvId, get().messages)
       }
       if (get().isStreaming) await get().cancelStream()
       const generation = ++conversationSwitchGeneration
@@ -730,37 +738,21 @@ export const useAiStore = create<AiState>((set, get) => {
       })
     },
 
-    openBookWideConversation: async () => {
-      const bookId = get().bookId
-      if (!bookId) return
-      if (get().isStreaming) await get().cancelStream()
-      const generation = ++conversationSwitchGeneration
-      const ensured = window.api?.aiConvEnsure
-        ? await window.api.aiConvEnsure(bookId, { scope: 'book' })
-        : await window.api?.aiConvCreate(bookId, '全书问答', { scope: 'book' })
-      if (!ensured || generation !== conversationSwitchGeneration || get().bookId !== bookId) return
-      const history = await window.api?.aiConvLoad(bookId, ensured.id)
-      if (generation !== conversationSwitchGeneration || get().bookId !== bookId) return
-      const listed = await window.api?.aiConvList(bookId)
-      set({
-        activeConvId: ensured.id,
-        messages: (history || []).map(toChatMessage).filter((m): m is AiChatMessage => !!m),
-        conversations: listed?.conversations ?? get().conversations,
-        currentSources: [],
-        isStreaming: false,
-        currentRequestId: null
-      })
-    },
-
-    sendMessage: async (rawText) => {
+    sendMessage: async (rawText, options) => {
       const text = rawText.trim()
       const state = get()
       if (!text || !state.bookId || state.isStreaming) return false
 
-      // 确保有活跃会话
+      // 确保有活跃会话（按章会话：禁止再光秃秃建全书会话）
       let activeConvId = state.activeConvId
       if (!activeConvId) {
-        const conv = await window.api?.aiConvCreate(state.bookId)
+        const chapterKey = get().currentChapterKey
+        const conv = chapterKey
+          ? await window.api?.aiConvCreate(state.bookId, '新对话', {
+              scope: 'chapter',
+              chapterKey
+            })
+          : await window.api?.aiConvCreate(state.bookId)
         if (!conv) return false
         activeConvId = conv.id
         set((s) => ({
@@ -770,7 +762,9 @@ export const useAiStore = create<AiState>((set, get) => {
               id: conv.id,
               title: conv.title,
               createdAt: conv.createdAt,
-              messageCount: 0
+              messageCount: 0,
+              scope: conv.scope,
+              chapterKey: conv.chapterKey
             },
             ...s.conversations
           ]
@@ -805,7 +799,9 @@ export const useAiStore = create<AiState>((set, get) => {
         activeConvId
       }))
 
-      return startGeneration(promptMessages, assistantMessage)
+      return startGeneration(promptMessages, assistantMessage, {
+        forceTools: options?.forceTools
+      })
     },
 
     cancelStream: async () => {
@@ -819,7 +815,13 @@ export const useAiStore = create<AiState>((set, get) => {
       if (get().isStreaming) await get().cancelStream()
       const result = await window.api?.aiHistoryClear(bookId)
       if (result?.success) {
-        const conv = await window.api?.aiConvCreate(bookId)
+        const chapterKey = get().currentChapterKey
+        const conv = chapterKey
+          ? await window.api?.aiConvCreate(bookId, '新对话', {
+              scope: 'chapter',
+              chapterKey
+            })
+          : await window.api?.aiConvCreate(bookId)
         set({
           messages: [],
           conversations: conv
@@ -828,7 +830,9 @@ export const useAiStore = create<AiState>((set, get) => {
                   id: conv.id,
                   title: conv.title,
                   createdAt: conv.createdAt,
-                  messageCount: 0
+                  messageCount: 0,
+                  scope: conv.scope,
+                  chapterKey: conv.chapterKey
                 }
               ]
             : [],
@@ -855,17 +859,11 @@ export const useAiStore = create<AiState>((set, get) => {
       if (!bookId) return
       conversationSwitchGeneration += 1
       if (get().isStreaming) await get().cancelStream()
-      const active = get().conversations.find((c) => c.id === get().activeConvId)
-      const inBookWide = active?.scope === 'book'
       const chapterKey = get().currentChapterKey
       const conv = await window.api?.aiConvCreate(
         bookId,
-        inBookWide ? '全书问答' : '新对话',
-        inBookWide
-          ? { scope: 'book' }
-          : chapterKey
-            ? { scope: 'chapter', chapterKey }
-            : undefined
+        '新对话',
+        chapterKey ? { scope: 'chapter', chapterKey } : undefined
       )
       if (conv) {
         set((state) => ({

@@ -304,14 +304,23 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
 
     if (!targetId) {
       if (conversationId) {
-        // 指定了会话但不存在：创建该 id
+        // 指定了会话但不存在：创建该 id。
+        // 若该书当前 active 是章会话，继承它的 chapterKey，避免造无 scope 会话被迁回全书。
         const now = new Date().toISOString()
+        const activeConv = book.conversations.find((c) => c.id === book.activeId)
+        const inheritedChapterKey =
+          activeConv?.scope === 'chapter' ? activeConv.chapterKey : undefined
+        const scope: AiConvScope = inheritedChapterKey ? 'chapter' : 'book'
         const conv: AiConversation = {
           id: conversationId,
           title: autoTitle(messages, '新对话'),
           createdAt: now,
           updatedAt: now,
-          messages: normalizeMessages(messages)
+          messages: normalizeMessages(messages),
+          scope,
+          ...(scope === 'chapter' && inheritedChapterKey
+            ? { chapterKey: inheritedChapterKey }
+            : {})
         }
         book.conversations.unshift(conv)
         book.activeId = conversationId
@@ -337,6 +346,7 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
 
     const conv = book.conversations.find((c) => c.id === targetId)
     if (!conv) return
+    // 更新已有会话时保留 scope/chapterKey（不得因 save 丢失而退回全书）
     conv.messages = normalizeMessages(messages)
     conv.title = autoTitle(messages, conv.title)
     conv.updatedAt = new Date().toISOString()
@@ -508,6 +518,24 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
           this.writeAll(history)
         }
         return existing
+      }
+      // 该章尚无会话：若恰好有一条带消息的旧 scope=book 会话（含旧数据没写 scope、
+      // 被迁成 book 的），一次性改挂到当前章当作这章的历史留下。多条 book 会话或该章
+      // 已有自己的会话时不自动合并；多余 book 会话仍保留，历史列表标「旧对话」可删。
+      const bookWithMessages = book.conversations.filter(
+        (conv) => (conv.scope || 'book') === 'book' && conv.messages?.length
+      )
+      if (bookWithMessages.length === 1) {
+        const migrated = bookWithMessages[0]
+        migrated.scope = 'chapter'
+        migrated.chapterKey = chapterKey
+        if (!migrated.title || migrated.title === '全书问答' || migrated.title === '新对话') {
+          migrated.title = options?.chapterTitle || '本章对话'
+        }
+        book.activeId = migrated.id
+        history[bookId] = book
+        this.writeAll(history)
+        return migrated
       }
       return this.createConversation(bookId, options?.chapterTitle || '本章对话', {
         scope: 'chapter',

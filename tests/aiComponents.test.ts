@@ -57,6 +57,65 @@ async function run(): Promise<void> {
   assert.match(configured, /aria-label="调整 AI 助手宽度"/)
   assert.match(configured, /width:360px/)
 
+  // 本轮强制开关：存在、默认关（aria-pressed="false"）
+  assert.match(configured, /强制/)
+  assert.match(configured, /aria-pressed="false"/)
+
+  // 历史下拉里不再有「全书问答」按钮文案
+  const history = renderToStaticMarkup(
+    createElement((await import('../src/components/ai/ConversationHistory')).default, {})
+  )
+  assert.doesNotMatch(history, /全书问答/)
+
+  // 工具卡片：成功且已结束默认收起（无「如何调用」正文）；失败卡有展开内容
+  const { default: ToolTraceCard } = await import('../src/components/ai/ToolTraceCard')
+  const successCard = renderToStaticMarkup(
+    createElement(ToolTraceCard, {
+      index: 1,
+      trace: {
+        name: 'web_search',
+        ok: true,
+        durationMs: 120,
+        summary: '命中 2 条',
+        arguments: '{"query":"x"}',
+        result: '{"count":2}',
+        phase: 'done'
+      }
+    })
+  )
+  assert.doesNotMatch(successCard, /如何调用/)
+  const failedCard = renderToStaticMarkup(
+    createElement(ToolTraceCard, {
+      index: 1,
+      trace: {
+        name: 'web_search',
+        ok: false,
+        durationMs: 120,
+        summary: '失败: 超时',
+        arguments: '{"query":"x"}',
+        result: '{"error":"超时"}',
+        phase: 'done'
+      }
+    })
+  )
+  assert.match(failedCard, /如何调用/)
+
+  // Markdown 普通 https 链接的 click handler 调用 window.open（静态标记断言）
+  const { default: ChatMessages } = await import('../src/components/ai/ChatMessages')
+  const msgWithLink: AiChatMessage[] = [
+    {
+      id: 'a-link',
+      role: 'assistant',
+      parts: [{ type: 'text', text: '参见 [示例](https://example.com) 页面' }],
+      createdAt: '2026-08-13T00:00:00.000Z',
+      status: 'complete'
+    }
+  ]
+  const linkMarkup = renderToStaticMarkup(
+    createElement(ChatMessages, { messages: msgWithLink })
+  )
+  assert.match(linkMarkup, /href="https:\/\/example\.com"/)
+
   console.log('  ok renders configuration guidance, Markdown messages, chat controls, and a resizable sidebar')
   console.log('AI components result: 1 passed')
 }

@@ -1,6 +1,7 @@
 import { ExternalLink } from 'lucide-react'
 import type { AiWebSourceRef } from '../../global'
 import SourcePopover from './SourcePopover'
+import { openExternalUrl } from '../../utils/openExternalUrl'
 
 interface WebCitationPopoverProps {
   source: AiWebSourceRef
@@ -43,7 +44,7 @@ export default function WebCitationPopover({ source }: WebCitationPopoverProps) 
           className="mt-2 inline-flex items-center gap-1 font-medium text-primary hover:opacity-80"
           onClick={(event) => {
             event.preventDefault()
-            window.open(source.url, '_blank', 'noopener,noreferrer')
+            openExternalUrl(source.url)
           }}
         >
           <ExternalLink className="h-3.5 w-3.5" />

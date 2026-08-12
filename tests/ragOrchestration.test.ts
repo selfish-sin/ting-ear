@@ -4,10 +4,15 @@ import {
   buildPromptMessages,
   buildSourceRefs,
   classifyQuestion,
-  parseSourceMetadata
+  parseSourceMetadata,
+  buildRetrievalQuery,
+  formatToolArguments,
+  shouldPrefetchBookRetrieve,
+  shouldPrefetchExternalEvidence
 } from '../electron/services/ai/ai-service'
+import { excludePrefetchedBookTool, listBuiltinToolDefs } from '../electron/services/ai/tool-registry'
 import { NmemBridgeError } from '../electron/services/ai/nmem-bridge'
-import { AI_DEFAULTS } from '../src/aiSettings'
+import { AI_DEFAULTS, mergeAiSettings } from '../src/aiSettings'
 import type { AiChatPayload, AiHistoryRepository, AiPromptMessage, AiSettings } from '../src/global'
 
 /** 旧预检索路径测试用：关闭 agent tool-calling */
@@ -348,7 +353,121 @@ async function run(): Promise<void> {
     console.log('  ok total-char budget guard drops full-text before evidence')
   }
 
-  console.log('RAG orchestration result: 6 passed')
+  assert.equal(shouldPrefetchBookRetrieve('greeting', false), false)
+  assert.equal(shouldPrefetchBookRetrieve('current_sentence', true), false)
+  assert.equal(shouldPrefetchBookRetrieve('chapter', true), false)
+  assert.equal(shouldPrefetchBookRetrieve('book_wide', true), true)
+  assert.equal(shouldPrefetchBookRetrieve('current_sentence', false), true)
+  assert.equal(shouldPrefetchExternalEvidence('chapter', 'auto'), false)
+  assert.equal(shouldPrefetchExternalEvidence('chapter', 'tools'), false)
+  assert.equal(shouldPrefetchExternalEvidence('chapter', 'prefetch'), true)
+  assert.equal(shouldPrefetchExternalEvidence('greeting', 'prefetch'), false)
+  console.log('  ok prefetch helpers skip chapter retrieve and external wait in auto mode')
+
+  {
+    let retrieved = false
+    const skipService = new AiService({
+      getSettings: () => PREFETCH_DEFAULTS,
+      history,
+      retrieve: async () => {
+        retrieved = true
+        return []
+      },
+      stream: async function* () {
+        yield '章内回答'
+      }
+    })
+    const skipEvents: SentEvent[] = []
+    await skipService.chat(
+      'skip-retrieve',
+      {
+        ...payload('解释这句话'),
+        autoContext: '书籍：测试\n章节：一\n当前句：一句',
+        injectFullText: true,
+        fullText: '这是本章正文。'
+      },
+      { send: (channel, eventPayload) => skipEvents.push({ channel, payload: eventPayload }) }
+    )
+    assert.equal(retrieved, false, 'chapter full text must skip book retrieve')
+    assert.equal(
+      skipEvents.some((event) => event.channel === 'ai:chat:sources' && event.payload.status === 'skipped'),
+      true
+    )
+    console.log('  ok skips book retrieve when chapter full text is already injected')
+  }
+
+  {
+    let retrieved = false
+    const wideService = new AiService({
+      getSettings: () => PREFETCH_DEFAULTS,
+      history,
+      retrieve: async () => {
+        retrieved = true
+        return [
+          {
+            id: 'wide-1',
+            content: '全书证据',
+            source: '[bookId=book-1][ch=0] 第一章',
+            score: 0.8
+          }
+        ]
+      },
+      stream: async function* () {
+        yield '全书回答'
+      }
+    })
+    await wideService.chat(
+      'wide-retrieve',
+      {
+        ...payload('梳理整本书的主题'),
+        autoContext: '书籍：测试\n章节：一\n当前句：一句',
+        injectFullText: true,
+        fullText: '这是本章正文。'
+      },
+      { send: () => undefined }
+    )
+    assert.equal(retrieved, true, 'book-wide questions still retrieve')
+    console.log('  ok still retrieves for whole-book questions even with chapter full text')
+  }
+
+  {
+    const defs = listBuiltinToolDefs(
+      mergeAiSettings({
+        retrieval: { enabled: true },
+        webSearch: { enabled: true, academicEnabled: false, sciverseEnabled: false }
+      })
+    )
+    const names = excludePrefetchedBookTool(defs, true).map((t) => t.function.name)
+    assert.equal(names.includes('search_book'), false)
+    assert.equal(names.includes('web_search'), true)
+    assert.equal(
+      excludePrefetchedBookTool(defs, false).some((t) => t.function.name === 'search_book'),
+      true
+    )
+    console.log('  ok drops search_book after book evidence was already prefetched')
+  }
+
+  {
+    const q = buildRetrievalQuery(
+      {
+        bookId: 'book-1',
+        bookTitle: '资本论',
+        messages: [{ role: 'user', content: '这段在说什么' }],
+        autoContext: '书籍：资本论\n章节：第一章\n当前句：商品是细胞'
+      },
+      'chapter'
+    )
+    assert.equal(q, '这段在说什么')
+    console.log('  ok chapter retrieve query stays on the user question')
+  }
+
+  {
+    assert.equal(formatToolArguments('{"query":"资本"}'), '{\n  "query": "资本"\n}')
+    assert.equal(formatToolArguments('{}'), undefined)
+    console.log('  ok pretty-prints tool arguments for the process timeline')
+  }
+
+  console.log('RAG orchestration result: 12 passed')
 }
 
 void run()

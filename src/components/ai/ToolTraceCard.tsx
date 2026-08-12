@@ -64,6 +64,7 @@ interface Props {
 
 /**
  * Cherry Studio 风格：一步工具调用 = 名称 / 状态 / 参数 / 返回。
+ * 默认收起（成功且已结束）；调用中或失败默认展开；用户点过之后听用户的。
  */
 export default function ToolTraceCard({
   index,
@@ -71,9 +72,8 @@ export default function ToolTraceCard({
   renderHits
 }: Props) {
   const running = trace.phase === 'running' || trace.summary === '调用中…'
-  const [open, setOpen] = useState(
-    running || !trace.ok || Boolean(trace.arguments || trace.result)
-  )
+  const [userOpen, setUserOpen] = useState<boolean | null>(null)
+  const open = userOpen ?? (running || !trace.ok)
   const args = prettyBlock(trace.arguments)
   const result = prettyBlock(trace.result)
   const hasBody = Boolean(args || result || renderHits)
@@ -82,7 +82,7 @@ export default function ToolTraceCard({
     <li className="rounded-lg border border-gray-200 bg-white/90 dark:border-dark-border dark:bg-dark-surface/70">
       <button
         type="button"
-        onClick={() => hasBody && setOpen((v) => !v)}
+        onClick={() => hasBody && setUserOpen((v) => (v === null ? !open : !v))}
         className={cn(
           'flex w-full items-center gap-2 px-2.5 py-1.5 text-left',
           hasBody ? 'cursor-pointer' : 'cursor-default'
