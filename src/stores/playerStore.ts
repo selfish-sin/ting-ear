@@ -60,7 +60,6 @@ interface PlayerState {
     timeMap?: number[]
   }) => void
   reset: () => void
-  resetToQwenTTS: () => void
 }
 
 const initialState = {
@@ -138,7 +137,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       return { timeMap: map }
     }),
   reset: () => set(initialState),
-  resetToQwenTTS: () => set({ useSystemTTS: false, ttsEngine: 'qwen' }),
   _scheduleTimeMapFlush: () => {
     // rAF 合并：一帧内多次 updateTimeMapEntry 只 flush 一次到 bookStore
     if (get()._timeMapFlushScheduled) return
@@ -165,7 +163,7 @@ export const DEFAULT_SPEED = 1.0
 export const DEFAULT_VOLUME = 0.8
 
 /** 找到某个 voiceId 属于哪个引擎；找不到返回 null。
- *  用于渲染层在选中音色时自动切换活动引擎，避免 Edge/Qwen 音色串台。 */
+ *  用于渲染层在选中音色时自动切换活动引擎，避免不同引擎的音色串台。 */
 export function findEngineForVoice(
   engines: { id: string; voices?: { id: string }[] }[],
   voiceId: string

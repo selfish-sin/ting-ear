@@ -15,16 +15,51 @@ async function run(): Promise<void> {
       onChange: () => undefined
     })
   )
+  const chatMarkup = renderToStaticMarkup(
+    createElement(AiSettingsPanel, {
+      section: 'chat',
+      value: AI_DEFAULTS,
+      onChange: () => undefined
+    })
+  )
+  const toolsMarkup = renderToStaticMarkup(
+    createElement(AiSettingsPanel, {
+      section: 'tools',
+      value: AI_DEFAULTS,
+      onChange: () => undefined
+    })
+  )
+  const kbMarkup = renderToStaticMarkup(
+    createElement(AiSettingsPanel, {
+      section: 'kb',
+      value: AI_DEFAULTS,
+      onChange: () => undefined
+    })
+  )
 
   assert.match(markup, /AI 引擎/)
   assert.match(markup, /添加引擎/)
   assert.match(markup, /编辑/)
   assert.match(markup, /AI 对话使用/)
   assert.match(markup, /大纲生成使用/)
-  assert.match(markup, /工具服务/)
   assert.match(markup, new RegExp(AI_DEFAULTS.llm.model))
   assert.doesNotMatch(markup, /API Key/)
   assert.doesNotMatch(markup, /获取模型/)
+  assert.doesNotMatch(markup, /工具调用模式/)
+  assert.match(markup, /嵌入模型/)
+  assert.match(markup, /添加嵌入/)
+  assert.match(markup, /本地向量/)
+  assert.match(markup, /本地向量使用/)
+  assert.doesNotMatch(markup, /向量维度/)
+  assert.match(chatMarkup, /工具调用模式/)
+  assert.match(chatMarkup, /提示词/)
+  assert.match(toolsMarkup, /网页/)
+  assert.match(toolsMarkup, /MCP/)
+  assert.doesNotMatch(toolsMarkup, /Nowledge Mem 外部知识库/)
+  assert.match(kbMarkup, /书内检索总开关/)
+  assert.match(kbMarkup, /Nowledge Mem 外部知识库/)
+  assert.doesNotMatch(kbMarkup, /向量维度/)
+  assert.match(kbMarkup, /嵌入模型在「模型」页/)
 
   const panelSource = readFileSync(
     new URL('../src/components/settings/AiSettingsPanel.tsx', import.meta.url),

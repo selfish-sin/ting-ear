@@ -24,7 +24,7 @@ export interface TTSVoice {
 export interface TTSEngineConfig {
   id: string
   name: string
-  type: 'qwen' | 'system' | 'edge' | 'openai' | 'http' | 'local' | 'indextts'
+  type: 'system' | 'edge' | 'openai' | 'http' | 'local' | 'indextts'
   enabled: boolean
 
   // Connection

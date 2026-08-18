@@ -1,90 +1,144 @@
-import { useState } from 'react'
-import { X } from 'lucide-react'
-import { useSettingsStore } from '../stores/settingsStore'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Search, X } from 'lucide-react'
+import { SETTINGS_GROUPS, SETTINGS_NAV, filterSettingsNav, firstMatchingAnchor } from './settings/catalog'
+import type { SettingsPageId, SettingsToast } from './settings/types'
+import AppearanceSettingsPage from './settings/AppearanceSettingsPage'
+import ModelsSettingsPage from './settings/ModelsSettingsPage'
+import ChatSettingsPage from './settings/ChatSettingsPage'
+import ToolsSettingsPage from './settings/ToolsSettingsPage'
+import KbSettingsPage from './settings/KbSettingsPage'
+import SystemSettingsPage from './settings/SystemSettingsPage'
 import CleanRulesSettings from './CleanRulesSettings'
-import AiSettingsPanel from './settings/AiSettingsPanel'
-import KbSettingsPanel from './settings/KbSettingsPanel'
-import BackgroundSettingsPanel from './settings/BackgroundSettingsPanel'
-import GeneralSettingsPanel from './settings/GeneralSettingsPanel'
-import TtsSettingsPanel from './settings/TtsSettingsPanel'
-import { mergeAiSettings } from '../aiSettings'
+import { SettingsPageHeader } from './settings/primitives'
 
 interface SettingsModalProps {
   onClose: () => void
-  showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
+  showToast: SettingsToast
 }
 
-type Tab = 'general' | 'background' | 'tts' | 'ai' | 'kb' | 'clean'
-
-const tabs: Array<{ key: Tab; label: string }> = [
-  { key: 'general', label: '常规' },
-  { key: 'background', label: '背景' },
-  { key: 'tts', label: '朗读' },
-  { key: 'ai', label: 'AI' },
-  { key: 'kb', label: '知识库' },
-  { key: 'clean', label: '清洗' }
-]
+/** 关掉再开停在上次那一页，只记内存 */
+let lastSettingsPage: SettingsPageId = 'appearance'
 
 export default function SettingsModal({ onClose, showToast }: SettingsModalProps) {
-  const { settings, setSettings } = useSettingsStore()
-  const [activeTab, setActiveTab] = useState<Tab>('general')
+  const [activePage, setActivePage] = useState<SettingsPageId>(lastSettingsPage)
+  const [query, setQuery] = useState('')
+  const [pendingAnchor, setPendingAnchor] = useState<string | null>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+
+  const filtered = useMemo(() => filterSettingsNav(query), [query])
+
+  useEffect(() => {
+    lastSettingsPage = activePage
+  }, [activePage])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (query) setQuery('')
+      else onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose, query])
+
+  useEffect(() => {
+    if (!pendingAnchor) return
+    const root = contentRef.current
+    const el = root?.querySelector(`[data-settings-anchor="${pendingAnchor}"]`)
+    el?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    setPendingAnchor(null)
+  }, [activePage, pendingAnchor])
+
+  const goTo = (id: SettingsPageId) => {
+    const item = SETTINGS_NAV.find((n) => n.id === id)
+    const anchor = item ? firstMatchingAnchor(item, query) : null
+    setActivePage(id)
+    if (anchor) setPendingAnchor(anchor)
+    else if (contentRef.current) contentRef.current.scrollTop = 0
+  }
+
+  const submitSearch = () => {
+    const first = filtered[0]
+    if (first) goTo(first.id)
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      {/* 仅遮罩，不响应点击关闭 —— 必须点右上角/底部关闭按钮 */}
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="设置">
       <div className="absolute inset-0 bg-black/50" aria-hidden="true" />
 
-      <div className="panel-surface relative z-10 flex h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl shadow-2xl">
-        <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3 dark:border-gray-700">
-          <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100">设置</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200"
-            aria-label="关闭设置"
-            title="关闭设置"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+      <div className="panel-surface relative z-10 flex h-[85vh] w-full max-w-5xl overflow-hidden rounded-xl shadow-2xl">
+        <nav className="flex w-44 shrink-0 flex-col border-r border-gray-200/80 dark:border-gray-700">
+          <div className="px-3 pb-1 pt-4 text-sm font-semibold text-gray-800 dark:text-gray-100">设置</div>
+          <div className="flex-1 overflow-y-auto px-2 pb-3">
+            {SETTINGS_GROUPS.map((group) => {
+              const items = filtered.filter((i) => i.group === group.id)
+              if (items.length === 0) return null
+              return (
+                <div key={group.id} className="mt-3">
+                  <div className="px-2 pb-1 text-[10px] font-medium tracking-wide text-gray-400">{group.label}</div>
+                  {items.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => goTo(item.id)}
+                      className={`mb-0.5 flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
+                        activePage === item.id
+                          ? 'bg-primary/10 font-medium text-primary'
+                          : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )
+            })}
+            {filtered.length === 0 && (
+              <p className="px-2 pt-4 text-[11px] text-gray-400">没有匹配「{query}」的设置项</p>
+            )}
+          </div>
+        </nav>
 
-        {/* 标签可横向滚动，窄窗不挤成两行 */}
-        <div className="flex overflow-x-auto border-b border-gray-200 px-2 dark:border-gray-700">
-          {tabs.map((tab) => (
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex items-center gap-3 border-b border-gray-200/80 px-4 py-2.5 dark:border-gray-700">
+            <label className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') submitSearch()
+                }}
+                placeholder="搜索设置…"
+                className="w-full rounded-lg border border-gray-200 bg-white/70 py-1.5 pl-8 pr-3 text-sm text-gray-700 outline-none focus:border-primary dark:border-gray-600 dark:bg-gray-800/70 dark:text-gray-200"
+              />
+            </label>
             <button
-              key={tab.key}
               type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={`shrink-0 border-b-2 px-3 py-2.5 text-sm transition-colors ${
-                activeTab === tab.key
-                  ? 'border-primary font-medium text-primary'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-              }`}
+              onClick={onClose}
+              className="rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+              aria-label="关闭设置"
+              title="关闭设置"
             >
-              {tab.label}
+              <X className="h-5 w-5" />
             </button>
-          ))}
-        </div>
+          </div>
 
-        <div className="flex-1 overflow-y-auto p-5">
-          {activeTab === 'general' && <GeneralSettingsPanel showToast={showToast} />}
-          {activeTab === 'background' && <BackgroundSettingsPanel showToast={showToast} />}
-          {activeTab === 'ai' && (
-            <AiSettingsPanel value={mergeAiSettings(settings.ai)} onChange={(ai) => setSettings({ ai })} />
-          )}
-          {activeTab === 'kb' && <KbSettingsPanel showToast={showToast} />}
-          {activeTab === 'tts' && <TtsSettingsPanel showToast={showToast} />}
-          {activeTab === 'clean' && <CleanRulesSettings showToast={showToast} />}
-        </div>
-
-        <div className="flex justify-end border-t border-gray-200 px-5 py-2.5 dark:border-gray-700">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg bg-primary px-4 py-1.5 text-sm text-[rgb(var(--on-primary-rgb))] hover:bg-primary/90"
-          >
-            关闭
-          </button>
+          <div ref={contentRef} className="flex-1 overflow-y-auto p-5">
+            {activePage === 'appearance' && <AppearanceSettingsPage showToast={showToast} />}
+            {activePage === 'models' && <ModelsSettingsPage showToast={showToast} />}
+            {activePage === 'chat' && <ChatSettingsPage />}
+            {activePage === 'tools' && <ToolsSettingsPage />}
+            {activePage === 'kb' && <KbSettingsPage showToast={showToast} />}
+            {activePage === 'clean' && (
+              <div data-settings-anchor="clean-rules">
+                <SettingsPageHeader title="清洗" description="导入文本时按顺序套用这些规则。保存后才会生效。" />
+                <CleanRulesSettings showToast={showToast} />
+              </div>
+            )}
+            {activePage === 'system' && <SystemSettingsPage showToast={showToast} />}
+          </div>
         </div>
       </div>
     </div>

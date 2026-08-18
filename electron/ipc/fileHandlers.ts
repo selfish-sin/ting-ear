@@ -1379,7 +1379,8 @@ export function registerFileHandlers(
       }
       /** 删除目录下匹配前缀的缓存文件夹（含 cache_<engineId>） */
       const removeAudioCaches = (): void => {
-        for (const name of ['edge_cache', 'qwen_cache']) {
+        // edge_cache: EdgeAdapter 硬编码目录名；cache_*: HttpAdapter 通用目录
+        for (const name of ['edge_cache']) {
           const p = join(dir, name)
           if (existsSync(p)) rmSync(p, { recursive: true, force: true })
         }

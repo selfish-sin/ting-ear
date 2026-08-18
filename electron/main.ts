@@ -40,7 +40,6 @@ import { registerFloatingBallHandlers, sendToMainWindow, showFloatingBallWindow,
 import { LogService } from './services/log-service'
 import { SettingsService } from './services/settings-service'
 import { EngineManager } from './services/tts-engines/engine-manager'
-import { QwenAdapter } from './services/tts-engines/qwen-adapter'
 import { EdgeAdapter } from './services/tts-engines/edge-adapter'
 import { registerOcrHandlers, preheatOcr } from './ipc/ocrHandlers'
 import { registerTextCleanHandlers } from './ipc/textCleanHandlers'
@@ -300,14 +299,15 @@ app.whenReady().then(async () => {
 
   // NOW initialize the TTS engine — 不阻塞启动，后台并行初始化
   const settings = settingsService.get()
-  void engineManager!.init(settings.qwenApiKey, settings.qwenEndpoint)
+  void engineManager!.init()
     .then(() => {
       console.info('[Main] EngineManager initialized successfully')
+      // 旧版内置千问凭据 → 迁移为普通自定义引擎（需在 setActiveEngine 前完成）
+      engineManager!.migrateLegacyQwen(settingsService.getLegacyQwen(), settings.ttsEngine)
       engineManager!.setActiveEngine(settings.ttsEngine || 'edge')
       // 缓存清理延后到空闲，避免启动时扫盘抢 I/O
       setTimeout(() => {
         try {
-          QwenAdapter.cleanupCache()
           EdgeAdapter.cleanupCache()
         } catch {
           /* ignore */

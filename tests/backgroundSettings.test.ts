@@ -122,5 +122,22 @@ assert('设置弹窗外壳改用 panel-surface（不再 bg-white shadow-2xl dark
   return src.includes('panel-surface') && !src.includes('bg-white shadow-2xl dark:bg-gray-800')
 })
 
+assert('设置弹窗是左导航七页（朗读并进模型）', () => {
+  const src = readFileSync(
+    join(__dirname, '..', 'src', 'components', 'SettingsModal.tsx'),
+    'utf8'
+  )
+  return (
+    src.includes("activePage === 'appearance'") &&
+    src.includes("activePage === 'models'") &&
+    src.includes("activePage === 'chat'") &&
+    src.includes("activePage === 'tools'") &&
+    src.includes("activePage === 'kb'") &&
+    src.includes("activePage === 'clean'") &&
+    src.includes("activePage === 'system'") &&
+    !src.includes("activeTab === 'tts'")
+  )
+})
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed > 0 ? 1 : 0)

@@ -2,11 +2,11 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import axios from 'axios'
 import type { ITTSAdapter, TTSResult, TTSVoice, TTSEngineConfig } from './adapter'
-import { QwenAdapter } from './qwen-adapter'
 import { EdgeAdapter } from './edge-adapter'
 import { HttpAdapter } from './http-adapter'
 import { getProviderVoices, mergeVoices } from './provider-voices'
 import { getDataDir } from '../../ipc/fileHandlers'
+import { QWEN_DASHSCOPE_PRESET, QWEN_DASHSCOPE_URL } from '../../../src/ttsPresets'
 
 type DeployParseResult = {
   format: string
@@ -61,14 +61,9 @@ export class EngineManager {
   }
 
   /** Initialize built-in engines and custom engines from config */
-  async init(apiKey?: string, endpoint?: string): Promise<void> {
-    // Built-in engines
+  async init(): Promise<void> {
+    // Built-in engines（千问已去内置化，作为自定义引擎存 engines.json）
     this.adapters.set('edge', new EdgeAdapter())
-    
-    // Qwen with user-provided credentials
-    const key = apiKey || process.env.QWEN_API_KEY || ''
-    const ep = endpoint || 'https://dashscope.aliyuncs.com/api/v1/services/aigc/text-to-speech/generation'
-    this.adapters.set('qwen', new QwenAdapter(key, ep))
 
     // Register adapters for custom engines from config
     for (const cfg of this.config) {
@@ -91,9 +86,27 @@ export class EngineManager {
     console.info(`[EngineManager] unregistered adapter: ${engineId}`)
   }
 
-  /** Update Qwen credentials dynamically */
-  updateQwenCredentials(apiKey: string, endpoint: string): void {
-    this.adapters.set('qwen', new QwenAdapter(apiKey, endpoint))
+  /** 迁移旧版内置千问：把 settings.json 里的 qwenApiKey/qwenEndpoint 转成
+   *  普通自定义引擎条目（id 保持 'qwen'，settings.ttsEngine='qwen' 不失效）。
+   *  已有 dashscope 引擎时跳过，幂等。 */
+  migrateLegacyQwen(legacy: { apiKey?: string; endpoint?: string } | undefined, activeEngineId?: string): void {
+    const alreadyExists = this.config.some(
+      (c) => c.id === 'qwen' || (c.apiUrl || '').includes('dashscope.aliyuncs.com')
+    )
+    if (alreadyExists) return
+    const hasKey = Boolean(legacy?.apiKey?.trim())
+    const wasActive = activeEngineId === 'qwen'
+    if (!hasKey && !wasActive) return
+
+    const config: TTSEngineConfig = {
+      ...QWEN_DASHSCOPE_PRESET,
+      apiUrl: legacy?.endpoint?.trim() || QWEN_DASHSCOPE_URL,
+      apiKey: legacy?.apiKey?.trim() || undefined,
+      enabled: true,
+      sortOrder: 1
+    }
+    this.addCustomEngine(config)
+    console.info(`[EngineManager] migrated legacy qwen settings to custom engine (hasKey=${hasKey})`)
   }
 
   setActiveEngine(engineId: string): void {
@@ -137,7 +150,7 @@ export class EngineManager {
     }
 
     // 主引擎失败 → 直接返回，不回退到其他引擎
-    // 千问是付费 API，只在用户手动选择时才用，不做自动回退
+    // 自定义/付费引擎都是用户主动选择的，不做自动切换
     // useTTS.ts 收到 failure 后自动降级到系统离线 TTS（免费）
     console.info(`[TTS] ${targetEngine} failed, no fallback`)
     return {
@@ -175,14 +188,6 @@ export class EngineManager {
         voices: await this.fetchVoices('edge')
       },
       {
-        id: 'qwen',
-        name: '千问 TTS（阿里云收费）',
-        type: 'qwen',
-        enabled: true,
-        sortOrder: 1,
-        voices: await this.fetchVoices('qwen')
-      },
-      {
         id: 'system',
         name: '系统 TTS（离线免费）',
         type: 'system',
@@ -198,8 +203,12 @@ export class EngineManager {
     return [...builtIn, ...this.config.map((cfg) => this.withProviderVoices(cfg))]
   }
 
-  /** Add a custom engine */
+  /** Add a custom engine（同 id 已存在时转为更新，避免预设重复添加产生重复条目） */
   addCustomEngine(config: TTSEngineConfig): void {
+    if (this.config.some((c) => c.id === config.id)) {
+      this.updateCustomEngine(config)
+      return
+    }
     this.registerCustomAdapter(config)
     this.config.push(config)
     this.saveConfig()

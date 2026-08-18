@@ -135,7 +135,7 @@ export default function ControlBar({
     <div className="relative flex h-12 sm:h-14 md:h-16 flex-shrink-0 select-none items-center bg-transparent px-1.5 sm:px-3 md:px-4">
       {/* 左：倍速 + 音量（中性底，数值平常色） */}
       <div className="flex min-w-0 flex-1 items-center justify-start gap-1 sm:gap-1.5">
-        <div className="ctrl-group" title={ttsEngine === 'qwen' ? '千问引擎暂不支持调速' : '倍速'}>
+        <div className="ctrl-group" title="倍速">
           <button type="button" onClick={() => stepSpeed(-1)} className="ctrl-btn">
             <Minus className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
           </button>

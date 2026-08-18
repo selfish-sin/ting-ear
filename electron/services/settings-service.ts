@@ -27,8 +27,6 @@ const defaultFloatingBall: FloatingBallSettings = {
 
 const defaultSettings: AppSettings = {
   ttsEngine: 'edge',
-  qwenApiKey: '',
-  qwenEndpoint: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/text-to-speech/generation',
   voiceId: 'zh-CN-XiaoxiaoNeural',
   defaultSpeed: 1.0,
   defaultVolume: 0.8,
@@ -49,6 +47,8 @@ export class SettingsService {
   private settingsDir: string
   private settingsFile: string
   private settings: AppSettings = { ...defaultSettings }
+  /** 旧版内置千问凭据（已去内置化）：load 时捕获，供 EngineManager 迁移到 engines.json */
+  private legacyQwen?: { apiKey?: string; endpoint?: string }
 
   constructor() {
     this.settingsDir = join(app.getPath('userData'), '听伴')
@@ -72,6 +72,13 @@ export class SettingsService {
       if (existsSync(this.settingsFile)) {
         const data = readFileSync(this.settingsFile, 'utf-8')
         const parsed = JSON.parse(data) as Partial<AppSettings>
+        // 旧版内置千问凭据：捕获供迁移，随后剔除，不再进入 settings
+        const legacy = parsed as Partial<AppSettings> & { qwenApiKey?: string; qwenEndpoint?: string }
+        if (legacy.qwenApiKey || legacy.qwenEndpoint) {
+          this.legacyQwen = { apiKey: legacy.qwenApiKey, endpoint: legacy.qwenEndpoint }
+        }
+        delete legacy.qwenApiKey
+        delete legacy.qwenEndpoint
         const mergedFloatingBall: FloatingBallSettings = {
           ...defaultFloatingBall,
           ...(parsed.floatingBall || {}),
@@ -101,6 +108,10 @@ export class SettingsService {
   }
 
   async save(settings: Partial<AppSettings>): Promise<AppSettings> {
+    // 剔除旧版内置千问字段，避免回写磁盘
+    const legacy = settings as Partial<AppSettings> & { qwenApiKey?: string; qwenEndpoint?: string }
+    delete legacy.qwenApiKey
+    delete legacy.qwenEndpoint
     // 只保留当前 AppSettings 字段，避免把历史 LLM 字段再写回磁盘
     this.settings = {
       ...defaultSettings,
@@ -135,12 +146,9 @@ export class SettingsService {
     return this.settings
   }
 
-  getApiKey(): string {
-    return this.settings.qwenApiKey
-  }
-
-  getEndpoint(): string {
-    return this.settings.qwenEndpoint
+  /** 旧版内置千问凭据（load 时捕获）；迁移到自定义引擎后由 EngineManager 使用 */
+  getLegacyQwen(): { apiKey?: string; endpoint?: string } | undefined {
+    return this.legacyQwen
   }
 
   getCleanRules() {

@@ -86,12 +86,6 @@ export function registerTtsHandlers(
     return engineManager.testConnection(engineId)
   })
 
-  // Update Qwen credentials
-  ipcMain.handle('tts:updateQwenCredentials', async (_event, apiKey: string, endpoint: string) => {
-    engineManager.updateQwenCredentials(apiKey, endpoint)
-    return { success: true }
-  })
-
   // Add custom engine
   ipcMain.handle('tts:addEngine', async (_event, config: unknown) => {
     engineManager.addCustomEngine(config as Parameters<EngineManager['addCustomEngine']>[0])

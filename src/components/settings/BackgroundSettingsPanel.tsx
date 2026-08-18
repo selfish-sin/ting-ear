@@ -13,7 +13,7 @@ import {
   resolvePanelEffect
 } from '../../panelSurface'
 import { resolveBaseColor } from '../../utils/extractImageColor'
-import type { SettingsToast } from './GeneralSettingsPanel'
+import type { SettingsToast } from './types'
 
 interface Props {
   showToast: SettingsToast
@@ -123,7 +123,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
       </p>
 
       {/* ① 底图 */}
-      <section>
+      <section data-settings-anchor="bg-image">
         <div className="mb-2 flex items-center justify-between gap-2">
           <h3 className="text-sm font-medium text-gray-700 dark:text-gray-200">底图</h3>
           <span className="text-[11px] text-gray-400">{enabled ? '已启用' : '未启用'}</span>
@@ -247,7 +247,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
       </section>
 
       {/* ② 底层色 */}
-      <section>
+      <section data-settings-anchor="bg-base">
         <h3 className="mb-2 text-sm font-medium text-gray-700 dark:text-gray-200">底层色</h3>
         <div className="flex flex-wrap items-center gap-1.5">
           <button
@@ -310,7 +310,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
       </section>
 
       {/* ③ 组件浓度 + 毛玻璃 */}
-      <section>
+      <section data-settings-anchor="bg-panel">
         <h3 className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-200">组件浓度</h3>
         <p className="mb-3 text-[11px] leading-relaxed text-gray-400">
           侧栏 / 工具条 / 卡片的底，与毛玻璃开关并排。
@@ -345,7 +345,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
       </section>
 
       {/* ④ 正文浓度 */}
-      <section>
+      <section data-settings-anchor="bg-content">
         <h3 className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-200">正文浓度</h3>
         <p className="mb-2 text-[11px] leading-relaxed text-gray-400">
           AI 阅读 + 听书正文共用（越高字越清楚，仍透出底图色）

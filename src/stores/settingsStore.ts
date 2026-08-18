@@ -83,8 +83,6 @@ interface SettingsState {
   setOpacity: (opacity: number) => void
   setAlwaysOnTop: (flag: boolean) => void
   setFontSize: (body: number, title: number) => void
-  setApiKey: (key: string) => void
-  setEndpoint: (endpoint: string) => void
   setFloatingBallEnabled: (enabled: boolean) => void
   setFloatingBallSettings: (partial: Partial<FloatingBallSettings>) => void
   setShortcuts: (shortcuts: ShortcutMap) => void
@@ -95,8 +93,6 @@ interface SettingsState {
 
 export const defaultSettings: AppSettings = {
   ttsEngine: 'edge',
-  qwenApiKey: '',
-  qwenEndpoint: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/text-to-speech/generation',
   voiceId: 'zh-CN-XiaoxiaoNeural',
   defaultSpeed: 1.0,
   defaultVolume: 0.8,
@@ -145,16 +141,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set((s) => ({
       settings: { ...s.settings, fontSize: { body, title } }
     }))
-    get().saveSettings()
-  },
-
-  setApiKey: (qwenApiKey) => {
-    set((s) => ({ settings: { ...s.settings, qwenApiKey } }))
-    get().saveSettings()
-  },
-
-  setEndpoint: (qwenEndpoint) => {
-    set((s) => ({ settings: { ...s.settings, qwenEndpoint } }))
     get().saveSettings()
   },
 
@@ -215,6 +201,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         const loadedSettings = loaded as AppSettings
         // 主题色设置已移除：丢弃旧字段，避免合并后回写 settings.json
         delete (loadedSettings as unknown as Record<string, unknown>).themeColor
+        // 内置千问已去内置化：凭据迁移到 engines.json，丢弃旧字段
+        delete (loadedSettings as unknown as Record<string, unknown>).qwenApiKey
+        delete (loadedSettings as unknown as Record<string, unknown>).qwenEndpoint
         set({
           settings: {
             ...defaultSettings,

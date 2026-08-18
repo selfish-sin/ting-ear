@@ -22,6 +22,42 @@ export interface ProviderPreset {
   defaultFallback: string
 }
 
+/** 各厂常用嵌入模型：选提供商时填这个，不要填对话模型名 */
+export const EMBEDDING_MODEL_PRESETS: Record<
+  AiProvider,
+  { model: string; suggestions: string[] }
+> = {
+  openai: {
+    model: 'text-embedding-3-small',
+    suggestions: ['text-embedding-3-small', 'text-embedding-3-large', 'text-embedding-ada-002']
+  },
+  zhipu: {
+    model: 'embedding-3',
+    suggestions: ['embedding-3', 'embedding-2']
+  },
+  dashscope: {
+    model: 'text-embedding-v3',
+    suggestions: ['text-embedding-v3', 'text-embedding-v2']
+  },
+  siliconflow: {
+    model: 'BAAI/bge-m3',
+    suggestions: ['BAAI/bge-m3', 'BAAI/bge-large-zh-v1.5', 'netease-youdao/bce-embedding-base_v1']
+  },
+  volcengine: {
+    model: 'doubao-embedding',
+    suggestions: ['doubao-embedding', 'doubao-embedding-large']
+  },
+  deepseek: { model: '', suggestions: [] },
+  moonshot: { model: '', suggestions: [] },
+  spark: { model: '', suggestions: [] },
+  other: { model: '', suggestions: [] }
+}
+
+/** 名称像不像嵌入模型（对话模型建向量库会得到垃圾向量） */
+export function looksLikeEmbeddingModel(id: string): boolean {
+  return /embed|bge|e5|gte|m3|vector|bce-embedding/i.test(id)
+}
+
 export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     provider: 'zhipu',

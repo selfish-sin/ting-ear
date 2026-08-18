@@ -1,4 +1,11 @@
-import type { AiEngine, AiLlmSettings, AiMcpServerConfig, AiSettings } from './global'
+import type {
+  AiEmbeddingEngine,
+  AiEmbeddingSettings,
+  AiEngine,
+  AiLlmSettings,
+  AiMcpServerConfig,
+  AiSettings
+} from './global'
 
 /**
  * 当前大纲默认提示词（markdown 结构化内容简述形态）。
@@ -74,6 +81,17 @@ export const AI_DEFAULTS: AiSettings = {
     dimension: 0,
     batchSize: 32
   },
+  embeddingEngines: [
+    {
+      id: 'default-embed',
+      name: '默认嵌入',
+      baseUrl: '',
+      apiKey: '',
+      model: '',
+      dimension: 0,
+      batchSize: 32
+    }
+  ],
   llm: {
     baseUrl: 'https://api.openai.com/v1',
     apiKey: '',
@@ -96,7 +114,8 @@ export const AI_DEFAULTS: AiSettings = {
   ],
   taskAssignment: {
     chat: 'default',
-    outline: 'default'
+    outline: 'default',
+    embedding: 'default-embed'
   },
   mcp: {
     enabled: false,
@@ -172,6 +191,7 @@ export const AI_DEFAULTS: AiSettings = {
 type AiSettingsInput = {
   nmem?: Partial<AiSettings['nmem']>
   embedding?: Partial<AiSettings['embedding']>
+  embeddingEngines?: AiEmbeddingEngine[]
   llm?: Partial<AiSettings['llm']>
   engines?: AiEngine[]
   taskAssignment?: Partial<AiSettings['taskAssignment']>
@@ -309,6 +329,22 @@ function sanitizeLlmFields<T extends Partial<AiLlmSettings>>(llm: T): T {
   }
 }
 
+function sanitizeEmbeddingFields(input?: Partial<AiEmbeddingSettings> | null): AiEmbeddingSettings {
+  return {
+    baseUrl: sanitizeLlmBaseUrl(input?.baseUrl),
+    model: typeof input?.model === 'string' ? input.model.trim() : '',
+    apiKey: typeof input?.apiKey === 'string' ? input.apiKey.trim() : '',
+    dimension:
+      typeof input?.dimension === 'number' && input.dimension >= 0 ? Math.floor(input.dimension) : 0,
+    batchSize:
+      typeof input?.batchSize === 'number' && input.batchSize > 0 ? Math.floor(input.batchSize) : 32
+  }
+}
+
+export function embeddingEngineToSettings(engine: AiEmbeddingEngine): AiEmbeddingSettings {
+  return sanitizeEmbeddingFields(engine)
+}
+
 export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
   // 迁移：旧配置只有 llm 没有 engines → 自动生成一个 default 引擎
   let engines = input?.engines
@@ -321,26 +357,43 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
 
   const llm = sanitizeLlmFields({ ...AI_DEFAULTS.llm, ...(input?.llm || {}) })
 
+  const embeddingFallback = sanitizeEmbeddingFields({
+    ...AI_DEFAULTS.embedding,
+    ...(input?.embedding || {})
+  })
+  let embeddingEngines = input?.embeddingEngines
+  if (!embeddingEngines || embeddingEngines.length === 0) {
+    embeddingEngines = [
+      {
+        id: 'default-embed',
+        name: embeddingFallback.model ? `嵌入 · ${embeddingFallback.model}` : '默认嵌入',
+        ...embeddingFallback
+      }
+    ]
+  } else {
+    embeddingEngines = embeddingEngines.map((engine) => ({
+      ...engine,
+      id: engine.id || 'default-embed',
+      name: engine.name || '',
+      ...sanitizeEmbeddingFields(engine)
+    }))
+  }
+  const assignedEmbedId = input?.taskAssignment?.embedding
+  const activeEmbed =
+    embeddingEngines.find((e) => e.id === assignedEmbedId) || embeddingEngines[0]
+  const embedding = sanitizeEmbeddingFields(activeEmbed)
+
   return {
     nmem: { ...AI_DEFAULTS.nmem, ...(input?.nmem || {}) },
-    embedding: {
-      ...AI_DEFAULTS.embedding,
-      ...(input?.embedding || {}),
-      baseUrl: sanitizeLlmBaseUrl(input?.embedding?.baseUrl),
-      model: typeof input?.embedding?.model === 'string' ? input.embedding.model.trim() : '',
-      apiKey: typeof input?.embedding?.apiKey === 'string' ? input.embedding.apiKey.trim() : '',
-      dimension:
-        typeof input?.embedding?.dimension === 'number' && input.embedding.dimension >= 0
-          ? Math.floor(input.embedding.dimension)
-          : 0,
-      batchSize:
-        typeof input?.embedding?.batchSize === 'number' && input.embedding.batchSize > 0
-          ? Math.floor(input.embedding.batchSize)
-          : 32
-    },
+    embedding,
+    embeddingEngines,
     llm,
     engines,
-    taskAssignment: { ...AI_DEFAULTS.taskAssignment, ...(input?.taskAssignment || {}) },
+    taskAssignment: {
+      ...AI_DEFAULTS.taskAssignment,
+      ...(input?.taskAssignment || {}),
+      embedding: activeEmbed.id
+    },
     mcp: {
       enabled:
         typeof input?.mcp?.enabled === 'boolean'

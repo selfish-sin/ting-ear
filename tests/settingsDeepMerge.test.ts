@@ -52,5 +52,9 @@ assert.equal(customPrompts.chat.evidencePrompt, '自定义证据提示')
 assert.equal(customPrompts.chat.readerContextPrompt, '自定义阅读上下文提示')
 assert.equal(customPrompts.chat.selectionPrompt, '自定义选区提示')
 
+assert.ok(Array.isArray(merged.embeddingEngines) && merged.embeddingEngines.length >= 1)
+assert.equal(typeof merged.taskAssignment.embedding, 'string')
+assert.equal(merged.embeddingEngines[0].id, merged.taskAssignment.embedding)
+
 console.log('  ok deeply merges partial AI settings')
 console.log('AI settings result: 1 passed')

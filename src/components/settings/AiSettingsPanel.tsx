@@ -12,7 +12,14 @@ import {
   X,
   Zap
 } from 'lucide-react'
-import type { AiEngine, AiMcpServerConfig, AiProvider, AiSettings } from '../../global'
+import type {
+  AiEmbeddingEngine,
+  AiEngine,
+  AiMcpServerConfig,
+  AiProvider,
+  AiSettings
+} from '../../global'
+import { embeddingEngineToSettings } from '../../aiSettings'
 import {
   EMBEDDING_MODEL_PRESETS,
   PROVIDER_PRESETS,
@@ -130,8 +137,8 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
   })
   /** 当前展开编辑的引擎；null = 只显示缩略卡 */
   const [editingEngineId, setEditingEngineId] = useState<string | null>(null)
-  /** 嵌入只有一台：和对话引擎一样，默认卡片，点编辑才展开 */
-  const [editingEmbedding, setEditingEmbedding] = useState(false)
+  /** 正在编辑的嵌入引擎 id；null = 只显示卡片 */
+  const [editingEmbeddingId, setEditingEmbeddingId] = useState<string | null>(null)
 
   const engines = value.engines?.length ? value.engines : [{ id: 'default', name: '默认引擎', ...value.llm }]
   const editingEngine = engines.find((e) => e.id === editingEngineId) || null
@@ -159,7 +166,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
         timeoutMs: 60000
       }
     ])
-    setEditingEmbedding(false)
+    setEditingEmbeddingId(null)
     setEditingEngineId(id)
   }
 
@@ -173,7 +180,19 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
     if (editingEngineId === id) setEditingEngineId(null)
   }
 
-  const updateTaskAssignment = (task: 'chat' | 'outline', engineId: string) => {
+  const updateTaskAssignment = (task: 'chat' | 'outline' | 'embedding', engineId: string) => {
+    if (task === 'embedding') {
+      const engines = value.embeddingEngines?.length
+        ? value.embeddingEngines
+        : [{ id: 'default-embed', name: '默认嵌入', ...value.embedding }]
+      const active = engines.find((e) => e.id === engineId) || engines[0]
+      onChange({
+        ...value,
+        embedding: embeddingEngineToSettings(active),
+        taskAssignment: { ...value.taskAssignment, embedding: active.id }
+      })
+      return
+    }
     onChange({ ...value, taskAssignment: { ...value.taskAssignment, [task]: engineId } })
   }
 
@@ -189,8 +208,53 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
     onChange({ ...value, retrieval: { ...value.retrieval, ...partial } })
   }
 
-  const updateEmbedding = (partial: Partial<AiSettings['embedding']>) => {
-    onChange({ ...value, embedding: { ...value.embedding, ...partial } })
+  const embedEngines: AiEmbeddingEngine[] = value.embeddingEngines?.length
+    ? value.embeddingEngines
+    : [{ id: 'default-embed', name: '默认嵌入', ...value.embedding }]
+  const editingEmbed = embedEngines.find((e) => e.id === editingEmbeddingId) || null
+  const activeEmbedId = value.taskAssignment?.embedding || embedEngines[0]?.id
+
+  const commitEmbedEngines = (next: AiEmbeddingEngine[], activeId = activeEmbedId) => {
+    const active = next.find((e) => e.id === activeId) || next[0]
+    onChange({
+      ...value,
+      embeddingEngines: next,
+      embedding: active ? embeddingEngineToSettings(active) : value.embedding,
+      taskAssignment: { ...value.taskAssignment, embedding: active?.id || '' }
+    })
+  }
+
+  const updateEmbedEngine = (id: string, partial: Partial<AiEmbeddingEngine>) => {
+    commitEmbedEngines(embedEngines.map((e) => (e.id === id ? { ...e, ...partial } : e)))
+  }
+
+  const addEmbedEngine = () => {
+    const id = `embed-${Date.now()}-${++engineIdCounter}`
+    commitEmbedEngines(
+      [
+        ...embedEngines,
+        {
+          id,
+          name: '',
+          baseUrl: '',
+          apiKey: '',
+          model: '',
+          dimension: 0,
+          batchSize: 32
+        }
+      ],
+      activeEmbedId
+    )
+    setEditingEngineId(null)
+    setEditingEmbeddingId(id)
+  }
+
+  const removeEmbedEngine = (id: string) => {
+    if (embedEngines.length <= 1) return
+    const remaining = embedEngines.filter((e) => e.id !== id)
+    const nextActive = activeEmbedId === id ? remaining[0].id : activeEmbedId
+    commitEmbedEngines(remaining, nextActive)
+    if (editingEmbeddingId === id) setEditingEmbeddingId(null)
   }
 
   const updateMcp = (partial: Partial<AiSettings['mcp']>) => {
@@ -360,13 +424,13 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
     }
   }
 
-  const testEmbedding = async () => {
+  const testEmbedding = async (engine: AiEmbeddingEngine) => {
     setEmbedTest({ status: 'loading' })
     try {
       const config = {
-        baseUrl: value.embedding.baseUrl,
-        apiKey: value.embedding.apiKey,
-        model: value.embedding.model,
+        baseUrl: engine.baseUrl,
+        apiKey: engine.apiKey,
+        model: engine.model,
         fallbackModel: '',
         temperature: 0,
         timeoutMs: 30000
@@ -383,13 +447,13 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
     }
   }
 
-  const fetchEmbedModels = async () => {
+  const fetchEmbedModels = async (engine: AiEmbeddingEngine) => {
     setEmbedModelsState({ status: 'loading' })
     try {
       const config = {
-        baseUrl: value.embedding.baseUrl,
-        apiKey: value.embedding.apiKey,
-        model: value.embedding.model,
+        baseUrl: engine.baseUrl,
+        apiKey: engine.apiKey,
+        model: engine.model,
         fallbackModel: '',
         temperature: 0,
         timeoutMs: 30000
@@ -535,7 +599,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                           <button
                             type="button"
                             onClick={() => {
-                              setEditingEmbedding(false)
+                              setEditingEmbeddingId(null)
                               setEditingEngineId(engine.id)
                             }}
                             className={`${btnClass} border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
@@ -838,88 +902,138 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
               </label>
             </div>
 
-            {/* 嵌入模型：只有一台，卡片+编辑，不跟对话引擎混成可增删列表 */}
+            {/* 嵌入模型：多台卡片 + 新增，ingest 用下面选中的那一台 */}
             <div data-settings-anchor="embedding" className="space-y-2">
-              <div>
-                <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">嵌入模型</h3>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-gray-400">
-                  给书做本地向量检索。走 /embeddings，不是对话接口。换模型或维度后，已建向量库必须重建。
-                </p>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">嵌入模型</h3>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-gray-400">
+                    给书做本地向量检索。走 /embeddings。换模型或维度后，已建向量库必须重建。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={addEmbedEngine}
+                  className={`${btnClass} shrink-0 text-primary hover:bg-primary/10`}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  添加嵌入
+                </button>
               </div>
 
-              {!editingEmbedding ? (
-                <div className={cardClass}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
-                        {value.embedding.model || '未配置嵌入模型'}
+              {!editingEmbed ? (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {embedEngines.map((engine) => {
+                    const roles: string[] = []
+                    if (engine.id === activeEmbedId) roles.push('本地向量')
+                    return (
+                      <div key={engine.id} className={cardClass}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
+                              {engine.name || engine.model || '未配置嵌入模型'}
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400">
+                              {PROVIDER_PRESETS.find(
+                                (p) => p.provider === (engine.provider || detectProvider(engine.baseUrl))
+                              )?.label || '自定义'}
+                              {' · '}
+                              {engine.model || '未选模型'}
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px] text-gray-400">
+                              {hostHint(engine.baseUrl)} · {maskKey(engine.apiKey)}
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {roles.map((r) => (
+                                <span
+                                  key={r}
+                                  className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+                                >
+                                  {r}
+                                </span>
+                              ))}
+                              <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-gray-700 dark:text-gray-300">
+                                {engine.dimension > 0 ? `${engine.dimension} 维` : '默认维度'}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 flex-col gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingEngineId(null)
+                                setEditingEmbeddingId(engine.id)
+                              }}
+                              className={`${btnClass} border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                              title="编辑嵌入模型"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              编辑
+                            </button>
+                            {embedEngines.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => removeEmbedEngine(engine.id)}
+                                className="flex h-7 w-full items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20"
+                                title="删除嵌入模型"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <div className="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400">
-                        {PROVIDER_PRESETS.find(
-                          (p) => p.provider === detectProvider(value.embedding.baseUrl)
-                        )?.label || '自定义'}
-                        {' · '}
-                        {value.embedding.model || '未选模型'}
-                      </div>
-                      <div className="mt-0.5 truncate text-[11px] text-gray-400">
-                        {hostHint(value.embedding.baseUrl)} · {maskKey(value.embedding.apiKey)}
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                          本地向量
-                        </span>
-                        <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-gray-700 dark:text-gray-300">
-                          {value.embedding.dimension > 0
-                            ? `${value.embedding.dimension} 维`
-                            : '默认维度'}
-                        </span>
-                        <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-gray-700 dark:text-gray-300">
-                          批量 {value.embedding.batchSize || 32}
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingEngineId(null)
-                        setEditingEmbedding(true)
-                      }}
-                      className={`${btnClass} border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
-                      title="编辑嵌入模型"
-                    >
-                      <Pencil className="h-3 w-3" />
-                      编辑
-                    </button>
-                  </div>
+                    )
+                  })}
                 </div>
-              ) : (
+              ) : editingEmbed ? (
                 <div className={`${cardClass} space-y-2.5 border-primary/30`}>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setEditingEmbedding(false)}
+                      onClick={() => setEditingEmbeddingId(null)}
                       className={`${btnClass} text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700`}
                     >
                       <ChevronLeft className="h-3.5 w-3.5" />
                       返回列表
                     </button>
                     <span className="truncate text-xs text-gray-400">编辑嵌入模型</span>
+                    {embedEngines.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeEmbedEngine(editingEmbed.id)}
+                        className="ml-auto flex h-7 w-7 items-center justify-center rounded text-gray-400 hover:bg-red-50 hover:text-red-500"
+                        title="删除嵌入模型"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
 
+                  <input
+                    type="text"
+                    value={editingEmbed.name}
+                    onChange={(e) => updateEmbedEngine(editingEmbed.id, { name: e.target.value })}
+                    className="w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs font-medium text-gray-800 outline-none focus:border-primary dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+                    placeholder="名称（可选）"
+                  />
+
                   <select
-                    value={detectProvider(value.embedding.baseUrl)}
+                    value={editingEmbed.provider || detectProvider(editingEmbed.baseUrl)}
                     onChange={(e) => {
                       const preset = PROVIDER_PRESETS.find((p) => p.provider === e.target.value)
                       const embedPreset =
                         EMBEDDING_MODEL_PRESETS[(e.target.value || 'other') as AiProvider]
                       if (preset && preset.baseUrl) {
-                        updateEmbedding({
+                        updateEmbedEngine(editingEmbed.id, {
+                          provider: preset.provider,
                           baseUrl: preset.baseUrl,
-                          model: embedPreset?.model || value.embedding.model
+                          model: embedPreset?.model || editingEmbed.model
                         })
-                      } else if (preset) {
-                        updateEmbedding({
-                          model: embedPreset?.model || value.embedding.model
+                      } else {
+                        updateEmbedEngine(editingEmbed.id, {
+                          provider: e.target.value as AiProvider,
+                          model: embedPreset?.model || editingEmbed.model
                         })
                       }
                     }}
@@ -934,8 +1048,8 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
 
                   <input
                     type="text"
-                    value={value.embedding.baseUrl}
-                    onChange={(e) => updateEmbedding({ baseUrl: e.target.value })}
+                    value={editingEmbed.baseUrl}
+                    onChange={(e) => updateEmbedEngine(editingEmbed.id, { baseUrl: e.target.value })}
                     onBlur={(e) => {
                       let next = e.target.value
                         .replace(/^\uFEFF/, '')
@@ -948,17 +1062,19 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                         next = next.slice(1, -1).trim()
                       }
                       next = next.replace(/\s+/g, '')
-                      if (next !== value.embedding.baseUrl) updateEmbedding({ baseUrl: next })
+                      if (next !== editingEmbed.baseUrl) {
+                        updateEmbedEngine(editingEmbed.id, { baseUrl: next })
+                      }
                     }}
                     className={inputClass}
                     placeholder="API 地址，如 https://api.openai.com/v1（不要带引号）"
                     spellCheck={false}
                     autoComplete="off"
                   />
-                  {value.embedding.baseUrl?.trim() ? (
+                  {editingEmbed.baseUrl?.trim() ? (
                     <p className="truncate text-[11px] text-gray-400 dark:text-gray-500">
                       实际请求：
-                      {value.embedding.baseUrl.replace(/^["']|["']$/g, '').replace(/\/+$/, '')}
+                      {editingEmbed.baseUrl.replace(/^["']|["']$/g, '').replace(/\/+$/, '')}
                       /embeddings
                     </p>
                   ) : (
@@ -969,19 +1085,19 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
 
                   <div className="relative">
                     <input
-                      type={showKeys.has('embedding') ? 'text' : 'password'}
-                      value={value.embedding.apiKey}
-                      onChange={(e) => updateEmbedding({ apiKey: e.target.value })}
+                      type={showKeys.has(editingEmbed.id) ? 'text' : 'password'}
+                      value={editingEmbed.apiKey}
+                      onChange={(e) => updateEmbedEngine(editingEmbed.id, { apiKey: e.target.value })}
                       className={`${inputClass} pr-8`}
                       placeholder="API Key"
                       autoComplete="off"
                     />
                     <button
                       type="button"
-                      onClick={() => toggleKey('embedding')}
+                      onClick={() => toggleKey(editingEmbed.id)}
                       className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
                     >
-                      {showKeys.has('embedding') ? (
+                      {showKeys.has(editingEmbed.id) ? (
                         <EyeOff className="h-3.5 w-3.5" />
                       ) : (
                         <Eye className="h-3.5 w-3.5" />
@@ -992,7 +1108,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => void fetchEmbedModels()}
+                      onClick={() => void fetchEmbedModels(editingEmbed)}
                       disabled={embedModelsState.status === 'loading'}
                       className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
                     >
@@ -1005,31 +1121,28 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                       <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">嵌入模型</span>
                       <input
                         type="text"
-                        list="embedding-models"
-                        value={value.embedding.model}
-                        onChange={(e) => updateEmbedding({ model: e.target.value })}
+                        list={`embedding-models-${editingEmbed.id}`}
+                        value={editingEmbed.model}
+                        onChange={(e) => updateEmbedEngine(editingEmbed.id, { model: e.target.value })}
                         placeholder={
-                          EMBEDDING_MODEL_PRESETS[detectProvider(value.embedding.baseUrl)]?.model ||
-                          'text-embedding-3-small'
+                          EMBEDDING_MODEL_PRESETS[
+                            editingEmbed.provider || detectProvider(editingEmbed.baseUrl)
+                          ]?.model || 'text-embedding-3-small'
                         }
                         className={`${inputClass} min-w-0 flex-1`}
                         spellCheck={false}
                       />
-                      <datalist id="embedding-models">
+                      <datalist id={`embedding-models-${editingEmbed.id}`}>
                         {(() => {
-                          const provider = detectProvider(value.embedding.baseUrl)
+                          const provider =
+                            editingEmbed.provider || detectProvider(editingEmbed.baseUrl)
                           const preset = EMBEDDING_MODEL_PRESETS[provider]?.suggestions || []
                           const fetched = embedModels
                           const embedFirst = fetched.filter(looksLikeEmbeddingModel)
                           const rest = fetched.filter((id) => !looksLikeEmbeddingModel(id))
                           const set = new Set<string>()
                           const out: string[] = []
-                          for (const id of [
-                            value.embedding.model,
-                            ...preset,
-                            ...embedFirst,
-                            ...rest
-                          ]) {
+                          for (const id of [editingEmbed.model, ...preset, ...embedFirst, ...rest]) {
                             if (id && !set.has(id)) {
                               set.add(id)
                               out.push(id)
@@ -1041,7 +1154,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                     </label>
                     <button
                       type="button"
-                      onClick={() => void testEmbedding()}
+                      onClick={() => void testEmbedding(editingEmbed)}
                       disabled={embedTest.status === 'loading'}
                       className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
                     >
@@ -1052,9 +1165,9 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   <p className="text-[10px] text-gray-400">
                     必须填嵌入模型名。对话模型（如 gpt-4o、glm-4）不能用来建向量库。
                   </p>
-                  {value.embedding.model && !looksLikeEmbeddingModel(value.embedding.model) && (
+                  {editingEmbed.model && !looksLikeEmbeddingModel(editingEmbed.model) && (
                     <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                      「{value.embedding.model}」看起来不像嵌入模型，向量化可能失败或得到垃圾分数。
+                      「{editingEmbed.model}」看起来不像嵌入模型，向量化可能失败或得到垃圾分数。
                     </p>
                   )}
 
@@ -1075,9 +1188,11 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                       <input
                         type="number"
                         min={0}
-                        value={value.embedding.dimension}
+                        value={editingEmbed.dimension}
                         onChange={(e) =>
-                          updateEmbedding({ dimension: Number(e.target.value) || 0 })
+                          updateEmbedEngine(editingEmbed.id, {
+                            dimension: Number(e.target.value) || 0
+                          })
                         }
                         className={inputClass}
                       />
@@ -1087,9 +1202,9 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                       <input
                         type="number"
                         min={1}
-                        value={value.embedding.batchSize}
+                        value={editingEmbed.batchSize}
                         onChange={(e) =>
-                          updateEmbedding({
+                          updateEmbedEngine(editingEmbed.id, {
                             batchSize: Math.max(1, Number(e.target.value) || 32)
                           })
                         }
@@ -1103,13 +1218,28 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
 
                   <button
                     type="button"
-                    onClick={() => setEditingEmbedding(false)}
+                    onClick={() => setEditingEmbeddingId(null)}
                     className={`${btnClass} w-full justify-center bg-primary text-[rgb(var(--on-primary-rgb))] hover:bg-primary/90`}
                   >
                     完成编辑
                   </button>
                 </div>
-              )}
+              ) : null}
+
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-medium text-gray-500">本地向量使用</span>
+                <select
+                  value={activeEmbedId}
+                  onChange={(e) => updateTaskAssignment('embedding', e.target.value)}
+                  className={inputClass}
+                >
+                  {embedEngines.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name || e.model || '未配置嵌入模型'}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
           </div>
       </section>

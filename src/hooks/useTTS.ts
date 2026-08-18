@@ -73,10 +73,10 @@ interface TTSResult {
 }
 
 /**
- * TTS Hook: handles playback of sentences using Qwen TTS with system TTS fallback.
+ * TTS Hook: handles playback of sentences using the active TTS engine with system TTS fallback.
  *
  * Playback strategy:
- * - Qwen TTS: synthesize current sentence via IPC, play as <audio> element
+ * - Active engine (Edge / custom): synthesize current sentence via IPC, play as <audio> element
  * - On error/timeout/quota: fall back to Web Speech API (system TTS)
  * - When a sentence finishes, automatically advance to next sentence
  *
@@ -118,8 +118,6 @@ export function useTTS({ showToast }: UseTTSOptions) {
   const sentencesRef = useRef(sentences)
   const currentBookRef = useRef(currentBook)
   const currentBookIdRef = useRef(currentBook?.id ?? null)
-  const apiKeyRef = useRef(settings.qwenApiKey)
-  const endpointRef = useRef(settings.qwenEndpoint)
   const engineIdRef = useRef<string>(settings.ttsEngine || 'edge')
   const boundsRef = useRef<{ start: number; end: number }>({ start: 0, end: sentences.length })
 
@@ -216,8 +214,6 @@ export function useTTS({ showToast }: UseTTSOptions) {
     })
     return unsub
   }, [])
-  useEffect(() => { apiKeyRef.current = settings.qwenApiKey }, [settings.qwenApiKey])
-  useEffect(() => { endpointRef.current = settings.qwenEndpoint }, [settings.qwenEndpoint])
   useEffect(() => {
     // 优先 settings 持久化引擎；离线按钮改的是 playerStore.ttsEngine
     const fromSettings = settings.ttsEngine
@@ -315,7 +311,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
       // Acquire fresh generation token AFTER stopPlayback (stopPlayback itself bumps genId)
       const myGen = genIdRef.current
 
-      // Try main-process TTS first (Edge / Qwen / custom engines)
+      // Try main-process TTS first (Edge / custom engines)
       if (!useSystemTTSRef.current) {
         try {
           // 优先从内存预取缓存取（跳过 IPC 往返）
@@ -488,7 +484,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
   const playWithSystemTTS = useCallback(
     (text: string, index: number, gen: number) => {
       if (!('speechSynthesis' in window)) {
-        showToast('error', '系统 TTS 不可用，请配置千问 API')
+        showToast('error', '系统 TTS 不可用，请在设置中配置朗读引擎')
         setPlayState('idle')
         isPlayingRef.current = false
         return
@@ -890,12 +886,6 @@ export function useTTS({ showToast }: UseTTSOptions) {
     [setCurrentIndex, setPlayState, playSentence, stopPlayback, showToast, stopRaw]
   )
 
-  // Reset to Qwen TTS mode (e.g., when API key is updated)
-  const resetToQwenTTS = useCallback(() => {
-    setUseSystemTTS(false)
-    useSystemTTSRef.current = false
-  }, [setUseSystemTTS])
-
   return useMemo(
     () => ({
       play,
@@ -906,9 +896,8 @@ export function useTTS({ showToast }: UseTTSOptions) {
       seekTo,
       playFrom,
       speakRaw,
-      stopRaw,
-      resetToQwenTTS
+      stopRaw
     }),
-    [play, pause, stop, prevSentence, nextSentence, seekTo, playFrom, speakRaw, stopRaw, resetToQwenTTS]
+    [play, pause, stop, prevSentence, nextSentence, seekTo, playFrom, speakRaw, stopRaw]
   )
 }
