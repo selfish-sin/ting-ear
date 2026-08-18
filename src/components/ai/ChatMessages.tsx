@@ -311,8 +311,23 @@ export default function ChatMessages({
             <div
               key={message.id}
               id={`ai-msg-${message.id}`}
-              className={cn('flex scroll-mt-3 gap-2.5', isUser && 'flex-row-reverse')}
+              className={cn(
+                'group/turn relative flex scroll-mt-3 gap-2.5',
+                isUser && 'flex-row-reverse'
+              )}
             >
+              {/* 单轮删除按钮：hover 整轮时显示，点删除这一轮（用户问题+助手回复） */}
+              {isUser && !isStreaming && onDelete && (
+                <button
+                  type="button"
+                  onClick={() => void onDelete(message.id)}
+                  className="absolute -top-1 right-0 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-white text-gray-400 opacity-0 shadow-sm ring-1 ring-gray-200 transition-all hover:text-red-500 group-hover/turn:opacity-100 dark:bg-dark-surface dark:ring-dark-border dark:text-gray-400"
+                  title="删除这一轮对话"
+                  aria-label="删除这一轮对话"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              )}
               <div
                 className={cn(
                   'flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full',
