@@ -129,6 +129,16 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
         'AI',
         `工具调用: ${info.name} ${info.ok ? 'ok' : 'fail'} ${info.durationMs}ms`
       )
+    },
+    onModelError: (info) => {
+      // 记录模型请求失败（含 400 服务端原文），供排查首轮间歇 400
+      const detail = info.message.slice(0, 500)
+      logService.error(
+        'AI',
+        `模型请求失败[${info.code}]${info.model ? ` model=${info.model}` : ''}: ${detail}`,
+        detail,
+        { code: info.code, model: info.model, at: info.at }
+      )
     }
   })
 

@@ -67,7 +67,7 @@ interface AiState {
   refreshNmemStatus: (force?: boolean) => Promise<void>
   refreshBookIngestStatus: () => Promise<void>
   syncCurrentBookToNmem: () => Promise<boolean>
-  sendMessage: (text: string, options?: { forceTools?: boolean }) => Promise<boolean>
+  sendMessage: (text: string, options?: { forceTools?: boolean; forceToolName?: string }) => Promise<boolean>
   cancelStream: () => Promise<void>
   clearHistory: () => Promise<void>
   loadConversations: () => Promise<void>
@@ -350,7 +350,7 @@ export const useAiStore = create<AiState>((set, get) => {
   const startGeneration = async (
     promptMessages: AiHistoryMessage[],
     assistantPlaceholder: AiChatMessage,
-    options?: { forceTools?: boolean }
+    options?: { forceTools?: boolean; forceToolName?: string }
   ): Promise<boolean> => {
     const state = get()
     if (!state.bookId || !state.activeConvId || state.isStreaming) return false
@@ -405,6 +405,7 @@ export const useAiStore = create<AiState>((set, get) => {
         injectFullText,
         fullText: injectFullText ? fullText : undefined,
         forceTools: Boolean(options?.forceTools),
+        forceToolName: options?.forceToolName,
         ...readingContext
       })
       if (result.success) {
@@ -496,7 +497,9 @@ export const useAiStore = create<AiState>((set, get) => {
     },
 
     refreshNmemStatus: async (force = false) => {
-      set({ nmemStatus: 'checking' })
+      // 静默轮询（force=false）不先置 checking：避免每 10s 把 NmemBanner loading 行
+      // 插入再移除造成布局抖动。只有用户主动重试（force=true）才显示 checking 态。
+      if (force) set({ nmemStatus: 'checking' })
       try {
         const result = await window.api.aiNmemStatus(force)
         set({
@@ -800,13 +803,30 @@ export const useAiStore = create<AiState>((set, get) => {
       }))
 
       return startGeneration(promptMessages, assistantMessage, {
-        forceTools: options?.forceTools
+        forceTools: options?.forceTools,
+        forceToolName: options?.forceToolName
       })
     },
 
     cancelStream: async () => {
       const requestId = get().currentRequestId
-      if (requestId) await window.api?.aiCancel(requestId)
+      if (!requestId) return
+      // 乐观取消：立即退出「生成中」，让 UI 不再显示停止按钮/禁用态。
+      // 保留 currentRequestId：主进程的 done/error 事件仍需匹配到本次请求来
+      // 完成最终状态翻转（cancelled→complete、error→error）。若清掉 requestId，
+      // 迟到的 done/error 会被 guard 忽略，消息卡在 streaming 态。
+      // 若用户在 done 到达前发新消息，startGeneration 会设新 requestId 覆盖，
+      // 旧 requestId 的 done/error 自然被 guard 丢弃——安全。
+      set({ isStreaming: false })
+      // 停止"检索中…"假转圈：已收到的文本保留，等待 done 事件最终定状态
+      set((state) => ({
+        messages: updateAssistant(state.messages, requestId, (message) =>
+          message.status === 'streaming' && message.retrievalStatus === 'searching'
+            ? { ...message, retrievalStatus: 'skipped' }
+            : message
+        )
+      }))
+      await window.api?.aiCancel(requestId)
     },
 
     clearHistory: async () => {

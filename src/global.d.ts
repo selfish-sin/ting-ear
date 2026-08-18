@@ -14,7 +14,7 @@ export interface TTSVoice {
 export interface TTSEngineConfig {
   id: string
   name: string
-  type: 'qwen' | 'system' | 'edge' | 'openai' | 'http' | 'local' | 'indextts'
+  type: 'system' | 'edge' | 'openai' | 'http' | 'local' | 'indextts'
   enabled: boolean
   sortOrder?: number
   voices?: TTSVoice[]
@@ -834,15 +834,25 @@ export interface AiEmbeddingSettings {
   batchSize: number
 }
 
+/** 嵌入引擎卡片；ingest 仍读 `embedding`（= 当前选中的这一台） */
+export interface AiEmbeddingEngine extends AiEmbeddingSettings {
+  id: string
+  name: string
+  provider?: AiProvider
+}
+
 export interface AiSettings {
   nmem: AiNmemSettings
   embedding: AiEmbeddingSettings
+  /** 嵌入引擎列表；缺省由 merge 从 embedding 生成一台 */
+  embeddingEngines: AiEmbeddingEngine[]
   /** @deprecated 向后兼容，优先使用 engines */
   llm: AiLlmSettings
   engines: AiEngine[]
   taskAssignment: {
     chat: string
     outline: string
+    embedding: string
   }
   /** 真 MCP 宿主（stdio/HTTP） */
   mcp: AiMcpSettings
@@ -935,6 +945,9 @@ export interface AiChatPayload {
   thinkingMode?: boolean
   /** 本轮强制模型先调至少一个工具再答；缺省=false。只影响下一条消息，不写回设置 */
   forceTools?: boolean
+  /** 本轮强制调用的具体工具名（如 academic_search）。与 forceTools 同链透传，
+   *  仅在 forceTools=true 时生效：第一轮 toolChoice 指定为该函数而非泛 required。 */
+  forceToolName?: string
 }
 
 export type AiQuestionCategory =
@@ -1250,9 +1263,7 @@ export interface BackgroundSettings {
 }
 
 export interface AppSettings {
-  ttsEngine: string // 引擎ID，内置: edge/qwen/system，也支持自定义引擎ID
-  qwenApiKey: string
-  qwenEndpoint: string
+  ttsEngine: string // 引擎ID，内置: edge/system，也支持自定义引擎ID（如迁移后的 qwen）
   voiceId: string
   defaultSpeed: number
   defaultVolume: number

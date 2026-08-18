@@ -359,20 +359,31 @@ export function excludePrefetchedBookTool(
 /** 注入 system 提示：告诉模型可用工具 */
 export function toolsSystemPrompt(
   toolNames: string[],
-  options?: { bookEvidenceAlreadyInjected?: boolean }
+  options?: { bookEvidenceAlreadyInjected?: boolean; forceToolName?: string }
 ): AiPromptMessage | null {
   if (toolNames.length === 0) return null
   const bookHint = options?.bookEvidenceAlreadyInjected
     ? '书内证据已注入本轮上下文，不要再调用 search_book，除非用户明确要查其他章节。'
     : '需要书中原文时调用 search_book；'
+  const hasAcademic = toolNames.includes(BUILTIN_TOOL_NAMES.academicSearch)
+  const academicHint = hasAcademic
+    ? '需要学术论文、文献、研究、学者、综述或学术定义时调用 academic_search（不要用 web_search 替代学术检索）；'
+    : ''
+  const forceHint = options?.forceToolName
+    ? options.forceToolName === BUILTIN_TOOL_NAMES.academicSearch
+      ? '本轮必须先用 academic_search 检索论文再回答，不得跳过。'
+      : `本轮必须先调用 ${options.forceToolName} 再回答，不得跳过。`
+    : ''
   return {
     role: 'system',
     content:
       '你可以使用工具获取证据。' +
       bookHint +
       '需要网络事实时调用 web_search；' +
-      '需要学术论文时调用 academic_search；外部 MCP 工具名称以 mcp_ 开头。' +
+      academicHint +
+      '外部 MCP 工具名称以 mcp_ 开头。' +
       '先判断是否需要工具，再回答。引用书内证据用 [N]，网页用 [W1]，论文用 [A1]，必须在用过的句子旁标出。' +
+      (forceHint ? forceHint + ' ' : '') +
       `当前可用工具：${toolNames.join(', ')}。`
   }
 }

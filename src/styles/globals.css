@@ -411,14 +411,13 @@ input[type='range']::-webkit-slider-thumb:hover {
 }
 
 /*
- * 正文段落虚拟化：让浏览器跳过屏外段落的布局与绘制。
- * content-visibility:auto 类似"只渲染看得见的部分"，但不卸载 DOM，
- * 因此对 AI 阅读这种段落高度不一的场景零侵入，也不需要引第三方虚拟列表库。
- * contain-intrinsic-size 给屏外块一个估算占位高度，保持滚动条稳定不跳。
+ * 正文段落虚拟化：由 ContentCards 的 JS 虚拟化（padTop/padBottom 垫片 + offsetHeight
+ * 测量 + visibleBlocks 切片）负责，不再使用 CSS content-visibility:auto。
+ * content-visibility:auto 的 120px 占位与实测高度不一致，鼠标 :hover 经浏览器
+ * 滚动锚定改 scrollTop 会引爆 offsetHeight 测量循环，造成正文频繁跳动。
+ * class 名保留供 JS 虚拟化标记，但不设任何视觉属性。
  */
 .reader-block-virtual {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 120px;
 }
 
 /*

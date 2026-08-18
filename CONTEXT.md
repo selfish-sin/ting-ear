@@ -18,7 +18,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/SettingsModal.tsx` | 设置壳：左导航 7 页 + 搜索，`h-[85vh] max-w-5xl`，`panel-surface` | 改设置入口/导航 |
 | `src/components/settings/catalog.ts` | 导航分组、搜索词、锚点 | 改设置分组或搜索 |
 | `src/components/settings/primitives.tsx` | 统一分组/行/开关/滑条 | 改设置控件皮肤 |
-| `src/components/settings/*` | Appearance/Models（对话引擎+嵌入卡片+朗读）/Chat/Tools/Kb/System + Background/TTS/Ai/Kb 分面板 | 改各设置页 |
+| `src/components/settings/*` | Appearance/Models（对话引擎+可多台嵌入+朗读卡片）/Chat/Tools/Kb/System + Background/TTS/Ai/Kb 分面板 | 改各设置页 |
 | `src/components/ui/ContextMenu.tsx` | Portal 右键菜单（视口钳制、键盘、焦点恢复） | 改任何右键/溢出菜单 |
 | `src/components/reader/AiReaderView.tsx` | AI 阅读三栏；大纲面板、连续正文、AI 侧栏；旧书伪结构 | 改 AI 阅读布局/生命周期 |
 | `src/components/reader/ContentCards.tsx` / `ContentCard.tsx` | 章节标题去重、正文右键、连续排版、当前句/raw 高亮 | 改正文/高亮/滚动 |
@@ -124,12 +124,14 @@ aiStore.sendMessage
 会话：按章（`bookId + chapterKey`），切走再回来加载该章会话；收起侧栏后再展开带 `force` 重载当前章。无「全书问答」入口；旧 `scope=book` 在该章尚无会话时一次性改挂到当前章
 webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置）
 正文引用：书内 [N]、网页 [W1]、论文 [A1]，均可点开；回答正文普通 http(s) 链接点开走系统浏览器（`openExternalUrl` → `setWindowOpenHandler` → `safeOpenExternal`）
-对话输入框「强制」：仅本轮 `toolChoice=required`（第一轮），发送成功后复位；不写回设置
+对话输入框「强制」/「学术」：仅本轮生效，发送成功后复位；不写回设置。「强制」=第一轮 `toolChoice=required`；「学术」=第一轮 `toolChoice={type:function,function:{name:academic_search}}`（指定函数，需学术开关开）。`forceToolName` 沿 `forceTools` 同链透传（ChatInput→aiStore→payload→ai-service→chatWithAgent toolChoice）
 `ToolTraceCard` 成功默认收起（一行摘要），调用中/失败默认展开
 ```
 
-- 200 响应中的 error envelope 或空正文算失败；主模型失败可试一次备用模型
-- nmem 断线只降级当前请求；面板横幅 + `statusCacheMs` 轮询
+- 200 响应中的 error envelope 或空正文算失败；主模型失败可试一次备用模型；模型请求失败（含 400）经 `onModelError` 写 logs.json（含服务端原文+模型名），供排查间歇失败
+- **暂停即时性**：`cancelStream` 乐观取消（立即 `isStreaming=false`，保留 `currentRequestId` 让 done/error 仍能匹配完成最终状态）；主进程工具循环 await 后检查 abort 即时 break；预检索 `await webPromise` 后检查 abort 直接返回 `aborted:true`
+- **prompt 消息序列**：`buildPromptMessages` 合并所有 policy system 提示到首条 system（避免 system 出现在 user 之后导致部分供应商 400）；其后全为 user 消息 + 历史
+- nmem 断线只降级当前请求；面板横幅 + `statusCacheMs` 轮询（静默轮询不先置 `checking`，避免 NmemBanner loading 行周期插入/移除造成布局抖动）
 - **本地向量知识库**（`local-ingest`/`vector-store`/`embedding-caller`）：
   - 分块：按章→句子边界对齐，≤800 字，**块间 2 句重叠**，**章名拼进 embedding 文本**（存储 `text` 仍是纯正文）；`VectorChunk` 带 `chapterTitle`（旧文件缺省回退「第 N 章」）
   - 存储：`vectors/{bookId}.json`，向量 base64 Float32（**注意 `decodeVec` 必须用 `buf.buffer.slice(byteOffset,…)` 而非 `new Float32Array(buf.buffer)`——Buffer 走共享内存池，`.buffer` 比实际大，直接用会读出垃圾**）
@@ -219,6 +221,8 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 - 在线 Edge/千问/HTTP + 系统 Web Speech 临时兜底；引擎管理与导入导出可用
 - 清洗纯规则；音量 0~200%；封面 `COVER_STYLE_VERSION=v2-light`
 - AI 阅读 A–F、共享右键菜单、连续阅读排版、章节标题去重、全局 focus-visible 已完成
+- AI 对话：学术强制按钮（`forceToolName`→第一轮指定函数 toolChoice）；暂停乐观取消（`isStreaming` 即时 false）；流式滚动即时 + `AssistantMarkdown` memo 消除 O(n²) 重渲染；prompt system 合并首位防 400；模型失败写 logs.json 抓原文；助手消息加左侧绿色边框+阴影区分用户消息；`AiChatPanel` 拆 selector 订阅防全量重渲染
+- 正文虚拟化：ContentCards 的 JS 虚拟化（垫片+offsetHeight 测量+切片）独占；**移除 `.reader-block-virtual` 的 `content-visibility:auto`**（与 JS 虚拟化冲突，120px 占位经 :hover 滚动锚定引爆测量循环造成鼠标移动时正文跳动）；class 名保留但不设视觉属性
 - 大纲按当前章按需生成，缓存 **v4**（可读 v3～当前），产物 schema=3 纯文本内容简述（summary/summaryLength）；`ChapterOutlinePanel` 为唯一大纲 UI（默认收起，展开懒触发；旧 `ChapterOutline`/`SectionNav`/关系纵览 tab 已删）
 - TTS 内存预取缓存 LRU 上限 50 句；听书大章仅渲染当前句附近窗口
 - 知识库 **整本**同步（非按章）；**纯手动**（导入/探针自动同步已移除）：入口=书架右键「同步到知识库」+ 批量栏「同步知识库」+ 设置「知识库」页行内。源名 `书名 [bookId=id]`（`parseSourceMetadata` 同时兼容旧前缀格式）；nmem 默认 `127.0.0.1:14242`。`IngestScheduler` 提供 `reconcile/removeFromRemote/deleteSourcesById/syncBooksById`，「知识库」页 **打开即看板**（本地 `kb:overview` 即时渲染 + 自动 `kb:reconcile` 补远程真实状态；`fingerprint` 内容变更检测 + 向量元数据兼容性 + 孤儿源），离线降级「nmem 离线」黄标。`syncBooksById` 带 skipped 语义（已最新不假报成功）；`getBookIngestStatus` 核对远程可出 `unknown`（横幅可 force 重传）。**nmem 在线状态只由健康检查决定**——检索 `done` 事件不再把 nmemStatus 置 online（防本地向量兜底成功造成假在线）。删书不动远程，手动清理

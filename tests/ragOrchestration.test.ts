@@ -136,9 +136,17 @@ async function run(): Promise<void> {
     selectionPayload,
     selectionSources
   )
-  assert.ok(configuredPrompts.some((message) => message.content === 'EVIDENCE_POLICY'))
-  assert.ok(configuredPrompts.some((message) => message.content === 'READER_CONTEXT_POLICY'))
-  assert.ok(configuredPrompts.some((message) => message.content === 'SELECTION_POLICY'))
+  // policy 提示被合并进首条 system（避免 system 出现在 user 之后导致部分供应商 400），
+  // 故用 includes 而非 === 断言
+  assert.ok(configuredPrompts.some((message) => message.content.includes('EVIDENCE_POLICY')))
+  assert.ok(configuredPrompts.some((message) => message.content.includes('READER_CONTEXT_POLICY')))
+  assert.ok(configuredPrompts.some((message) => message.content.includes('SELECTION_POLICY')))
+  // 合并后所有 system 只能在首位：首位之后不应再出现 system
+  const firstNonSystemIdx = configuredPrompts.findIndex((m) => m.role !== 'system')
+  const trailingSystem = configuredPrompts.some(
+    (m, i) => m.role === 'system' && i > firstNonSystemIdx
+  )
+  assert.equal(trailingSystem, false, 'no system message may appear after a non-system message')
 
   let selectionRetrieved = false
   const selectionService = new AiService({

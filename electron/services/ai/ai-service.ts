@@ -74,6 +74,15 @@ interface AiServiceDependencies {
     durationMs: number
     at: string
   }) => void
+  /** 模型请求失败（如 400/500）日志：记录 status、服务端原文、模型名、消息 role 序列，
+   *  供排查首轮 400 等间歇失败 */
+  onModelError?: (info: {
+    code: string
+    message: string
+    model?: string
+    messageRoles?: string[]
+    at: string
+  }) => void
 }
 
 function matchesPatterns(patterns: string[], text: string): boolean {
@@ -145,7 +154,6 @@ function retrieveWithBudget<T>(work: Promise<T>, ms: number): Promise<T | null> 
     )
   })
 }
-
 import {
   assignWebCiteKeys,
   buildSourceRefs,
@@ -358,7 +366,7 @@ export function buildPromptMessages(
     settings.webSearch?.prompt?.trim() ||
     '你已启用联网搜索。回答时请区分书籍内容与网络搜索结果，网络信息需注明来源。优先以书籍内容为准，网络搜索仅作补充。'
 
-  const messages: AiPromptMessage[] = [
+  let messages: AiPromptMessage[] = [
     ...(settings.chat.systemPrompt
       ? [{ role: 'system' as const, content: settings.chat.systemPrompt }]
       : []),
@@ -377,6 +385,41 @@ export function buildPromptMessages(
     ...selectionPrompt(payload, settings.chat.selectionPrompt),
     ...recentMessages
   ]
+
+  // 合并分散的 policy system 消息到首条 system：
+  // 各 *Prompt helper 各自产出 [system(policy), user(content)]，拼接后 system 会出现在 user
+  // 之后（如 fullTextInjectPrompt 的 system 在 readerContext 的 user 之后），部分严格供应商
+  // （含 DeepSeek 某些状态）会因此回 400。合并后 system 只在首位，其后全是 user。
+  {
+    const systemParts: string[] = []
+    const rest: AiPromptMessage[] = []
+    let sawNonSystem = false
+    for (const m of messages) {
+      if (m.role === 'system' && !sawNonSystem) {
+        // 首位前的 system（systemPrompt / webSearchPrompt）保留原位
+        rest.push(m)
+      } else if (m.role === 'system') {
+        // 出现在 user 之后的 system policy：抽出内容，稍后合并进首条
+        systemParts.push(m.content)
+      } else {
+        sawNonSystem = true
+        rest.push(m)
+      }
+    }
+    if (systemParts.length > 0) {
+      // 把抽出的 policy 合并进第一条 system（若有），否则新建一条放最前
+      const firstSysIdx = rest.findIndex((m) => m.role === 'system')
+      if (firstSysIdx >= 0) {
+        rest[firstSysIdx] = {
+          ...rest[firstSysIdx],
+          content: rest[firstSysIdx].content + '\n\n' + systemParts.join('\n\n')
+        }
+      } else {
+        rest.unshift({ role: 'system', content: systemParts.join('\n\n') })
+      }
+      messages = rest
+    }
+  }
 
   // 总预算守卫：超限时按优先级丢弃（全文 → web（先截断保底）→ 读者上下文）
   let guarded = messages
@@ -440,9 +483,10 @@ export class AiService {
     const settings = this.dependencies.getSettings()
     const recentMessages = payload.messages.slice(-settings.chat.maxHistoryMessages)
     const category = classifyQuestion(settings, payload)
+    let chatEngine: ReturnType<typeof resolveEngine> | undefined
 
     try {
-      const chatEngine = resolveEngine(settings, 'chat')
+      chatEngine = resolveEngine(settings, 'chat')
       if (!chatEngine.baseUrl?.trim() || !chatEngine.model?.trim()) {
         sender.send('ai:chat:error', {
           requestId,
@@ -454,6 +498,7 @@ export class AiService {
       }
 
       const forceTools = payload.forceTools === true
+      const forceToolName = payload.forceToolName?.trim() || undefined
       // 问候默认跳过工具；但用户点了「本轮强制」时仍收集并下发工具
       // （用户明确要搜，不要因为「你好」被跳过）
       const tools = category === 'greeting' && !forceTools ? [] : await this.collectTools(settings, controller.signal)
@@ -473,7 +518,8 @@ export class AiService {
           chatEngine,
           recentMessages,
           tools,
-          forceTools
+          forceTools,
+          forceToolName
         })
       } else {
         await this.chatWithPrefetch({
@@ -492,10 +538,19 @@ export class AiService {
         sender.send('ai:chat:done', { requestId, cancelled: true })
         return
       }
+      const code = error instanceof AiServiceError ? error.code : 'model_error'
+      const message = error instanceof Error ? error.message : String(error)
+      // 记录模型错误日志（含 400 服务端原文），供排查首轮间歇失败
+      this.dependencies.onModelError?.({
+        code,
+        message,
+        model: chatEngine?.model,
+        at: new Date().toISOString()
+      })
       sender.send('ai:chat:error', {
         requestId,
-        code: error instanceof AiServiceError ? error.code : 'model_error',
-        message: error instanceof Error ? error.message : String(error)
+        code,
+        message
       })
     } finally {
       if (this.controllers.get(requestId) === controller) this.controllers.delete(requestId)
@@ -548,6 +603,7 @@ export class AiService {
     recentMessages: AiHistoryMessage[]
     tools: OpenAiToolDef[]
     forceTools?: boolean
+    forceToolName?: string
   }): Promise<void> {
     const {
       requestId,
@@ -558,7 +614,8 @@ export class AiService {
       chatEngine,
       recentMessages,
       tools,
-      forceTools
+      forceTools,
+      forceToolName
     } = args
 
     // 预检索按需：章内问题有全文则跳过书内检索；联网/学术仅 prefetch 模式挡首字
@@ -602,7 +659,8 @@ export class AiService {
       )
     }
     const toolHint = toolsSystemPrompt(toolNames, {
-      bookEvidenceAlreadyInjected: bookAlreadyRetrieved
+      bookEvidenceAlreadyInjected: bookAlreadyRetrieved,
+      forceToolName
     })
     const working: AiPromptMessage[] = toolHint
       ? [toolHint, ...baseMessages]
@@ -620,17 +678,24 @@ export class AiService {
       const isLastRound = round >= maxRounds - 1
       const roundTools = isLastRound ? undefined : agentTools
       // 本轮强制：第一轮 toolChoice=required（供应商要求至少一次 function call）；
+      // 若指定了具体工具名且该工具本轮可用，则指定函数而非泛 required。
       // 后续轮仍 auto。最后一轮不给 tools，逼出最终回答。
       const forceRequired =
         forceTools && round === 0 && roundTools && roundTools.length > 0
+      const forceNamedTool =
+        forceRequired &&
+        forceToolName &&
+        roundTools.some((t) => t.function.name === forceToolName)
 
       for await (const raw of this.stream(chatEngine, working, controller.signal, {
         tools: roundTools,
-        toolChoice: forceRequired
-          ? 'required'
-          : roundTools && roundTools.length > 0
-            ? 'auto'
-            : undefined
+        toolChoice: forceNamedTool
+          ? { type: 'function', function: { name: forceToolName } }
+          : forceRequired
+            ? 'required'
+            : roundTools && roundTools.length > 0
+              ? 'auto'
+              : undefined
       })) {
         if (controller.signal.aborted) break
         const part: StreamPart =
@@ -748,6 +813,10 @@ export class AiService {
             })
           }
         } catch (error) {
+          // 取消不吞成普通错误结果：直接跳出，让外层 catch 发 done cancelled
+          if (controller.signal.aborted || (error instanceof AiServiceError && error.code === 'cancelled')) {
+            break
+          }
           resultContent = JSON.stringify({
             error: error instanceof Error ? error.message : String(error)
           })
@@ -759,6 +828,9 @@ export class AiService {
             at: new Date().toISOString()
           })
         }
+
+        // 工具返回后若已取消：丢弃该结果，不回填 working、不进下一轮 stream
+        if (controller.signal.aborted) break
 
         const doneTrace = makeToolTrace(tc.name, {
           id: tc.id,
@@ -1071,6 +1143,19 @@ export class AiService {
     }
 
     const { results: webResults, ms: extMs } = await webPromise
+
+    // 预检索期间被取消：不再发 sources，直接返回 aborted，让 chatWithAgent 立即 return
+    if (controller.signal.aborted) {
+      return {
+        sources,
+        webResults,
+        webSources: toWebSourceRefs(webResults),
+        toolTraces,
+        retrievalStatus,
+        externalSearchUsed: Boolean(webOn || academicOn || sciverseOn),
+        aborted: true
+      }
+    }
     const webSources = toWebSourceRefs(webResults)
     const nWeb = webSources.filter((s) => !isAcademicWebSource(s)).length
     const nAcademic = webSources.length - nWeb

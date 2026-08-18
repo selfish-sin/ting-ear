@@ -34,7 +34,9 @@ interface AiChatPanelContentProps {
   isConfigured: boolean
   /** 是否有任何可用能力（书内检索/联网/学术/MCP 任一开启） */
   hasAnyCapability?: boolean
-  onSend: (text: string, options?: { forceTools?: boolean }) => Promise<boolean>
+  /** 是否有可用的学术检索能力（学术开关开） */
+  hasAcademic?: boolean
+  onSend: (text: string, options?: { forceTools?: boolean; forceToolName?: string }) => Promise<boolean>
   onCancel: () => Promise<void>
   onClear: () => Promise<void>
   /** 展开（collapsed false←true）时按当前章强制重载 */
@@ -312,6 +314,7 @@ export function AiChatPanelContent({
   isStreaming,
   isConfigured,
   hasAnyCapability = true,
+  hasAcademic = false,
   onSend,
   onCancel,
   onClear,
@@ -497,6 +500,7 @@ export function AiChatPanelContent({
             isStreaming={isStreaming}
             isConfigured={isConfigured}
             hasAnyCapability={hasAnyCapability}
+            hasAcademic={hasAcademic}
             onSend={onSend}
             onCancel={onCancel}
             quotes={quotes}
@@ -526,14 +530,19 @@ export default function AiChatPanel({
     ? chapterDisplayTitle(chapterMeta, `第${chapterIndex + 1}章`)
     : ''
   const aiSettings = useSettingsStore((state) => state.settings.ai)
+  // 按字段 selector 订阅，避免无 selector 全量订阅导致流式每个 token / nmem 轮询
+  // 都重渲染整个 AiChatPanel 及子树（跳动根因之一）
+  const messages = useAiStore((s) => s.messages)
+  const isStreaming = useAiStore((s) => s.isStreaming)
+  const nmemStatus = useAiStore((s) => s.nmemStatus)
+  const nmemError = useAiStore((s) => s.nmemError)
+  const bookIngestStatus = useAiStore((s) => s.bookIngestStatus)
+  const bookIngestError = useAiStore((s) => s.bookIngestError)
+  const nmemManualSyncing = useAiStore((s) => s.nmemManualSyncing)
+  const quotes = useAiStore((s) => s.quotes)
+  const pendingChatFocusRequestId = useAiStore((s) => s.pendingChatFocusRequestId)
+  // actions 引用稳定（zustand v5），一次取回不会随 state 变化触发重渲染
   const {
-    messages,
-    isStreaming,
-    nmemStatus,
-    nmemError,
-    bookIngestStatus,
-    bookIngestError,
-    nmemManualSyncing,
     initialize,
     syncChapter,
     refreshNmemStatus,
@@ -542,16 +551,14 @@ export default function AiChatPanel({
     cancelStream,
     clearHistory,
     dispose,
-    quotes,
     removeQuote,
-    pendingChatFocusRequestId,
     consumeChatFocusRequest,
     copyMessage,
     deleteMessage,
     editAndResend,
     regenerate,
     retryError
-  } = useAiStore()
+  } = useAiStore.getState()
 
   useEffect(() => {
     if (!currentBook) return
@@ -596,6 +603,9 @@ export default function AiChatPanel({
     Boolean(mergedAi.webSearch?.academicEnabled) ||
     Boolean(mergedAi.webSearch?.sciverseEnabled && mergedAi.webSearch?.sciverseApiKey?.trim()) ||
     Boolean(mergedAi.mcp?.enabled)
+  const hasAcademic =
+    Boolean(mergedAi.webSearch?.academicEnabled) ||
+    Boolean(mergedAi.webSearch?.sciverseEnabled && mergedAi.webSearch?.sciverseApiKey?.trim())
 
   const navigateSource = (source: AiSourceRef) => {
     if (!currentBook) return
@@ -613,6 +623,7 @@ export default function AiChatPanel({
       isStreaming={isStreaming}
       isConfigured={isConfigured}
       hasAnyCapability={hasAnyCapability}
+      hasAcademic={hasAcademic}
       onSend={sendMessage}
       onCancel={cancelStream}
       onExpandReload={async () => {

@@ -50,7 +50,12 @@ console.log('\nTool agent + MCP host + conv ensure')
   assert.equal(withoutBook.includes('search_book'), false)
   const hint = toolsSystemPrompt(['web_search'], { bookEvidenceAlreadyInjected: true })
   assert.match(hint?.content || '', /不要再调用 search_book/)
-  console.log('  ok builtin tool defs respect switches')
+  // 学术引导：学术工具在列时含触发词；强制学术时含「必须先」
+  const acadHint = toolsSystemPrompt(['web_search', 'academic_search'])
+  assert.match(acadHint?.content || '', /论文.*academic_search/)
+  const forceAcadHint = toolsSystemPrompt(['academic_search'], { forceToolName: 'academic_search' })
+  assert.match(forceAcadHint?.content || '', /必须先用 academic_search/)
+  console.log('  ok builtin tool defs respect switches + academic guidance')
 }
 
 // --- stream tool_calls meta ---
@@ -551,12 +556,114 @@ async function runForceToolsNoToolsTest(): Promise<void> {
   }
 }
 
+async function runForceAcademicTest(): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'ting-ear-force-acad-'))
+  try {
+    const history = new JsonAiHistoryRepository(dir)
+    const events: Array<{ channel: string; payload: Record<string, unknown> }> = []
+    /** 每轮 stream 收到的 toolChoice */
+    const seenToolChoices: Array<unknown> = []
+    let streamRound = 0
+
+    async function* mockStream(
+      _config: AiLlmSettings,
+      _messages: AiPromptMessage[],
+      _signal: AbortSignal,
+      toolsOrOptions?: unknown
+    ): AsyncGenerator<StreamPart> {
+      streamRound += 1
+      const opts = (toolsOrOptions && typeof toolsOrOptions === 'object'
+        ? toolsOrOptions
+        : {}) as { toolChoice?: unknown; tools?: unknown[] }
+      seenToolChoices.push(opts.toolChoice)
+      if (streamRound === 1 && Array.isArray(opts.tools) && opts.tools.length > 0) {
+        yield {
+          toolCalls: [
+            {
+              id: 'call_acad_1',
+              name: 'academic_search',
+              arguments: JSON.stringify({ query: '论文查询' })
+            }
+          ],
+          finishReason: 'tool_calls'
+        }
+        return
+      }
+      yield { text: '学术答案' }
+    }
+
+    const service = new AiService({
+      getSettings: () =>
+        mergeAiSettings({
+          ...AI_DEFAULTS,
+          agent: { mode: 'auto', maxToolRounds: 4 },
+          retrieval: { enabled: false },
+          webSearch: {
+            enabled: true,
+            academicEnabled: true,
+            sciverseEnabled: false,
+            backend: 'none'
+          },
+          engines: [
+            {
+              id: 'default',
+              name: 't',
+              baseUrl: 'https://example.test/v1',
+              apiKey: 'k',
+              model: 'm',
+              fallbackModel: '',
+              temperature: 0.3,
+              timeoutMs: 5000
+            }
+          ]
+        }),
+      history,
+      stream: mockStream
+    })
+
+    history.createConversation('book-acad', '测试')
+    const conv = history.listConversations('book-acad')
+    await service.chat(
+      'req-acad',
+      {
+        bookId: 'book-acad',
+        bookTitle: '测试书',
+        conversationId: conv.activeId || undefined,
+        messages: [{ id: 'u1', role: 'user', content: '查一下相关论文' }],
+        forceTools: true,
+        forceToolName: 'academic_search'
+      },
+      { send: (channel, payload) => events.push({ channel, payload }) }
+    )
+    // 强制学术：第一轮 toolChoice 必须是指定函数对象，而非泛 required
+    const firstChoice = seenToolChoices[0] as { type?: string; function?: { name?: string } } | string | undefined
+    assert.ok(
+      typeof firstChoice === 'object' &&
+        firstChoice?.type === 'function' &&
+        firstChoice?.function?.name === 'academic_search',
+      `forceToolName: first round toolChoice must be {type:function,function:{name:academic_search}}, got ${JSON.stringify(firstChoice)}`
+    )
+    const done = events.find((e) => e.channel === 'ai:chat:done')
+    assert.ok(done, 'forceAcademic should emit done')
+    const text = events
+      .filter((e) => e.channel === 'ai:chat:chunk')
+      .map((c) => String(c.payload.text || ''))
+      .join('')
+    assert.match(text, /学术答案/)
+    history.flushSync()
+    console.log('  ok forceToolName=academic_search sets toolChoice to named function on round 1')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 void (async () => {
   await runBuiltinValidate()
   await runAgentLoopTest()
   await runDirectAnswerStreams()
   await runForceToolsTest()
   await runForceToolsNoToolsTest()
+  await runForceAcademicTest()
   console.log('Tool agent result: passed')
 })().catch((error) => {
   console.error(error)

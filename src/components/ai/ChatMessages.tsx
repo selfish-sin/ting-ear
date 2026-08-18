@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bot,
   Check,
@@ -39,7 +39,7 @@ interface ChatMessagesProps {
   onRetry?: (messageId: string) => Promise<boolean>
 }
 
-function AssistantMarkdown({
+const AssistantMarkdown = memo(function AssistantMarkdown({
   content,
   sources,
   webSources,
@@ -50,6 +50,11 @@ function AssistantMarkdown({
   webSources?: AiWebSourceRef[]
   onNavigateSource: (source: AiSourceRef) => void
 }) {
+  // 缓存引用链接转换结果：content/sources/webSources 不变时不重算（流式中历史消息命中）
+  const markedContent = useMemo(
+    () => withCitationLinks(content, sources || [], webSources || []),
+    [content, sources, webSources]
+  )
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
@@ -97,10 +102,10 @@ function AssistantMarkdown({
         )
       }}
     >
-      {withCitationLinks(content, sources || [], webSources || [])}
+      {markedContent}
     </ReactMarkdown>
   )
-}
+})
 
 function TimelineStep({
   step,
@@ -237,6 +242,7 @@ export default function ChatMessages({
     }
   }
 
+  const scrollRafRef = useRef<number | null>(null)
   useEffect(() => {
     // 用户上滚回看历史时不强制拽底：仅当容器已贴近底部才自动跟随
     const scroller = scrollerRef.current
@@ -244,7 +250,24 @@ export default function ChatMessages({
       const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 80
       if (!atBottom) return
     }
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    // 流式期间用即时滚动（behavior:'auto'），避免多个 smooth 动画互相追赶造成跳动；
+    // rAF 节流合并同一帧内的多次 chunk，减少滚动调用频率
+    if (scrollRafRef.current !== null) return
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null
+      const sc = scrollerRef.current
+      if (sc) {
+        sc.scrollTop = sc.scrollHeight
+      } else {
+        endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
+      }
+    })
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current)
+        scrollRafRef.current = null
+      }
+    }
   }, [messages, isStreaming])
 
   if (messages.length === 0) {
@@ -305,7 +328,7 @@ export default function ChatMessages({
                   'min-w-0 max-w-[85%] select-text text-sm leading-6',
                   isUser
                     ? 'rounded-lg bg-primary px-3 py-2 text-white'
-                    : 'text-gray-700 dark:text-gray-200'
+                    : 'rounded-lg border-l-2 border-emerald-300 bg-gray-50/80 px-3 py-2 text-gray-700 shadow-sm dark:border-emerald-700 dark:bg-white/5 dark:text-gray-200'
                 )}
               >
                 {isUser ? (
