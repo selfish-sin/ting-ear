@@ -449,7 +449,7 @@ export function AiChatPanelContent({
                 onClick={() => void onClear()}
                 disabled={messages.length === 0 || isStreaming}
                 className={cn(headerIconBtn, 'hover:text-red-500 dark:hover:text-red-400')}
-                title="清空本书全部对话"
+                title="删除当前对话"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -550,6 +550,7 @@ export default function AiChatPanel({
     sendMessage,
     cancelStream,
     clearHistory,
+    deleteConversation,
     dispose,
     removeQuote,
     consumeChatFocusRequest,
@@ -639,7 +640,11 @@ export default function AiChatPanel({
       onSyncBookToNmem={syncCurrentBookToNmem}
       onNavigateSource={navigateSource}
       onClear={async () => {
-        if (window.confirm('确定清空当前书籍的 AI 对话历史？')) await clearHistory()
+        const convId = useAiStore.getState().activeConvId
+        if (!convId) return
+        if (window.confirm('确定删除当前这次对话？')) {
+          await deleteConversation(convId)
+        }
       }}
       quotes={quotes}
       onRemoveQuote={removeQuote}

@@ -26,7 +26,8 @@ export default function ConversationHistory({
     newConversation,
     switchConversation,
     deleteConversation,
-    renameConversation
+    renameConversation,
+    clearHistory
   } = useAiStore()
 
   // 只显示当前章的会话（无「全书问答」入口；旧 book 会话不自动合并，留在列表里可删）
@@ -180,6 +181,23 @@ export default function ConversationHistory({
             </div>
           ))}
         </div>
+      )}
+      {visible.length > 0 && (
+        <>
+          <div className="my-1 border-t border-gray-100 dark:border-dark-border" />
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm('确定清空本书全部对话历史？此操作不可撤销。')) {
+                void clearHistory().then(() => close())
+              }
+            }}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-red-500 transition-colors hover:bg-red-50 dark:hover:bg-red-950/20"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            清空全部对话
+          </button>
+        </>
       )}
     </>
   )
