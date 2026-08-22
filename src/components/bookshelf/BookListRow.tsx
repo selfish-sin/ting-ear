@@ -1,5 +1,6 @@
 import { CheckSquare, MoreHorizontal, Square, Star } from 'lucide-react'
 import type { BookData } from '../../global'
+import { formatBookProgress } from '../../utils/shelfCopy'
 import { FORMAT_BADGE_COLORS } from './shelfScale'
 
 interface Props {
@@ -30,7 +31,6 @@ export default function BookListRow({
   onToggleSelect,
   onToggleFavorite,
   onOpen,
-  onUploadCover,
   onContextMenu,
   onMenuButtonClick,
   onKeyDown,
@@ -39,6 +39,7 @@ export default function BookListRow({
   onSelectPointerEnter,
   onSelectPointerUp
 }: Props) {
+  const chapterTitle = book.chapters?.[book.currentChapterIndex]?.title
   return (
     <div
       data-book-id={book.id}
@@ -56,7 +57,7 @@ export default function BookListRow({
         multiSelectMode ? 'touch-none' : ''
       } ${
         selected
-          ? 'border-primary bg-primary/5 dark:bg-primary/10'
+          ? 'border-transparent ring-2 ring-primary/30'
           : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-dark-surface hover:shadow-md hover:border-primary/30'
       }`}
       style={{ WebkitUserSelect: 'none', userSelect: 'none' }}
@@ -69,7 +70,9 @@ export default function BookListRow({
         className={`flex-shrink-0 w-6 h-6 rounded flex items-center justify-center transition-all ${
           selected
             ? 'bg-primary text-white shadow-sm'
-            : 'bg-white/80 dark:bg-gray-800/80 text-gray-300 hover:text-primary'
+            : multiSelectMode
+              ? 'bg-white/90 dark:bg-gray-800/90 text-gray-400 hover:text-primary'
+              : 'bg-white/80 dark:bg-gray-800/80 text-gray-300 hover:text-primary opacity-0 group-hover:opacity-100'
         }`}
         title={selected ? '取消选择' : '选择'}
       >
@@ -78,8 +81,9 @@ export default function BookListRow({
       <div
         className="w-10 h-12 rounded bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center flex-shrink-0 overflow-hidden cursor-pointer"
         onClick={(e) => {
+          if (multiSelectMode) return
           e.stopPropagation()
-          onUploadCover(book)
+          onOpen(book)
         }}
       >
         {coverUrl ? (
@@ -113,9 +117,7 @@ export default function BookListRow({
             {book.format.toUpperCase()}
           </span>
         </div>
-        <p className="text-xs text-gray-400 dark:text-gray-500 truncate">
-          {book.author} · {book.sentenceCount || book.sentences.length} 句
-        </p>
+        <p className="text-xs text-gray-400 dark:text-gray-500 truncate">{book.author}</p>
       </div>
       <button
         type="button"
@@ -136,7 +138,7 @@ export default function BookListRow({
         data-no-drag-select
         onClick={(e) => onMenuButtonClick(e, book)}
         onPointerDown={(e) => e.stopPropagation()}
-        className="icon-btn-sm flex-shrink-0"
+        className="icon-btn-sm flex-shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
         aria-label="更多书籍操作"
         title="更多操作"
       >
@@ -149,8 +151,8 @@ export default function BookListRow({
             style={{ width: `${book.progressPercent}%` }}
           />
         </div>
-        <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5 text-right">
-          {book.progressPercent.toFixed(0)}%
+        <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5 text-right truncate">
+          {formatBookProgress(chapterTitle, book.progressPercent)}
         </p>
       </div>
     </div>
