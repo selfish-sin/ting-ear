@@ -34,6 +34,7 @@ test.pdf
 .trellis/.cache/
 .trellis/.template-hashes.json
 .trellis/worktrees/
+.worktrees/
 .codex/
 .claude/
 .codebuddy/
