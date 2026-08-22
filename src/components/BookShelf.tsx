@@ -9,14 +9,13 @@ import {
   RefreshCw,
   Image,
   Search,
-  LayoutGrid,
-  List,
   FileText,
   Star,
   X,
   Download,
   Plus,
   Folder,
+  FolderPlus,
   Pencil,
   ChevronRight,
   ChevronUp,
@@ -43,9 +42,14 @@ import {
   sortAlbumsForDisplay
 } from '../utils/albumUtils'
 import { BOOK_TITLE_MAX_LENGTH, normalizeBookTitle } from '../utils/bookData'
+import { resolveShelfEmptyKind } from '../utils/shelfCopy'
 import type { AlbumItem, BookData, CustomAlbum } from '../global'
 import ContextMenu, { type ContextMenuGroup } from './ui/ContextMenu'
 import { ConfirmDialog } from './ui/ConfirmDialog'
+import { EmptyState } from './ui/EmptyState'
+import { AppSelect } from './ui/AppSelect'
+import { SegmentedControl } from './ui/SegmentedControl'
+import AnchoredDropdown, { type DropdownAnchor } from './ui/AnchoredDropdown'
 
 // 与 electron/ipc/fileHandlers.ts 中的 SUPPORTED_EXTENSIONS 保持一致
 const SUPPORTED_EXTENSIONS = new Set(['epub', 'txt', 'pdf', 'docx', 'md', 'html', 'htm', 'mobi', 'azw', 'azw3', 'prc'])
@@ -120,6 +124,10 @@ export default function BookShelf({
   const [searchKeyword, setSearchKeyword] = useState('')
   const [sortBy, setSortBy] = useState<SortBy | 'custom'>('recent')
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
+  /** 工具条「导入 / 建专辑」下拉菜单 */
+  const [toolbarMenuOpen, setToolbarMenuOpen] = useState(false)
+  const [toolbarMenuAnchor, setToolbarMenuAnchor] = useState<DropdownAnchor | null>(null)
+  const toolbarMenuBtnRef = useRef<HTMLButtonElement>(null)
   const [shelfScale, setShelfScale] = useState<number>(() => {
     try {
       const raw = localStorage.getItem(SHELF_SCALE_KEY)
@@ -307,6 +315,13 @@ export default function BookShelf({
     }
     return sorted
   }, [books, searchKeyword, sortBy, albumBookIds, activeAlbum, albumBookItems])
+
+  // 空态三分支：library / album / search（displayCount > 0 时为 null）
+  const shelfEmptyKind = resolveShelfEmptyKind({
+    displayCount: displayBooks.length,
+    searchKeyword,
+    activeAlbumId
+  })
 
   // 继续阅读：最近阅读的未完成书籍
   const lastReadBook = useMemo(() => {
@@ -699,6 +714,16 @@ export default function BookShelf({
     },
     [setActiveAlbumId, exitSelection]
   )
+
+  /** 工具条菜单：打开时用按钮 rect 锚定面板 */
+  const toggleToolbarMenu = useCallback(() => {
+    const el = toolbarMenuBtnRef.current
+    if (el && !toolbarMenuOpen) {
+      const rect = el.getBoundingClientRect()
+      setToolbarMenuAnchor({ top: rect.bottom, left: rect.left, width: rect.width })
+    }
+    setToolbarMenuOpen((prev) => !prev)
+  }, [toolbarMenuOpen])
 
   const hasFiles = (dt: DataTransfer | null) => !!dt && Array.from(dt.types || []).includes('Files')
 
@@ -1122,7 +1147,7 @@ export default function BookShelf({
         <button
           type="button"
           onClick={() => openAlbum(null)}
-          className={`chip whitespace-nowrap ${!activeAlbumId ? 'chip-active' : 'chip-idle'}`}
+          className={`chip whitespace-nowrap ${!activeAlbumId ? 'bg-primary/10 text-primary' : 'chip-idle'}`}
         >
           全部书籍
         </button>
@@ -1133,8 +1158,8 @@ export default function BookShelf({
           return (
             <div
               key={album.id}
-              className={`chip whitespace-nowrap inline-flex items-center gap-1 pr-1 ${
-                isActive ? 'chip-active' : 'chip-idle'
+              className={`chip whitespace-nowrap inline-flex items-center gap-1 pr-1 group ${
+                isActive ? 'bg-primary/10 text-primary' : 'chip-idle'
               }`}
             >
               <button
@@ -1158,7 +1183,7 @@ export default function BookShelf({
                     e.stopPropagation()
                     void handleDeleteAlbum(album)
                   }}
-                  className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-gray-400 hover:text-red-500 flex-shrink-0"
+                  className="p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 text-gray-400 hover:text-red-500 flex-shrink-0"
                   title="删除专辑"
                   aria-label={`删除专辑 ${album.title}`}
                 >
@@ -1213,41 +1238,27 @@ export default function BookShelf({
           />
         </div>
 
-        <select
+        <AppSelect<SortBy | 'custom'>
           value={sortBy}
-          onChange={(e) => setSortBy(e.target.value as SortBy)}
-          className="text-sm field-input py-1.5 w-auto min-w-[7rem]"
-        >
-          <option value="recent">最近阅读</option>
-          <option value="added">添加时间</option>
-          <option value="title">书名</option>
-          {activeAlbum && <option value="custom">专辑顺序</option>}
-        </select>
+          onChange={setSortBy}
+          ariaLabel="排序方式"
+          options={[
+            { value: 'recent', label: '最近阅读' },
+            { value: 'added', label: '添加时间' },
+            { value: 'title', label: '书名' },
+            ...(activeAlbum ? [{ value: 'custom' as const, label: '专辑顺序' }] : [])
+          ]}
+        />
 
-        <div className="flex bg-gray-100/90 dark:bg-white/[0.05] rounded-xl p-0.5">
-          <button
-            onClick={() => setViewMode('grid')}
-            className={`p-1.5 rounded-lg transition-all ${
-              viewMode === 'grid'
-                ? 'bg-white dark:bg-dark-raised shadow-soft text-primary'
-                : 'text-gray-500'
-            }`}
-            title="网格视图"
-          >
-            <LayoutGrid className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => setViewMode('list')}
-            className={`p-1.5 rounded-lg transition-all ${
-              viewMode === 'list'
-                ? 'bg-white dark:bg-dark-raised shadow-soft text-primary'
-                : 'text-gray-500'
-            }`}
-            title="列表视图"
-          >
-            <List className="w-4 h-4" />
-          </button>
-        </div>
+        <SegmentedControl<ViewMode>
+          value={viewMode}
+          onChange={setViewMode}
+          ariaLabel="视图切换"
+          options={[
+            { value: 'grid', label: '网格' },
+            { value: 'list', label: '列表' }
+          ]}
+        />
 
         {/* 书架缩放滑块 — 仅网格视图下显示 */}
         {viewMode === 'grid' && (
@@ -1281,19 +1292,61 @@ export default function BookShelf({
           </div>
         )}
 
-        <button onClick={handleSelectFile} className="btn-primary py-1.5 text-[13px]">
-          <Upload className="w-4 h-4" />
-          <span>导入书籍</span>
+        {/* 导入 / 建专辑：一个 icon-btn 收进下拉菜单 */}
+        <button
+          ref={toolbarMenuBtnRef}
+          type="button"
+          onClick={toggleToolbarMenu}
+          aria-haspopup="menu"
+          aria-expanded={toolbarMenuOpen}
+          className="icon-btn-sm"
+          title="导入 / 新建专辑"
+        >
+          <Plus className="w-4 h-4" />
         </button>
-        {activeAlbum && (
+        <AnchoredDropdown
+          open={toolbarMenuOpen}
+          anchor={toolbarMenuAnchor}
+          onClose={() => setToolbarMenuOpen(false)}
+          align="right"
+          minWidth={168}
+        >
           <button
-            onClick={() => setIsAddContentOpen(true)}
-            className="btn-secondary py-1.5 text-[13px] border border-primary/25 text-primary hover:bg-primary/5"
+            type="button"
+            onClick={() => {
+              setToolbarMenuOpen(false)
+              void handleSelectFile()
+            }}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
           >
-            <Plus className="w-4 h-4" />
-            <span>添加内容</span>
+            <Upload className="w-4 h-4" />
+            <span>导入书籍</span>
           </button>
-        )}
+          {activeAlbum && (
+            <button
+              type="button"
+              onClick={() => {
+                setToolbarMenuOpen(false)
+                setIsAddContentOpen(true)
+              }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
+            >
+              <Plus className="w-4 h-4" />
+              <span>添加内容</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setToolbarMenuOpen(false)
+              handleCreateAlbum()
+            }}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
+          >
+            <FolderPlus className="w-4 h-4" />
+            <span>新建专辑</span>
+          </button>
+        </AnchoredDropdown>
 
         <span className="ml-auto text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap">
           共 {displayBooks.length} 本
@@ -1343,17 +1396,50 @@ export default function BookShelf({
                   : 'panel-empty border-gray-200 dark:border-dark-border bg-white/40 dark:bg-dark-surface/40'
               }`}
             >
-              <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mb-4">
-                <FileText className="w-8 h-8 text-primary/50" />
-              </div>
-              <h3 className="text-base font-semibold text-gray-600 dark:text-gray-300">书架还是空的</h3>
-              <p className="text-sm text-gray-400 dark:text-gray-500 mt-2 max-w-xs text-center leading-relaxed">
-                拖拽电子书到这里，或点击下方按钮导入
-              </p>
-              <button onClick={handleSelectFile} className="btn-primary mt-6 px-6 py-2.5">
-                <Upload className="w-4 h-4" />
-                <span>导入书籍</span>
-              </button>
+              {shelfEmptyKind === 'library' && (
+                <EmptyState
+                  icon={<FileText className="w-6 h-6" />}
+                  title="书架还是空的"
+                  description="拖入 EPUB / TXT / PDF / DOCX / MD / HTML / MOBI"
+                  action={
+                    <button onClick={handleSelectFile} className="btn-primary px-6 py-2.5">
+                      <Upload className="w-4 h-4" />
+                      <span>导入书籍</span>
+                    </button>
+                  }
+                />
+              )}
+              {shelfEmptyKind === 'album' && (
+                <EmptyState
+                  icon={<Folder className="w-6 h-6" />}
+                  title="这个专辑还是空的"
+                  description="从「全部书籍」加入，或导入新书"
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => openAlbum(null)}
+                      className="btn-secondary px-6 py-2.5"
+                    >
+                      返回全部书籍
+                    </button>
+                  }
+                />
+              )}
+              {shelfEmptyKind === 'search' && (
+                <EmptyState
+                  icon={<Search className="w-6 h-6" />}
+                  title={`没有匹配「${searchKeyword.trim()}」的书`}
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => setSearchKeyword('')}
+                      className="btn-secondary px-6 py-2.5"
+                    >
+                      清除搜索
+                    </button>
+                  }
+                />
+              )}
             </div>
           ) : viewMode === 'grid' ? (
             displayBooks.length >= VIRTUALIZE_THRESHOLD ? (
