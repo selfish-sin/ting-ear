@@ -5,6 +5,8 @@ import { EmptyState } from '../src/components/ui/EmptyState'
 import { Switch } from '../src/components/ui/Switch'
 import { ConfirmDialog } from '../src/components/ui/ConfirmDialog'
 import { SegmentedControl } from '../src/components/ui/SegmentedControl'
+import { AppSelect } from '../src/components/ui/AppSelect'
+import { PageToolbar } from '../src/components/ui/PageToolbar'
 
 function run(): void {
   const empty = renderToStaticMarkup(
@@ -64,6 +66,28 @@ function run(): void {
   )
   assert.match(seg, /网格/)
   assert.match(seg, /列表/)
+
+  const selectMarkup = renderToStaticMarkup(
+    React.createElement(AppSelect, {
+      value: 'recent',
+      onChange: () => undefined,
+      options: [
+        { value: 'recent', label: '最近阅读' },
+        { value: 'title', label: '书名' }
+      ]
+    })
+  )
+  assert.match(selectMarkup, /最近阅读/)
+  assert.doesNotMatch(selectMarkup, /<select/)
+
+  const bar = renderToStaticMarkup(
+    React.createElement(PageToolbar, {
+      left: React.createElement('span', null, '书签'),
+      right: React.createElement('button', { type: 'button' }, '清空')
+    })
+  )
+  assert.match(bar, /书签/)
+  assert.match(bar, /清空/)
   console.log('ok uiPrimitives')
 }
 

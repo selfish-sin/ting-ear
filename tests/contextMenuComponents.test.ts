@@ -39,6 +39,20 @@ function run(): void {
     {
       id: 'danger',
       items: [{ id: 'delete', label: '删除书籍', danger: true, onSelect: () => undefined }]
+    },
+    {
+      id: 'more',
+      items: [
+        {
+          id: 'more',
+          label: '更多',
+          submenu: [
+            { id: 'export', label: '导出笔记', onSelect: () => undefined },
+            { id: 'duplicate', label: '复制到书架', onSelect: () => undefined }
+          ],
+          onSelect: () => undefined
+        }
+      ]
     }
   ]
   const markup = renderToStaticMarkup(
@@ -56,6 +70,8 @@ function run(): void {
   assert.match(markup, /role="separator"/)
   assert.match(markup, /disabled=""/)
   assert.match(markup, /text-red-600/)
+  assert.match(markup, /更多/)
+  assert.match(markup, /aria-haspopup="menu"/)
   console.log('  ok renders menu semantics, groups, disabled state, and danger styling')
 
   const bookshelfSource = readFileSync(
