@@ -1818,7 +1818,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                         )
                         updateChat({ outlineLengthTiers: tiers })
                       }}
-                      className="field-input w-20 px-1.5 py-0.5 text-[11px] ${isLast ? 'opacity-50' : ''}"
+                      className={`field-input w-20 px-1.5 py-0.5 text-[11px] ${isLast ? 'opacity-50' : ''}`}
                     />
                     <span className="shrink-0 text-[10px] text-gray-400">字 →</span>
                     <input

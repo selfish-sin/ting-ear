@@ -440,11 +440,13 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
             <div key={rule.id} className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
               {/* 行摘要 */}
               <div className="flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-900/50">
-                <SettingsSwitch
-                  on={rule.enabled}
-                  onChange={(v) => updateRule(rule.id, { enabled: v })}
-                  label={rule.name || '未命名规则'}
-                />
+                <span title={rule.enabled ? '已启用' : '已停用'} className="shrink-0">
+                  <SettingsSwitch
+                    on={rule.enabled}
+                    onChange={(v) => updateRule(rule.id, { enabled: v })}
+                    label={rule.name || '未命名规则'}
+                  />
+                </span>
 
                 <div className="flex-1 min-w-0">
                   <div className="text-sm text-gray-700 dark:text-gray-200 truncate">

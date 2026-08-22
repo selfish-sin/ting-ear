@@ -532,10 +532,18 @@ function BookRow({
       {/* 详情：账本 hash / 强制重传 / 向量操作等全部折叠 */}
       <details
         open={expanded}
-        onToggle={onToggleExpand}
         className="group border-t border-gray-100 dark:border-gray-700/50"
       >
-        <summary className="cursor-pointer select-none px-3 py-1.5 text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+        <summary
+          onClick={(e) => {
+            // 阻止浏览器原生 toggle：open 完全由 React state 控制。
+            // 若用 onToggle 监听，受控 open 变化引发的原生 toggle 事件会反馈回 state，
+            // 多行互相顶掉时死循环（A 开→关 B→B 开→关 A…）。
+            e.preventDefault()
+            onToggleExpand()
+          }}
+          className="cursor-pointer select-none px-3 py-1.5 text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+        >
           <span className="group-open:hidden">▸ </span>
           <span className="hidden group-open:inline">▾ </span>
           详情
@@ -589,7 +597,7 @@ function BookRow({
                     : 'border-gray-300 dark:border-gray-600'
                 }`}
               >
-                {row.vector.exists ? (vecMismatch ? '重建向量库' : '重建向量库') : '建立向量库'}
+                {row.vector.exists ? '重建向量库' : '建立向量库'}
               </button>
             )}
             {online === true && row.remoteStatus !== 'missing' && (
