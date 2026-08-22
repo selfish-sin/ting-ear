@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Plus, Pencil, Trash2, ArrowUp, ArrowDown, Check, AlertTriangle, RotateCcw, ClipboardPaste, Copy } from 'lucide-react'
 import { useSettingsStore } from '../stores/settingsStore'
 import { DEFAULT_CLEAN_RULES, type CleanRule } from '../cleanRules'
@@ -6,6 +6,8 @@ import { CLEAN_RULE_IMPORT_PROMPT } from '../cleanRulePrompt'
 
 interface Props {
   showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
+  /** 本地规则相对已保存内容是否有未保存修改（用于设置弹窗关闭前拦截） */
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 /** 校验单条规则：返回错误信息或 null（合法） */
@@ -174,14 +176,25 @@ function parseImportedRules(text: string): { rules: CleanRule[]; error: string |
 
 const SAMPLE = '第 1 页\n今天天气不错,适合看书.欢迎阅读(中文)内容!'
 
-export default function CleanRulesSettings({ showToast }: Props) {
+export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) {
   const { settings, setSettings } = useSettingsStore()
-  const initial = settings.cleanRules && settings.cleanRules.length > 0 ? settings.cleanRules : DEFAULT_CLEAN_RULES
+  const savedRules = settings.cleanRules && settings.cleanRules.length > 0 ? settings.cleanRules : DEFAULT_CLEAN_RULES
+  const initial = savedRules
   const [rules, setRules] = useState<CleanRule[]>([...initial])
   const [editingId, setEditingId] = useState<string | null>(null)
   const [importText, setImportText] = useState('')
   const [showImport, setShowImport] = useState(false)
   const [testText, setTestText] = useState(SAMPLE)
+
+  // 本地规则与已保存内容是否一致（保存/取消/恢复默认都会回到一致；卸载时复位为 false）
+  const dirty = useMemo(
+    () => JSON.stringify(rules) !== JSON.stringify(savedRules),
+    [rules, savedRules]
+  )
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => onDirtyChange?.(false)
+  }, [dirty, onDirtyChange])
 
   const updateRule = (id: string, patch: Partial<CleanRule>) => {
     setRules((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))

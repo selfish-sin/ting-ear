@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { SETTINGS_GROUPS, SETTINGS_NAV, filterSettingsNav, firstMatchingAnchor } from './settings/catalog'
+import type { SettingsAnchor, SettingsNavItem } from './settings/catalog'
 import type { SettingsPageId, SettingsToast } from './settings/types'
 import AppearanceSettingsPage from './settings/AppearanceSettingsPage'
 import ModelsSettingsPage from './settings/ModelsSettingsPage'
@@ -10,6 +11,7 @@ import KbSettingsPage from './settings/KbSettingsPage'
 import SystemSettingsPage from './settings/SystemSettingsPage'
 import CleanRulesSettings from './CleanRulesSettings'
 import { SettingsPageHeader } from './settings/primitives'
+import { ConfirmDialog } from './ui/ConfirmDialog'
 
 interface SettingsModalProps {
   onClose: () => void
@@ -23,9 +25,24 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
   const [activePage, setActivePage] = useState<SettingsPageId>(lastSettingsPage)
   const [query, setQuery] = useState('')
   const [pendingAnchor, setPendingAnchor] = useState<string | null>(null)
+  const [cleanDirty, setCleanDirty] = useState(false)
+  const [confirmClose, setConfirmClose] = useState(false)
   const contentRef = useRef<HTMLDivElement>(null)
 
   const filtered = useMemo(() => filterSettingsNav(query), [query])
+
+  // 搜索命中：query 非空时，列出命中锚点的条目（label · 锚点名），点击 goTo
+  const hits = useMemo(() => {
+    if (!query.trim()) return []
+    const out: Array<{ item: SettingsNavItem; anchor: SettingsAnchor }> = []
+    for (const item of filtered) {
+      const anchorId = firstMatchingAnchor(item, query)
+      if (!anchorId) continue
+      const anchor = item.anchors.find((a) => a.id === anchorId)
+      if (anchor) out.push({ item, anchor })
+    }
+    return out
+  }, [filtered, query])
 
   useEffect(() => {
     lastSettingsPage = activePage
@@ -34,12 +51,14 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
+      if (confirmClose) return // 放弃确认框打开时，交给 ConfirmDialog 自己处理 Esc
       if (query) setQuery('')
+      else if (activePage === 'clean' && cleanDirty) setConfirmClose(true)
       else onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, query])
+  }, [onClose, query, confirmClose, activePage, cleanDirty])
 
   useEffect(() => {
     if (!pendingAnchor) return
@@ -48,6 +67,12 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
     el?.scrollIntoView({ block: 'start', behavior: 'smooth' })
     setPendingAnchor(null)
   }, [activePage, pendingAnchor])
+
+  /** 关闭前统一拦截：清洗页有未保存修改时先弹确认 */
+  const requestClose = () => {
+    if (activePage === 'clean' && cleanDirty) setConfirmClose(true)
+    else onClose()
+  }
 
   const goTo = (id: SettingsPageId) => {
     const item = SETTINGS_NAV.find((n) => n.id === id)
@@ -64,7 +89,7 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="设置">
-      <div className="absolute inset-0 bg-black/50" aria-hidden="true" />
+      <div className="absolute inset-0 bg-black/50" aria-hidden="true" onClick={requestClose} />
 
       <div className="panel-surface relative z-10 flex h-[85vh] w-full max-w-5xl overflow-hidden rounded-xl shadow-2xl">
         <nav className="flex w-44 shrink-0 flex-col border-r border-gray-200/80 dark:border-gray-700">
@@ -81,12 +106,13 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
                       key={item.id}
                       type="button"
                       onClick={() => goTo(item.id)}
-                      className={`mb-0.5 flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
+                      className={`mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
                         activePage === item.id
                           ? 'bg-primary/10 font-medium text-primary'
                           : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5'
                       }`}
                     >
+                      <item.icon className="h-4 w-4 shrink-0" />
                       {item.label}
                     </button>
                   ))}
@@ -95,6 +121,24 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
             })}
             {filtered.length === 0 && (
               <p className="px-2 pt-4 text-[11px] text-gray-400">没有匹配「{query}」的设置项</p>
+            )}
+            {hits.length > 0 && (
+              <div className="mt-2 border-t border-gray-200/80 pt-2 dark:border-gray-700">
+                <div className="px-2 pb-1 text-[10px] font-medium tracking-wide text-gray-400">匹配位置</div>
+                {hits.map(({ item, anchor }) => (
+                  <button
+                    key={`hit-${item.id}-${anchor.id}`}
+                    type="button"
+                    onClick={() => goTo(item.id)}
+                    className="mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5"
+                  >
+                    <item.icon className="h-3.5 w-3.5 shrink-0 text-gray-400" />
+                    <span className="truncate">
+                      {item.label} · {anchor.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         </nav>
@@ -116,7 +160,7 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
             </label>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200"
               aria-label="关闭设置"
               title="关闭设置"
@@ -134,13 +178,23 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
             {activePage === 'clean' && (
               <div data-settings-anchor="clean-rules">
                 <SettingsPageHeader title="清洗" description="导入文本时按顺序套用这些规则。保存后才会生效。" />
-                <CleanRulesSettings showToast={showToast} />
+                <CleanRulesSettings showToast={showToast} onDirtyChange={setCleanDirty} />
               </div>
             )}
             {activePage === 'system' && <SystemSettingsPage showToast={showToast} />}
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmClose}
+        title="放弃未保存的规则？"
+        description="清洗规则有未保存的修改，关闭设置将丢失这些修改。"
+        confirmLabel="放弃并关闭"
+        danger
+        onConfirm={onClose}
+        onCancel={() => setConfirmClose(false)}
+      />
     </div>
   )
 }

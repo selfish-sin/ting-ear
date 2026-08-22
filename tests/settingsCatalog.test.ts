@@ -7,7 +7,11 @@ function run(): void {
 
   assert.equal(SETTINGS_NAV.map((i) => i.id).join(','), 'appearance,models,chat,tools,kb,clean,system')
   assert.ok(SETTINGS_NAV.find((i) => i.id === 'models')?.anchors.some((a) => a.id === 'tts'))
-  console.log('  ok 7 pages, 朗读是模型页锚点')
+  assert.ok(
+    SETTINGS_NAV.every((i) => i.icon && typeof i.icon.render === 'function'),
+    '每个导航项都有 lucide 图标'
+  )
+  console.log('  ok 7 pages, 朗读是模型页锚点, 全部导航项带图标')
 
   const empty = filterSettingsNav('   ')
   assert.equal(empty.length, SETTINGS_NAV.length)

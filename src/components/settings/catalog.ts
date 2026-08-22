@@ -1,3 +1,5 @@
+import type { LucideIcon } from 'lucide-react'
+import { Cpu, Database, Eraser, MessageCircle, Palette, Settings, Wrench } from 'lucide-react'
 import type { SettingsPageId } from './types'
 
 export interface SettingsAnchor {
@@ -9,6 +11,8 @@ export interface SettingsAnchor {
 export interface SettingsNavItem {
   id: SettingsPageId
   label: string
+  /** 左侧导航图标（w-4 h-4 渲染） */
+  icon: LucideIcon
   group: 'look' | 'smart' | 'organize'
   keywords: string[]
   anchors: SettingsAnchor[]
@@ -24,6 +28,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   {
     id: 'appearance',
     label: '外观',
+    icon: Palette,
     group: 'look',
     keywords: ['外观', '界面', '好看'],
     anchors: [
@@ -39,6 +44,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   {
     id: 'models',
     label: '模型',
+    icon: Cpu,
     group: 'smart',
     keywords: ['模型', '引擎'],
     anchors: [
@@ -58,6 +64,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   {
     id: 'chat',
     label: '对话',
+    icon: MessageCircle,
     group: 'smart',
     keywords: ['对话', '问答'],
     anchors: [
@@ -70,6 +77,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   {
     id: 'tools',
     label: '工具',
+    icon: Wrench,
     group: 'smart',
     keywords: ['工具', '联网', '搜索'],
     anchors: [
@@ -81,6 +89,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   {
     id: 'kb',
     label: '知识库',
+    icon: Database,
     group: 'smart',
     keywords: ['知识库', '仓库'],
     anchors: [
@@ -92,6 +101,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   {
     id: 'clean',
     label: '清洗',
+    icon: Eraser,
     group: 'organize',
     keywords: ['清洗', '规则', '正则'],
     anchors: [{ id: 'clean-rules', label: '清洗规则', keywords: ['导入', '预览', 'pattern'] }]
@@ -99,6 +109,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   {
     id: 'system',
     label: '系统',
+    icon: Settings,
     group: 'organize',
     keywords: ['系统', '数据'],
     anchors: [
