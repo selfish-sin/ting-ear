@@ -3,7 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   MessageSquarePlus,
-  MoreVertical,
+  MoreHorizontal,
   Settings2,
   Sparkles,
   Trash2
@@ -103,7 +103,7 @@ function AiPanelMoreMenu({
         title="更多"
         aria-label="更多"
       >
-        <MoreVertical className="h-3.5 w-3.5" />
+        <MoreHorizontal className="h-3.5 w-3.5" />
       </button>
       <AnchoredDropdown
         open={open}
@@ -114,9 +114,9 @@ function AiPanelMoreMenu({
         }}
         minWidth={192}
         align="right"
+        overflowVisible
       >
-        {/* min-h 给 KnowledgeBaseButton 的「重建/删除」内嵌菜单预留高度，避免被面板裁掉 */}
-        <div className="min-h-[120px] py-0.5">
+        <div className="py-0.5">
           <div className="flex items-center justify-between gap-2 px-2 py-1">
             <span className="min-w-0 flex-1 truncate text-xs text-gray-600 dark:text-gray-300">
               知识库

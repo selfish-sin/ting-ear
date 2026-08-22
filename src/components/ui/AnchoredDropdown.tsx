@@ -19,6 +19,12 @@ interface AnchoredDropdownProps {
   align?: 'left' | 'right'
   /** down=面板在锚点下方展开（默认）；up=面板在锚点上方展开（输入区在面板底部的场景） */
   direction?: 'down' | 'up'
+  /**
+   * 允许子内容溢出面板可见（如嵌套的绝对定位子菜单）。
+   * 默认 false：max-h-72 + overflow-y-auto 会把越界内容裁掉；
+   * 面板内容本身很短、仅嵌套子菜单需要溢出时设 true，避免用 min-h 预留高度这种脆弱的 hack。
+   */
+  overflowVisible?: boolean
   children: ReactNode
 }
 
@@ -37,6 +43,7 @@ export default function AnchoredDropdown({
   minWidth = 224,
   align = 'left',
   direction = 'down',
+  overflowVisible = false,
   children
 }: AnchoredDropdownProps) {
   if (!open || !anchor) return null
@@ -53,7 +60,9 @@ export default function AnchoredDropdown({
       <div className="fixed inset-0 z-[99]" onClick={onClose} />
       <div
         data-dropdown-panel="true"
-        className={`fixed z-[100] ${spacingClass} max-h-72 overflow-y-auto rounded-xl border border-gray-200 bg-white py-1 shadow-card dark:border-dark-border dark:bg-dark-raised`}
+        className={`fixed z-[100] ${spacingClass} rounded-xl border border-gray-200 bg-white py-1 shadow-card dark:border-dark-border dark:bg-dark-raised ${
+          overflowVisible ? 'overflow-visible' : 'max-h-72 overflow-y-auto'
+        }`}
         style={positionStyle}
       >
         {children}
