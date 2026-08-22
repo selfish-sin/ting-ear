@@ -7,6 +7,11 @@ import {
 } from 'lucide-react'
 import { useLogStore } from '../stores/logStore'
 import type { LogEntry } from '../global'
+import { EmptyState } from './ui/EmptyState'
+import { SegmentedControl } from './ui/SegmentedControl'
+import { Switch } from './ui/Switch'
+
+type LogLevelFilter = 'ALL' | 'ERROR' | 'WARN' | 'INFO' | 'DEBUG'
 
 interface LogsViewProps {
   showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
@@ -86,33 +91,24 @@ export default function LogsView({ showToast }: LogsViewProps) {
     }
   }
 
-  const levels = [
-    { key: 'ALL' as const, label: '全部' },
-    { key: 'ERROR' as const, label: '错误' },
-    { key: 'WARN' as const, label: '警告' },
-    { key: 'INFO' as const, label: '信息' },
-    { key: 'DEBUG' as const, label: '调试' }
+  const levels: Array<{ value: LogLevelFilter; label: string }> = [
+    { value: 'ALL', label: '全部' },
+    { value: 'ERROR', label: '错误' },
+    { value: 'WARN', label: '警告' },
+    { value: 'INFO', label: '信息' },
+    { value: 'DEBUG', label: '调试' }
   ]
 
   return (
     <div className="flex-1 flex flex-col bg-transparent overflow-hidden">
       {/* Top toolbar */}
       <div className="panel-chrome flex items-center gap-2 px-4 py-2 border-b border-gray-100 dark:border-gray-800 flex-shrink-0">
-        <div className="flex bg-gray-100 dark:bg-gray-800 rounded-lg p-0.5">
-          {levels.map((lvl) => (
-            <button
-              key={lvl.key}
-              onClick={() => setLevelFilter(lvl.key)}
-              className={`px-2.5 py-1 text-xs rounded transition-colors ${
-                levelFilter === lvl.key
-                  ? 'bg-white dark:bg-gray-700 shadow-sm text-gray-800 dark:text-gray-100'
-                  : 'text-gray-500 dark:text-gray-400'
-              }`}
-            >
-              {lvl.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          value={levelFilter}
+          onChange={setLevelFilter}
+          ariaLabel="日志级别筛选"
+          options={levels}
+        />
         <div className="flex-1 relative max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
@@ -127,10 +123,10 @@ export default function LogsView({ showToast }: LogsViewProps) {
         <span className="text-[10px] text-emerald-600 dark:text-emerald-400 tabular-nums" title="主进程实时推送">
           ● LIVE
         </span>
-        <label className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 cursor-pointer">
-          <input type="checkbox" checked={autoScroll} onChange={(e) => setAutoScroll(e.target.checked)} />
-          自动滚动
-        </label>
+        <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+          <Switch on={autoScroll} onChange={setAutoScroll} label="自动滚动" />
+          <span>自动滚动</span>
+        </div>
         <button onClick={handleClear} className="p-1.5 text-gray-400 hover:text-red-500 rounded" title="清空日志">
           <Trash2 className="w-4 h-4" />
         </button>
@@ -145,10 +141,12 @@ export default function LogsView({ showToast }: LogsViewProps) {
         style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}
       >
         {displayLogs.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-gray-400">
-            <ScrollText className="w-12 h-12 mb-3 opacity-30" />
-            <p className="text-sm">暂无日志</p>
-            <p className="mt-1 text-[11px] text-gray-400">新日志会即时出现在这里</p>
+          <div className="h-full flex items-center justify-center">
+            <EmptyState
+              icon={<ScrollText className="w-6 h-6" />}
+              title="暂无日志"
+              description="新日志会即时出现在这里"
+            />
           </div>
         ) : (
           displayLogs.map((log) => (
