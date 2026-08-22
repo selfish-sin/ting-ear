@@ -19,6 +19,7 @@ import { usePlayerStore } from '../../stores/playerStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { chapterDisplayTitle, chapterKey, findChapterIndex } from '../../utils/bookData'
 import { cn } from '../../utils/cn'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import ChatInput from './ChatInput'
 import ChatMessages from './ChatMessages'
 import ConversationHistory from './ConversationHistory'
@@ -607,6 +608,7 @@ export default function AiChatPanel({
   const hasAcademic =
     Boolean(mergedAi.webSearch?.academicEnabled) ||
     Boolean(mergedAi.webSearch?.sciverseEnabled && mergedAi.webSearch?.sciverseApiKey?.trim())
+  const [deleteConversationOpen, setDeleteConversationOpen] = useState(false)
 
   const navigateSource = (source: AiSourceRef) => {
     if (!currentBook) return
@@ -619,44 +621,55 @@ export default function AiChatPanel({
   }
 
   return (
-    <AiChatPanelContent
-      messages={messages}
-      isStreaming={isStreaming}
-      isConfigured={isConfigured}
-      hasAnyCapability={hasAnyCapability}
-      hasAcademic={hasAcademic}
-      onSend={sendMessage}
-      onCancel={cancelStream}
-      onExpandReload={async () => {
-        if (!activeChapterKey) return
-        await syncChapter(activeChapterKey, activeChapterTitle, { force: true })
-      }}
-      nmemStatus={nmemStatus}
-      nmemError={nmemError}
-      bookIngestStatus={bookIngestStatus}
-      bookIngestError={bookIngestError}
-      nmemManualSyncing={nmemManualSyncing}
-      onRetryNmem={() => refreshNmemStatus(true)}
-      onSyncBookToNmem={syncCurrentBookToNmem}
-      onNavigateSource={navigateSource}
-      onClear={async () => {
-        const convId = useAiStore.getState().activeConvId
-        if (!convId) return
-        if (window.confirm('确定删除当前这次对话？')) {
-          await deleteConversation(convId)
-        }
-      }}
-      quotes={quotes}
-      onRemoveQuote={removeQuote}
-      onSpeakRaw={onSpeakRaw}
-      onStopRaw={onStopRaw}
-      onCopyMessage={copyMessage}
-      onDeleteMessage={deleteMessage}
-      onEditMessage={editAndResend}
-      onRegenerate={regenerate}
-      onRetryMessage={retryError}
-      focusRequestId={pendingChatFocusRequestId}
-      onFocusRequestConsumed={consumeChatFocusRequest}
-    />
+    <>
+      <AiChatPanelContent
+        messages={messages}
+        isStreaming={isStreaming}
+        isConfigured={isConfigured}
+        hasAnyCapability={hasAnyCapability}
+        hasAcademic={hasAcademic}
+        onSend={sendMessage}
+        onCancel={cancelStream}
+        onExpandReload={async () => {
+          if (!activeChapterKey) return
+          await syncChapter(activeChapterKey, activeChapterTitle, { force: true })
+        }}
+        nmemStatus={nmemStatus}
+        nmemError={nmemError}
+        bookIngestStatus={bookIngestStatus}
+        bookIngestError={bookIngestError}
+        nmemManualSyncing={nmemManualSyncing}
+        onRetryNmem={() => refreshNmemStatus(true)}
+        onSyncBookToNmem={syncCurrentBookToNmem}
+        onNavigateSource={navigateSource}
+        onClear={async () => {
+          const convId = useAiStore.getState().activeConvId
+          if (!convId) return
+          setDeleteConversationOpen(true)
+        }}
+        quotes={quotes}
+        onRemoveQuote={removeQuote}
+        onSpeakRaw={onSpeakRaw}
+        onStopRaw={onStopRaw}
+        onCopyMessage={copyMessage}
+        onDeleteMessage={deleteMessage}
+        onEditMessage={editAndResend}
+        onRegenerate={regenerate}
+        onRetryMessage={retryError}
+        focusRequestId={pendingChatFocusRequestId}
+        onFocusRequestConsumed={consumeChatFocusRequest}
+      />
+      <ConfirmDialog
+        open={deleteConversationOpen}
+        title="删除当前对话"
+        description="只删这一次，不影响其它会话。"
+        onConfirm={() => {
+          setDeleteConversationOpen(false)
+          const convId = useAiStore.getState().activeConvId
+          if (convId) void deleteConversation(convId)
+        }}
+        onCancel={() => setDeleteConversationOpen(false)}
+      />
+    </>
   )
 }

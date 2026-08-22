@@ -45,6 +45,7 @@ import {
 import { BOOK_TITLE_MAX_LENGTH, normalizeBookTitle } from '../utils/bookData'
 import type { AlbumItem, BookData, CustomAlbum } from '../global'
 import ContextMenu, { type ContextMenuGroup } from './ui/ContextMenu'
+import { ConfirmDialog } from './ui/ConfirmDialog'
 
 // 与 electron/ipc/fileHandlers.ts 中的 SUPPORTED_EXTENSIONS 保持一致
 const SUPPORTED_EXTENSIONS = new Set(['epub', 'txt', 'pdf', 'docx', 'md', 'html', 'htm', 'mobi', 'azw', 'azw3', 'prc'])
@@ -145,6 +146,14 @@ export default function BookShelf({
 
   const [reprocessProgress, setReprocessProgress] = useState<{ done: number; total: number } | null>(null)
   const [kbSyncProgress, setKbSyncProgress] = useState<{ done: number; total: number } | null>(null)
+
+  /** 删除确认弹窗目标：单书或批量；null 表示未打开 */
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { mode: 'single'; book: BookData }
+    | { mode: 'batch'; ids: string[] }
+    | null
+  >(null)
+  const [deleteRemoteChecked, setDeleteRemoteChecked] = useState(false)
 
   /** 收藏专辑书 id 集合（唯一数据源，替代 localStorage 星标） */
   const favoriteIds = useMemo(() => {
@@ -349,32 +358,12 @@ export default function BookShelf({
   )
 
   // ---- Batch operations ----
-  const handleBatchDelete = useCallback(async () => {
+  const handleBatchDelete = useCallback(() => {
     const ids = [...selectedIds]
     if (ids.length === 0) return
-    if (!confirm(`确定要删除选中的 ${ids.length} 本书吗?进度和书签将一并清除。`)) return
-
-    // 询问是否同时清理这些书在远程知识库的源
-    const removeRemote = confirm(
-      `是否同时删除这 ${ids.length} 本书在远程知识库 (Nowledge Mem) 中的源?\n\n· 确定: 同步从 Nowledge Mem 删除这些书的远端源(不会留孤儿)\n· 取消: 只删本地, 远端源保留(之后可在「设置→知识库」tab 当孤儿处理)`
-    )
-
-    let deleted = 0
-    for (const id of ids) {
-      try {
-        if (removeRemote) {
-          try { await window.api?.kbRemoveBook(id) } catch { /* 远程失败不阻断本地 */ }
-        }
-        await window.api?.deleteBook(id)
-        removeBook(id)
-        deleted++
-      } catch {
-        // skip failures
-      }
-    }
-    exitSelection()
-    if (deleted > 0) showToast('success', `已删除 ${deleted} 本书${removeRemote ? '（远程源已清理）' : ''}`)
-  }, [selectedIds, removeBook, showToast, exitSelection])
+    setDeleteRemoteChecked(false)
+    setDeleteTarget({ mode: 'batch', ids })
+  }, [selectedIds])
 
   const handleBatchReprocess = useCallback(async () => {
     const ids = [...selectedIds]
@@ -862,33 +851,52 @@ export default function BookShelf({
     showToast('success', '文章标题已更新')
   }
 
-  const handleDeleteBook = async (book: BookData) => {
-    // 二次确认：拆成两步——本地确认 + 远程可选清理
-    const localConfirmed = confirm(
-      `确定要删除《${book.title}》吗?\n\n进度和书签将一并清除。\n\n下一步会问是否同时清理远程知识库里的源。`
-    )
-    if (!localConfirmed) return
+  const handleDeleteBook = (book: BookData) => {
+    setDeleteRemoteChecked(false)
+    setDeleteTarget({ mode: 'single', book })
+  }
 
-    // 询问是否同时清理远程知识库源（避免后续在 KB tab 看到孤儿源）
-    const removeRemote = confirm(
-      `是否同时删除《${book.title}》在远程知识库 (Nowledge Mem) 中的源?\n\n· 选「确定」: 同步从 Nowledge Mem 删除该书远端源(不会留下孤儿源)\n· 选「取消」: 只删本地书, 远端源保留(之后可在「设置→知识库」tab 自然变成孤儿源手动清理)`
-    )
-
-    try {
-      if (removeRemote) {
-        try {
-          await window.api?.kbRemoveBook(book.id)
-        } catch (remoteErr) {
-          // 远程删除失败不阻断本地删除 (本地已成定局)，只通知后续去 KB tab 处理孤儿
-          console.warn('kbRemoveBook failed during deleteBook', remoteErr)
+  /** 确认删除：按 checkbox 决定是否先清理远程知识库源；远程失败只 warn，不阻断本地 */
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return
+    const target = deleteTarget
+    const removeRemote = deleteRemoteChecked
+    setDeleteTarget(null)
+    setDeleteRemoteChecked(false)
+    if (target.mode === 'single') {
+      const book = target.book
+      try {
+        if (removeRemote) {
+          try {
+            await window.api?.kbRemoveBook(book.id)
+          } catch (remoteErr) {
+            // 远程删除失败不阻断本地删除 (本地已成定局)，只通知后续去 KB tab 处理孤儿
+            console.warn('kbRemoveBook failed during deleteBook', remoteErr)
+          }
         }
+        await window.api?.deleteBook(book.id)
+        removeBook(book.id)
+        showToast('success', `已删除《${book.title}》${removeRemote ? '（远程源已清理）' : ''}`)
+      } catch (error) {
+        showToast('error', `删除失败: ${String(error)}`)
       }
-      await window.api?.deleteBook(book.id)
-      removeBook(book.id)
-      showToast('success', `已删除《${book.title}》${removeRemote ? '（远程源已清理）' : ''}`)
-    } catch (error) {
-      showToast('error', `删除失败: ${String(error)}`)
+      return
     }
+    let deleted = 0
+    for (const id of target.ids) {
+      try {
+        if (removeRemote) {
+          try { await window.api?.kbRemoveBook(id) } catch { /* 远程失败不阻断本地 */ }
+        }
+        await window.api?.deleteBook(id)
+        removeBook(id)
+        deleted++
+      } catch {
+        // skip failures
+      }
+    }
+    exitSelection()
+    if (deleted > 0) showToast('success', `已删除 ${deleted} 本书${removeRemote ? '（远程源已清理）' : ''}`)
   }
 
   const handleExportBookmarks = async (book: BookData) => {
@@ -1462,6 +1470,27 @@ export default function BookShelf({
         ariaLabel="书籍操作"
         triggerElement={contextMenu?.triggerElement}
         onClose={() => setContextMenu(null)}
+      />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={
+          deleteTarget?.mode === 'single'
+            ? `删除《${deleteTarget.book.title}》`
+            : deleteTarget
+              ? `删除选中的 ${deleteTarget.ids.length} 本书`
+              : ''
+        }
+        description="进度和书签将一并清除。"
+        checkboxLabel="同时删除远程知识库源"
+        checkboxChecked={deleteRemoteChecked}
+        onCheckboxChange={setDeleteRemoteChecked}
+        danger
+        onConfirm={() => void handleDeleteConfirm()}
+        onCancel={() => {
+          setDeleteTarget(null)
+          setDeleteRemoteChecked(false)
+        }}
       />
 
       {bookTitleEditor && (

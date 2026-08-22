@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { History as HistoryIcon, Trash2, Play, BookOpen, FileText } from 'lucide-react'
 import { useHistoryStore } from '../stores/historyStore'
 import { useBookStore } from '../stores/bookStore'
+import { ConfirmDialog } from './ui/ConfirmDialog'
 import type { BookData, HistoryEntry } from '../global'
 
 interface HistoryViewProps {
@@ -21,6 +22,7 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
   const { books, setCurrentView } = useBookStore()
   const [timeRange, setTimeRange] = useState<TimeRange>('all')
   const [filterFormat, setFilterFormat] = useState<string>('all')
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
 
   // Reload when navigating to this tab
   useEffect(() => {
@@ -105,10 +107,7 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
   }
 
   const handleClear = () => {
-    if (confirm('确定要清空全部历史记录吗？此操作不可撤销。')) {
-      clearHistory()
-      showToast('success', '历史记录已清空')
-    }
+    setClearConfirmOpen(true)
   }
 
   return (
@@ -241,6 +240,19 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={clearConfirmOpen}
+        title="清空收听历史"
+        description="此操作不可撤销。"
+        danger
+        onConfirm={() => {
+          setClearConfirmOpen(false)
+          void clearHistory()
+          showToast('success', '历史记录已清空')
+        }}
+        onCancel={() => setClearConfirmOpen(false)}
+      />
     </div>
   )
 }
