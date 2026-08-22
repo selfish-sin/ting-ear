@@ -108,6 +108,7 @@ export interface Api {
   saveHistory: (
     entry: Omit<HistoryEntry, 'id'>
   ) => Promise<{ success: boolean; entry?: HistoryEntry; error?: string }>
+  deleteHistory: (id: string) => Promise<{ success: boolean; error?: string }>
   // AI chat operations
   aiChat: (
     requestId: string,

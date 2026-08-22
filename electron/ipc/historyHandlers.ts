@@ -62,6 +62,22 @@ export function registerHistoryHandlers(logService: LogService): void {
     return loadHistory()
   })
 
+  // Delete a single history entry
+  ipcMain.handle('history:delete', async (_event, id: string) => {
+    try {
+      const history = loadHistory()
+      const next = history.filter((h) => h.id !== id)
+      if (next.length !== history.length) {
+        saveHistory(next)
+        logService.debug('History', `删除历史条目: ${id}`)
+      }
+      return { success: true }
+    } catch (error) {
+      logService.error('History', `删除历史条目失败: ${String(error)}`)
+      return { success: false, error: String(error) }
+    }
+  })
+
   // Clear all history
   ipcMain.handle('history:clear', async () => {
     try {

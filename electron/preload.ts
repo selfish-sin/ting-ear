@@ -78,6 +78,7 @@ const api = {
   loadHistory: () => ipcRenderer.invoke('history:load'),
   clearHistory: () => ipcRenderer.invoke('history:clear'),
   saveHistory: (entry: unknown) => ipcRenderer.invoke('history:save', entry),
+  deleteHistory: (id: string) => ipcRenderer.invoke('history:delete', id),
 
   // === AI chat operations ===
   aiChat: (requestId: string, payload: unknown) => ipcRenderer.invoke('ai:chat', requestId, payload),

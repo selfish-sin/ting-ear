@@ -6,6 +6,7 @@ interface HistoryState {
   loadHistory: () => Promise<void>
   addHistory: (entry: Omit<HistoryEntry, 'id'>) => Promise<void>
   clearHistory: () => Promise<void>
+  deleteHistoryEntry: (id: string) => Promise<void>
   // Stats
   getTotalDurationSeconds: () => number
   getActiveDays: () => number
@@ -42,6 +43,15 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
     try {
       await window.api?.clearHistory()
       set({ history: [] })
+    } catch {
+      // ignore
+    }
+  },
+
+  deleteHistoryEntry: async (id) => {
+    try {
+      await window.api?.deleteHistory(id)
+      set({ history: get().history.filter((h) => h.id !== id) })
     } catch {
       // ignore
     }

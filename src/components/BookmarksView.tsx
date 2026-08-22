@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Bookmark as BookmarkIcon,
-  Play,
+  Locate,
   Trash2,
   Edit2,
   ChevronDown,
   ChevronRight,
-  Search
+  Search,
+  BookOpen
 } from 'lucide-react'
 import { useBookmarkStore } from '../stores/bookmarkStore'
 import { useBookStore } from '../stores/bookStore'
+import { PageToolbar } from './ui/PageToolbar'
+import { EmptyState } from './ui/EmptyState'
+import { AppSelect } from './ui/AppSelect'
+import { ConfirmDialog } from './ui/ConfirmDialog'
 import type { BookData, Bookmark } from '../global'
 
 interface BookmarksViewProps {
@@ -26,6 +31,7 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
   const [collapsedBooks, setCollapsedBooks] = useState<Set<string>>(new Set())
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<Bookmark | null>(null)
 
   useEffect(() => {
     loadBookmarks()
@@ -68,6 +74,21 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
     return Array.from(groups.entries())
   }, [filteredBookmarks])
 
+  // 书籍筛选项只包含「有书签的 bookId」
+  const bookFilterOptions = useMemo(() => {
+    const byId = new Map<string, string>()
+    for (const bm of bookmarks) {
+      if (!byId.has(bm.bookId)) {
+        const book = books.find((b) => b.id === bm.bookId)
+        byId.set(bm.bookId, book?.title || bm.bookTitle || '未知书籍')
+      }
+    }
+    return [
+      { value: 'all', label: '全部书籍' },
+      ...Array.from(byId.entries()).map(([value, label]) => ({ value, label }))
+    ]
+  }, [bookmarks, books])
+
   const toggleCollapse = useCallback((bookId: string) => {
     setCollapsedBooks((prev) => {
       const next = new Set(prev)
@@ -90,15 +111,17 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
     [books, onOpenBookAt, showToast]
   )
 
-  const handleDelete = useCallback(
-    async (bookmark: Bookmark) => {
-      if (confirm('确定要删除这个书签吗？')) {
-        await deleteBookmark(bookmark.id)
-        showToast('success', '书签已删除')
-      }
-    },
-    [deleteBookmark, showToast]
-  )
+  const handleDelete = useCallback((bookmark: Bookmark) => {
+    setDeleteTarget(bookmark)
+  }, [])
+
+  const confirmDelete = useCallback(async () => {
+    if (!deleteTarget) return
+    const target = deleteTarget
+    setDeleteTarget(null)
+    await deleteBookmark(target.id)
+    showToast('success', '书签已删除')
+  }, [deleteTarget, deleteBookmark, showToast])
 
   const startEdit = useCallback((bookmark: Bookmark) => {
     setEditingId(bookmark.id)
@@ -130,51 +153,58 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
   return (
     <div className="flex-1 flex flex-col bg-transparent overflow-hidden">
       {/* Top toolbar */}
-      <div className="panel-chrome flex items-center gap-3 px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex-shrink-0">
-        {/* Book filter */}
-        <select
-          value={filterBookId}
-          onChange={(e) => setFilterBookId(e.target.value)}
-          className="text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-1.5 text-gray-600 dark:text-gray-300"
-        >
-          <option value="all">全部书籍</option>
-          {books.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.title}
-            </option>
-          ))}
-        </select>
-
-        {/* Search */}
-        <div className="flex-1 relative max-w-xs">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input
-            type="text"
-            placeholder="搜索书签备注或内容"
-            value={searchKeyword}
-            onChange={(e) => setSearchKeyword(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-primary/30"
+      <PageToolbar
+        left={
+          <div className="flex items-center gap-2">
+            <AppSelect<string>
+              value={filterBookId}
+              onChange={setFilterBookId}
+              ariaLabel="筛选书籍"
+              options={bookFilterOptions}
+            />
+            <div className="relative flex-1 max-w-xs">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="搜索书签备注或内容"
+                value={searchKeyword}
+                onChange={(e) => setSearchKeyword(e.target.value)}
+                className="field-input pl-9 pr-3 py-1.5"
+              />
+            </div>
+          </div>
+        }
+        right={
+          <AppSelect<'time' | 'position'>
+            value={sortBy}
+            onChange={setSortBy}
+            ariaLabel="排序方式"
+            options={[
+              { value: 'time', label: '按时间' },
+              { value: 'position', label: '按位置' }
+            ]}
           />
-        </div>
-
-        {/* Sort */}
-        <select
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value as 'time' | 'position')}
-          className="text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-1.5 text-gray-600 dark:text-gray-300"
-        >
-          <option value="time">按时间</option>
-          <option value="position">按位置</option>
-        </select>
-      </div>
+        }
+      />
 
       {/* Bookmark list */}
       <div className="flex-1 overflow-y-auto p-4">
         {filteredBookmarks.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-gray-400 dark:text-gray-500">
-            <BookmarkIcon className="w-16 h-16 mb-4 opacity-40" />
-            <p className="text-lg">还没有书签</p>
-            <p className="text-sm mt-2">在播放器中点击句子旁的书签图标添加</p>
+          <div className="h-full flex items-center justify-center">
+            <EmptyState
+              icon={<BookmarkIcon className="w-6 h-6" />}
+              title="还没有书签"
+              description="在播放器中点击句子旁的书签图标添加"
+              action={
+                <button
+                  onClick={() => useBookStore.getState().setCurrentView('shelf')}
+                  className="btn-primary px-6 py-2.5"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  去阅读
+                </button>
+              }
+            />
           </div>
         ) : (
           <div className="flex flex-col gap-3">
@@ -256,7 +286,7 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
                               </div>
                             ) : bm.note ? (
                               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 italic">
-                                📝 {bm.note}
+                                {bm.note}
                               </p>
                             ) : null}
                           </div>
@@ -268,7 +298,7 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
                               className="p-1.5 text-primary hover:bg-primary/10 rounded"
                               title="跳转到此处"
                             >
-                              <Play className="w-3.5 h-3.5" />
+                              <Locate className="w-3.5 h-3.5" />
                             </button>
                             <button
                               onClick={() => startEdit(bm)}
@@ -295,6 +325,15 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="删除书签"
+        description="删除后无法恢复。"
+        danger
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   )
 }
