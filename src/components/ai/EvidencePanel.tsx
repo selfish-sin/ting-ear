@@ -19,6 +19,7 @@ import SourcePopover from './SourcePopover'
 import ToolTraceCard, { toolKind } from './ToolTraceCard'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { openExternalUrl } from '../../utils/openExternalUrl'
+import { shouldShowEvidenceChips } from '../../utils/evidenceChips'
 
 interface EvidencePanelProps {
   status?: AiChatMessage['retrievalStatus']
@@ -95,6 +96,18 @@ export default function EvidencePanel({
     hasBook || hasWeb || hasAcademic || hasMcp || (hasAnyTrace && toolTraces.some((t) => !t.ok))
   )
 
+  // chips 模式：纯闲聊 0 命中时不画「书内 0 / 未调用」，在构建胶囊前就提前隐藏
+  const showChips = shouldShowEvidenceChips({
+    sourceCount: sources.length,
+    webSourceCount: webSources.length,
+    toolTraceCount: toolTraces.length,
+    webSearchUsed,
+    retrievalStatus: status
+  })
+  if (variant === 'chips' && !showChips) {
+    return null
+  }
+
   const chips: Array<{ key: string; label: string; tone: string; icon: ReactNode; title?: string }> = []
   if (isSearching) {
     chips.push({
@@ -170,7 +183,6 @@ export default function EvidencePanel({
     hasBook || hasWeb || hasAcademic || hasMcp || toolTraces.length > 0 || Boolean(error)
 
   if (variant === 'chips') {
-    if (!isSearching && !hasError && !hasAnyEvidence && !status) return null
     return (
       <div className="mb-2 flex flex-wrap items-center gap-1">
         {chips.map((c) => (
