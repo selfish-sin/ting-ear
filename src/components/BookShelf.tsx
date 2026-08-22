@@ -323,12 +323,14 @@ export default function BookShelf({
     activeAlbumId
   })
 
-  // 继续阅读：最近阅读的未完成书籍
-  const lastReadBook = useMemo(() => {
-    return books
-      .filter((b) => !b.isCompleted && b.progressPercent > 0 && b.lastReadAt)
-      .sort((a, b) => new Date(b.lastReadAt).getTime() - new Date(a.lastReadAt).getTime())[0] ?? null
-  }, [books])
+  // 继续阅读：进行中的书（0 < 进度 < 100），按最近阅读排序，最多 3 本；
+  // 基于 displayBooks，全部书籍与当前专辑内都显示，且随搜索/专辑过滤
+  const continueReadingBooks = useMemo(() => {
+    return displayBooks
+      .filter((b) => b.progressPercent > 0 && b.progressPercent < 100)
+      .sort((a, b) => new Date(b.lastReadAt).getTime() - new Date(a.lastReadAt).getTime())
+      .slice(0, 3)
+  }, [displayBooks])
 
   // ---- 相册式多选（长按 + 拖动刷选）----
   const {
@@ -1377,13 +1379,18 @@ export default function BookShelf({
       {/* Book list / Empty state — 书多时虚拟滚动，避免一次挂载上百张卡片 */}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         <div className="flex-shrink-0 px-4 pt-4">
-          {!activeAlbumId && lastReadBook && (
-            <ContinueReadingCard
-              book={lastReadBook}
-              coverUrl={resolveCoverSrc(lastReadBook)}
-              onOpen={onOpenBook}
-              onCoverError={ensureCover}
-            />
+          {continueReadingBooks.length > 0 && (
+            <div className="flex gap-3 overflow-x-auto pb-1 mb-4">
+              {continueReadingBooks.map((book) => (
+                <ContinueReadingCard
+                  key={book.id}
+                  book={book}
+                  coverUrl={resolveCoverSrc(book)}
+                  onOpen={onOpenBook}
+                  onCoverError={ensureCover}
+                />
+              ))}
+            </div>
           )}
         </div>
 
