@@ -55,7 +55,7 @@ export default function TitleBar({ immersive = false, onToggleImmersive }: Title
           </button>
           <button type="button" onClick={handleMaximize} className={btn} title={isMaximized ? '还原' : '最大化'}>
             {isMaximized ? (
-              <Copy className="h-3 w-3 rotate-180" strokeWidth={1.75} />
+              <Copy className="h-3 w-3" strokeWidth={1.75} style={{ transform: 'scaleX(-1)' }} />
             ) : (
               <Square className="h-3 w-3" strokeWidth={1.75} />
             )}
@@ -95,7 +95,7 @@ export default function TitleBar({ immersive = false, onToggleImmersive }: Title
         <button
           type="button"
           onClick={handleClose}
-          className="flex h-full w-12 items-center justify-center text-gray-500 transition-colors hover:bg-red-500 hover:text-white dark:text-gray-400"
+          className="flex h-full w-11 items-center justify-center text-gray-500 transition-colors hover:bg-red-500 hover:text-white dark:text-gray-400"
           title="关闭"
         >
           <X className="h-3.5 w-3.5" strokeWidth={1.75} />

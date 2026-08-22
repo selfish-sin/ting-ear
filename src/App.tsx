@@ -1129,7 +1129,7 @@ export default function App() {
   // isolate：为 AppBackground 的 -z-10 建立叠层上下文
   // 底层纯色 / 背景图由 AppBackground 负责；这里透明，避免盖住自定义底色
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-transparent relative isolate">
+    <div className="h-screen w-screen flex overflow-hidden bg-transparent relative isolate">
       <AppBackground />
       <LoadingOverlay
         visible={appBooting}
@@ -1141,31 +1141,31 @@ export default function App() {
         message={loadingMessage || '请稍候…'}
         detail="正在完成解析与界面渲染，完成后即可流畅使用"
       />
-      <TitleBar
-        immersive={playerImmersive && currentView === 'player'}
-        onToggleImmersive={currentView === 'player' ? () => setPlayerImmersive((v) => !v) : undefined}
-      />
 
-      <div className="flex-1 flex overflow-hidden min-h-0">
-        {/* Sidebar：沉浸时收成细条可点回，或保持可导航 */}
-        <div
-          className={
-            playerImmersive && currentView === 'player'
-              ? 'w-0 overflow-hidden opacity-0 pointer-events-none'
-              : 'contents'
-          }
-        >
-          <SideNav
-            currentView={currentView}
-            onViewChange={setCurrentView}
-            onOpenSettings={() => setSettingsOpen(true)}
-            settingsActive={settingsOpen}
-            currentBookTitle={currentBook?.title ?? null}
-          />
-        </div>
+      {/* Sidebar：沉浸时收成细条可点回，或保持可导航 */}
+      <div
+        className={
+          playerImmersive && currentView === 'player'
+            ? 'w-0 overflow-hidden opacity-0 pointer-events-none'
+            : 'contents'
+        }
+      >
+        <SideNav
+          currentView={currentView}
+          onViewChange={setCurrentView}
+          onOpenSettings={() => setSettingsOpen(true)}
+          settingsActive={settingsOpen}
+          currentBookTitle={currentBook?.title ?? null}
+        />
+      </div>
 
-        {/* Main content */}
-        <div className="flex-1 flex flex-col overflow-hidden min-h-0 bg-transparent min-w-0">
+      {/* Main content：侧栏右侧通顶列（TitleBar + 视图） */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        <TitleBar
+          immersive={playerImmersive && currentView === 'player'}
+          onToggleImmersive={currentView === 'player' ? () => setPlayerImmersive((v) => !v) : undefined}
+        />
+        <div className="flex-1 flex flex-col overflow-hidden min-h-0">
           {currentView === 'shelf' && (
             <BookShelf
               onImportFile={handleImportFile}

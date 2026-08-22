@@ -86,13 +86,15 @@ useTTS.playSentence
 
 | 区域 | 内容 |
 |---|---|
-| TitleBar | 拖拽 + 主题 + 窗控；沉浸时细条仅窗控 |
+| 根布局 | 外层 `flex-row`：侧栏**通顶全高**占左列，主区列 `flex-1 flex-col min-w-0 min-h-0`（TitleBar + 视图） |
+| TitleBar | 拖拽 + 窗控；非沉浸 `h-8` 只盖主区，沉浸时透明细条仅窗控 |
+| 侧边栏 | 通顶列；宽度 `w-52`/`w-14` 在 `SideNavView` 内部 |
 | 播放器顶栏 | 章节/版本/搜索/字幕等；**无**沉浸按钮 |
-| 沉浸开关 | 仅 `App.tsx`：`fixed top-24 right-4 z-[60]` |
+| 沉浸开关 | TitleBar 按钮（仅播放器视图传 `onToggleImmersive`）；沉浸时侧栏 `w-0`、TitleBar 透明窗控 |
 | AI 阅读底栏 | `AiPlaybackCapsule`（可拖拽）；隐藏完整 ProgressBar+ControlBar |
 | 听书底栏 | 左倍速/音量 · 中播放包绕 · 右音色/在线离线 |
 
-沉浸：侧栏/顶栏/底栏隐藏；离开 `player` 视图自动退出。改位置只改 `App.tsx` 的 fixed 坐标。
+沉浸：侧栏/顶栏/底栏隐藏；离开 `player` 视图自动退出。
 
 ## AI 阅读与结构
 
@@ -231,5 +233,5 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 - 智谱旧别名 `GLM-4.7-Flash` → 请求层映射 `glm-4.7`
 - **外部信息源**（设置 → 工具，`external-source-refactor`）：UI 按意图收敛为「网页 / 论文」两条入口，Key 收进 `<details>` 高级配置；MCP 为通用自定义服务（stdio/HTTP），**Zotero 预置模板已删**（旧 `zotero` 配置加载时自动清理，`REMOVED_MCP_TEMPLATE_IDS`）。**坑（已修）**：`healMcpServerConfig` 不再把「HTTP+空 URL」静默改回 stdio——保留用户选择的 transport，由 `isMcpServerConfigured` 明确报「HTTP 传输需要填写 URL」。智谱搜索（`web-search-service.ts`）解析 `message.citations` 按 `[citation:N]` 切块，产出带真实 URL 的多条结果（旧响应无 citations 时兜底单条）；DDG lite 跳转链接 `uddg=` 解码 + 超时 8s（国内不可达时快速失败）。对话栏胶囊：书内 / 记忆库 / 联网 / 学术 / MCP。学术默认关；auto 模式不预检索论文，需要时模型调 `academic_search`
 - 背景设置 4 段：选「无背景」即关（无启用复选框）；删除自定义图落到无背景有效态（`presetId:null`+`enabled:false`）；「取自底图」在无背景时禁用并提示。旧 `fit/overlayColor/panelColor` 读入时静默丢弃，`panelEffect` 仅兼容 frost
-- 主题色设置已移除：固定太古蓝 `#4F6EF7`（`globals.css` 静态变量；旧 `settings.themeColor` 读入即丢弃）。实心 `bg-primary` 按钮图标/文字用 `text-[rgb(var(--on-primary-rgb))]`（纯 CSS：浅色=深变体、深色=白）；侧栏选中态 `nav-item-active` 本身是 `text-primary`，图标随 `currentColor`
+- 主题色设置已移除：固定太古蓝 `#4F6EF7`（`globals.css` 静态变量；旧 `settings.themeColor` 读入即丢弃）。实心 `bg-primary` 按钮图标/文字统一 `text-white`（旧 `--on-primary-rgb` 变量已无引用）；侧栏选中态 `nav-item-active` 本身是 `text-primary`，图标随 `currentColor`
 - MOBI 依赖本机 Calibre；**PDF 仅文字层**（扫描版需 OCR，导入会提示）；不要把书籍/API Key/日志/缓存提交 Git
