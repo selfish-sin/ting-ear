@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { RefreshCw, Trash2, AlertTriangle, XCircle, Loader2, Cloud, CloudOff, Database } from 'lucide-react'
 import type { KbReconcileResult, KbBookRow, KbOverviewResult, KbOrphanSource } from '../../global'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 
 interface KbSettingsPanelProps {
   showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
@@ -22,6 +23,10 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
   const [selectedOrphans, setSelectedOrphans] = useState<Set<string>>(new Set())
   const [expandedBook, setExpandedBook] = useState<string | null>(null)
   const [vecRunning, setVecRunning] = useState<Set<string>>(new Set())
+  /** 移除远程源确认目标：书的 bookId；null=未打开 */
+  const [removeBookTarget, setRemoveBookTarget] = useState<string | null>(null)
+  /** 删除孤儿源确认；false=未打开 */
+  const [deleteOrphansOpen, setDeleteOrphansOpen] = useState(false)
   const embedding = useSettingsStore((state) => state.settings.ai?.embedding)
 
   // 打开 tab：本地即时层（缓存秒现 + overview 不打网络立即渲染书架），
@@ -158,8 +163,12 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
     }
   }
 
+  const requestRemoveBook = (bookId: string) => {
+    setRemoveBookTarget(bookId)
+  }
+
   const handleRemoveBook = async (bookId: string) => {
-    if (!confirm('确定要移除该书在远程知识库中的全部源吗？本地书籍不受影响。')) return
+    setRemoveBookTarget(null)
     setSyncState('removing')
     try {
       const result = await window.api.kbRemoveBook(bookId)
@@ -176,9 +185,13 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
     }
   }
 
-  const handleDeleteOrphans = async () => {
+  const requestDeleteOrphans = () => {
     if (selectedOrphans.size === 0) return
-    if (!confirm(`确定要删除 ${selectedOrphans.size} 个孤儿源吗？`)) return
+    setDeleteOrphansOpen(true)
+  }
+
+  const handleDeleteOrphans = async () => {
+    setDeleteOrphansOpen(false)
     setSyncState('removing')
     try {
       const result = await window.api.kbDeleteSources([...selectedOrphans])
@@ -335,7 +348,7 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
             expanded={expandedBook === row.bookId}
             onToggleExpand={() => setExpandedBook(expandedBook === row.bookId ? null : row.bookId)}
             onSync={(force) => handleSyncBook(row.bookId, force)}
-            onRemove={() => handleRemoveBook(row.bookId)}
+            onRemove={() => requestRemoveBook(row.bookId)}
             onVecIngest={() => handleVecIngest(row.bookId)}
             disabled={syncState !== 'idle'}
           />
@@ -380,7 +393,7 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
               <div className="flex justify-end">
                 <button
                   type="button"
-                  onClick={handleDeleteOrphans}
+                  onClick={requestDeleteOrphans}
                   disabled={syncState !== 'idle'}
                   className="flex items-center gap-1 rounded-md bg-red-500 px-2.5 py-1 text-xs text-white hover:bg-red-600 disabled:opacity-50"
                 >
@@ -402,6 +415,28 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
           </div>
         </details>
       )}
+
+      <ConfirmDialog
+        open={removeBookTarget !== null}
+        title="移除远程知识库源"
+        description="确定要移除该书在远程知识库中的全部源吗？本地书籍不受影响。"
+        danger
+        confirmLabel="移除"
+        onConfirm={() => {
+          if (removeBookTarget) void handleRemoveBook(removeBookTarget)
+        }}
+        onCancel={() => setRemoveBookTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={deleteOrphansOpen}
+        title="删除孤儿源"
+        description={`确定要删除 ${selectedOrphans.size} 个孤儿源吗？删除后远程不再残留该书源。`}
+        danger
+        confirmLabel="删除"
+        onConfirm={() => void handleDeleteOrphans()}
+        onCancel={() => setDeleteOrphansOpen(false)}
+      />
     </div>
   )
 }

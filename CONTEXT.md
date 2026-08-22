@@ -1,6 +1,6 @@
 # 听伴 (TingEar) CONTEXT
 
-> 最近核对：2026-08-13 | 对话按章会话 + 思考/工具时间线 + 外部引用 [W]/[A] + 首轮真流式
+> 最近核对：2026-08-23 | 侧栏通顶 IA + 共享零件 + 设置外壳统一 + AI 输入卡；全 `confirm(` 已换 `ConfirmDialog`
 
 ## 一分钟速览
 
@@ -10,7 +10,8 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 
 | 文件 | 核心内容 | 何时读 |
 |---|---|---|
-| `src/App.tsx` | 视图路由、`readerMode` 切换、沉浸开关、`AiPlaybackCapsule` / 完整底栏策略、autoResume | 改全局布局/模式入口/沉浸/启动恢复 |
+| `src/App.tsx` | 视图路由、`readerMode` 切换、沉浸开关、`AiPlaybackCapsule` / 完整底栏策略、autoResume；根布局=侧栏通顶 + 主区列（TitleBar + 视图） | 改全局布局/模式入口/沉浸/启动恢复 |
+| `src/components/SideNav.tsx` / `SideNavView.tsx` | 侧栏通顶全高（`w-52`/`w-14`）；`SideNav` 管展开/工具折叠持久化（localStorage），`SideNavView` 纯展示 | 改侧栏 IA / 导航分组 / 展开收起 |
 | `src/components/reader/AiPlaybackCapsule.tsx` | AI 阅读可拖拽播放胶囊；`shouldShowAiPlaybackCapsule` / `shouldShowFullPlaybackBar` | 改 AI 模式播放控件 |
 | `src/components/PlayerView.tsx` | 听书模式选章、句子列表、顶栏工具；沉浸时顶栏上移 | 改听书正文 UI |
 | `src/components/BookShelf.tsx` | 书架编排：状态/批量/专辑/右键；卡片 UI 在 `bookshelf/` | 改书架流程 |
@@ -20,12 +21,13 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/settings/primitives.tsx` | 统一分组/行/开关/滑条 | 改设置控件皮肤 |
 | `src/components/settings/*` | Appearance/Models（对话引擎+可多台嵌入+朗读卡片）/Chat/Tools/Kb/System + Background/TTS/Ai/Kb 分面板 | 改各设置页 |
 | `src/components/ui/ContextMenu.tsx` | Portal 右键菜单（视口钳制、键盘、焦点恢复） | 改任何右键/溢出菜单 |
+| `src/components/ui/*` | 共享零件：`ConfirmDialog`（遮罩+Esc+危险/勾选）、`EmptyState`、`PageToolbar`、`SegmentedControl`、`AppSelect`、`Switch`、`AnchoredDropdown` | 改任何共享 UI 零件 |
 | `src/components/reader/AiReaderView.tsx` | AI 阅读三栏；大纲面板、连续正文、AI 侧栏；旧书伪结构 | 改 AI 阅读布局/生命周期 |
 | `src/components/reader/ContentCards.tsx` / `ContentCard.tsx` | 章节标题去重、正文右键、连续排版、当前句/raw 高亮 | 改正文/高亮/滚动 |
 | `src/components/reader/ChapterOutlinePanel.tsx` | **唯一挂载**的当前章大纲 UI（Brief 渲染/升级/重试/改名）；关系纵览 tab 已删 | 改大纲面板 |
 | `src/components/reader/ChapterOutline.tsx` / `SectionNav.tsx` | **已删除**（曾未挂载） | — |
 | `src/components/reader/ModeSwitch.tsx` / `ReaderHeader.tsx` | AI 阅读/听书切换；阅读页顶栏 | 改模式控件/页头 |
-| `src/components/ai/*` | 侧栏、消息、引用、选区、检索、nmem 横幅、`KnowledgeBaseButton`；`WebCitationPopover` 点开 [W]/[A] | 改 AI 对话交互 |
+| `src/components/ai/*` | 侧栏、消息、引用、选区、检索、nmem 横幅、`KnowledgeBaseButton`；`WebCitationPopover` 点开 [W]/[A]；`ChatInput`+`CapabilityMenu` 输入卡（工具收纳/高度钳制） | 改 AI 对话交互 |
 | `src/utils/aiCitations.ts` / `src/utils/aiTurnSteps.ts` | 统一 [N]/[W]/[A] 链接；时间线 hydrate/合并 | 改引用或思考链 |
 | `src/utils/openExternalUrl.ts` | 渲染层统一外链打开（仅放行 http(s)→`window.open`→主进程 `safeOpenExternal`） | 改外链打开行为 |
 | `electron/services/ai/turn-timeline.ts` | 主进程按发生顺序攒思考/工具/正文 | 改 agent 流式时间线 |
@@ -38,7 +40,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/backgroundPresets.ts` / `src/panelSurface.ts` / `src/components/AppBackground.tsx` | 底图预设；组件不透明度+毛玻璃；根层=纯色+图（`useIsDark` 在 `src/hooks/useIsDark.ts`） | 改背景三层 |
 | `src/utils/extractImageColor.ts` | 从底图取样；底层色 resolve | 改底层纯色 |
 | `src/components/settings/BackgroundSettingsPanel.tsx` | 背景 Tab 4 段：①底图（无背景/预设/上传+模糊+压暗）②底层色 ③组件浓度+毛玻璃 ④正文浓度 | 改背景设置 UI |
-| `src/styles/globals.css` | 全局样式 + `data-panel-on` 统一半透明面板（fx 仅 `plain|frost`）；主题色固定太古蓝，`--on-primary-rgb` 纯 CSS 深浅切换 | 改背景叠层样式/主色 |
+| `src/styles/globals.css` | 全局样式 + `data-panel-on` 统一半透明面板（fx 仅 `plain|frost`）；主题色固定太古蓝（静态变量，无 `--on-primary-rgb` 引用） | 改背景叠层样式/主色 |
 | `electron/main.ts` / `preload.ts` | 启动、托盘、`window.api` | 改主进程或桥接 |
 | `electron/ipc/aiHandlers.ts` | `ai:chat/*`、`ai:nmem:*`、`ai:outline:*`；`localIngestRunning` 模块级导出供 kbHandlers 共享 | 改 AI/大纲 IPC |
 | `electron/ipc/fileHandlers.ts` | 导入/导出、JSON 读写、`getDataDir`（自动 ingest 已移除，同步走手动入口） | 改导入/持久化 |
@@ -96,6 +98,12 @@ useTTS.playSentence
 
 沉浸：侧栏/顶栏/底栏隐藏；离开 `player` 视图自动退出。
 
+### 侧栏 IA（SideNav）
+
+- 分组：书架（首页）→ 「正在读」（有书才显示）→ 「我的」（书签/历史）→ 「工具」（快速文本/清洗格式/日志，折叠组）→ 底部设置 + 展开/收起
+- 展开 `w-52` / 收起 `w-14`（图标栏）；展开状态 + 工具组折叠持久化到 localStorage（`utils/navChrome.ts`），数据/持久化在 `SideNav` 包装层，`SideNavView` 纯展示（可 SSR）
+- 收起时工具图标全量展示（可达性），展开时按 `toolsOpen` 折叠；正在工具视图时视为工具组打开
+
 ## AI 阅读与结构
 
 - 打开书时 `readerMode` 默认 `ai-reading`；模式切换**不**重置播放索引
@@ -129,6 +137,7 @@ webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置
 对话输入框「强制」/「学术」：仅本轮生效，发送成功后复位；不写回设置。「强制」=第一轮 `toolChoice=required`；「学术」=第一轮 `toolChoice={type:function,function:{name:academic_search}}`（指定函数，需学术开关开）。`forceToolName` 沿 `forceTools` 同链透传（ChatInput→aiStore→payload→ai-service→chatWithAgent toolChoice）
 `ToolTraceCard` 成功默认收起（一行摘要），调用中/失败默认展开
 ```
+- **AI 输入卡**（`ChatInput` + `CapabilityMenu`）：输入区自动长高、按面板高度钳制（`utils/composerHeight.ts` 的 `clampComposerHeight`）；工具（书内/记忆库/联网/学术/MCP）收纳进 `CapabilityMenu` 胶囊，不再顶栏五色 pill；发送旁无「强制/学术」按钮（仅本轮生效，发完复位）
 
 - 200 响应中的 error envelope 或空正文算失败；主模型失败可试一次备用模型；模型请求失败（含 400）经 `onModelError` 写 logs.json（含服务端原文+模型名），供排查间歇失败
 - **暂停即时性**：`cancelStream` 乐观取消（立即 `isStreaming=false`，保留 `currentRequestId` 让 done/error 仍能匹配完成最终状态）；主进程工具循环 await 后检查 abort 即时 break；预检索 `await webPromise` 后检查 abort 直接返回 `aborted:true`
@@ -221,6 +230,8 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 ## 当前状态与边界
 
 - 在线 Edge/千问/HTTP + 系统 Web Speech 临时兜底；引擎管理与导入导出可用
+- **ErrorBoundary 错误页**：无红色 h1；主按钮「重新加载」`window.location.reload()`，次按钮「复制详情」写剪贴板；componentStack 收进 `<details>技术详情</details>` 对人隐藏
+- **危险操作统一 `ConfirmDialog`**：`src/` 无任何 `confirm(`/`window.confirm` 调用；系统设置危险区、KB 删源/删孤儿、删除专辑、清空对话/日志、全书大纲确认、数据迁移（带说明，不静默）全部走 `ui/ConfirmDialog`
 - 清洗纯规则；音量 0~200%；封面 `COVER_STYLE_VERSION=v2-light`
 - AI 阅读 A–F、共享右键菜单、连续阅读排版、章节标题去重、全局 focus-visible 已完成
 - AI 对话：学术强制按钮（`forceToolName`→第一轮指定函数 toolChoice）；暂停乐观取消（`isStreaming` 即时 false）；流式滚动即时 + `AssistantMarkdown` memo 消除 O(n²) 重渲染；prompt system 合并首位防 400；模型失败写 logs.json 抓原文；助手消息加左侧绿色边框+阴影区分用户消息；`AiChatPanel` 拆 selector 订阅防全量重渲染

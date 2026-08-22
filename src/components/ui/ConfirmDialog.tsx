@@ -51,7 +51,7 @@ export function ConfirmDialog({
       <div className="panel-surface relative z-10 w-full max-w-md rounded-2xl p-5 bg-white/80 dark:bg-dark-surface/80">
         <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">{title}</h3>
         {description ? (
-          <p className="mt-1 text-sm leading-relaxed text-gray-400">{description}</p>
+          <p className="mt-1 text-sm leading-relaxed whitespace-pre-line text-gray-400">{description}</p>
         ) : null}
         {checkboxLabel ? (
           <label className="mt-4 flex items-center justify-between gap-3">

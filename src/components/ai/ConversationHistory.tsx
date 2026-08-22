@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, History, MessageSquarePlus, Pencil, Trash2, X } from 'lucide-react'
 import { useAiStore } from '../../stores/aiStore'
 import { cn } from '../../utils/cn'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 
 /**
  * 对话历史：
@@ -18,6 +19,7 @@ export default function ConversationHistory({
   const [open, setOpen] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const {
     conversations,
     activeConvId,
@@ -187,11 +189,7 @@ export default function ConversationHistory({
           <div className="my-1 border-t border-gray-100 dark:border-dark-border" />
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm('确定清空本书全部对话历史？此操作不可撤销。')) {
-                void clearHistory().then(() => close())
-              }
-            }}
+            onClick={() => setClearConfirmOpen(true)}
             className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-red-500 transition-colors hover:bg-red-50 dark:hover:bg-red-950/20"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -202,8 +200,28 @@ export default function ConversationHistory({
     </>
   )
 
+  const clearConfirmDialog = (
+    <ConfirmDialog
+      open={clearConfirmOpen}
+      title="清空全部对话"
+      description="确定清空本书全部对话历史？此操作不可撤销。"
+      danger
+      confirmLabel="清空"
+      onConfirm={() => {
+        setClearConfirmOpen(false)
+        void clearHistory().then(() => close())
+      }}
+      onCancel={() => setClearConfirmOpen(false)}
+    />
+  )
+
   if (embedded) {
-    return <div className="py-1">{list}</div>
+    return (
+      <div className="py-1">
+        {list}
+        {clearConfirmDialog}
+      </div>
+    )
   }
 
   return (
@@ -230,6 +248,7 @@ export default function ConversationHistory({
           </div>
         </>
       )}
+      {clearConfirmDialog}
     </div>
   )
 }

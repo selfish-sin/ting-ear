@@ -10,6 +10,7 @@ import type { LogEntry } from '../global'
 import { EmptyState } from './ui/EmptyState'
 import { SegmentedControl } from './ui/SegmentedControl'
 import { Switch } from './ui/Switch'
+import { ConfirmDialog } from './ui/ConfirmDialog'
 
 type LogLevelFilter = 'ALL' | 'ERROR' | 'WARN' | 'INFO' | 'DEBUG'
 
@@ -47,6 +48,7 @@ export default function LogsView({ showToast }: LogsViewProps) {
   const { logs, loadLogs, clearLogs, levelFilter, setLevelFilter, searchKeyword, setSearchKeyword, getFilteredLogs } =
     useLogStore()
   const [autoScroll, setAutoScroll] = useState(true)
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const prevLenRef = useRef(0)
 
@@ -85,10 +87,13 @@ export default function LogsView({ showToast }: LogsViewProps) {
   }, [logs])
 
   const handleClear = () => {
-    if (confirm('确定要清空所有日志吗？')) {
-      void clearLogs()
-      showToast('success', '日志已清空')
-    }
+    setClearConfirmOpen(true)
+  }
+
+  const handleClearConfirmed = () => {
+    setClearConfirmOpen(false)
+    void clearLogs()
+    showToast('success', '日志已清空')
   }
 
   const levels: Array<{ value: LogLevelFilter; label: string }> = [
@@ -183,6 +188,16 @@ export default function LogsView({ showToast }: LogsViewProps) {
           {autoScroll ? '自动' : '底部'}
         </button>
       </div>
+
+      <ConfirmDialog
+        open={clearConfirmOpen}
+        title="清空所有日志"
+        description="确定要清空所有日志吗？此操作不可撤销。"
+        danger
+        confirmLabel="清空"
+        onConfirm={handleClearConfirmed}
+        onCancel={() => setClearConfirmOpen(false)}
+      />
     </div>
   )
 }

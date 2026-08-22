@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertCircle, Ban, Check, Database, FolderOpen, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useBookStore } from '../../stores/bookStore'
@@ -22,6 +22,7 @@ import {
   SettingsSwitch,
   settingsBtnClass
 } from './primitives'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import type { SettingsToast } from './types'
 
 interface Props {
@@ -54,6 +55,13 @@ export default function SystemSettingsPage({ showToast }: Props) {
     done: 0,
     total: 0
   })
+
+  /** 数据目录迁移确认：待迁移目标路径；null=未打开 */
+  const [dirMigrateTarget, setDirMigrateTarget] = useState<string | null>(null)
+  /** 设置导入确认 */
+  const [importConfirmOpen, setImportConfirmOpen] = useState(false)
+  /** 清除数据确认：books/history/audio/logs/all；null=未打开 */
+  const [clearConfirmKind, setClearConfirmKind] = useState<'books' | 'history' | 'audio' | 'logs' | 'all' | null>(null)
 
   useEffect(() => {
     Promise.all([window.api?.dataDirGet(), window.api?.dataDirGetDefault()]).then(([current, def]) => {
@@ -146,39 +154,137 @@ export default function SystemSettingsPage({ showToast }: Props) {
       setEditingDir(false)
       return
     }
-    const shouldMigrate = window.confirm(
-      `是否将现有数据迁移到新位置？\n\n旧路径: ${dataDir}\n新路径: ${newPath}\n\n点击「确定」迁移数据（推荐）\n点击「取消」仅切换路径（数据需手动迁移）`
-    )
-    if (shouldMigrate) {
-      setMigrating(true)
-      try {
-        const result = await window.api?.dataDirMigrate(newPath)
-        if (!result?.success) {
-          showToast('error', result?.error || '数据迁移失败')
-          setMigrating(false)
-          return
-        }
-        showToast('success', result.migrated ? '数据迁移完成' : '无需迁移')
-      } catch (e) {
-        showToast('error', `迁移失败: ${String(e)}`)
+    setDirMigrateTarget(newPath)
+  }
+
+  /** 完成路径切换（迁移与否在打开弹窗前已定） */
+  const finishSaveDir = useCallback(
+    (newPath: string) => {
+      const oldPath = dataDir
+      const history = [...(settings.dataDirHistory || []), oldPath].filter(Boolean)
+      setSettings({ dataDir: newPath, dataDirHistory: history })
+      setDataDir(newPath)
+      setDirHistory(history)
+      setEditingDir(false)
+      setDirInput('')
+      setDirValid(null)
+      showToast('success', '数据目录已更新，重启应用后完全生效')
+    },
+    [dataDir, setSettings, showToast]
+  )
+
+  const handleDirMigrateConfirmed = async () => {
+    if (!dirMigrateTarget) return
+    const newPath = dirMigrateTarget
+    setDirMigrateTarget(null)
+    setMigrating(true)
+    try {
+      const result = await window.api?.dataDirMigrate(newPath)
+      if (!result?.success) {
+        showToast('error', result?.error || '数据迁移失败')
         setMigrating(false)
         return
       }
+      showToast('success', result.migrated ? '数据迁移完成' : '无需迁移')
+    } catch (e) {
+      showToast('error', `迁移失败: ${String(e)}`)
       setMigrating(false)
+      return
     }
-    const oldPath = dataDir
-    const history = [...(settings.dataDirHistory || []), oldPath].filter(Boolean)
-    setSettings({ dataDir: newPath, dataDirHistory: history })
-    setDataDir(newPath)
-    setDirHistory(history)
-    setEditingDir(false)
-    setDirInput('')
-    setDirValid(null)
-    showToast('success', '数据目录已更新，重启应用后完全生效')
+    setMigrating(false)
+    finishSaveDir(newPath)
+  }
+
+  const handleDirSwitchOnly = () => {
+    if (!dirMigrateTarget) return
+    const newPath = dirMigrateTarget
+    setDirMigrateTarget(null)
+    finishSaveDir(newPath)
   }
 
   const dangerBtn =
     'rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-red-900/20'
+
+  const handleImportConfirmed = async () => {
+    setImportConfirmOpen(false)
+    const result = await window.api?.importSettings()
+    if (result?.success) {
+      await useSettingsStore.getState().loadSettings()
+      showToast('success', '设置已导入，部分项可能需重启生效')
+    } else if (result?.error && result.error !== '已取消') showToast('error', result.error)
+  }
+
+  const handleClearConfirmed = async () => {
+    const kind = clearConfirmKind
+    setClearConfirmKind(null)
+    if (kind === 'books') {
+      await window.api?.clearCache('books')
+      useBookStore.getState().loadBooks()
+      showToast('success', '书架数据已清除并刷新')
+      return
+    }
+    if (kind === 'history') {
+      await window.api?.clearCache('history')
+      useHistoryStore.getState().loadHistory()
+      showToast('success', '收听历史已清除并刷新')
+      return
+    }
+    if (kind === 'audio') {
+      await window.api?.clearCache('audio')
+      showToast('success', '语音缓存已清除')
+      return
+    }
+    if (kind === 'logs') {
+      await window.api?.clearCache('logs')
+      showToast('success', '日志已清除')
+      return
+    }
+    if (kind === 'all') {
+      const bookStore = useBookStore.getState()
+      bookStore.setCurrentBook(null)
+      bookStore.setBooks([])
+      await window.api?.saveProgress([])
+      const result = await window.api?.clearCache('all')
+      if (result && !result.success) {
+        showToast('error', `部分清除失败：${result.error || '未知错误'}`)
+        return
+      }
+      useHistoryStore.getState().loadHistory()
+      useLogStore.getState().loadLogs()
+      showToast('success', '全部书籍与数据已删除（设置保留）')
+    }
+  }
+
+  const clearConfirmMeta: Record<
+    NonNullable<typeof clearConfirmKind>,
+    { title: string; description: string; confirmLabel: string }
+  > = {
+    books: {
+      title: '清除书架数据',
+      description: '书架、封面、编辑记录将一并清除，此操作不可撤销。',
+      confirmLabel: '清除'
+    },
+    history: {
+      title: '清除收听历史',
+      description: '收听历史将全部清除，此操作不可撤销。',
+      confirmLabel: '清除'
+    },
+    audio: {
+      title: '清除语音缓存',
+      description: '各朗读引擎已合成的音频缓存将全部清除，可随时重新合成。',
+      confirmLabel: '清除'
+    },
+    logs: {
+      title: '清除日志',
+      description: '日志将全部清除，此操作不可撤销。',
+      confirmLabel: '清除'
+    },
+    all: {
+      title: '删除全部书籍与数据',
+      description: '书架、历史、缓存、日志、AI 对话全部清空。朗读设置与清洗规则会保留。',
+      confirmLabel: '删除全部'
+    }
+  }
 
   return (
     <div>
@@ -442,14 +548,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
             </button>
             <button
               type="button"
-              onClick={async () => {
-                if (!window.confirm('导入将覆盖当前设置（数据目录保持不变）。继续？')) return
-                const result = await window.api?.importSettings()
-                if (result?.success) {
-                  await useSettingsStore.getState().loadSettings()
-                  showToast('success', '设置已导入，部分项可能需重启生效')
-                } else if (result?.error && result.error !== '已取消') showToast('error', result.error)
-              }}
+              onClick={() => setImportConfirmOpen(true)}
               className={`${settingsBtnClass} border border-gray-200 dark:border-gray-600`}
             >
               导入设置
@@ -600,12 +699,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
         <SettingsRow label="书籍 & 封面" description="书架、封面、编辑记录">
           <button
             type="button"
-            onClick={async () => {
-              if (!window.confirm('确定清除书架数据？（书籍、封面、编辑记录）')) return
-              await window.api?.clearCache('books')
-              useBookStore.getState().loadBooks()
-              showToast('success', '书架数据已清除并刷新')
-            }}
+            onClick={() => setClearConfirmKind('books')}
             className={dangerBtn}
           >
             清除
@@ -614,12 +708,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
         <SettingsRow label="收听历史">
           <button
             type="button"
-            onClick={async () => {
-              if (!window.confirm('确定清除收听历史？')) return
-              await window.api?.clearCache('history')
-              useHistoryStore.getState().loadHistory()
-              showToast('success', '收听历史已清除并刷新')
-            }}
+            onClick={() => setClearConfirmKind('history')}
             className={dangerBtn}
           >
             清除
@@ -628,11 +717,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
         <SettingsRow label="语音缓存" description="各朗读引擎已合成的音频">
           <button
             type="button"
-            onClick={async () => {
-              if (!window.confirm('确定清除语音缓存？（各朗读引擎已合成的音频）')) return
-              await window.api?.clearCache('audio')
-              showToast('success', '语音缓存已清除')
-            }}
+            onClick={() => setClearConfirmKind('audio')}
             className={dangerBtn}
           >
             清除
@@ -641,11 +726,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
         <SettingsRow label="日志">
           <button
             type="button"
-            onClick={async () => {
-              if (!window.confirm('确定清除日志？')) return
-              await window.api?.clearCache('logs')
-              showToast('success', '日志已清除')
-            }}
+            onClick={() => setClearConfirmKind('logs')}
             className={dangerBtn}
           >
             清除
@@ -654,32 +735,46 @@ export default function SystemSettingsPage({ showToast }: Props) {
         <SettingsRow label="删除全部" description="书架、历史、缓存、日志、AI 对话。朗读设置与清洗规则保留">
           <button
             type="button"
-            onClick={async () => {
-              if (
-                !window.confirm(
-                  '⚠️ 确定删除全部书籍与数据？\n\n书架、历史、缓存、日志、AI 对话全部清空。\n朗读设置与清洗规则会保留。'
-                )
-              )
-                return
-              const bookStore = useBookStore.getState()
-              bookStore.setCurrentBook(null)
-              bookStore.setBooks([])
-              await window.api?.saveProgress([])
-              const result = await window.api?.clearCache('all')
-              if (result && !result.success) {
-                showToast('error', `部分清除失败：${result.error || '未知错误'}`)
-                return
-              }
-              useHistoryStore.getState().loadHistory()
-              useLogStore.getState().loadLogs()
-              showToast('success', '全部书籍与数据已删除（设置保留）')
-            }}
+            onClick={() => setClearConfirmKind('all')}
             className="rounded-lg bg-red-500 px-3 py-1.5 text-xs text-white hover:bg-red-600"
           >
             删除全部
           </button>
         </SettingsRow>
       </SettingsSection>
+
+      <ConfirmDialog
+        open={dirMigrateTarget !== null}
+        title="切换数据目录"
+        description={
+          dirMigrateTarget
+            ? `是否将现有数据迁移到新位置？\n\n旧路径：${dataDir}\n新路径：${dirMigrateTarget}\n\n「迁移并切换」会复制数据到新位置（推荐）；「仅切换」只改指向，数据需自行迁移。`
+            : undefined
+        }
+        confirmLabel="迁移并切换"
+        cancelLabel="仅切换"
+        onConfirm={() => void handleDirMigrateConfirmed()}
+        onCancel={handleDirSwitchOnly}
+      />
+
+      <ConfirmDialog
+        open={importConfirmOpen}
+        title="导入设置"
+        description="导入将覆盖当前设置（数据目录保持不变）。继续？"
+        confirmLabel="导入"
+        onConfirm={() => void handleImportConfirmed()}
+        onCancel={() => setImportConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={clearConfirmKind !== null}
+        title={clearConfirmKind ? clearConfirmMeta[clearConfirmKind].title : ''}
+        description={clearConfirmKind ? clearConfirmMeta[clearConfirmKind].description : undefined}
+        confirmLabel={clearConfirmKind ? clearConfirmMeta[clearConfirmKind].confirmLabel : undefined}
+        danger
+        onConfirm={() => void handleClearConfirmed()}
+        onCancel={() => setClearConfirmKind(null)}
+      />
     </div>
   )
 }

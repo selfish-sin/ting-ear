@@ -22,6 +22,7 @@ import ContentCards from './ContentCards'
 import AiChatPanel from '../ai/AiChatPanel'
 import AiPlaybackCapsule from './AiPlaybackCapsule'
 import AnchoredDropdown from '../ui/AnchoredDropdown'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 
 /** 全书大纲任务进度（手动触发） */
 export interface BookOutlineJobProgress {
@@ -201,6 +202,8 @@ export function AiReaderContent({
   const bookOutlineCancelRef = useRef(false)
   const bookOutlineRunningRef = useRef(false)
   const activeIntervalsRef = useRef<number[]>([])
+  /** 全书大纲确认弹窗（区分普通生成 / Shift 强制重生成）；null=未打开 */
+  const [bookOutlineConfirm, setBookOutlineConfirm] = useState<{ force: boolean; total: number } | null>(null)
   const setCurrentSentenceIndex = usePlayerStore((state) => state.setCurrentSentenceIndex)
 
   // 卸载时清理所有伪进度 interval，防止 IPC 未返回时 timer 泄漏
@@ -428,13 +431,32 @@ export function AiReaderContent({
    * - force=true（按住 Shift）：覆盖重生成
    * 绝不自动触发。
    */
-  const generateBookOutlines = useCallback(
-    async (options?: { force?: boolean }) => {
+  const requestBookOutlines = useCallback(
+    (force: boolean) => {
       if (!currentBook || !window.api?.aiOutlineGenerate || !window.api?.aiOutlineGet) return
       if (bookOutlineRunningRef.current) {
         window.alert('全书大纲已在生成中。可点进度条右侧「取消」停止后续章节。')
         return
       }
+      const chapters: Chapter[] = currentBook.chapters.length
+        ? currentBook.chapters
+        : [
+            {
+              title: currentBook.title || '正文',
+              startIndex: 0,
+              sentenceCount: currentBook.sentences.length
+            }
+          ]
+      if (chapters.length === 0) return
+      setBookOutlineConfirm({ force, total: chapters.length })
+    },
+    [currentBook]
+  )
+
+  const generateBookOutlines = useCallback(
+    async (options?: { force?: boolean }) => {
+      if (!currentBook || !window.api?.aiOutlineGenerate || !window.api?.aiOutlineGet) return
+      if (bookOutlineRunningRef.current) return
 
       const chapters: Chapter[] = currentBook.chapters.length
         ? currentBook.chapters
@@ -449,12 +471,6 @@ export function AiReaderContent({
       if (total === 0) return
 
       const force = Boolean(options?.force)
-      const ok = window.confirm(
-        force
-          ? `将强制重新生成《${currentBook.title}》全部 ${total} 章大纲（覆盖已有），可能较久。\n\n确定开始？`
-          : `将为《${currentBook.title}》全部 ${total} 章生成大纲（手动）。\n\n• 已有大纲的章节会跳过\n• 按住 Shift 再点可强制全部重生成\n• 生成中可取消后续章节\n\n确定开始？`
-      )
-      if (!ok) return
 
       bookOutlineRunningRef.current = true
       bookOutlineCancelRef.current = false
@@ -696,7 +712,7 @@ export function AiReaderContent({
               }
               disabled={Boolean(bookOutlineJob)}
               onClick={(event) => {
-                void generateBookOutlines({ force: event.shiftKey })
+                requestBookOutlines(event.shiftKey)
               }}
             >
               {bookOutlineJob ? (
@@ -788,10 +804,10 @@ export function AiReaderContent({
               onSeekToSentence={seekOnly}
               onPlayFromSentence={playFrom}
               onGenerateBookOutlines={() => {
-                void generateBookOutlines({ force: false })
+                requestBookOutlines(false)
               }}
               onForceGenerateBookOutlines={() => {
-                void generateBookOutlines({ force: true })
+                requestBookOutlines(true)
               }}
               bookOutlineRunning={Boolean(bookOutlineJob)}
             />
@@ -873,6 +889,29 @@ export function AiReaderContent({
           </button>
         ))}
       </AnchoredDropdown>
+
+      <ConfirmDialog
+        open={bookOutlineConfirm !== null}
+        title={
+          bookOutlineConfirm?.force
+            ? '强制重新生成全书大纲'
+            : '生成全书大纲'
+        }
+        description={
+          bookOutlineConfirm
+            ? bookOutlineConfirm.force
+              ? `将强制重新生成《${currentBook.title}》全部 ${bookOutlineConfirm.total} 章大纲（覆盖已有），可能较久。`
+              : `将为《${currentBook.title}》全部 ${bookOutlineConfirm.total} 章生成大纲（手动）。已有大纲的章节会跳过；按住 Shift 再点可强制全部重生成；生成中可取消后续章节。`
+            : undefined
+        }
+        confirmLabel="开始"
+        onConfirm={() => {
+          const opt = bookOutlineConfirm
+          setBookOutlineConfirm(null)
+          if (opt) void generateBookOutlines({ force: opt.force })
+        }}
+        onCancel={() => setBookOutlineConfirm(null)}
+      />
     </div>
   )
 }

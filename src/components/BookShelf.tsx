@@ -157,6 +157,9 @@ export default function BookShelf({
   >(null)
   const [deleteRemoteChecked, setDeleteRemoteChecked] = useState(false)
 
+  /** 删除专辑确认目标；null 表示未打开 */
+  const [albumDeleteTarget, setAlbumDeleteTarget] = useState<CustomAlbum | null>(null)
+
   /** 收藏专辑书 id 集合（唯一数据源，替代 localStorage 星标） */
   const favoriteIds = useMemo(() => {
     const fav = albums.find((a) => a.id === FAVORITES_ALBUM_ID)
@@ -665,13 +668,6 @@ export default function BookShelf({
         showToast('info', '「收藏」为常驻专辑，不可删除')
         return
       }
-      if (
-        !confirm(
-          `确定删除专辑「${album.title}」吗？\n\n专辑内的书籍不会被删除，只是移出该专辑。`
-        )
-      ) {
-        return
-      }
       if (await deleteAlbum(album.id)) {
         showToast('success', `已删除专辑「${album.title}」`)
       } else {
@@ -1166,7 +1162,7 @@ export default function BookShelf({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
-                    void handleDeleteAlbum(album)
+                    setAlbumDeleteTarget(album)
                   }}
                   className="p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 text-gray-400 hover:text-red-500 flex-shrink-0"
                   title="删除专辑"
@@ -1571,6 +1567,20 @@ export default function BookShelf({
           setDeleteTarget(null)
           setDeleteRemoteChecked(false)
         }}
+      />
+
+      <ConfirmDialog
+        open={albumDeleteTarget !== null}
+        title={albumDeleteTarget ? `删除专辑「${albumDeleteTarget.title}」` : ''}
+        description="专辑内的书籍不会被删除，只是移出该专辑。"
+        danger
+        confirmLabel="删除"
+        onConfirm={() => {
+          const album = albumDeleteTarget
+          setAlbumDeleteTarget(null)
+          if (album) void handleDeleteAlbum(album)
+        }}
+        onCancel={() => setAlbumDeleteTarget(null)}
       />
 
       {bookTitleEditor && (

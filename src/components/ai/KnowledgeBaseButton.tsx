@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Database, Loader2, RotateCw, Trash2 } from 'lucide-react'
 import { useBookStore } from '../../stores/bookStore'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 
 type BuildState = 'idle' | 'building' | 'built'
 
@@ -24,6 +25,7 @@ export default function KnowledgeBaseButton() {
   const [error, setError] = useState<string | null>(null)
   // ai:vec:status 返回的完整 meta（model/dimension/chunkCount/createdAt）
   const [meta, setMeta] = useState<{ model?: string; dimension?: number; chunkCount?: number; createdAt?: string } | null>(null)
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const bookId = book?.id
 
   // 拉取初始状态（切书时重算）
@@ -91,7 +93,12 @@ export default function KnowledgeBaseButton() {
   const handleDelete = () => {
     if (!bookId) return
     setMenuOpen(false)
-    if (!window.confirm('删除本书本地知识库？删除后全书检索将返回 0 条，可随时重建。')) return
+    setDeleteConfirmOpen(true)
+  }
+
+  const handleDeleteConfirmed = () => {
+    if (!bookId) return
+    setDeleteConfirmOpen(false)
     void window.api.aiVecDelete(bookId).then(() => setState('idle')).catch(() => {
       setState('idle')
       setError('删除失败（IPC 异常）')
@@ -188,6 +195,16 @@ export default function KnowledgeBaseButton() {
           </div>
         </>
       )}
+
+      <ConfirmDialog
+        open={deleteConfirmOpen}
+        title="删除本书本地知识库"
+        description="删除后全书检索将返回 0 条，可随时重建。"
+        danger
+        confirmLabel="删除"
+        onConfirm={handleDeleteConfirmed}
+        onCancel={() => setDeleteConfirmOpen(false)}
+      />
     </div>
   )
 }
