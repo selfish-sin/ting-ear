@@ -32,6 +32,9 @@ export function useShelfMultiSelect(displayBooks: BookData[]) {
   multiSelectModeRef.current = multiSelectMode
   selectedIdsRef.current = selectedIds
 
+  /** shift 范围选的锚点：最后一次点击/刷选经过的卡片 id */
+  const anchorIdRef = useRef<string | null>(null)
+
   const dragRef = useRef<{ active: boolean; mode: DragMode } | null>(null)
   const pendingRef = useRef<PendingPointer | null>(null)
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -68,6 +71,8 @@ export function useShelfMultiSelect(displayBooks: BookData[]) {
   const applyDragSelect = useCallback((id: string) => {
     const drag = dragRef.current
     if (!drag?.active || !id) return
+    // 刷选经过的卡片作为后续 shift 范围选的锚点
+    anchorIdRef.current = id
     setSelectedIds((prev) => {
       if (drag.mode === 'add') {
         if (prev.has(id)) return prev
@@ -129,6 +134,7 @@ export function useShelfMultiSelect(displayBooks: BookData[]) {
       // 同步 ref，避免同一次拖动里状态滞后
       multiSelectModeRef.current = true
       dragRef.current = { active: true, mode }
+      anchorIdRef.current = id
       armSuppress()
       setMultiSelectMode(true)
 
@@ -154,6 +160,9 @@ export function useShelfMultiSelect(displayBooks: BookData[]) {
   const handleSelectPointerDown = useCallback(
     (id: string, e: React.PointerEvent) => {
       if (e.button !== 0) return
+      // 修饰键点击（ctrl/meta/shift）走 onClick 处理多选/范围选，
+      // 不启动长按计时，也不进入刷选，避免与 click 语义打架
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return
       // 勾选框/菜单/星标不走长按刷选
       if ((e.target as HTMLElement | null)?.closest?.('[data-no-drag-select]')) return
 
@@ -256,6 +265,7 @@ export function useShelfMultiSelect(displayBooks: BookData[]) {
     (id: string, e?: React.MouseEvent) => {
       e?.stopPropagation()
       if (consumeSuppressClick()) return
+      anchorIdRef.current = id
       setMultiSelectMode(true)
       setSelectedIds((prev) => {
         const next = new Set(prev)
@@ -265,6 +275,47 @@ export function useShelfMultiSelect(displayBooks: BookData[]) {
       })
     },
     [consumeSuppressClick]
+  )
+
+  /** shift 范围选：从锚点到当前卡片（按 displayBooks 顺序）整体勾选 */
+  const rangeSelectTo = useCallback(
+    (id: string) => {
+      setMultiSelectMode(true)
+      const ids = displayBooks.map((b) => b.id)
+      const to = ids.indexOf(id)
+      if (to === -1) return
+      const anchorId = anchorIdRef.current
+      const from = anchorId !== null ? ids.indexOf(anchorId) : -1
+      const start = from === -1 ? to : Math.min(from, to)
+      const end = Math.max(from === -1 ? to : from, to)
+      const next = new Set(ids.slice(start, end + 1))
+      anchorIdRef.current = id
+      setSelectedIds(next)
+    },
+    [displayBooks]
+  )
+
+  /**
+   * 卡片 onClick 统一入口：
+   * - 长按/刷选产生的 click 已被 suppress，直接忽略
+   * - shift → 范围选；ctrl/meta 或已在多选 → 切换勾选
+   * - 非多选 + 无修饰键：不吞点击，交给封面/标题子区域打开
+   */
+  const handleCardClick = useCallback(
+    (id: string, e: React.MouseEvent) => {
+      if (e.button !== 0) return
+      if (consumeSuppressClick()) return
+      if (e.shiftKey) {
+        e.preventDefault()
+        rangeSelectTo(id)
+        return
+      }
+      if (e.ctrlKey || e.metaKey || multiSelectModeRef.current) {
+        e.preventDefault()
+        toggleSelect(id, e)
+      }
+    },
+    [consumeSuppressClick, rangeSelectTo, toggleSelect]
   )
 
   const selectAll = useCallback(() => {
@@ -333,6 +384,7 @@ export function useShelfMultiSelect(displayBooks: BookData[]) {
     clearSelection,
     exitSelection,
     consumeSuppressClick,
+    handleCardClick,
     handleSelectPointerDown,
     handleSelectPointerEnter,
     handleSelectPointerUp,

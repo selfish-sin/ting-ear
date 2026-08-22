@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  ChevronDown,
   Download,
   FolderPlus,
   FolderInput,
+  MoreHorizontal,
   RefreshCw,
   Star,
   Trash2,
@@ -12,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { CustomAlbum } from '../../global'
 import { isFavoritesAlbum, sortAlbumsForDisplay } from '../../utils/albumUtils'
+import AnchoredDropdown, { type DropdownAnchor } from '../ui/AnchoredDropdown'
 
 interface Progress {
   done: number
@@ -65,14 +68,19 @@ export default function BatchActionBar({
   onRemoveFromCurrentAlbum
 }: Props) {
   const [albumMenuOpen, setAlbumMenuOpen] = useState(false)
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const [moreMenuAnchor, setMoreMenuAnchor] = useState<DropdownAnchor | null>(null)
   const [creating, setCreating] = useState(false)
   const [newTitle, setNewTitle] = useState('')
   const menuRef = useRef<HTMLDivElement>(null)
+  const moreButtonRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!multiSelectMode) {
       setAlbumMenuOpen(false)
+      setMoreMenuOpen(false)
+      setMoreMenuAnchor(null)
       setCreating(false)
       setNewTitle('')
     }
@@ -107,6 +115,32 @@ export default function BatchActionBar({
     setNewTitle('')
     setAlbumMenuOpen(false)
   }
+
+  const toggleMoreMenu = () => {
+    const el = moreButtonRef.current
+    if (!el) return
+    if (!moreMenuOpen) {
+      const rect = el.getBoundingClientRect()
+      setMoreMenuAnchor({ top: rect.bottom, left: rect.left, width: rect.width })
+    }
+    setMoreMenuOpen((v) => !v)
+  }
+
+  const moreBusy = kbSyncProgress !== null || reprocessProgress !== null
+  const moreLabel =
+    kbSyncProgress !== null
+      ? `同步中 ${kbSyncProgress.done}/${kbSyncProgress.total}`
+      : reprocessProgress !== null
+        ? `清理中 ${reprocessProgress.done}/${reprocessProgress.total}`
+        : '更多'
+  const moreIcon =
+    kbSyncProgress !== null ? (
+      <CloudUpload className={`w-3 h-3 ${moreBusy ? 'animate-spin' : ''}`} />
+    ) : reprocessProgress !== null ? (
+      <RefreshCw className="w-3 h-3 animate-spin" />
+    ) : (
+      <MoreHorizontal className="w-3 h-3" />
+    )
 
   return (
     <div className="flex items-center gap-2 px-4 py-2 bg-primary/5 dark:bg-primary/10 border-b border-primary/20 flex-shrink-0 text-sm">
@@ -234,45 +268,80 @@ export default function BatchActionBar({
       )}
 
       <div className="w-px h-4 bg-gray-300 dark:bg-gray-600" />
-      <button
-        type="button"
-        onClick={onBatchKbSync}
-        disabled={kbSyncProgress !== null || selectedCount === 0}
-        className="px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
-        title="把选中的书同步到远程知识库（nmem）"
-      >
-        <CloudUpload className={`w-3 h-3 ${kbSyncProgress ? 'animate-spin' : ''}`} />
-        {kbSyncProgress
-          ? `同步中 ${kbSyncProgress.done}/${kbSyncProgress.total}`
-          : '同步知识库'}
-      </button>
-      <button
-        type="button"
-        onClick={onBatchReprocess}
-        disabled={reprocessProgress !== null || selectedCount === 0}
-        className="px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        <RefreshCw className={`w-3 h-3 ${reprocessProgress ? 'animate-spin' : ''}`} />
-        {reprocessProgress
-          ? `清理中 ${reprocessProgress.done}/${reprocessProgress.total}`
-          : '批量清理'}
-      </button>
-      <button
-        type="button"
-        onClick={onBatchExportBookmarks}
-        disabled={selectedCount === 0}
-        className="px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        <Upload className="w-3 h-3" /> 导出书签
-      </button>
-      <button
-        type="button"
-        onClick={onBatchExportAudio}
-        disabled={selectedCount === 0}
-        className="px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        <Download className="w-3 h-3" /> 导出音频
-      </button>
+
+      <div className="relative">
+        <button
+          ref={moreButtonRef}
+          type="button"
+          onClick={toggleMoreMenu}
+          disabled={selectedCount === 0}
+          className="px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+          title="更多批量操作"
+        >
+          {moreIcon}
+          {moreLabel}
+          <ChevronDown className="w-3 h-3 opacity-50" />
+        </button>
+        <AnchoredDropdown
+          open={moreMenuOpen}
+          anchor={moreMenuAnchor}
+          onClose={() => setMoreMenuOpen(false)}
+          align="right"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setMoreMenuOpen(false)
+              onBatchKbSync()
+            }}
+            disabled={kbSyncProgress !== null || selectedCount === 0}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+            title="把选中的书同步到远程知识库（nmem）"
+          >
+            <CloudUpload className={`w-3.5 h-3.5 ${kbSyncProgress ? 'animate-spin' : ''}`} />
+            {kbSyncProgress
+              ? `同步中 ${kbSyncProgress.done}/${kbSyncProgress.total}`
+              : '同步知识库'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMoreMenuOpen(false)
+              onBatchReprocess()
+            }}
+            disabled={reprocessProgress !== null || selectedCount === 0}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${reprocessProgress ? 'animate-spin' : ''}`} />
+            {reprocessProgress
+              ? `清理中 ${reprocessProgress.done}/${reprocessProgress.total}`
+              : '批量清理'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMoreMenuOpen(false)
+              onBatchExportBookmarks()
+            }}
+            disabled={selectedCount === 0}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Upload className="w-3.5 h-3.5" /> 导出书签
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMoreMenuOpen(false)
+              onBatchExportAudio()
+            }}
+            disabled={selectedCount === 0}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Download className="w-3.5 h-3.5" /> 导出音频
+          </button>
+        </AnchoredDropdown>
+      </div>
+
       <button
         type="button"
         onClick={onBatchDelete}

@@ -16,6 +16,8 @@ interface Props {
   favorited: boolean
   multiSelectMode: boolean
   onToggleSelect: (id: string, e?: React.MouseEvent) => void
+  /** 整卡点击（桌面多选修饰键 / 多选切换），非多选不吞子区域打开 */
+  onCardClick: (id: string, e: React.MouseEvent) => void
   onToggleFavorite: (id: string, e?: React.MouseEvent) => void
   onOpen: (book: BookData) => void
   onUploadCover: (book: BookData) => void
@@ -36,6 +38,7 @@ export default function BookGridCard({
   favorited,
   multiSelectMode,
   onToggleSelect,
+  onCardClick,
   onToggleFavorite,
   onOpen,
   onContextMenu,
@@ -54,13 +57,7 @@ export default function BookGridCard({
       onPointerEnter={() => onSelectPointerEnter(book.id)}
       onPointerUp={(e) => onSelectPointerUp(book.id, e)}
       onPointerCancel={(e) => onSelectPointerUp(book.id, e)}
-      onClick={(e) => {
-        // 多选：整卡点击切换；非多选交给子区域（标题 / 封面打开）
-        if (multiSelectMode) {
-          e.preventDefault()
-          onToggleSelect(book.id)
-        }
-      }}
+      onClick={(e) => onCardClick(book.id, e)}
       onContextMenu={(e) => onContextMenu(e, book)}
       onKeyDown={(e) => onKeyDown(e, book)}
       tabIndex={0}

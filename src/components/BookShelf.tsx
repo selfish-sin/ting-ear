@@ -339,6 +339,7 @@ export default function BookShelf({
     selectAll,
     clearSelection,
     exitSelection,
+    handleCardClick,
     handleSelectPointerDown,
     handleSelectPointerEnter,
     handleSelectPointerUp,
@@ -810,6 +811,18 @@ export default function BookShelf({
   }
 
   const handleBookCardKeyDown = (e: React.KeyboardEvent<HTMLElement>, book: BookData) => {
+    // Enter：卡片自身聚焦时直接打开（子按钮的 Enter 交给按钮原生处理，如勾选切换）
+    if (e.key === 'Enter' && e.target === e.currentTarget) {
+      e.preventDefault()
+      onOpenBook(book)
+      return
+    }
+    // Delete：卡片自身聚焦且多选中 → 打开批量删除确认
+    if (e.key === 'Delete' && multiSelectMode && e.target === e.currentTarget) {
+      e.preventDefault()
+      handleBatchDelete()
+      return
+    }
     if (!(e.shiftKey && e.key === 'F10')) return
     e.preventDefault()
     const rect = e.currentTarget.getBoundingClientRect()
@@ -1437,6 +1450,7 @@ export default function BookShelf({
                     favorited={favoriteIds.has(book.id)}
                     multiSelectMode={multiSelectMode}
                     onToggleSelect={toggleSelect}
+                    onCardClick={handleCardClick}
                     onToggleFavorite={toggleFavorite}
                     onOpen={openBookSafe}
                     onUploadCover={handleCoverClick}
@@ -1462,6 +1476,7 @@ export default function BookShelf({
                     favorited={favoriteIds.has(book.id)}
                     multiSelectMode={multiSelectMode}
                     onToggleSelect={toggleSelect}
+                    onCardClick={handleCardClick}
                     onToggleFavorite={toggleFavorite}
                     onOpen={openBookSafe}
                     onUploadCover={handleCoverClick}
@@ -1488,6 +1503,7 @@ export default function BookShelf({
                   favorited={favoriteIds.has(book.id)}
                   multiSelectMode={multiSelectMode}
                   onToggleSelect={toggleSelect}
+                  onCardClick={handleCardClick}
                   onToggleFavorite={toggleFavorite}
                   onOpen={openBookSafe}
                   onUploadCover={handleCoverClick}
@@ -1512,6 +1528,7 @@ export default function BookShelf({
                   favorited={favoriteIds.has(book.id)}
                   multiSelectMode={multiSelectMode}
                   onToggleSelect={toggleSelect}
+                  onCardClick={handleCardClick}
                   onToggleFavorite={toggleFavorite}
                   onOpen={openBookSafe}
                   onUploadCover={handleCoverClick}
