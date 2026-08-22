@@ -37,11 +37,31 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
     loadBookmarks()
   }, [loadBookmarks])
 
+  // 书籍筛选项只包含「有书签的 bookId」
+  const bookFilterOptions = useMemo(() => {
+    const byId = new Map<string, string>()
+    for (const bm of bookmarks) {
+      if (!byId.has(bm.bookId)) {
+        const book = books.find((b) => b.id === bm.bookId)
+        byId.set(bm.bookId, book?.title || bm.bookTitle || '未知书籍')
+      }
+    }
+    return [
+      { value: 'all', label: '全部书籍' },
+      ...Array.from(byId.entries()).map(([value, label]) => ({ value, label }))
+    ]
+  }, [bookmarks, books])
+
+  // 筛选的书籍已无书签时回退到「全部书籍」，避免删除最后一本书签后出现误导空状态
+  const effectiveFilterBookId = bookFilterOptions.some((o) => o.value === filterBookId)
+    ? filterBookId
+    : 'all'
+
   // Filtered bookmarks
   const filteredBookmarks = useMemo(() => {
     let filtered = bookmarks
-    if (filterBookId !== 'all') {
-      filtered = filtered.filter((b) => b.bookId === filterBookId)
+    if (effectiveFilterBookId !== 'all') {
+      filtered = filtered.filter((b) => b.bookId === effectiveFilterBookId)
     }
     if (searchKeyword.trim()) {
       const kw = searchKeyword.trim().toLowerCase()
@@ -60,7 +80,7 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
       sorted.sort((a, b) => a.sentenceIndex - b.sentenceIndex)
     }
     return sorted
-  }, [bookmarks, filterBookId, searchKeyword, sortBy])
+  }, [bookmarks, effectiveFilterBookId, searchKeyword, sortBy])
 
   // Group by book
   const groupedBookmarks = useMemo(() => {
@@ -73,21 +93,6 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
     }
     return Array.from(groups.entries())
   }, [filteredBookmarks])
-
-  // 书籍筛选项只包含「有书签的 bookId」
-  const bookFilterOptions = useMemo(() => {
-    const byId = new Map<string, string>()
-    for (const bm of bookmarks) {
-      if (!byId.has(bm.bookId)) {
-        const book = books.find((b) => b.id === bm.bookId)
-        byId.set(bm.bookId, book?.title || bm.bookTitle || '未知书籍')
-      }
-    }
-    return [
-      { value: 'all', label: '全部书籍' },
-      ...Array.from(byId.entries()).map(([value, label]) => ({ value, label }))
-    ]
-  }, [bookmarks, books])
 
   const toggleCollapse = useCallback((bookId: string) => {
     setCollapsedBooks((prev) => {
@@ -157,7 +162,7 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
         left={
           <div className="flex items-center gap-2">
             <AppSelect<string>
-              value={filterBookId}
+              value={effectiveFilterBookId}
               onChange={setFilterBookId}
               ariaLabel="筛选书籍"
               options={bookFilterOptions}

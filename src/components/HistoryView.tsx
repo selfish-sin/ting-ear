@@ -41,6 +41,19 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
     loadHistory()
   }, [loadHistory])
 
+  // Available formats from books with history
+  const historyFormats = useMemo(() => {
+    const fmts = new Set<string>()
+    history.forEach((h) => {
+      const b = books.find((bk) => bk.id === h.bookId)
+      if (b?.format) fmts.add(b.format)
+    })
+    return Array.from(fmts)
+  }, [history, books])
+
+  // 筛选的格式已不存在于历史时回退到「全部格式」，避免删除最后一条记录后出现空白列表
+  const effectiveFilterFormat = historyFormats.includes(filterFormat) ? filterFormat : 'all'
+
   // Filter
   const filtered = useMemo(() => {
     let result = history
@@ -53,24 +66,14 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
     } else if (timeRange === '30days') {
       result = result.filter((h) => new Date(h.startTime).getTime() >= now - 30 * 86400000)
     }
-    if (filterFormat !== 'all') {
+    if (effectiveFilterFormat !== 'all') {
       result = result.filter((h) => {
         const book = books.find((b) => b.id === h.bookId)
-        return book?.format === filterFormat
+        return book?.format === effectiveFilterFormat
       })
     }
     return result
-  }, [history, timeRange, filterFormat, books])
-
-  // Available formats from books with history
-  const historyFormats = useMemo(() => {
-    const fmts = new Set<string>()
-    history.forEach((h) => {
-      const b = books.find((bk) => bk.id === h.bookId)
-      if (b?.format) fmts.add(b.format)
-    })
-    return Array.from(fmts)
-  }, [history, books])
+  }, [history, timeRange, effectiveFilterFormat, books])
 
   // Group by date
   const grouped = useMemo(() => {
@@ -165,7 +168,7 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
                 />
                 {historyFormats.length > 0 && (
                   <AppSelect<string>
-                    value={filterFormat}
+                    value={effectiveFilterFormat}
                     onChange={setFilterFormat}
                     ariaLabel="筛选格式"
                     options={[
