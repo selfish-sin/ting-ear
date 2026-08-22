@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowDownToLine,
   Bot,
   Check,
   Copy,
@@ -7,7 +8,6 @@ import {
   RefreshCw,
   Square,
   Trash2,
-  UserRound,
   Volume2
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
@@ -17,6 +17,7 @@ import { cn } from '../../utils/cn'
 import { findWebSource, withCitationLinks } from '../../utils/aiCitations'
 import { hydrateTurnSteps } from '../../utils/aiTurnSteps'
 import { openExternalUrl } from '../../utils/openExternalUrl'
+import { EmptyState } from '../ui/EmptyState'
 import CitationPopover from './CitationPopover'
 import EvidencePanel from './EvidencePanel'
 import ReasoningBlock from './ReasoningBlock'
@@ -25,6 +26,9 @@ import WebCitationPopover from './WebCitationPopover'
 
 /** 首屏只画最近若干条，避免打开侧栏时 markdown 全量提交卡成未响应 */
 export const CHAT_INITIAL_VISIBLE = 40
+
+/** 空状态里的启动提问芯片 */
+const STARTER_PROMPTS = ['这一章在讲什么？', '有哪些关键概念或人物？', '用更简单的话解释这一章']
 
 interface ChatMessagesProps {
   messages: AiChatMessage[]
@@ -37,6 +41,8 @@ interface ChatMessagesProps {
   onEdit?: (messageId: string, newText: string) => Promise<boolean>
   onRegenerate?: (messageId: string) => Promise<boolean>
   onRetry?: (messageId: string) => Promise<boolean>
+  /** 空状态启动芯片点击回调（由 panel 传入 sendMessage） */
+  onStarter?: (text: string) => void
 }
 
 const AssistantMarkdown = memo(function AssistantMarkdown({
@@ -147,34 +153,26 @@ function ActionButton({
   label,
   onClick,
   children,
-  danger = false,
-  onUserBubble = false
+  danger = false
 }: {
   label: string
   onClick: () => void
   children: React.ReactNode
   danger?: boolean
-  onUserBubble?: boolean
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn(
-        'inline-flex h-7 items-center gap-1 rounded px-2 text-xs transition-colors',
-        onUserBubble
-          ? danger
-            ? 'text-white/80 hover:bg-white/15 hover:text-white'
-            : 'text-white/80 hover:bg-white/15 hover:text-white'
-          : danger
-            ? 'text-gray-500 hover:bg-red-50 hover:text-red-600 dark:text-gray-400 dark:hover:bg-red-950/30 dark:hover:text-red-400'
-            : 'text-gray-500 hover:bg-gray-100 hover:text-primary dark:text-gray-400 dark:hover:bg-white/5'
+        'inline-flex h-7 items-center justify-center rounded px-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary dark:text-gray-400 dark:hover:bg-white/5',
+        danger &&
+          'hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30 dark:hover:text-red-400'
       )}
       title={label}
       aria-label={label}
     >
       {children}
-      <span>{label}</span>
     </button>
   )
 }
@@ -189,7 +187,8 @@ export default function ChatMessages({
   onDelete,
   onEdit,
   onRegenerate,
-  onRetry
+  onRetry,
+  onStarter
 }: ChatMessagesProps) {
   const endRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -198,6 +197,7 @@ export default function ChatMessages({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
   const [showAllHistory, setShowAllHistory] = useState(false)
+  const [showScrollToLatest, setShowScrollToLatest] = useState(false)
   const hiddenCount =
     !showAllHistory && messages.length > CHAT_INITIAL_VISIBLE
       ? messages.length - CHAT_INITIAL_VISIBLE
@@ -270,20 +270,49 @@ export default function ChatMessages({
     }
   }, [messages, isStreaming])
 
+  // 离底超过一屏时显示右下「回到最新」；内容/滚动变化时重算
+  useEffect(() => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const updateScrollToLatest = () => {
+      const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+      setShowScrollToLatest(distance > scroller.clientHeight)
+    }
+    scroller.addEventListener('scroll', updateScrollToLatest, { passive: true })
+    updateScrollToLatest()
+    return () => scroller.removeEventListener('scroll', updateScrollToLatest)
+  }, [messages, isStreaming])
+
   if (messages.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center px-6 text-center">
-        <div>
-          <Bot className="mx-auto mb-2 h-8 w-8 text-emerald-600/70" />
-          <p className="text-sm font-medium text-gray-600 dark:text-gray-300">开始对话</p>
-          <p className="mt-1 text-xs text-gray-400">可提问当前章节、全书内容，或引用选中文字</p>
-        </div>
+      <div className="flex flex-1 items-center justify-center overflow-y-auto px-6">
+        <EmptyState
+          icon={<Bot className="h-5 w-5" />}
+          title="开始对话"
+          description="可提问当前章节、全书内容，或引用选中文字"
+          action={
+            onStarter ? (
+              <div className="flex flex-wrap justify-center gap-2">
+                {STARTER_PROMPTS.map((text) => (
+                  <button
+                    key={text}
+                    type="button"
+                    onClick={() => onStarter(text)}
+                    className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-600 transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary dark:border-dark-border dark:bg-dark-surface dark:text-gray-300"
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+            ) : null
+          }
+        />
       </div>
     )
   }
 
   return (
-    <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+    <div ref={scrollerRef} className="relative min-h-0 flex-1 overflow-y-auto px-3 py-4">
       <div className="space-y-4">
         {hiddenCount > 0 ? (
           <button
@@ -311,39 +340,15 @@ export default function ChatMessages({
             <div
               key={message.id}
               id={`ai-msg-${message.id}`}
-              className={cn(
-                'group/turn relative flex scroll-mt-3 gap-2.5',
-                isUser && 'flex-row-reverse'
-              )}
+              className="group/turn relative flex scroll-mt-3"
             >
-              {/* 单轮删除按钮：hover 整轮时显示，点删除这一轮（用户问题+助手回复） */}
-              {isUser && !isStreaming && onDelete && (
-                <button
-                  type="button"
-                  onClick={() => void onDelete(message.id)}
-                  className="absolute -top-1 right-0 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-white text-gray-400 opacity-0 shadow-sm ring-1 ring-gray-200 transition-all hover:text-red-500 group-hover/turn:opacity-100 dark:bg-dark-surface dark:ring-dark-border dark:text-gray-400"
-                  title="删除这一轮对话"
-                  aria-label="删除这一轮对话"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
-              )}
               <div
                 className={cn(
-                  'flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full',
+                  'min-w-0 max-w-[92%] select-text text-sm leading-6',
+                  isUser ? 'ml-auto' : 'mr-auto',
                   isUser
-                    ? 'bg-primary/10 text-primary'
-                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400'
-                )}
-              >
-                {isUser ? <UserRound className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
-              </div>
-              <div
-                className={cn(
-                  'min-w-0 max-w-[85%] select-text text-sm leading-6',
-                  isUser
-                    ? 'rounded-lg bg-primary px-3 py-2 text-white'
-                    : 'rounded-lg border-l-2 border-emerald-300 bg-gray-50/80 px-3 py-2 text-gray-700 shadow-sm dark:border-emerald-700 dark:bg-white/5 dark:text-gray-200'
+                    ? 'rounded-lg bg-primary/10 px-3 py-2 text-gray-800 dark:text-gray-100'
+                    : 'rounded-lg bg-black/[0.03] px-3 py-2 text-gray-700 shadow-sm dark:bg-white/5 dark:text-gray-200'
                 )}
               >
                 {isUser ? (
@@ -353,7 +358,7 @@ export default function ChatMessages({
                         value={editDraft}
                         onChange={(e) => setEditDraft(e.target.value)}
                         rows={3}
-                        className="w-full resize-y rounded-md border border-white/30 bg-white/10 px-2 py-1.5 text-sm text-white placeholder:text-white/60 focus:outline-none focus:ring-1 focus:ring-white/50"
+                        className="w-full resize-y rounded-md border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-primary/50 dark:border-dark-border dark:bg-dark-surface dark:text-gray-100"
                       />
                       <div className="flex justify-end gap-2">
                         <button
@@ -362,7 +367,7 @@ export default function ChatMessages({
                             setEditingId(null)
                             setEditDraft('')
                           }}
-                          className="rounded px-2 py-1 text-xs text-white/80 hover:bg-white/10"
+                          className="rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5"
                         >
                           取消
                         </button>
@@ -370,7 +375,7 @@ export default function ChatMessages({
                           type="button"
                           onClick={() => void submitEdit(message.id)}
                           disabled={!editDraft.trim()}
-                          className="rounded bg-white/20 px-2 py-1 text-xs font-medium text-white hover:bg-white/30 disabled:opacity-50"
+                          className="rounded bg-primary px-2 py-1 text-xs font-medium text-white hover:bg-primary/90 disabled:opacity-50"
                         >
                           保存并重发
                         </button>
@@ -403,7 +408,7 @@ export default function ChatMessages({
                       ))}
                     </div>
                     {message.status === 'streaming' && (
-                      <span className="ml-0.5 inline-block h-4 w-0.5 animate-pulse bg-emerald-600 align-middle" />
+                      <span className="ml-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-primary align-middle" />
                     )}
                     {message.status === 'error' && (
                       <p className="mt-2 text-xs text-red-600 dark:text-red-400">{message.error}</p>
@@ -414,14 +419,13 @@ export default function ChatMessages({
                 {showActions && (
                   <div
                     className={cn(
-                      'mt-1.5 flex flex-wrap items-center gap-0.5',
+                      'mt-1.5 flex flex-wrap items-center gap-0.5 opacity-0 transition-opacity group-hover/turn:opacity-100',
                       isUser && 'justify-end'
                     )}
                   >
                     {onCopy && content && message.status === 'complete' && (
                       <ActionButton
                         label={copiedId === message.id ? '已复制' : '复制'}
-                        onUserBubble={isUser}
                         onClick={() => void handleCopy(message.id)}
                       >
                         {copiedId === message.id ? (
@@ -435,7 +439,6 @@ export default function ChatMessages({
                     {isUser && onEdit && editingId !== message.id && (
                       <ActionButton
                         label="编辑"
-                        onUserBubble
                         onClick={() => startEdit(message.id, content)}
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -474,7 +477,6 @@ export default function ChatMessages({
                       <ActionButton
                         label="删除"
                         danger
-                        onUserBubble={isUser}
                         onClick={() => void onDelete(message.id)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -488,6 +490,24 @@ export default function ChatMessages({
         })}
         <div ref={endRef} />
       </div>
+      {showScrollToLatest && (
+        <button
+          type="button"
+          onClick={() => {
+            const scroller = scrollerRef.current
+            if (scroller) {
+              scroller.scrollTop = scroller.scrollHeight
+              setShowScrollToLatest(false)
+            }
+          }}
+          className="absolute bottom-4 right-4 z-10 inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-white shadow-md transition-colors hover:bg-primary/90"
+          title="回到最新"
+          aria-label="回到最新"
+        >
+          <ArrowDownToLine className="h-3.5 w-3.5" />
+          回到最新
+        </button>
+      )}
     </div>
   )
 }

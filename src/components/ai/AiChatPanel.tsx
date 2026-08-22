@@ -405,6 +405,7 @@ export function AiChatPanelContent({
             onEdit={onEditMessage}
             onRegenerate={onRegenerate}
             onRetry={onRetryMessage}
+            onStarter={onSend}
           />
           <ChatInput
             isStreaming={isStreaming}
