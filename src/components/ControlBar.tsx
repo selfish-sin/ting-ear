@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import {
   Play,
   Pause,
@@ -19,13 +19,16 @@ import {
   SPEED_MIN,
   SPEED_MAX,
   SPEED_STEP,
-  VOLUME_STEP,
   VOLUME_MAX
 } from '../stores/playerStore'
 import { useBookStore } from '../stores/bookStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import VoiceSelector from './VoiceSelector'
+import AnchoredDropdown, { type DropdownAnchor } from './ui/AnchoredDropdown'
 import type { ToastItem } from '../global'
+
+/** 倍速预设档位（点击数字弹出选择） */
+const SPEED_PRESETS = [0.8, 1.0, 1.2, 1.5, 2.0]
 
 interface ControlBarProps {
   onPlay: () => void
@@ -68,6 +71,10 @@ export default function ControlBar({
   const currentBook = useBookStore((s) => s.currentBook)
   const settings = useSettingsStore((s) => s.settings)
 
+  // 倍速下拉：点击数字弹出预设档位
+  const [speedDropdownOpen, setSpeedDropdownOpen] = useState(false)
+  const [speedDropdownRect, setSpeedDropdownRect] = useState<DropdownAnchor | null>(null)
+
   const hasChapters = (currentBook?.chapters?.length || 0) > 1
   const canPrevChapter = hasChapters ? currentChapterIndex > 0 : pageIndex > 0
   const canNextChapter = hasChapters
@@ -89,19 +96,10 @@ export default function ControlBar({
     setSpeed(Math.max(SPEED_MIN, Math.min(SPEED_MAX, next)))
   }
 
-  const stepVolume = (dir: -1 | 1) => {
-    // 静音时 displayVolume 为 0，不能拿它做基数，否则会冲掉记忆音量；
-    // 且 setVolume 在 v>0 时已自动取消静音，切勿再 toggleMute（会立刻重新静音）。
-    if (isMuted) {
-      if (dir > 0) {
-        setVolume(volume > 0 ? volume : VOLUME_STEP)
-      } else {
-        setVolume(Math.max(0, Math.round((volume - VOLUME_STEP) * 100) / 100))
-      }
-      return
-    }
-    const next = Math.round((volume + dir * VOLUME_STEP) * 100) / 100
-    setVolume(Math.max(0, Math.min(VOLUME_MAX, next)))
+  const toggleSpeedDropdown = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setSpeedDropdownRect({ top: r.top, left: r.left, width: r.width })
+    setSpeedDropdownOpen((v) => !v)
   }
 
   const toggleOffline = () => {
@@ -139,13 +137,48 @@ export default function ControlBar({
           <button type="button" onClick={() => stepSpeed(-1)} className="ctrl-btn">
             <Minus className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
           </button>
-          <span className="w-7 sm:w-8 text-center text-[10px] font-medium tabular-nums text-gray-600 dark:text-gray-300 sm:text-[11px] md:text-xs">
+          <button
+            type="button"
+            onClick={toggleSpeedDropdown}
+            className={`w-8 sm:w-9 px-0.5 text-center text-[10px] font-medium tabular-nums transition-colors sm:text-[11px] md:text-xs ${
+              speedDropdownOpen
+                ? 'text-primary'
+                : 'text-gray-600 dark:text-gray-300 hover:text-primary'
+            }`}
+            title="倍速（点击选择预设）"
+          >
             {speed.toFixed(1)}x
-          </span>
+          </button>
           <button type="button" onClick={() => stepSpeed(1)} className="ctrl-btn">
             <Plus className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
           </button>
         </div>
+
+        <AnchoredDropdown
+          open={speedDropdownOpen}
+          anchor={speedDropdownRect}
+          onClose={() => setSpeedDropdownOpen(false)}
+          direction="up"
+          minWidth={88}
+        >
+          {SPEED_PRESETS.map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => {
+                setSpeed(v)
+                setSpeedDropdownOpen(false)
+              }}
+              className={`w-full text-left px-3 py-1.5 text-xs transition-colors ${
+                Math.abs(speed - v) < 0.001
+                  ? 'text-primary font-medium bg-primary/5'
+                  : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5'
+              }`}
+            >
+              {v.toFixed(1)}x
+            </button>
+          ))}
+        </AnchoredDropdown>
 
         <div
           className="ctrl-group"
@@ -167,11 +200,18 @@ export default function ControlBar({
               <Volume2 className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
             )}
           </button>
-          <button type="button" onClick={() => stepVolume(-1)} className="ctrl-btn !w-5 sm:!w-5">
-            <Minus className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
-          </button>
+          <input
+            type="range"
+            min={0}
+            max={VOLUME_MAX}
+            step={0.05}
+            value={displayVolume}
+            onChange={(e) => setVolume(parseFloat(e.target.value))}
+            className="mx-0.5 w-20 cursor-pointer sm:w-24"
+            aria-label="音量"
+          />
           <span
-            className={`w-7 sm:w-8 text-center text-[10px] font-medium tabular-nums sm:text-[11px] md:text-xs ${
+            className={`w-8 sm:w-9 text-center text-[10px] font-medium tabular-nums sm:text-[11px] md:text-xs ${
               displayVolume > 1
                 ? 'text-amber-600 dark:text-amber-400'
                 : 'text-gray-600 dark:text-gray-300'
@@ -179,9 +219,6 @@ export default function ControlBar({
           >
             {Math.round(displayVolume * 100)}%
           </span>
-          <button type="button" onClick={() => stepVolume(1)} className="ctrl-btn !w-5 sm:!w-5">
-            <Plus className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
-          </button>
         </div>
       </div>
 
@@ -246,14 +283,14 @@ export default function ControlBar({
               ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400'
               : 'bg-black/[0.04] text-gray-600 hover:bg-primary/10 hover:text-primary dark:bg-white/[0.06] dark:text-gray-300'
           }`}
-          title={useSystemTTS ? '离线模式（点击切回在线）' : '在线模式（点击切离线）'}
+          title={useSystemTTS ? '系统语音' : '在线语音'}
         >
           {useSystemTTS ? (
             <WifiOff className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           ) : (
             <Wifi className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           )}
-          <span className="hidden sm:inline">{useSystemTTS ? '离线' : '在线'}</span>
+          <span className="hidden sm:inline">{useSystemTTS ? '系统语音' : '在线语音'}</span>
         </button>
       </div>
     </div>

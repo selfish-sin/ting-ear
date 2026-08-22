@@ -70,6 +70,10 @@ export const SentenceRow = memo(function SentenceRow({
   onBookmarkInputChange: (value: string) => void
   activeRowRef: (el: HTMLDivElement | null) => void
 }) {
+  // 听书去句号：句子末尾的「。」抽成独立 cue，默认隐藏、hover / 当前句才显示，
+  // 作为听书边界指示，避免满屏句号像调试器。
+  const hasTrailingPeriod = sentence.endsWith('。')
+  const sentenceBody = hasTrailingPeriod ? sentence.slice(0, -1) : sentence
   return (
     <div
       ref={isActive ? activeRowRef : undefined}
@@ -104,12 +108,23 @@ export const SentenceRow = memo(function SentenceRow({
         className={`flex-1 select-text ${
           isActive
             ? 'text-primary font-semibold'
-            : isTtsSkipped || isPast
+            : isTtsSkipped
               ? 'text-gray-400 dark:text-gray-500'
-              : 'text-gray-700 dark:text-gray-300'
+              : isPast
+                ? 'text-gray-500/80'
+                : 'text-gray-700 dark:text-gray-300'
         }`}
       >
-        {sentence}
+        {sentenceBody}
+        {hasTrailingPeriod && (
+          <span
+            className={`transition-opacity duration-200 ${
+              isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+            }`}
+          >
+            。
+          </span>
+        )}
       </span>
       <div className="flex-shrink-0 flex items-center gap-0.5">
         <button
