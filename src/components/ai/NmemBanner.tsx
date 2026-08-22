@@ -10,6 +10,8 @@ interface NmemBannerProps {
   bookIngestError?: string | null
   /** 仅在用户主动点「同步本书」时为 true，自动后台 ingest 不显示远程进度条 */
   nmemManualSyncing?: boolean
+  /** AI 未配置时本横幅让位（未配置提示由 AiChatPanel 顶栏下渲染），进行中进度条除外 */
+  isConfigured?: boolean
   onRetry: () => Promise<void>
   onSyncBook?: () => Promise<boolean>
 }
@@ -44,6 +46,7 @@ export default function NmemBanner({
   bookIngestStatus = 'none',
   bookIngestError = null,
   nmemManualSyncing = false,
+  isConfigured = true,
   onRetry,
   onSyncBook
 }: NmemBannerProps) {
@@ -133,18 +136,8 @@ export default function NmemBanner({
     if (currentBookId) void window.api.aiVecCancel(currentBookId)
   }
 
-  if (status === 'checking' || bookIngestStatus === 'checking') {
-    return (
-      <div className="flex items-center gap-2 border-b border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:border-dark-border dark:bg-dark-muted dark:text-gray-400">
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        正在检查知识库…
-      </div>
-    )
-  }
-
   // 进行中优先显示：本地向量化（真实进度）+ nmem 远程索引（不确定进度）组合
-  // 必须在 offline / none / failed 之前，否则未同步到 nmem 的书做本地向量化时
-  // 会被「none」分支截胡，进度条永远不显示。
+  // 必须在 checking / 未配置 / offline / failed / none 之前——进度条永远不能被横幅优先级截胡。
   if (vecBuilding || nmemActive) {
     const phaseLabel = vecBuilding
       ? vecProgress.phase === 'chunking' ? '分块'
@@ -211,6 +204,49 @@ export default function NmemBanner({
     )
   }
 
+  // 未配置 AI：横幅优先级最高，其余提示一律让位（「请先配置 AI」由 AiChatPanel 渲染）
+  if (!isConfigured) return null
+
+  if (status === 'checking' || bookIngestStatus === 'checking') {
+    return (
+      <div className="flex items-center gap-2 border-b border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:border-dark-border dark:bg-dark-muted dark:text-gray-400">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        正在检查知识库…
+      </div>
+    )
+  }
+
+  // 同步失败优先级高于离线：同一时刻只显示最高优先级一条
+  if (bookIngestStatus === 'failed') {
+    if (dismissed) return null
+    return (
+      <div className="flex items-center gap-2 border-b border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-900/40 dark:bg-sky-950/20 dark:text-sky-200">
+        <Database className="h-3.5 w-3.5 flex-shrink-0" />
+        <span className="min-w-0 flex-1" title={bookIngestError || undefined}>
+          本书同步失败{bookIngestError ? `：${bookIngestError}` : ''}，检索可能为空
+        </span>
+        {onSyncBook && (
+          <button
+            type="button"
+            onClick={() => void onSyncBook()}
+            className="inline-flex flex-shrink-0 items-center gap-1 font-medium hover:text-sky-700 dark:hover:text-sky-100"
+          >
+            <Upload className="h-3 w-3" />
+            同步本书
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setDismissed(true)}
+          title="关闭提示"
+          className="flex-shrink-0 rounded p-0.5 text-sky-400 hover:bg-sky-100 hover:text-sky-700 dark:hover:bg-sky-900/40 dark:hover:text-sky-100"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </div>
+    )
+  }
+
   if (status === 'offline') {
     return (
       <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
@@ -230,20 +266,18 @@ export default function NmemBanner({
     )
   }
 
-  // 服务在线，但本书未入库 / 入库失败 / 远程核对不上
-  if (bookIngestStatus === 'none' || bookIngestStatus === 'failed' || bookIngestStatus === 'unknown') {
-    // 本地向量库已建成 → 全书检索本地可用，不再催同步（明确失败仍要提示）
-    if (vecExists && bookIngestStatus !== 'failed') return null
+  // 服务在线，但本书未入库 / 远程核对不上
+  if (bookIngestStatus === 'none' || bookIngestStatus === 'unknown') {
+    // 本地向量库已建成 → 全书检索本地可用，不再催同步
+    if (vecExists) return null
     if (dismissed) return null
     return (
       <div className="flex items-center gap-2 border-b border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-900/40 dark:bg-sky-950/20 dark:text-sky-200">
         <Database className="h-3.5 w-3.5 flex-shrink-0" />
         <span className="min-w-0 flex-1" title={bookIngestError || undefined}>
-          {bookIngestStatus === 'failed'
-            ? `本书同步失败${bookIngestError ? `：${bookIngestError}` : ''}，检索可能为空`
-            : bookIngestStatus === 'unknown'
-              ? '远程知识库状态未知（该书源可能已被删除），重新同步可恢复全书检索'
-              : '本书尚未同步到知识库，全书检索会返回 0 条；可先同步，或依赖本章正文作答'}
+          {bookIngestStatus === 'unknown'
+            ? '远程知识库状态未知（该书源可能已被删除），重新同步可恢复全书检索'
+            : '本书尚未同步到知识库，全书检索会返回 0 条；可先同步，或依赖本章正文作答'}
         </span>
         {onSyncBook && (
           <button

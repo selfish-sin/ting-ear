@@ -46,7 +46,20 @@ async function run(): Promise<void> {
       isConfigured: true,
       onSend: async () => true,
       onCancel: async () => undefined,
-      onClear: async () => undefined
+      onClear: async () => undefined,
+      activeChapterTitle: '第二章 测试',
+      capability: {
+        retrieval: true,
+        nmem: false,
+        web: true,
+        academic: false,
+        mcp: false,
+        onToggleRetrieval: () => undefined,
+        onToggleNmem: () => undefined,
+        onToggleWeb: () => undefined,
+        onToggleAcademic: () => undefined,
+        onToggleMcp: () => undefined
+      }
     })
   )
   assert.match(configured, /<strong>重点<\/strong>/)
@@ -55,11 +68,20 @@ async function run(): Promise<void> {
   assert.match(configured, /aria-label="发送消息"/)
 
   assert.match(configured, /aria-label="调整 AI 助手宽度"/)
-  assert.match(configured, /width:360px/)
+  assert.match(configured, /width:400px/)
 
-  // 本轮强制开关：存在、默认关（aria-pressed="false"）
-  assert.match(configured, /强制/)
-  assert.match(configured, /aria-pressed="false"/)
+  // 输入行：圆钮发送 + 已开能力一行 + 快捷键提示
+  // 「强制/学术」按钮已挪进 [+] 能力菜单（默认收起，SSR 不渲染）——不保留旧按钮来迁就旧断言
+  assert.match(configured, /Enter 发送/)
+  assert.match(configured, /书内 · 联网/)
+  assert.doesNotMatch(configured, /强制/)
+  assert.doesNotMatch(configured, /记忆库/)
+  assert.doesNotMatch(configured, /aria-pressed="false"/)
+
+  // 顶栏：当前章名 + 「本章对话」副行；工具收敛为 新建/历史/⋯/收起
+  assert.match(configured, /第二章 测试/)
+  assert.match(configured, /本章对话/)
+  assert.match(configured, /aria-label="更多"/)
 
   // 历史下拉里不再有「全书问答」按钮文案
   const history = renderToStaticMarkup(

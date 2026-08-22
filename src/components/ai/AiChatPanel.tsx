@@ -2,12 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
-  Cloud,
-  Database,
-  Globe,
-  GraduationCap,
   MessageSquarePlus,
-  Plug,
+  MoreVertical,
   Settings2,
   Sparkles,
   Trash2
@@ -20,12 +16,12 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { chapterDisplayTitle, chapterKey, findChapterIndex } from '../../utils/bookData'
 import { cn } from '../../utils/cn'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import ChatInput from './ChatInput'
+import AnchoredDropdown, { type DropdownAnchor } from '../ui/AnchoredDropdown'
+import ChatInput, { type ChatCapability } from './ChatInput'
 import ChatMessages from './ChatMessages'
 import ConversationHistory from './ConversationHistory'
 import KnowledgeBaseButton from './KnowledgeBaseButton'
 import NmemBanner from './NmemBanner'
-import TurnNav from './TurnNav'
 
 import { mergeAiSettings } from '../../aiSettings'
 
@@ -40,7 +36,7 @@ interface AiChatPanelContentProps {
   onSend: (text: string, options?: { forceTools?: boolean; forceToolName?: string }) => Promise<boolean>
   onCancel: () => Promise<void>
   onClear: () => Promise<void>
-  /** 展开（collapsed false←true）时按当前章强制重载 */
+  /** 展开（collapsed false←true）时按当前章重载会话 */
   onExpandReload: () => Promise<void>
   nmemStatus?: 'checking' | 'online' | 'offline'
   nmemError?: string | null
@@ -61,175 +57,86 @@ interface AiChatPanelContentProps {
   onRetryMessage?: (messageId: string) => Promise<boolean>
   focusRequestId?: number | null
   onFocusRequestConsumed?: (requestId: number) => void
+  /** 当前章名（顶栏主行） */
+  activeChapterTitle?: string
+  /** [+] 能力菜单的默认能力开关（持久设置，由外层注入真实 settings 读写） */
+  capability?: ChatCapability
 }
 
 const headerIconBtn =
   'flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-primary/70 transition-colors hover:bg-primary/10 hover:text-primary disabled:opacity-40 dark:text-primary-300/80 dark:hover:bg-primary/15'
 
-const pillBase =
-  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors'
+/** 顶栏「⋯」菜单：知识库 + 删除当前对话 */
+function AiPanelMoreMenu({
+  messageCount,
+  isStreaming,
+  onClear
+}: {
+  messageCount: number
+  isStreaming: boolean
+  onClear: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [anchor, setAnchor] = useState<DropdownAnchor | null>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
 
-/** 顶栏能力开关：书内(nmem) / 联网 / 学术 / MCP，窄栏可换行完整显示 */
-function TopCapabilityPills() {
-  const ai = useSettingsStore((s) => s.settings.ai)
-  const setSettings = useSettingsStore((s) => s.setSettings)
-  const merged = mergeAiSettings(ai)
-
-  const onCls = 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300'
-  const offCls = 'bg-gray-100 text-gray-400 dark:bg-gray-700/70 dark:text-gray-500'
-  const nmOn = 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-  const academicOn = 'bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-300'
-  const skyOn = 'bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
-  const mcpOn = 'bg-violet-100 text-violet-800 dark:bg-violet-950/50 dark:text-violet-300'
-
-  const backendLabel =
-    merged.webSearch.backend === 'ollama'
-      ? 'Ollama'
-      : merged.webSearch.backend === 'zhipu'
-        ? '智谱'
-        : merged.webSearch.backend === 'ddg'
-          ? 'DDG'
-          : merged.webSearch.backend === 'none'
-            ? '仅提示'
-            : '自动'
-
-  const academicActive =
-    merged.webSearch.academicEnabled || merged.webSearch.sciverseEnabled
-  const mcpActive = Boolean(merged.mcp?.enabled)
-  const mcpServerCount = (merged.mcp?.servers || []).filter((s) => s.enabled).length
+  const toggle = () => {
+    if (open) {
+      setOpen(false)
+      setAnchor(null)
+      return
+    }
+    const rect = buttonRef.current?.getBoundingClientRect()
+    if (!rect) return
+    setAnchor({ top: rect.bottom, left: rect.left, width: rect.width })
+    setOpen(true)
+  }
 
   return (
-    <div
-      className="flex w-full min-w-0 flex-shrink-0 flex-wrap content-start items-center gap-1"
-      role="group"
-      aria-label="本轮能力"
-    >
+    <>
       <button
+        ref={buttonRef}
         type="button"
-        className={cn(pillBase, merged.retrieval.enabled ? onCls : offCls)}
-        title={
-          merged.retrieval.enabled
-            ? '书内检索开（总闸：本地向量 + Nowledge Mem 均可命中）'
-            : '书内检索关（点此开启）'
-        }
-        onClick={() =>
-          setSettings({
-            ai: {
-              ...merged,
-              retrieval: { ...merged.retrieval, enabled: !merged.retrieval.enabled }
-            }
-          })
-        }
+        onClick={toggle}
+        aria-expanded={open}
+        className={cn(headerIconBtn, open && 'bg-primary/10 text-primary dark:bg-primary/15')}
+        title="更多"
+        aria-label="更多"
       >
-        <Database className="h-3 w-3 flex-shrink-0" />
-        <span className="whitespace-nowrap">书内</span>
+        <MoreVertical className="h-3.5 w-3.5" />
       </button>
-      <button
-        type="button"
-        className={cn(pillBase, merged.nmem.enabled ? nmOn : offCls)}
-        title={
-          merged.nmem.enabled
-            ? '记忆库（Nowledge Mem 服务）开'
-            : '记忆库（Nowledge Mem 服务）关（点此开启）'
-        }
-        onClick={() =>
-          setSettings({
-            ai: {
-              ...merged,
-              nmem: { ...merged.nmem, enabled: !merged.nmem.enabled }
-            }
-          })
-        }
-      >
-        <Cloud className="h-3 w-3 flex-shrink-0" />
-        <span className="whitespace-nowrap">记忆库</span>
-      </button>
-      <button
-        type="button"
-        className={cn(pillBase, merged.webSearch.enabled ? skyOn : offCls)}
-        title={
-          merged.webSearch.enabled
-            ? `联网开 · ${backendLabel} · 每次最多 ${merged.webSearch.maxResults ?? 5} 条`
-            : '联网已关'
-        }
-        onClick={() =>
-          setSettings({
-            ai: {
-              ...merged,
-              webSearch: { ...merged.webSearch, enabled: !merged.webSearch.enabled }
-            }
-          })
-        }
-      >
-        <Globe className="h-3 w-3 flex-shrink-0" />
-        <span className="whitespace-nowrap">联网</span>
-        {merged.webSearch.enabled && (
-          <span className="whitespace-nowrap rounded bg-white/70 px-1 text-[9px] dark:bg-black/20">
-            {backendLabel}·{merged.webSearch.maxResults ?? 5}条
-          </span>
-        )}
-      </button>
-      <button
-        type="button"
-        className={cn(pillBase, academicActive ? academicOn : offCls)}
-        title={
-          academicActive
-            ? '学术检索（免费论文库' +
-              (merged.webSearch.sciverseEnabled ? ' + 第二来源' : '') +
-              '）'
-            : '学术检索（设置→工具服务可细配）'
-        }
-        onClick={() => {
-          const next = !academicActive
-          setSettings({
-            ai: {
-              ...merged,
-              webSearch: {
-                ...merged.webSearch,
-                academicEnabled: next,
-                sciverseEnabled: next
-                  ? Boolean(merged.webSearch.sciverseApiKey?.trim()) ||
-                    merged.webSearch.sciverseEnabled
-                  : false
-              }
-            }
-          })
+      <AnchoredDropdown
+        open={open}
+        anchor={anchor}
+        onClose={() => {
+          setOpen(false)
+          setAnchor(null)
         }}
+        minWidth={192}
+        align="right"
       >
-        <GraduationCap className="h-3 w-3 flex-shrink-0" />
-        <span className="whitespace-nowrap">学术</span>
-        {academicActive && (
-          <span className="whitespace-nowrap rounded bg-white/70 px-1 text-[9px] dark:bg-black/20">
-            论文
-          </span>
-        )}
-      </button>
-      <button
-        type="button"
-        className={cn(pillBase, mcpActive ? mcpOn : offCls)}
-        title={
-          mcpActive
-            ? `MCP 总开关已开 · 已启用服务 ${mcpServerCount} 个（细节在设置→工具服务）`
-            : 'MCP 总开关关 · 点此开启（仍需在设置里启用具体服务）'
-        }
-        onClick={() =>
-          setSettings({
-            ai: {
-              ...merged,
-              mcp: { ...merged.mcp, enabled: !mcpActive, servers: merged.mcp?.servers || [] }
-            }
-          })
-        }
-      >
-        <Plug className="h-3 w-3 flex-shrink-0" />
-        <span className="whitespace-nowrap">MCP</span>
-        {mcpActive && (
-          <span className="whitespace-nowrap rounded bg-white/70 px-1 text-[9px] dark:bg-black/20">
-            {mcpServerCount > 0 ? `${mcpServerCount}服` : '无服务'}
-          </span>
-        )}
-      </button>
-    </div>
+        {/* min-h 给 KnowledgeBaseButton 的「重建/删除」内嵌菜单预留高度，避免被面板裁掉 */}
+        <div className="min-h-[120px] py-0.5">
+          <div className="flex items-center justify-between gap-2 px-2 py-1">
+            <span className="min-w-0 flex-1 truncate text-xs text-gray-600 dark:text-gray-300">
+              知识库
+            </span>
+            <KnowledgeBaseButton />
+          </div>
+          <div className="my-1 border-t border-gray-100 dark:border-dark-border" />
+          <button
+            type="button"
+            onClick={onClear}
+            disabled={messageCount === 0 || isStreaming}
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40 dark:text-red-400 dark:hover:bg-red-950/30"
+            title="删除当前对话"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            删除当前对话
+          </button>
+        </div>
+      </AnchoredDropdown>
+    </>
   )
 }
 
@@ -338,10 +245,12 @@ export function AiChatPanelContent({
   onRegenerate,
   onRetryMessage,
   focusRequestId = null,
-  onFocusRequestConsumed = () => undefined
+  onFocusRequestConsumed = () => undefined,
+  activeChapterTitle = '',
+  capability
 }: AiChatPanelContentProps) {
   const [collapsed, setCollapsed] = useState(false)
-  const [panelWidth, setPanelWidth] = useState(360)
+  const [panelWidth, setPanelWidth] = useState(400)
   const resizeOriginRef = useRef<{ x: number; width: number } | null>(null)
   const chatInputRef = useRef<HTMLTextAreaElement>(null)
 
@@ -388,7 +297,7 @@ export function AiChatPanelContent({
   return (
     <aside
       className={cn(
-        'panel-surface relative hidden flex-shrink-0 flex-col select-text border-l border-gray-200 bg-white transition-[width] dark:border-dark-border dark:bg-dark-surface md:flex',
+        'panel-surface relative flex flex-shrink-0 flex-col select-text border-l border-gray-200 bg-white transition-[width] dark:border-dark-border dark:bg-dark-surface',
         collapsed && 'w-11'
       )}
       style={
@@ -423,7 +332,7 @@ export function AiChatPanelContent({
             onClick={() => {
               setCollapsed(false)
               // 收起期间若切了章、或磁盘刚写完，展开必须看到当前章会话
-              // 正在流式输出时不强制重载（避免冲掉半句话）
+              // 正在流式输出时不重载会话（避免冲掉半句话）
               if (!isStreaming) void onExpandReload()
             }}
             className={headerIconBtn}
@@ -431,39 +340,41 @@ export function AiChatPanelContent({
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <Sparkles className="h-4 w-4 text-emerald-600" />
+          <Sparkles className="h-4 w-4 text-primary dark:text-primary-300" />
         </div>
       ) : (
         <>
-          {/* 顶栏：能力 + 会话工具（会话列表仍是原来的展开菜单） */}
+          {/* 顶栏：当前章名 + 会话工具（新建 / 历史 / ⋯更多 / 收起） */}
           <div className="flex flex-shrink-0 flex-col gap-1.5 border-b border-gray-200 px-2 py-1.5 dark:border-dark-border">
             <div className="flex items-center gap-1">
-              <Sparkles className="h-4 w-4 flex-shrink-0 text-emerald-600" />
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-gray-700 dark:text-gray-200">
-                AI 对话
-              </span>
+              <Sparkles className="h-4 w-4 flex-shrink-0 text-primary dark:text-primary-300" />
+              <div className="min-w-0 flex-1">
+                <div
+                  className="truncate text-sm font-semibold leading-tight text-gray-700 dark:text-gray-200"
+                  title={activeChapterTitle || undefined}
+                >
+                  {activeChapterTitle || 'AI 对话'}
+                </div>
+                <div className="truncate text-[10px] leading-tight text-gray-400 dark:text-gray-400">
+                  本章对话
+                </div>
+              </div>
               <NewConversationButton />
               <ConversationHistory />
-              <KnowledgeBaseButton />
-              <button
-                type="button"
-                onClick={() => void onClear()}
-                disabled={messages.length === 0 || isStreaming}
-                className={cn(headerIconBtn, 'hover:text-red-500 dark:hover:text-red-400')}
-                title="删除当前对话"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              <AiPanelMoreMenu
+                messageCount={messages.length}
+                isStreaming={isStreaming}
+                onClear={() => void onClear()}
+              />
               <button
                 type="button"
                 onClick={() => setCollapsed(true)}
                 className={headerIconBtn}
                 title="收起 AI 对话"
               >
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
-            <TopCapabilityPills />
           </div>
 
           {!isConfigured && (
@@ -480,10 +391,8 @@ export function AiChatPanelContent({
             nmemManualSyncing={nmemManualSyncing}
             onRetry={onRetryNmem}
             onSyncBook={onSyncBookToNmem}
+            isConfigured={isConfigured}
           />
-
-          {/* 单对话内多轮导航（≥2 问才显示） */}
-          <TurnNav messages={messages} />
 
           <ChatMessages
             messages={messages}
@@ -507,6 +416,7 @@ export function AiChatPanelContent({
             quotes={quotes}
             onRemoveQuote={onRemoveQuote}
             inputRef={chatInputRef}
+            capability={capability}
           />
         </>
       )}
@@ -531,6 +441,7 @@ export default function AiChatPanel({
     ? chapterDisplayTitle(chapterMeta, `第${chapterIndex + 1}章`)
     : ''
   const aiSettings = useSettingsStore((state) => state.settings.ai)
+  const setSettings = useSettingsStore((state) => state.setSettings)
   // 按字段 selector 订阅，避免无 selector 全量订阅导致流式每个 token / nmem 轮询
   // 都重渲染整个 AiChatPanel 及子树（跳动根因之一）
   const messages = useAiStore((s) => s.messages)
@@ -550,7 +461,6 @@ export default function AiChatPanel({
     syncCurrentBookToNmem,
     sendMessage,
     cancelStream,
-    clearHistory,
     deleteConversation,
     dispose,
     removeQuote,
@@ -596,7 +506,7 @@ export default function AiChatPanel({
         aiSettings?.llm
   const isConfigured = Boolean(chatEngine?.baseUrl?.trim() && chatEngine?.model?.trim())
 
-  // 「强制」开关的灰掉条件之一：没有任何可用能力
+  // 本轮工具指定的灰掉条件之一：没有任何可用能力
   const mergedAi = mergeAiSettings(aiSettings)
   const hasAnyCapability =
     Boolean(mergedAi.retrieval?.enabled) ||
@@ -609,6 +519,55 @@ export default function AiChatPanel({
     Boolean(mergedAi.webSearch?.academicEnabled) ||
     Boolean(mergedAi.webSearch?.sciverseEnabled && mergedAi.webSearch?.sciverseApiKey?.trim())
   const [deleteConversationOpen, setDeleteConversationOpen] = useState(false)
+
+  // [+] 能力菜单的默认能力开关：直接读写持久设置（默认能力跨轮次记住）
+  const academicActive = hasAcademic
+  const mcpActive = Boolean(mergedAi.mcp?.enabled)
+  const capability: ChatCapability = {
+    retrieval: Boolean(mergedAi.retrieval?.enabled),
+    nmem: Boolean(mergedAi.nmem?.enabled),
+    web: Boolean(mergedAi.webSearch?.enabled),
+    academic: academicActive,
+    mcp: mcpActive,
+    onToggleRetrieval: () =>
+      setSettings({
+        ai: {
+          ...mergedAi,
+          retrieval: { ...mergedAi.retrieval, enabled: !mergedAi.retrieval.enabled }
+        }
+      }),
+    onToggleNmem: () =>
+      setSettings({
+        ai: { ...mergedAi, nmem: { ...mergedAi.nmem, enabled: !mergedAi.nmem.enabled } }
+      }),
+    onToggleWeb: () =>
+      setSettings({
+        ai: { ...mergedAi, webSearch: { ...mergedAi.webSearch, enabled: !mergedAi.webSearch.enabled } }
+      }),
+    onToggleAcademic: () => {
+      const next = !academicActive
+      setSettings({
+        ai: {
+          ...mergedAi,
+          webSearch: {
+            ...mergedAi.webSearch,
+            academicEnabled: next,
+            sciverseEnabled: next
+              ? Boolean(mergedAi.webSearch?.sciverseApiKey?.trim()) ||
+                mergedAi.webSearch.sciverseEnabled
+              : false
+          }
+        }
+      })
+    },
+    onToggleMcp: () =>
+      setSettings({
+        ai: {
+          ...mergedAi,
+          mcp: { ...mergedAi.mcp, enabled: !mcpActive, servers: mergedAi.mcp?.servers || [] }
+        }
+      })
+  }
 
   const navigateSource = (source: AiSourceRef) => {
     if (!currentBook) return
@@ -658,6 +617,8 @@ export default function AiChatPanel({
         onRetryMessage={retryError}
         focusRequestId={pendingChatFocusRequestId}
         onFocusRequestConsumed={consumeChatFocusRequest}
+        activeChapterTitle={activeChapterTitle}
+        capability={capability}
       />
       <ConfirmDialog
         open={deleteConversationOpen}
