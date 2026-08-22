@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   NAV_EXPANDED_KEY,
   NAV_TOOLS_OPEN_KEY,
@@ -36,19 +36,24 @@ export default function SideNav({
   currentBookTitle
 }: SideNavProps) {
   const [expanded, setExpanded] = useState(() => readBoolFlag(NAV_EXPANDED_KEY, false))
+  const [toolsOpen, setToolsOpen] = useState(() => readBoolFlag(NAV_TOOLS_OPEN_KEY, false))
   // 正在某个工具视图时视为工具组打开
-  const toolsOpen = isToolView(currentView) || readBoolFlag(NAV_TOOLS_OPEN_KEY, false)
+  const effectiveToolsOpen = isToolView(currentView) || toolsOpen
+
+  // 持久化到 localStorage（放 effect 而非 setState updater：后者在 StrictMode 下可能被重复调用）
+  useEffect(() => {
+    writeBoolFlag(NAV_EXPANDED_KEY, expanded)
+  }, [expanded])
+  useEffect(() => {
+    writeBoolFlag(NAV_TOOLS_OPEN_KEY, toolsOpen)
+  }, [toolsOpen])
 
   const handleToggleExpanded = useCallback(() => {
-    setExpanded((prev) => {
-      const next = !prev
-      writeBoolFlag(NAV_EXPANDED_KEY, next)
-      return next
-    })
+    setExpanded((prev) => !prev)
   }, [])
 
   const handleToggleTools = useCallback(() => {
-    writeBoolFlag(NAV_TOOLS_OPEN_KEY, !readBoolFlag(NAV_TOOLS_OPEN_KEY, false))
+    setToolsOpen((prev) => !prev)
   }, [])
 
   const handleViewChange = useCallback(
@@ -61,7 +66,7 @@ export default function SideNav({
   return (
     <SideNavView
       expanded={expanded}
-      toolsOpen={toolsOpen}
+      toolsOpen={effectiveToolsOpen}
       currentView={currentView}
       currentBookTitle={currentBookTitle ?? null}
       settingsActive={settingsActive}
