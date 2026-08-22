@@ -281,7 +281,7 @@ export default function ChatMessages({
     scroller.addEventListener('scroll', updateScrollToLatest, { passive: true })
     updateScrollToLatest()
     return () => scroller.removeEventListener('scroll', updateScrollToLatest)
-  }, [messages, isStreaming])
+  }, [messages, isStreaming, showAllHistory])
 
   if (messages.length === 0) {
     return (
@@ -312,7 +312,7 @@ export default function ChatMessages({
   }
 
   return (
-    <div ref={scrollerRef} className="relative min-h-0 flex-1 overflow-y-auto px-3 py-4">
+    <div ref={scrollerRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-4">
       <div className="space-y-4">
         {hiddenCount > 0 ? (
           <button
@@ -419,7 +419,7 @@ export default function ChatMessages({
                 {showActions && (
                   <div
                     className={cn(
-                      'mt-1.5 flex flex-wrap items-center gap-0.5 opacity-0 transition-opacity group-hover/turn:opacity-100',
+                      'mt-1.5 flex flex-wrap items-center gap-0.5 opacity-0 transition-opacity group-hover/turn:opacity-100 focus-within:opacity-100',
                       isUser && 'justify-end'
                     )}
                   >
@@ -500,7 +500,7 @@ export default function ChatMessages({
               setShowScrollToLatest(false)
             }
           }}
-          className="absolute bottom-4 right-4 z-10 inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-white shadow-md transition-colors hover:bg-primary/90"
+          className="sticky bottom-4 z-10 ml-auto mt-2 inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-white shadow-md transition-colors hover:bg-primary/90"
           title="回到最新"
           aria-label="回到最新"
         >
