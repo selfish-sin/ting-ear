@@ -9,7 +9,7 @@ export interface DropdownAnchor {
 
 interface AnchoredDropdownProps {
   open: boolean
-  /** 点击按钮时取得的 rect，面板 fixed 定位锚定其下方 */
+  /** 点击按钮时取得的 rect。direction="down" 时面板锚定在 rect.top 下方；direction="up" 时锚定在 rect.top 上方 */
   anchor: DropdownAnchor | null
   /** 点击面板外区域关闭 */
   onClose: () => void
@@ -17,6 +17,8 @@ interface AnchoredDropdownProps {
   minWidth?: number
   /** left=面板左缘对齐按钮（默认）；right=右缘对齐（靠右的按钮防出窗） */
   align?: 'left' | 'right'
+  /** down=面板在锚点下方展开（默认）；up=面板在锚点上方展开（输入区在面板底部的场景） */
+  direction?: 'down' | 'up'
   children: ReactNode
 }
 
@@ -34,18 +36,25 @@ export default function AnchoredDropdown({
   onClose,
   minWidth = 224,
   align = 'left',
+  direction = 'down',
   children
 }: AnchoredDropdownProps) {
   if (!open || !anchor) return null
   const panelWidth = Math.max(minWidth, anchor.width)
   const panelLeft = align === 'right' ? anchor.left + anchor.width - panelWidth : anchor.left
+  // direction="up"：用 bottom 定位让面板从锚点上沿向上展开（无需预知面板高度）
+  const positionStyle =
+    direction === 'up'
+      ? { bottom: window.innerHeight - anchor.top, left: panelLeft, width: panelWidth }
+      : { top: anchor.top, left: panelLeft, width: panelWidth }
+  const spacingClass = direction === 'up' ? 'mb-1' : 'mt-1'
   return createPortal(
     <>
       <div className="fixed inset-0 z-[99]" onClick={onClose} />
       <div
         data-dropdown-panel="true"
-        className="fixed z-[100] mt-1 max-h-72 overflow-y-auto rounded-xl border border-gray-200 bg-white py-1 shadow-card dark:border-dark-border dark:bg-dark-raised"
-        style={{ top: anchor.top, left: panelLeft, width: panelWidth }}
+        className={`fixed z-[100] ${spacingClass} max-h-72 overflow-y-auto rounded-xl border border-gray-200 bg-white py-1 shadow-card dark:border-dark-border dark:bg-dark-raised`}
+        style={positionStyle}
       >
         {children}
       </div>

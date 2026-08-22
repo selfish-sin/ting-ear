@@ -13,7 +13,7 @@ export default function QuoteChips({ quotes, onRemove }: QuoteChipsProps) {
       {quotes.slice(0, 5).map((quote, index) => (
         <div
           key={`${quote}-${index}`}
-          className="flex items-start gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-xs text-gray-700 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:text-gray-200"
+          className="flex items-start gap-2 rounded-md border border-primary/25 bg-primary/5 px-2 py-1.5 text-xs text-gray-700 dark:border-primary-300/25 dark:bg-primary-300/10 dark:text-gray-200"
         >
           <span className="min-w-0 flex-1 line-clamp-2 leading-5">{quote}</span>
           <button

@@ -1,20 +1,48 @@
-import { useState, type RefObject } from 'react'
-import { Send, Square, Zap, GraduationCap } from 'lucide-react'
+import { useRef, useState, type RefObject } from 'react'
+import { Plus, Send, Square } from 'lucide-react'
 import QuoteChips from './QuoteChips'
+import { CapabilityMenu, type ForceMode } from './CapabilityMenu'
+import AnchoredDropdown, { type DropdownAnchor } from '../ui/AnchoredDropdown'
+import { clampComposerHeight, COMPOSER_MIN_PX } from '../../utils/composerHeight'
+
+/** [+] 能力菜单的默认能力开关（持久设置，由上层 AiChatPanel 注入真实 settings 读写） */
+export interface ChatCapability {
+  retrieval: boolean
+  nmem: boolean
+  web: boolean
+  academic: boolean
+  mcp: boolean
+  onToggleRetrieval: () => void
+  onToggleNmem: () => void
+  onToggleWeb: () => void
+  onToggleAcademic: () => void
+  onToggleMcp: () => void
+}
 
 interface ChatInputProps {
   isStreaming: boolean
   isConfigured: boolean
-  /** 是否有任何可用能力（书内检索/联网/学术/MCP 任一开启）——「强制」开关的灰掉条件之一 */
+  /** 是否有任何可用能力（书内检索/联网/学术/MCP 任一开启）——「先查资料再答」的灰掉条件 */
   hasAnyCapability?: boolean
-  /** 是否有可用的学术检索能力（学术开关开）——「学术」按钮的灰掉条件 */
+  /** 是否有可用的学术检索能力（学术开关开）——「先查论文」的灰掉条件 */
   hasAcademic?: boolean
   onSend: (text: string, options?: { forceTools?: boolean; forceToolName?: string }) => Promise<boolean>
   onCancel: () => Promise<void>
   quotes?: string[]
   onRemoveQuote?: (index: number) => void
   inputRef?: RefObject<HTMLTextAreaElement>
+  /** [+] 能力菜单：默认能力开关回调由上层注入 */
+  capability?: ChatCapability
 }
+
+/** 已开能力一行：按 props 里的开关拼「书内 · 联网」这种短名 */
+const CAPABILITY_SHORT_LABELS: Array<[key: 'retrieval' | 'nmem' | 'web' | 'academic' | 'mcp', label: string]> = [
+  ['retrieval', '书内'],
+  ['nmem', '记忆库'],
+  ['web', '联网'],
+  ['academic', '学术'],
+  ['mcp', 'MCP']
+]
 
 export default function ChatInput({
   isStreaming,
@@ -25,34 +53,34 @@ export default function ChatInput({
   onCancel,
   quotes = [],
   onRemoveQuote = () => undefined,
-  inputRef
+  inputRef,
+  capability
 }: ChatInputProps) {
   const [text, setText] = useState('')
   const [isComposing, setIsComposing] = useState(false)
-  // 「本轮强制」开关：只影响下一条消息，发送成功后自动关。本地 state，不进 Zustand/设置。
-  // none=不强制 / any=强制调任意工具 / academic=强制调学术检索
-  const [forceMode, setForceMode] = useState<'none' | 'any' | 'academic'>('none')
+  // 「本轮工具指定」：只影响下一条消息，发送成功后自动关。本地 state，不进 Zustand/设置。
+  // none=不指定 / any=先查资料再答 / academic=先查论文
+  const [forceMode, setForceMode] = useState<ForceMode>('none')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [menuAnchor, setMenuAnchor] = useState<DropdownAnchor | null>(null)
+  const plusButtonRef = useRef<HTMLButtonElement>(null)
+  const fallbackInputRef = useRef<HTMLTextAreaElement>(null)
+  const textareaRef = inputRef ?? fallbackInputRef
 
   const forceDisabled = !isConfigured || isStreaming || !hasAnyCapability
-  const academicDisabled = !isConfigured || isStreaming || !hasAcademic
-  const forceTitle = forceDisabled
-    ? !isConfigured
-      ? '本轮强制工具：未配置 AI'
-      : isStreaming
-        ? '本轮强制工具：生成中'
-        : '本轮强制工具：没有可调的工具'
-    : forceMode === 'any'
-      ? '本轮必须先调用工具再回答，发送后自动关闭'
-      : '本轮由模型自己决定是否用工具'
-  const academicTitle = academicDisabled
-    ? !isConfigured
-      ? '本轮强制学术：未配置 AI'
-      : isStreaming
-        ? '本轮强制学术：生成中'
-        : '本轮强制学术：学术检索未开启'
-    : forceMode === 'academic'
-      ? '本轮必须先调用学术检索再回答，发送后自动关闭'
-      : '本轮强制模型先查学术论文'
+  const academicRoundDisabled = !isConfigured || isStreaming || !hasAcademic
+
+  // 已开能力一行：全关则不渲染
+  const activeCapabilityLabels = capability
+    ? CAPABILITY_SHORT_LABELS.filter(([key]) => capability[key]).map(([, label]) => label)
+    : []
+
+  const resizeComposer = (el: HTMLTextAreaElement) => {
+    // 先清掉行内高度让 scrollHeight 反映真实内容，再按面板 40% / 240px 上限收窄
+    el.style.height = 'auto'
+    const panelHeight = el.closest('aside')?.clientHeight ?? 0
+    el.style.height = `${clampComposerHeight(el.scrollHeight, panelHeight)}px`
+  }
 
   const submit = async () => {
     if (!isConfigured || isStreaming || !text.trim()) return
@@ -70,18 +98,43 @@ export default function ChatInput({
       setText((current) => (current === snapshot ? '' : current))
       // 发送成功后把开关拨回关；失败/被拦则保持当前开关，避免用户白点一次
       if (sentForce !== 'none') setForceMode('none')
+      // 发送成功后把输入框高度收回最小
+      const el = textareaRef.current
+      if (el) el.style.height = `${COMPOSER_MIN_PX}px`
     }
   }
 
+  const toggleCapabilityMenu = () => {
+    if (menuOpen) {
+      setMenuOpen(false)
+      setMenuAnchor(null)
+      return
+    }
+    const rect = plusButtonRef.current?.getBoundingClientRect()
+    if (!rect) return
+    // direction="up"：面板从按钮上沿向上展开（输入区在面板底部，向下会出屏）
+    setMenuAnchor({ top: rect.top, left: rect.left, width: rect.width })
+    setMenuOpen(true)
+  }
+
+  const closeCapabilityMenu = () => {
+    setMenuOpen(false)
+    setMenuAnchor(null)
+  }
+
   return (
-    <div className="border-t border-gray-200 p-3 dark:border-dark-border">
-      <QuoteChips quotes={quotes} onRemove={onRemoveQuote} />
-      <div className="flex items-end gap-2 rounded-lg border border-gray-200 bg-gray-50 p-2 focus-within:border-primary dark:border-dark-border dark:bg-dark-muted">
+    <div className="border-t border-gray-200 px-3 pb-3 pt-2 dark:border-dark-border">
+      <div className="rounded-2xl border border-gray-200 p-2.5 focus-within:border-primary dark:border-dark-border">
+        <QuoteChips quotes={quotes} onRemove={onRemoveQuote} />
         <textarea
-          ref={inputRef}
+          ref={textareaRef}
           id="ai-chat-input"
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value)
+            resizeComposer(event.currentTarget)
+          }}
+          onInput={(event) => resizeComposer(event.currentTarget)}
           onCompositionStart={() => setIsComposing(true)}
           onCompositionEnd={() => setIsComposing(false)}
           onKeyDown={(event) => {
@@ -91,65 +144,81 @@ export default function ChatInput({
             }
           }}
           disabled={!isConfigured}
-          rows={2}
           placeholder={isConfigured ? '问问这本书…' : '请先配置 AI'}
-          className="max-h-32 min-h-12 min-w-0 flex-1 resize-none bg-transparent text-sm leading-6 text-gray-800 outline-none placeholder:text-gray-400 disabled:cursor-not-allowed dark:text-gray-100"
+          style={{ height: COMPOSER_MIN_PX }}
+          className="min-h-[72px] w-full resize-none overflow-y-auto bg-transparent text-sm leading-6 text-gray-800 outline-none placeholder:text-gray-400 disabled:cursor-not-allowed dark:text-gray-100"
         />
-        {isStreaming ? (
+        <div className="mt-1.5 flex items-center gap-2">
           <button
+            ref={plusButtonRef}
             type="button"
-            onClick={() => void onCancel()}
-            className="icon-btn h-8 w-8 flex-shrink-0 bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/30"
-            title="停止生成"
-            aria-label="停止生成"
+            onClick={toggleCapabilityMenu}
+            aria-expanded={menuOpen}
+            title="能力设置"
+            aria-label="能力设置"
+            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-gray-200 text-gray-500 transition-colors hover:border-primary hover:text-primary dark:border-dark-border dark:text-gray-400"
           >
-            <Square className="h-3.5 w-3.5 fill-current" />
+            <Plus className="h-4 w-4" />
           </button>
-        ) : (
-          <>
+          {activeCapabilityLabels.length > 0 && (
+            <span className="min-w-0 flex-1 truncate text-[11px] text-gray-400 dark:text-gray-500">
+              {activeCapabilityLabels.join(' · ')}
+            </span>
+          )}
+          {isStreaming ? (
             <button
               type="button"
-              onClick={() => setForceMode((v) => (v === 'any' ? 'none' : 'any'))}
-              disabled={forceDisabled}
-              aria-pressed={forceMode === 'any'}
-              title={forceTitle}
-              className={
-                forceMode === 'any'
-                  ? 'inline-flex h-8 items-center gap-1 rounded-md bg-amber-100 px-2 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950/70'
-                  : 'inline-flex h-8 items-center gap-1 rounded-md bg-gray-100 px-2 text-[11px] font-medium text-gray-500 transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-white/5 dark:text-gray-400 dark:hover:bg-white/10'
-              }
+              onClick={() => void onCancel()}
+              className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-red-500 text-white transition-colors hover:bg-red-600"
+              title="停止生成"
+              aria-label="停止生成"
             >
-              <Zap className="h-3.5 w-3.5" />
-              强制
+              <Square className="h-3.5 w-3.5 fill-current" />
             </button>
-            <button
-              type="button"
-              onClick={() => setForceMode((v) => (v === 'academic' ? 'none' : 'academic'))}
-              disabled={academicDisabled}
-              aria-pressed={forceMode === 'academic'}
-              title={academicTitle}
-              className={
-                forceMode === 'academic'
-                  ? 'inline-flex h-8 items-center gap-1 rounded-md bg-purple-100 px-2 text-[11px] font-medium text-purple-900 transition-colors hover:bg-purple-200 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-purple-950/50 dark:text-purple-300 dark:hover:bg-purple-950/70'
-                  : 'inline-flex h-8 items-center gap-1 rounded-md bg-gray-100 px-2 text-[11px] font-medium text-gray-500 transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-white/5 dark:text-gray-400 dark:hover:bg-white/10'
-              }
-            >
-              <GraduationCap className="h-3.5 w-3.5" />
-              学术
-            </button>
+          ) : (
             <button
               type="button"
               onClick={() => void submit()}
               disabled={!isConfigured || !text.trim()}
-              className="icon-btn h-8 w-8 flex-shrink-0 bg-primary text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-primary text-white transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               title="发送"
               aria-label="发送消息"
             >
               <Send className="h-4 w-4" />
             </button>
-          </>
-        )}
+          )}
+        </div>
       </div>
+      <p className="mt-1 px-1 text-xs text-gray-400 dark:text-gray-500">
+        Enter 发送 · Shift+Enter 换行
+      </p>
+      <AnchoredDropdown
+        open={menuOpen}
+        anchor={menuAnchor}
+        onClose={closeCapabilityMenu}
+        minWidth={224}
+        align="left"
+        direction="up"
+      >
+        <div className="px-3 py-2">
+          <CapabilityMenu
+            retrieval={capability?.retrieval ?? false}
+            nmem={capability?.nmem ?? false}
+            web={capability?.web ?? false}
+            academic={capability?.academic ?? false}
+            mcp={capability?.mcp ?? false}
+            forceMode={forceMode}
+            forceDisabled={forceDisabled}
+            academicRoundDisabled={academicRoundDisabled}
+            onToggleRetrieval={capability?.onToggleRetrieval ?? (() => undefined)}
+            onToggleNmem={capability?.onToggleNmem ?? (() => undefined)}
+            onToggleWeb={capability?.onToggleWeb ?? (() => undefined)}
+            onToggleAcademic={capability?.onToggleAcademic ?? (() => undefined)}
+            onToggleMcp={capability?.onToggleMcp ?? (() => undefined)}
+            onForceMode={setForceMode}
+          />
+        </div>
+      </AnchoredDropdown>
     </div>
   )
 }
