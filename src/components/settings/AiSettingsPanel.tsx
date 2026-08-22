@@ -863,7 +863,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 <button
                   type="button"
                   onClick={() => setEditingEngineId(null)}
-                  className={`${btnClass} w-full justify-center bg-primary text-[rgb(var(--on-primary-rgb))] hover:bg-primary/90`}
+                  className={`${btnClass} w-full justify-center bg-primary text-white hover:bg-primary/90`}
                 >
                   完成编辑
                 </button>
@@ -1219,7 +1219,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   <button
                     type="button"
                     onClick={() => setEditingEmbeddingId(null)}
-                    className={`${btnClass} w-full justify-center bg-primary text-[rgb(var(--on-primary-rgb))] hover:bg-primary/90`}
+                    className={`${btnClass} w-full justify-center bg-primary text-white hover:bg-primary/90`}
                   >
                     完成编辑
                   </button>

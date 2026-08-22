@@ -26,7 +26,7 @@ export default function ModeSwitch({ className }: ModeSwitchProps) {
         className={cn(
           'flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
           readerMode === 'ai-reading'
-            ? 'bg-primary text-[rgb(var(--on-primary-rgb))] shadow-sm'
+            ? 'bg-primary text-white shadow-sm'
             : 'text-gray-500 hover:bg-primary/10 hover:text-primary dark:text-gray-400'
         )}
       >
@@ -40,7 +40,7 @@ export default function ModeSwitch({ className }: ModeSwitchProps) {
         className={cn(
           'flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
           readerMode === 'listening'
-            ? 'bg-primary text-[rgb(var(--on-primary-rgb))] shadow-sm'
+            ? 'bg-primary text-white shadow-sm'
             : 'text-gray-500 hover:bg-primary/10 hover:text-primary dark:text-gray-400'
         )}
       >

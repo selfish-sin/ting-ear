@@ -78,7 +78,7 @@ export default function BookGridCard({
         onPointerDown={(e) => e.stopPropagation()}
         className={`absolute top-2 left-2 z-10 w-6 h-6 rounded flex items-center justify-center transition-all ${
           selected
-            ? 'bg-primary text-[rgb(var(--on-primary-rgb))] shadow-sm'
+            ? 'bg-primary text-white shadow-sm'
             : multiSelectMode
               ? 'bg-white/90 dark:bg-gray-800/90 text-gray-400 hover:text-primary'
               : 'bg-white/80 dark:bg-gray-800/80 text-gray-300 hover:text-primary opacity-0 group-hover:opacity-100'

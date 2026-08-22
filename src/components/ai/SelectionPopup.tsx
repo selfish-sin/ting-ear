@@ -174,7 +174,7 @@ function ToolbarButton({ label, icon, onClick, disabled, primary, title }: Toolb
         'flex h-8 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors',
         'disabled:cursor-not-allowed disabled:opacity-35',
         primary
-          ? 'bg-primary text-[rgb(var(--on-primary-rgb))] hover:opacity-90'
+          ? 'bg-primary text-white hover:opacity-90'
           : 'text-white/90 hover:bg-white/12'
       )}
     >

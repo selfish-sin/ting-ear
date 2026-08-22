@@ -90,7 +90,7 @@ export default function AiPlaybackCapsule({
       <button
         type="button"
         onClick={playing ? onPause : onPlay}
-        className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[rgb(var(--on-primary-rgb))] shadow-sm transition-opacity hover:opacity-90"
+        className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-white shadow-sm transition-opacity hover:opacity-90"
         title={playing ? '暂停' : `播放：${previewText}`}
         aria-label={playing ? '暂停' : '播放'}
       >

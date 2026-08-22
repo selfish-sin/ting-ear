@@ -271,7 +271,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
                   }
                 }}
                 disabled={deployImporting}
-                className={`${settingsBtnClass} bg-primary text-[rgb(var(--on-primary-rgb))] hover:bg-primary/90 disabled:opacity-50`}
+                className={`${settingsBtnClass} bg-primary text-white hover:bg-primary/90 disabled:opacity-50`}
               >
                 <Download className="h-3 w-3" />
                 {deployImporting ? '部署中...' : '导入部署'}
@@ -550,7 +550,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
               <button
                 type="button"
                 onClick={() => void saveCustom()}
-                className={`${settingsBtnClass} bg-primary text-[rgb(var(--on-primary-rgb))] hover:bg-primary/90`}
+                className={`${settingsBtnClass} bg-primary text-white hover:bg-primary/90`}
               >
                 {adding ? '保存' : '保存修改'}
               </button>

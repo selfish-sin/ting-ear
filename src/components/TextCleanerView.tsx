@@ -310,7 +310,7 @@ export default function TextCleanerView({
         <p className="text-sm">从书架右键选择「清洗格式」或从快速文本粘贴内容</p>
         <button
           onClick={onBackToShelf}
-          className="mt-4 px-4 py-2 bg-primary text-[rgb(var(--on-primary-rgb))] rounded-lg hover:bg-primary/90 transition-colors"
+          className="mt-4 px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors"
         >
           返回书架
         </button>
@@ -370,7 +370,7 @@ export default function TextCleanerView({
         {cleanedText && (
           <button
             onClick={handleApply}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-primary text-[rgb(var(--on-primary-rgb))] rounded-md hover:bg-primary/90 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-primary text-white rounded-md hover:bg-primary/90 transition-colors"
           >
             <Save className="w-3.5 h-3.5" />
             应用

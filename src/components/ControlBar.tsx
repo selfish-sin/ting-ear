@@ -204,7 +204,7 @@ export default function ControlBar({
           <button
             type="button"
             onClick={handleTogglePlay}
-            className="mx-0.5 flex h-10 w-10 sm:h-11 sm:w-11 md:h-12 md:w-12 items-center justify-center rounded-full bg-primary text-[rgb(var(--on-primary-rgb))] shadow-md shadow-primary/25 transition-all hover:bg-primary-600 active:scale-95 btn-bounce"
+            className="mx-0.5 flex h-10 w-10 sm:h-11 sm:w-11 md:h-12 md:w-12 items-center justify-center rounded-full bg-primary text-white shadow-md shadow-primary/25 transition-all hover:bg-primary-600 active:scale-95 btn-bounce"
             title={isPlaying ? '暂停 (Space)' : '播放 (Space)'}
           >
             {isPlaying ? (

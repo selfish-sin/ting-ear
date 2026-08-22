@@ -68,7 +68,7 @@ export default function BookListRow({
         onPointerDown={(e) => e.stopPropagation()}
         className={`flex-shrink-0 w-6 h-6 rounded flex items-center justify-center transition-all ${
           selected
-            ? 'bg-primary text-[rgb(var(--on-primary-rgb))] shadow-sm'
+            ? 'bg-primary text-white shadow-sm'
             : 'bg-white/80 dark:bg-gray-800/80 text-gray-300 hover:text-primary'
         }`}
         title={selected ? '取消选择' : '选择'}

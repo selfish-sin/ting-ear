@@ -1064,7 +1064,7 @@ export default function PlayerView({
           onClick={() => setAutoScroll((v) => !v)}
           className={`absolute bottom-4 right-4 z-20 w-9 h-9 rounded-full flex items-center justify-center shadow-lg border transition-all ${
             autoScroll
-              ? 'bg-primary text-[rgb(var(--on-primary-rgb))] border-primary hover:opacity-90'
+              ? 'bg-primary text-white border-primary hover:opacity-90'
               : 'bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-600 hover:text-primary hover:border-primary/50'
           }`}
           title={autoScroll ? '自动滚动：开（点击关闭）' : '自动滚动：关（点击开启）'}

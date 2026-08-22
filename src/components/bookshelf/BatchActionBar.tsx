@@ -188,7 +188,7 @@ export default function BatchActionBar({
                     type="button"
                     onClick={submitCreate}
                     disabled={!newTitle.trim()}
-                    className="px-2 py-0.5 text-[11px] bg-primary text-[rgb(var(--on-primary-rgb))] rounded disabled:opacity-50"
+                    className="px-2 py-0.5 text-[11px] bg-primary text-white rounded disabled:opacity-50"
                   >
                     创建
                   </button>

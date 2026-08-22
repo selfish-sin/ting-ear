@@ -393,7 +393,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
                   type="button"
                   onClick={() => void handleSaveDir()}
                   disabled={!dirValid?.valid || migrating}
-                  className="rounded-lg bg-primary px-3 py-1 text-xs text-[rgb(var(--on-primary-rgb))] hover:bg-primary/90 disabled:opacity-50"
+                  className="rounded-lg bg-primary px-3 py-1 text-xs text-white hover:bg-primary/90 disabled:opacity-50"
                 >
                   {migrating ? '迁移中...' : '保存'}
                 </button>

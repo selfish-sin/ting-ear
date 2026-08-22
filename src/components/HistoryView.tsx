@@ -180,7 +180,7 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
             <div className="flex gap-3 mt-2">
               <button
                 onClick={() => setCurrentView('shelf')}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm bg-primary text-[rgb(var(--on-primary-rgb))] rounded-lg hover:bg-primary/90"
+                className="flex items-center gap-1.5 px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary/90"
               >
                 <BookOpen className="w-4 h-4" /> 去书架
               </button>

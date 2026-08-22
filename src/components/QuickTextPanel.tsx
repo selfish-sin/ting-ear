@@ -91,7 +91,7 @@ export default function QuickTextPanel({ showToast, onRead }: QuickTextPanelProp
         </button>
         <button
           onClick={handleRead}
-          className="flex items-center gap-1 px-3 py-1.5 text-xs bg-primary text-[rgb(var(--on-primary-rgb))] rounded hover:bg-primary/90"
+          className="flex items-center gap-1 px-3 py-1.5 text-xs bg-primary text-white rounded hover:bg-primary/90"
           title="朗读文本框内容"
         >
           <Play className="w-3.5 h-3.5" />

@@ -1509,7 +1509,7 @@ export default function BookShelf({
               </button>
               <button
                 type="submit"
-                className="px-3 py-1.5 text-sm rounded-lg bg-primary text-[rgb(var(--on-primary-rgb))] hover:bg-primary/90"
+                className="px-3 py-1.5 text-sm rounded-lg bg-primary text-white hover:bg-primary/90"
               >
                 保存
               </button>
@@ -1565,7 +1565,7 @@ export default function BookShelf({
               </button>
               <button
                 type="submit"
-                className="px-3 py-1.5 text-sm rounded-lg bg-primary text-[rgb(var(--on-primary-rgb))] hover:bg-primary/90"
+                className="px-3 py-1.5 text-sm rounded-lg bg-primary text-white hover:bg-primary/90"
               >
                 保存
               </button>
@@ -1631,7 +1631,7 @@ export default function BookShelf({
             <div className="flex justify-end px-5 py-3 border-t border-gray-100 dark:border-gray-700">
               <button
                 onClick={() => setIsAddContentOpen(false)}
-                className="px-4 py-1.5 text-sm rounded-lg bg-primary text-[rgb(var(--on-primary-rgb))] hover:bg-primary/90"
+                className="px-4 py-1.5 text-sm rounded-lg bg-primary text-white hover:bg-primary/90"
               >
                 完成
               </button>
