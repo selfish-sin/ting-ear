@@ -253,6 +253,7 @@ export function useShelfMultiSelect(displayBooks: BookData[]) {
       if (e.key === 'Escape') {
         setMultiSelectMode(false)
         setSelectedIds(new Set())
+        anchorIdRef.current = null
         dragRef.current = null
         pendingRef.current = null
       }
@@ -310,13 +311,17 @@ export function useShelfMultiSelect(displayBooks: BookData[]) {
         rangeSelectTo(id)
         return
       }
-      if (e.ctrlKey || e.metaKey || multiSelectModeRef.current) {
-        e.preventDefault()
-        toggleSelect(id, e)
-      }
-    },
-    [consumeSuppressClick, rangeSelectTo, toggleSelect]
-  )
+    if (e.ctrlKey || e.metaKey || multiSelectModeRef.current) {
+      e.preventDefault()
+      toggleSelect(id, e)
+      return
+    }
+    // 普通无修饰点击：整卡不吞（打开交给封面/标题子区域），
+    // 但把范围选锚点重置到当前卡片，避免上次会话残留
+    anchorIdRef.current = id
+  },
+  [consumeSuppressClick, rangeSelectTo, toggleSelect]
+)
 
   const selectAll = useCallback(() => {
     setMultiSelectMode(true)
@@ -330,6 +335,7 @@ export function useShelfMultiSelect(displayBooks: BookData[]) {
   const exitSelection = useCallback(() => {
     setMultiSelectMode(false)
     setSelectedIds(new Set())
+    anchorIdRef.current = null
     dragRef.current = null
     pendingRef.current = null
     clearLongPressTimer()

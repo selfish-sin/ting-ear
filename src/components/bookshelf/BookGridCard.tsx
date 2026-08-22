@@ -99,6 +99,8 @@ export default function BookGridCard({
       <div
         className="w-full aspect-[3/4] rounded-xl bg-gradient-to-br from-slate-100 to-slate-50 dark:from-slate-800 dark:to-slate-900 flex items-center justify-center mb-2.5 overflow-hidden cursor-pointer shadow-sm ring-1 ring-black/[0.06] dark:ring-white/[0.08]"
         onClick={(e) => {
+          // 修饰键点击不吞：冒泡到整卡 onClick 走桌面多选/范围选
+          if (e.ctrlKey || e.metaKey || e.shiftKey) return
           if (multiSelectMode) return
           e.stopPropagation()
           onOpen(book)
@@ -121,6 +123,8 @@ export default function BookGridCard({
 
       <div
         onClick={(e) => {
+          // 修饰键点击不吞：冒泡到整卡 onClick 走桌面多选/范围选
+          if (e.ctrlKey || e.metaKey || e.shiftKey) return
           e.stopPropagation()
           onOpen(book)
         }}

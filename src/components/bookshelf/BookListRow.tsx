@@ -82,6 +82,8 @@ export default function BookListRow({
       <div
         className="w-10 h-12 rounded bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center flex-shrink-0 overflow-hidden cursor-pointer"
         onClick={(e) => {
+          // 修饰键点击不吞：冒泡到整卡 onClick 走桌面多选/范围选
+          if (e.ctrlKey || e.metaKey || e.shiftKey) return
           if (multiSelectMode) return
           e.stopPropagation()
           onOpen(book)
@@ -102,6 +104,8 @@ export default function BookListRow({
       <div
         className="flex-1 min-w-0 cursor-pointer"
         onClick={(e) => {
+          // 修饰键点击不吞：冒泡到整卡 onClick 走桌面多选/范围选
+          if (e.ctrlKey || e.metaKey || e.shiftKey) return
           e.stopPropagation()
           onOpen(book)
         }}
