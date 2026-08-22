@@ -22,7 +22,6 @@ import {
   ListChecks,
   CloudUpload
 } from 'lucide-react'
-import { useShallow } from 'zustand/react/shallow'
 import { useBookStore } from '../stores/bookStore'
 import { useAlbumStore } from '../stores/albumStore'
 import { useBookmarkStore } from '../stores/bookmarkStore'
@@ -95,9 +94,7 @@ export default function BookShelf({
   onCleanText,
   showToast
 }: BookShelfProps) {
-  const { books, isLoading, loadingMessage } = useBookStore(
-    useShallow((s) => ({ books: s.books, isLoading: s.isLoading, loadingMessage: s.loadingMessage }))
-  )
+  const books = useBookStore((s) => s.books)
   // Actions are stable refs — read via getState(), no subscription needed
   const removeBook = useBookStore.getState().removeBook
   const renameBook = useBookStore.getState().renameBook
@@ -1752,15 +1749,7 @@ export default function BookShelf({
         </div>
       )}
 
-      {/* 导入等操作的局部提示；全局打开书由 App LoadingOverlay 覆盖 */}
-      {isLoading && loadingMessage?.includes('解析') && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 dark:bg-black/50">
-          <div className="flex items-center gap-4 rounded-xl bg-white p-6 shadow-2xl dark:bg-gray-800">
-            <div className="h-8 w-8 animate-spin rounded-full border-[3px] border-primary border-t-transparent" />
-            <span className="text-gray-700 dark:text-gray-200">{loadingMessage || '正在解析书籍…'}</span>
-          </div>
-        </div>
-      )}
+      {/* 导入/解析进度统一走 App 级 LoadingOverlay（isLoading），不再本地重复遮罩 */}
     </div>
   )
 }
