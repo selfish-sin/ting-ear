@@ -307,7 +307,7 @@ export default function RangeSelector({
             </button>
             <button
               onClick={goToChapters}
-              className="flex items-center gap-1 px-4 py-1.5 text-sm bg-primary text-white rounded-lg hover:bg-primary/90"
+              className="btn-primary"
             >
               下一页 <ChevronRight className="w-4 h-4" />
             </button>
@@ -433,7 +433,7 @@ export default function RangeSelector({
           <button
             onClick={handleConfirm}
             disabled={selectedChapters.size === 0}
-            className={`px-4 py-1.5 text-sm rounded-lg ${selectedChapters.size === 0 ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-primary text-white hover:bg-primary/90'}`}
+            className="btn-primary"
           >
             开始阅读
           </button>

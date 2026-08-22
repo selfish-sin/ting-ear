@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import {
   Sparkles,
   Loader2,
-  Check,
+  ArrowLeft,
   RotateCcw,
   Edit3,
   Save,
@@ -16,6 +16,7 @@ import { useTextCleanStore } from '../stores/textCleanStore'
 import { useBookStore } from '../stores/bookStore'
 import { useQuickTextStore } from '../stores/quickTextStore'
 import EditHistoryDialog from './EditHistoryDialog'
+import { EmptyState } from './ui/EmptyState'
 import { formatFullTime } from '../utils/timeFormat'
 import { splitReadableSentences } from '../utils/bookData'
 import type { ToastItem, EditRecord } from '../global'
@@ -334,7 +335,7 @@ export default function TextCleanerView({
         <button
           onClick={handleQuickClean}
           disabled={isCleaning}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800 rounded-md hover:bg-amber-100 dark:hover:bg-amber-900/30 transition-colors disabled:opacity-40"
+          className="btn-primary"
         >
           {isCleaning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Scissors className="w-3.5 h-3.5" />}
           {isCleaning ? '清洗中…' : '规则清洗'}
@@ -382,7 +383,7 @@ export default function TextCleanerView({
           onClick={onBackToShelf}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors"
         >
-          <Check className="w-3.5 h-3.5" />
+          <ArrowLeft className="w-3.5 h-3.5" />
           返回
         </button>
       </div>
@@ -518,12 +519,18 @@ export default function TextCleanerView({
                   ))}
                 </div>
               ) : (
-                <div className="flex items-center justify-center h-full text-gray-400">
-                  <div className="text-center">
-                    <Sparkles className="w-10 h-10 mx-auto mb-2 opacity-30" />
-                    <p className="text-sm">点击「规则清洗」应用清洗规则与格式优化</p>
-                    <p className="text-xs mt-1">清洗后在此逐句检查断句效果，可手动编辑</p>
-                  </div>
+                <div className="h-full flex items-center justify-center">
+                  <EmptyState
+                    icon={<Sparkles className="w-6 h-6" />}
+                    title="还没有清洗结果"
+                    description="点击「规则清洗」应用清洗规则与格式优化，清洗后可在此逐句检查断句效果"
+                    action={
+                      <button onClick={handleQuickClean} disabled={isCleaning} className="btn-primary">
+                        <Scissors className="w-4 h-4" />
+                        规则清洗
+                      </button>
+                    }
+                  />
                 </div>
               )}
             </div>

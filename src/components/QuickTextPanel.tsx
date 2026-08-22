@@ -12,6 +12,7 @@ export default function QuickTextPanel({ showToast, onRead }: QuickTextPanelProp
   const [pasting, setPasting] = useState(false)
 
   const charCount = text.length
+  const readingMinutes = Math.max(1, Math.round(charCount / 400))
 
   const handlePaste = async () => {
     setPasting(true)
@@ -75,7 +76,7 @@ export default function QuickTextPanel({ showToast, onRead }: QuickTextPanelProp
         <button
           onClick={handlePaste}
           disabled={pasting}
-          className="flex items-center gap-1 px-3 py-1.5 text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 rounded hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-50"
+          className="btn-secondary"
           title="从剪贴板粘贴"
         >
           <ClipboardPaste className="w-3.5 h-3.5" />
@@ -83,15 +84,15 @@ export default function QuickTextPanel({ showToast, onRead }: QuickTextPanelProp
         </button>
         <button
           onClick={handleTidy}
-          className="flex items-center gap-1 px-3 py-1.5 text-xs bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 rounded hover:bg-amber-100 dark:hover:bg-amber-900/40 border border-amber-200 dark:border-amber-800"
-          title="一键工整：与「清洗格式」同逻辑（去页码/页眉/空格/标点全角/合断行，应用你设置里的清洗规则）"
+          className="btn-secondary"
+          title="一键清洗格式：去页码/页眉/空格/标点全角/合断行，应用你设置里的清洗规则"
         >
           <Wand2 className="w-3.5 h-3.5" />
-          工整
+          清洗格式
         </button>
         <button
           onClick={handleRead}
-          className="flex items-center gap-1 px-3 py-1.5 text-xs bg-primary text-white rounded hover:bg-primary/90"
+          className="btn-primary"
           title="朗读文本框内容"
         >
           <Play className="w-3.5 h-3.5" />
@@ -99,7 +100,7 @@ export default function QuickTextPanel({ showToast, onRead }: QuickTextPanelProp
         </button>
         <button
           onClick={handleClear}
-          className="flex items-center gap-1 px-3 py-1.5 text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 rounded hover:bg-gray-200 dark:hover:bg-gray-700"
+          className="btn-secondary"
           title="清空文本框"
         >
           <Trash2 className="w-3.5 h-3.5" />
@@ -108,6 +109,7 @@ export default function QuickTextPanel({ showToast, onRead }: QuickTextPanelProp
         <div className="flex-1" />
         <span className="text-xs text-gray-400 dark:text-gray-500">
           {charCount} 字
+          {charCount > 0 && ` · 约 ${readingMinutes} 分钟`}
         </span>
       </div>
 
