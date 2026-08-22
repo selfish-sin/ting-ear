@@ -18,8 +18,6 @@ import {
   FolderPlus,
   Pencil,
   ChevronRight,
-  ChevronUp,
-  ChevronDown,
   Minus,
   ListChecks,
   CloudUpload
@@ -114,7 +112,6 @@ export default function BookShelf({
     deleteAlbum,
     addItem,
     removeItem,
-    moveItem,
     toggleFavorite: toggleFavoriteInStore
   } = useAlbumStore()
   const { loadBookmarks } = useBookmarkStore()
@@ -989,6 +986,19 @@ export default function BookShelf({
             }
           ]
         },
+        ...(activeAlbum
+          ? [{
+              id: 'album',
+              items: [
+                {
+                  id: 'album-remove',
+                  label: '从专辑移出',
+                  icon: <X className="h-4 w-4" />,
+                  onSelect: () => handleRemoveFromAlbum(contextMenu.book)
+                }
+              ]
+            }]
+          : []),
         {
           id: 'metadata',
           items: [
@@ -997,111 +1007,7 @@ export default function BookShelf({
               label: '更换封面',
               icon: <Image className="h-4 w-4" />,
               onSelect: () => handleUploadCover(contextMenu.book)
-            },
-            {
-              id: 'cover-regenerate',
-              label: '重新生成封面',
-              icon: <RefreshCw className="h-4 w-4" />,
-              onSelect: () => handleRegenerateCover(contextMenu.book)
-            },
-            {
-              id: 'rename',
-              label: '编辑文章标题',
-              icon: <Pencil className="h-4 w-4" />,
-              onSelect: () => handleEditBookTitle(contextMenu.book)
             }
-          ]
-        },
-        {
-          id: 'export',
-          items: [
-            {
-              id: 'export-bookmarks',
-              label: '导出书签',
-              icon: <Upload className="h-4 w-4" />,
-              onSelect: () => handleExportBookmarks(contextMenu.book)
-            },
-            {
-              id: 'export-audio',
-              label: '导出音频',
-              icon: <Download className="h-4 w-4" />,
-              onSelect: () => handleExportAudio(contextMenu.book)
-            }
-          ]
-        },
-        {
-          id: 'album',
-          items: activeAlbum
-            ? [
-                {
-                  id: 'album-up',
-                  label: '在专辑中上移',
-                  icon: <ChevronUp className="h-4 w-4" />,
-                  onSelect: async () => {
-                    await moveItem(
-                      activeAlbum.id,
-                      { resourceType: 'book', resourceId: contextMenu.book.id },
-                      -1
-                    )
-                    setSortBy('custom')
-                  }
-                },
-                {
-                  id: 'album-down',
-                  label: '在专辑中下移',
-                  icon: <ChevronDown className="h-4 w-4" />,
-                  onSelect: async () => {
-                    await moveItem(
-                      activeAlbum.id,
-                      { resourceType: 'book', resourceId: contextMenu.book.id },
-                      1
-                    )
-                    setSortBy('custom')
-                  }
-                },
-                {
-                  id: 'album-remove',
-                  label: '移出当前专辑',
-                  icon: <X className="h-4 w-4" />,
-                  onSelect: () => handleRemoveFromAlbum(contextMenu.book)
-                }
-              ]
-            : []
-        },
-        {
-          id: 'tools',
-          items: [
-            {
-              id: 'kb-sync',
-              label: '同步到知识库',
-              icon: <CloudUpload className="h-4 w-4" />,
-              onSelect: async () => {
-                const book = contextMenu.book
-                try {
-                  const result = await window.api.kbSyncBooks({ bookIds: [book.id], force: false })
-                  const r = result.results[0]
-                  if (r && !r.ok) showToast('error', `《${book.title}》同步失败：${r.error || '未知原因'}`)
-                  else if (r?.skipped) showToast('info', `《${book.title}》已是最新，无需同步`)
-                  else showToast('success', `《${book.title}》已提交知识库同步`)
-                } catch (e) {
-                  showToast('error', `《${book.title}》同步失败：${(e as Error)?.message || '未知'}`)
-                }
-              }
-            },
-            {
-              id: 'reprocess',
-              label: '切除空格',
-              icon: <Scissors className="h-4 w-4" />,
-              onSelect: () => handleReprocessBook(contextMenu.book)
-            },
-            ...(onCleanText
-              ? [{
-                  id: 'clean',
-                  label: '清洗格式',
-                  icon: <Sparkles className="h-4 w-4" />,
-                  onSelect: () => onCleanText(contextMenu.book)
-                }]
-              : [])
           ]
         },
         {
@@ -1113,6 +1019,73 @@ export default function BookShelf({
               icon: <Trash2 className="h-4 w-4" />,
               danger: true,
               onSelect: () => handleDeleteBook(contextMenu.book)
+            }
+          ]
+        },
+        {
+          id: 'more',
+          items: [
+            {
+              id: 'more',
+              label: '更多',
+              onSelect: () => undefined,
+              submenu: [
+                {
+                  id: 'rename',
+                  label: '重命名',
+                  icon: <Pencil className="h-4 w-4" />,
+                  onSelect: () => handleEditBookTitle(contextMenu.book)
+                },
+                {
+                  id: 'export-bookmarks',
+                  label: '导出书签',
+                  icon: <Upload className="h-4 w-4" />,
+                  onSelect: () => handleExportBookmarks(contextMenu.book)
+                },
+                {
+                  id: 'export-audio',
+                  label: '导出音频',
+                  icon: <Download className="h-4 w-4" />,
+                  onSelect: () => handleExportAudio(contextMenu.book)
+                },
+                {
+                  id: 'kb-sync',
+                  label: '同步到知识库',
+                  icon: <CloudUpload className="h-4 w-4" />,
+                  onSelect: async () => {
+                    const book = contextMenu.book
+                    try {
+                      const result = await window.api.kbSyncBooks({ bookIds: [book.id], force: false })
+                      const r = result.results[0]
+                      if (r && !r.ok) showToast('error', `《${book.title}》同步失败：${r.error || '未知原因'}`)
+                      else if (r?.skipped) showToast('info', `《${book.title}》已是最新，无需同步`)
+                      else showToast('success', `《${book.title}》已提交知识库同步`)
+                    } catch (e) {
+                      showToast('error', `《${book.title}》同步失败：${(e as Error)?.message || '未知'}`)
+                    }
+                  }
+                },
+                {
+                  id: 'reprocess',
+                  label: '切除空格',
+                  icon: <Scissors className="h-4 w-4" />,
+                  onSelect: () => handleReprocessBook(contextMenu.book)
+                },
+                ...(onCleanText
+                  ? [{
+                      id: 'clean',
+                      label: '清洗格式',
+                      icon: <Sparkles className="h-4 w-4" />,
+                      onSelect: () => onCleanText(contextMenu.book)
+                    }]
+                  : []),
+                {
+                  id: 'cover-regenerate',
+                  label: '重新生成封面',
+                  icon: <RefreshCw className="h-4 w-4" />,
+                  onSelect: () => handleRegenerateCover(contextMenu.book)
+                }
+              ]
             }
           ]
         }
