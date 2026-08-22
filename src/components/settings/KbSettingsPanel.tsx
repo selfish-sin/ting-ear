@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { RefreshCw, Trash2, AlertTriangle, CheckCircle, XCircle, Loader2, Cloud, CloudOff, HardDrive, Database } from 'lucide-react'
+import { RefreshCw, Trash2, AlertTriangle, XCircle, Loader2, Cloud, CloudOff, Database } from 'lucide-react'
 import type { KbReconcileResult, KbBookRow, KbOverviewResult, KbOrphanSource } from '../../global'
 import { useSettingsStore } from '../../stores/settingsStore'
 
@@ -368,37 +368,39 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
         </div>
       )}
 
-      {/* 孤儿源 */}
+      {/* 孤儿源：默认折叠，展开后逐条勾选删除 */}
       {orphans.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between border-t border-gray-200 pt-3 dark:border-gray-700">
-            <div className="flex items-center gap-1.5 text-sm font-medium text-amber-600 dark:text-amber-400">
-              <AlertTriangle className="h-4 w-4" />
-              孤儿源 ({orphans.length})
-            </div>
+        <details className="group space-y-2">
+          <summary className="flex cursor-pointer select-none items-center gap-1.5 border-t border-gray-200 pt-3 text-sm font-medium text-amber-600 hover:text-amber-500 dark:border-gray-700 dark:text-amber-400">
+            <AlertTriangle className="h-4 w-4" aria-hidden />
+            孤儿源 ({orphans.length})
+          </summary>
+          <div className="space-y-2">
             {selectedOrphans.size > 0 && (
-              <button
-                type="button"
-                onClick={handleDeleteOrphans}
-                disabled={syncState !== 'idle'}
-                className="flex items-center gap-1 rounded-md bg-red-500 px-2.5 py-1 text-xs text-white hover:bg-red-600 disabled:opacity-50"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                删除选中 ({selectedOrphans.size})
-              </button>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleDeleteOrphans}
+                  disabled={syncState !== 'idle'}
+                  className="flex items-center gap-1 rounded-md bg-red-500 px-2.5 py-1 text-xs text-white hover:bg-red-600 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  删除选中 ({selectedOrphans.size})
+                </button>
+              </div>
             )}
+            <div className="space-y-1">
+              {orphans.map((orphan) => (
+                <OrphanRow
+                  key={orphan.id}
+                  orphan={orphan}
+                  selected={selectedOrphans.has(orphan.id)}
+                  onToggle={() => toggleOrphan(orphan.id)}
+                />
+              ))}
+            </div>
           </div>
-          <div className="space-y-1">
-            {orphans.map((orphan) => (
-              <OrphanRow
-                key={orphan.id}
-                orphan={orphan}
-                selected={selectedOrphans.has(orphan.id)}
-                onToggle={() => toggleOrphan(orphan.id)}
-              />
-            ))}
-          </div>
-        </div>
+        </details>
       )}
     </div>
   )
@@ -428,133 +430,83 @@ function BookRow({
   disabled: boolean
 }) {
   const checking = online === null
-
-  // ── nmem 段（远程真实状态） ──
-  const nmemSegment = () => {
-    if (checking) {
-      return <span className="inline-flex items-center gap-1"><Cloud className="h-3.5 w-3.5 text-gray-300" aria-hidden />远程检查中</span>
-    }
-    if (!online) {
-      return <span className="inline-flex items-center gap-1"><CloudOff className="h-3.5 w-3.5 text-amber-500" aria-hidden />Nowledge Mem 离线（仅本地记录）</span>
-    }
-    switch (row.remoteStatus) {
-      case 'ready':
-        return <span className="inline-flex items-center gap-1 text-green-600 dark:text-green-400" title="远程已索引，可检索"><CheckCircle className="h-3.5 w-3.5" aria-hidden />已就绪{row.remoteVersion !== undefined ? ` v${row.remoteVersion}` : ''}</span>
-      case 'indexing':
-        return <span className="inline-flex items-center gap-1 text-blue-500" title="远程正在处理，稍候刷新"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />索引中</span>
-      case 'failed':
-        return <span className="inline-flex items-center gap-1 text-red-500" title={row.remoteError || '远程上次同步出错'}><XCircle className="h-3.5 w-3.5" aria-hidden />同步失败</span>
-      case 'missing':
-        return <span className="inline-flex items-center gap-1 text-gray-400" title="远程没有这本书的源"><Cloud className="h-3.5 w-3.5 text-gray-300" aria-hidden />未上传</span>
-      default:
-        return <span className="inline-flex items-center gap-1 text-amber-500" title="远程状态未知"><Cloud className="h-3.5 w-3.5" aria-hidden />状态未知</span>
-    }
-  }
-
-  // ── 向量库段 ──
   const vecMismatch = Boolean(
     row.vector.exists && embeddingModel && row.vector.model && row.vector.model !== embeddingModel
   )
-  const vecSegment = () => {
+
+  // ── 远程点（云端知识库真实状态） ──
+  const nmemDot = () => {
+    if (checking) {
+      return <span className="inline-flex items-center gap-1 text-gray-400"><Loader2 className="h-3 w-3 animate-spin" aria-hidden />检查中</span>
+    }
+    if (!online) {
+      return <span className="inline-flex items-center gap-1 text-amber-500" title="云端知识库离线，以下为本地记录"><CloudOff className="h-3 w-3" aria-hidden />离线</span>
+    }
+    switch (row.remoteStatus) {
+      case 'ready':
+        return <span className="inline-flex items-center gap-1 text-green-600 dark:text-green-400" title="远程已索引，可检索"><span className="h-2 w-2 rounded-full bg-green-500" aria-hidden />已就绪{row.remoteVersion !== undefined ? ` v${row.remoteVersion}` : ''}</span>
+      case 'indexing':
+        return <span className="inline-flex items-center gap-1 text-blue-500" title="远程正在处理，稍候刷新"><span className="h-2 w-2 animate-pulse rounded-full bg-blue-500" aria-hidden />索引中</span>
+      case 'failed':
+        return <span className="inline-flex items-center gap-1 text-red-500" title={row.remoteError || '远程上次同步出错'}><span className="h-2 w-2 rounded-full bg-red-500" aria-hidden />失败</span>
+      case 'missing':
+        return <span className="inline-flex items-center gap-1 text-gray-400" title="远程没有这本书的源"><span className="h-2 w-2 rounded-full bg-gray-300" aria-hidden />未上传</span>
+      default:
+        return <span className="inline-flex items-center gap-1 text-amber-500" title="远程状态未知"><span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden />未知</span>
+    }
+  }
+
+  // ── 本地向量点 ──
+  const vecDot = () => {
     if (vecRunning) {
-      return <span className="inline-flex items-center gap-1 text-blue-500"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />向量化中</span>
+      return <span className="inline-flex items-center gap-1 text-blue-500"><Loader2 className="h-3 w-3 animate-spin" aria-hidden />向量化中</span>
     }
     if (!row.vector.exists) {
-      return <span className="inline-flex items-center gap-1 text-gray-400"><HardDrive className="h-3.5 w-3.5 text-gray-300" aria-hidden />未建向量库</span>
+      return <span className="inline-flex items-center gap-1 text-gray-400" title="本地向量库未建立，展开详情可建立"><span className="h-2 w-2 rounded-full bg-gray-300" aria-hidden />未建向量</span>
     }
     if (vecMismatch) {
-      return <span className="inline-flex items-center gap-1 text-amber-500" title={`向量库用 ${row.vector.model} 建的，当前嵌入模型是 ${embeddingModel}，检索结果不可信，需重建`}><AlertTriangle className="h-3.5 w-3.5" aria-hidden />需重建（{row.vector.model} ≠ {embeddingModel}）</span>
+      return <span className="inline-flex items-center gap-1 text-amber-500" title={`向量库用 ${row.vector.model} 建的，当前嵌入模型是 ${embeddingModel}，检索结果不可信，需重建`}><span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden />需重建</span>
     }
-    return <span className="inline-flex items-center gap-1 text-green-600 dark:text-green-400" title={`模型 ${row.vector.model}，${row.vector.dimension ?? '?'} 维`}><Database className="h-3.5 w-3.5" aria-hidden />{row.vector.chunkCount ?? '?'}块·{row.vector.model ?? '?'}</span>
+    return <span className="inline-flex items-center gap-1 text-green-600 dark:text-green-400" title={`模型 ${row.vector.model}，${row.vector.dimension ?? '?'} 维 · ${row.vector.chunkCount ?? '?'} 块`}><span className="h-2 w-2 rounded-full bg-green-500" aria-hidden />向量就绪</span>
   }
 
-  // ── 本地账本段（纯灰字历史记录，不充当远程状态） ──
-  const ledgerSegment = () => {
-    if (!row.local) return <span className="text-gray-300">账本：无记录</span>
-    const at = row.local.updatedAt
-      ? new Date(row.local.updatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-      : '?'
-    const extra = row.local.status === 'failed' ? ' · 上次失败' : ''
-    return (
-      <span className="text-gray-300" title={`本地账本：hash ${row.local.contentHash.slice(0, 8)}${row.local.fingerprint ? ` · 指纹 ${row.local.fingerprint.slice(0, 8)}` : ''}`}>
-        账本：上次同步 {at}{extra}
-      </span>
-    )
-  }
-
-  // ── 行内操作 ──
-  const nmemAction = () => {
-    if (checking) return null
-    if (!online) return null
-    if (row.remoteStatus === 'ready' && !row.contentChanged) {
+  // ── 主按钮：同步 / 已是最新 ──
+  const syncAction = () => {
+    const force =
+      row.remoteStatus === 'missing' ||
+      row.remoteStatus === 'unknown' ||
+      (row.remoteStatus === 'ready' && row.contentChanged)
+    if (online === true && row.remoteStatus === 'ready' && !row.contentChanged) {
       return (
         <button
           type="button"
           disabled
-          className="cursor-default rounded border border-gray-200 px-2 py-1 text-xs text-gray-300 dark:border-gray-700 dark:text-gray-500"
+          className="cursor-default rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-300 dark:border-gray-700 dark:text-gray-500"
           title="远程已是这本书的最新内容"
         >
           已是最新
         </button>
       )
     }
-    // 远程缺失/状态未知 → 必须 force 重传：本地账本 hash 匹配时非 force 同步会被
-    // 判为「已是最新」而跳过，远程源永远补不回来（A1 死锁）。内容已变更同理。
-    const force =
-      row.remoteStatus === 'missing' ||
-      row.remoteStatus === 'unknown' ||
-      (row.remoteStatus === 'ready' && row.contentChanged)
     return (
       <button
         type="button"
         onClick={() => onSync(force)}
-        disabled={disabled}
-        className="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700"
+        disabled={disabled || checking || !online}
+        className="rounded-md bg-primary px-2.5 py-1 text-xs text-white hover:bg-primary/90 disabled:opacity-50"
+        title={checking ? '正在对账，稍候再试' : !online ? '云端知识库离线，无法同步' : '同步到云端知识库'}
       >
-        同步到 Nowledge Mem
-      </button>
-    )
-  }
-
-  const vecAction = () => {
-    if (vecRunning) {
-      return (
-        <button
-          type="button"
-          disabled
-          className="cursor-default rounded border border-gray-200 px-2 py-1 text-xs text-gray-300 dark:border-gray-700 dark:text-gray-500"
-        >
-          向量化中…
-        </button>
-      )
-    }
-    const label = row.vector.exists ? (vecMismatch ? '重建向量库' : '重建') : '建立向量库'
-    return (
-      <button
-        type="button"
-        onClick={onVecIngest}
-        disabled={disabled}
-        className={`rounded border px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700 ${
-          vecMismatch
-            ? 'border-amber-300 text-amber-600 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-400 dark:hover:bg-amber-900/30'
-            : 'border-gray-300 dark:border-gray-600'
-        }`}
-      >
-        {label}
+        同步
       </button>
     )
   }
 
   return (
     <div className="rounded-lg border border-gray-100 dark:border-gray-700/50">
-      {/* 行头：书名 + 徽标 */}
-      <button
-        type="button"
-        onClick={onToggleExpand}
-        className="flex w-full items-center gap-2 px-3 pt-2 text-left hover:bg-gray-50 dark:hover:bg-gray-700/30"
-      >
-        <span className="flex-1 min-w-0">
-          <span className="block truncate text-sm text-gray-700 dark:text-gray-200">{row.title}</span>
+      {/* 紧凑行：书名 + 徽标 + 远程点 + 向量点 + 主按钮 + 详情 */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2">
+        <span className="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-200" title={row.title}>
+          {row.title}
         </span>
         {row.duplicateCount > 0 && (
           <span className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-xs text-amber-600 dark:bg-amber-900/30 dark:text-amber-400" title={`远程存在 ${row.duplicateCount + 1} 个同 bookId 的源：一次同步历史残留或上传时未清旧源。点「全部去重」让听伴按 bookId 合并保留最新的一份。`}>
@@ -562,50 +514,43 @@ function BookRow({
           </span>
         )}
         {row.contentChanged && (
-          <span className="shrink-0 rounded-full bg-orange-50 px-1.5 py-0.5 text-xs text-orange-600 dark:bg-orange-900/30 dark:text-orange-400" title="本地书内容指纹与上次同步时不同（你改过文本/重新清洗）。远程仍是旧版的内容。点「同步到 Nowledge Mem」上传新版。">
+          <span className="shrink-0 rounded-full bg-orange-50 px-1.5 py-0.5 text-xs text-orange-600 dark:bg-orange-900/30 dark:text-orange-400" title="本地书内容指纹与上次同步时不同（你改过文本/重新清洗）。远程仍是旧版的内容。点「同步」上传新版。">
             内容已变更
           </span>
         )}
-      </button>
-
-      {/* 三段式状态：nmem / 向量库 / 账本 */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1.5 text-xs">
-        <span className="inline-flex items-center gap-1 text-gray-500 dark:text-gray-400">
-          <span className="font-medium">[Nowledge Mem]</span>
-          {nmemSegment()}
+        <span className="inline-flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+          <Cloud className="h-3 w-3 text-gray-400" aria-hidden />
+          {nmemDot()}
         </span>
-        <span className="inline-flex items-center gap-1 text-gray-500 dark:text-gray-400">
-          <span className="font-medium">[向量库]</span>
-          {vecSegment()}
+        <span className="inline-flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+          <Database className="h-3 w-3 text-gray-400" aria-hidden />
+          {vecDot()}
         </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="font-medium text-gray-500 dark:text-gray-400">[账本]</span>
-          {ledgerSegment()}
-        </span>
+        {syncAction()}
       </div>
 
-      {/* 行内操作（不折叠） */}
-      <div className="flex flex-wrap items-center gap-2 px-3 pb-2 pt-0.5">
-        {nmemAction()}
-        {vecAction()}
-        <button
-          type="button"
-          onClick={onToggleExpand}
-          className="rounded border border-gray-200 px-2 py-1 text-xs text-gray-500 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700"
-        >
-          {expanded ? '收起详情' : '详情'}
-        </button>
-      </div>
-
-      {expanded && (
-        <div className="space-y-2 border-t border-gray-100 px-3 py-2 dark:border-gray-700/50">
-          {/* 详情 */}
+      {/* 详情：账本 hash / 强制重传 / 向量操作等全部折叠 */}
+      <details
+        open={expanded}
+        onToggle={onToggleExpand}
+        className="group border-t border-gray-100 dark:border-gray-700/50"
+      >
+        <summary className="cursor-pointer select-none px-3 py-1.5 text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+          <span className="group-open:hidden">▸ </span>
+          <span className="hidden group-open:inline">▾ </span>
+          详情
+        </summary>
+        <div className="space-y-2 px-3 pb-2.5">
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
             <div>远程状态: <span className="font-medium">{online === true ? row.remoteStatus : online === false ? 'offline' : 'checking'}</span></div>
-            {row.remoteVersion !== undefined && <div>版本: v{row.remoteVersion}</div>}
+            {row.remoteVersion !== undefined && <div>远程版本: v{row.remoteVersion}</div>}
             {row.remoteError && <div className="col-span-2 text-red-500">错误: {row.remoteError}</div>}
             <div>本地账本: {row.local ? row.local.status : '无'}</div>
-            {row.local?.updatedAt && <div>更新于: {new Date(row.local.updatedAt).toLocaleString()}</div>}
+            {row.local?.updatedAt && <div>账本更新: {new Date(row.local.updatedAt).toLocaleString()}</div>}
+            <div className="col-span-2">
+              账本 hash: <code className="font-mono">{row.local ? row.local.contentHash.slice(0, 8) : '—'}</code>
+              {row.local?.fingerprint ? <span className="text-gray-400"> · 指纹 <code className="font-mono">{row.local.fingerprint.slice(0, 8)}</code></span> : null}
+            </div>
             {row.vector.exists && (
               <>
                 <div>向量模型: {row.vector.model ?? '?'}</div>
@@ -615,16 +560,38 @@ function BookRow({
               </>
             )}
           </div>
-          {/* 危险操作（折叠在详情里） */}
-          <div className="flex flex-wrap gap-2 pt-1">
+          <div className="flex flex-wrap gap-2 border-t border-gray-100 pt-2 dark:border-gray-700/50">
             <button
               type="button"
               onClick={() => onSync(true)}
               disabled={disabled}
               className="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700"
+              title="忽略本地账本 hash，强制上传覆盖远程"
             >
               强制重传
             </button>
+            {vecRunning ? (
+              <button
+                type="button"
+                disabled
+                className="cursor-default rounded border border-gray-200 px-2 py-1 text-xs text-gray-300 dark:border-gray-700 dark:text-gray-500"
+              >
+                向量化中…
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onVecIngest}
+                disabled={disabled}
+                className={`rounded border px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700 ${
+                  vecMismatch
+                    ? 'border-amber-300 text-amber-600 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-400 dark:hover:bg-amber-900/30'
+                    : 'border-gray-300 dark:border-gray-600'
+                }`}
+              >
+                {row.vector.exists ? (vecMismatch ? '重建向量库' : '重建向量库') : '建立向量库'}
+              </button>
+            )}
             {online === true && row.remoteStatus !== 'missing' && (
               <button
                 type="button"
@@ -637,7 +604,7 @@ function BookRow({
             )}
           </div>
         </div>
-      )}
+      </details>
     </div>
   )
 }

@@ -3,6 +3,7 @@ import { Plus, Pencil, Trash2, ArrowUp, ArrowDown, Check, AlertTriangle, RotateC
 import { useSettingsStore } from '../stores/settingsStore'
 import { DEFAULT_CLEAN_RULES, type CleanRule } from '../cleanRules'
 import { CLEAN_RULE_IMPORT_PROMPT } from '../cleanRulePrompt'
+import { SettingsSwitch } from './settings/primitives'
 
 interface Props {
   showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
@@ -288,29 +289,22 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-medium text-gray-700 dark:text-gray-200">清洗格式正则规则</h3>
-          <p className="text-xs text-gray-400 mt-0.5 max-w-md">
-            规则自上而下顺序应用。合并硬断行、CJK 空格清理、空行压缩等结构性清洗始终开启，不在此列表。
-          </p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => setShowImport((v) => !v)}
-            className="flex items-center gap-1 px-2.5 py-1.5 text-xs border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
-          >
-            <ClipboardPaste className="w-3.5 h-3.5" />
-            从 AI 导入
-          </button>
-          <button
-            onClick={handleAdd}
-            className="flex items-center gap-1 px-2.5 py-1.5 text-xs bg-primary text-white rounded-lg hover:bg-primary/90"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            添加规则
-          </button>
-        </div>
+      {/* 页头大标题已由设置页头提供，这里只留操作按钮 */}
+      <div className="flex items-center justify-end gap-2">
+        <button
+          onClick={() => setShowImport((v) => !v)}
+          className="flex items-center gap-1 px-2.5 py-1.5 text-xs border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+        >
+          <ClipboardPaste className="w-3.5 h-3.5" />
+          从 AI 导入
+        </button>
+        <button
+          onClick={handleAdd}
+          className="flex items-center gap-1 px-2.5 py-1.5 text-xs bg-primary text-white rounded-lg hover:bg-primary/90"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          添加规则
+        </button>
       </div>
 
       {/* AI 导入窗口 */}
@@ -352,11 +346,15 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
         </div>
       )}
 
-      {/* 测试文本 + 试跑全部规则（用于诊断“为什么没效果”） */}
+      {/* 测试文本 + 试跑全部规则（用于诊断“为什么没效果”）：默认折叠 */}
+      <details className="group rounded-lg border border-gray-200 dark:border-gray-700 p-3">
+        <summary className="cursor-pointer select-none text-sm font-medium text-gray-600 hover:text-gray-800 dark:text-gray-300 dark:hover:text-gray-100">
+          试跑（测试文本 + 全量规则预览）
+        </summary>
       {(() => {
         const run = traceRules(testText, rules)
         return (
-          <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-3">
+          <div className="mt-3 space-y-3">
         <div className="text-xs font-medium text-gray-600 dark:text-gray-300">
           测试文本（粘贴你真实遇到问题的文本，下方预览与试跑都用它）
         </div>
@@ -426,6 +424,7 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
         </div>
         )
       })()}
+      </details>
 
       {/* 规则列表 */}
       <div className="space-y-2">
@@ -441,19 +440,11 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
             <div key={rule.id} className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
               {/* 行摘要 */}
               <div className="flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-900/50">
-                <button
-                  onClick={() => updateRule(rule.id, { enabled: !rule.enabled })}
-                  className={`relative w-8 h-4 rounded-full transition-colors shrink-0 ${
-                    rule.enabled ? 'bg-primary' : 'bg-gray-300 dark:bg-gray-600'
-                  }`}
-                  title={rule.enabled ? '已启用' : '已停用'}
-                >
-                  <span
-                    className={`absolute top-0.5 w-3 h-3 bg-white rounded-full transition-all ${
-                      rule.enabled ? 'left-4' : 'left-0.5'
-                    }`}
-                  />
-                </button>
+                <SettingsSwitch
+                  on={rule.enabled}
+                  onChange={(v) => updateRule(rule.id, { enabled: v })}
+                  label={rule.name || '未命名规则'}
+                />
 
                 <div className="flex-1 min-w-0">
                   <div className="text-sm text-gray-700 dark:text-gray-200 truncate">

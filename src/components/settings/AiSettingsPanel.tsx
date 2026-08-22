@@ -20,6 +20,7 @@ import type {
   AiSettings
 } from '../../global'
 import { embeddingEngineToSettings } from '../../aiSettings'
+import { SettingsSwitch, settingsBtnClass } from './primitives'
 import {
   EMBEDDING_MODEL_PRESETS,
   PROVIDER_PRESETS,
@@ -36,44 +37,8 @@ interface AiSettingsPanelProps {
   section?: AiSettingsSection
 }
 
-const inputClass =
-  'w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 outline-none focus:border-primary dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100'
-
-const btnClass =
-  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors'
-
 const cardClass =
   'rounded-xl border border-gray-200/80 bg-white/50 p-3 shadow-sm dark:border-gray-600/80 dark:bg-white/5'
-
-/** 明显的开关（toggle）控件 */
-function Switch({
-  on,
-  onChange,
-  label
-}: {
-  on: boolean
-  onChange: (v: boolean) => void
-  label?: string
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      onClick={() => onChange(!on)}
-      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-        on ? 'bg-primary' : 'bg-gray-300 dark:bg-gray-600'
-      }`}
-    >
-      <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-          on ? 'translate-x-[18px]' : 'translate-x-0.5'
-        }`}
-      />
-    </button>
-  )
-}
 
 type AsyncState = { status: 'idle' | 'loading' | 'ok' | 'fail'; error?: string }
 
@@ -509,7 +474,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 key={mode}
                 type="button"
                 onClick={() => updateAgent({ mode })}
-                className={`${btnClass} border ${
+                className={`${settingsBtnClass} border ${
                   (value.agent?.mode || 'auto') === mode
                     ? 'border-primary bg-primary/10 text-primary'
                     : 'border-gray-200 bg-white text-gray-600 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300'
@@ -550,7 +515,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
           <button
             type="button"
             onClick={addEngine}
-            className={`${btnClass} shrink-0 text-primary hover:bg-primary/10`}
+            className={`${settingsBtnClass} shrink-0 text-primary hover:bg-primary/10`}
           >
             <Plus className="h-3.5 w-3.5" />
             添加引擎
@@ -602,7 +567,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                               setEditingEmbeddingId(null)
                               setEditingEngineId(engine.id)
                             }}
-                            className={`${btnClass} border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                            className={`${settingsBtnClass} border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
                             title="编辑引擎"
                           >
                             <Pencil className="h-3 w-3" />
@@ -633,7 +598,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   <button
                     type="button"
                     onClick={() => setEditingEngineId(null)}
-                    className={`${btnClass} text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700`}
+                    className={`${settingsBtnClass} text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700`}
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                     返回列表
@@ -674,7 +639,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                       updateEngine(editingEngine.id, { provider: e.target.value as AiProvider })
                     }
                   }}
-                  className={inputClass}
+                  className="field-input"
                 >
                   {PROVIDER_PRESETS.map((p) => (
                     <option key={p.provider} value={p.provider}>
@@ -703,7 +668,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                       updateEngine(editingEngine.id, { baseUrl: next })
                     }
                   }}
-                  className={inputClass}
+                  className="field-input"
                   placeholder="API 地址，如 https://api.deepseek.com/v1（不要带引号）"
                   spellCheck={false}
                   autoComplete="off"
@@ -725,7 +690,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                     type={showKeys.has(editingEngine.id) ? 'text' : 'password'}
                     value={editingEngine.apiKey}
                     onChange={(e) => updateEngine(editingEngine.id, { apiKey: e.target.value })}
-                    className={`${inputClass} pr-8`}
+                    className="field-input pr-8"
                     placeholder="API Key"
                     autoComplete="off"
                   />
@@ -753,7 +718,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                           type="button"
                           onClick={() => void fetchModels(editingEngine)}
                           disabled={mState?.status === 'loading'}
-                          className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                          className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
                         >
                           <RefreshCw
                             className={`h-3 w-3 ${mState?.status === 'loading' ? 'animate-spin' : ''}`}
@@ -777,7 +742,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                               PROVIDER_PRESETS.find((p) => p.provider === (editingEngine.provider || detectProvider(editingEngine.baseUrl)))?.defaultModel ||
                               '输入模型名'
                             }
-                            className={`${inputClass} min-w-0 flex-1`}
+                            className="field-input min-w-0 flex-1"
                             spellCheck={false}
                           />
                           <datalist id={`models-${editingEngine.id}`}>
@@ -794,7 +759,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                           type="button"
                           onClick={() => void testConnection(editingEngine)}
                           disabled={tState?.status === 'loading'}
-                          className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                          className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
                         >
                           <Zap className="h-3 w-3" />
                           测试连接
@@ -824,7 +789,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   onChange={(e) =>
                     updateEngine(editingEngine.id, { fallbackModel: e.target.value })
                   }
-                  className={inputClass}
+                  className="field-input"
                   placeholder="备用模型（可选）"
                 />
 
@@ -840,7 +805,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                       onChange={(e) =>
                         updateEngine(editingEngine.id, { temperature: Number(e.target.value) })
                       }
-                      className={inputClass}
+                      className="field-input"
                     />
                   </label>
                   <label className="block">
@@ -855,7 +820,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                           timeoutMs: Math.max(5000, Number(e.target.value) * 1000)
                         })
                       }
-                      className={inputClass}
+                      className="field-input"
                     />
                   </label>
                 </div>
@@ -863,7 +828,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 <button
                   type="button"
                   onClick={() => setEditingEngineId(null)}
-                  className={`${btnClass} w-full justify-center bg-primary text-white hover:bg-primary/90`}
+                  className="btn-primary w-full"
                 >
                   完成编辑
                 </button>
@@ -877,7 +842,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 <select
                   value={value.taskAssignment?.chat || engines[0]?.id}
                   onChange={(e) => updateTaskAssignment('chat', e.target.value)}
-                  className={inputClass}
+                  className="field-input"
                 >
                   {engines.map((e) => (
                     <option key={e.id} value={e.id}>
@@ -891,7 +856,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 <select
                   value={value.taskAssignment?.outline || engines[0]?.id}
                   onChange={(e) => updateTaskAssignment('outline', e.target.value)}
-                  className={inputClass}
+                  className="field-input"
                 >
                   {engines.map((e) => (
                     <option key={e.id} value={e.id}>
@@ -914,7 +879,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 <button
                   type="button"
                   onClick={addEmbedEngine}
-                  className={`${btnClass} shrink-0 text-primary hover:bg-primary/10`}
+                  className={`${settingsBtnClass} shrink-0 text-primary hover:bg-primary/10`}
                 >
                   <Plus className="h-3.5 w-3.5" />
                   添加嵌入
@@ -964,7 +929,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                                 setEditingEngineId(null)
                                 setEditingEmbeddingId(engine.id)
                               }}
-                              className={`${btnClass} border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                              className={`${settingsBtnClass} border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
                               title="编辑嵌入模型"
                             >
                               <Pencil className="h-3 w-3" />
@@ -992,7 +957,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                     <button
                       type="button"
                       onClick={() => setEditingEmbeddingId(null)}
-                      className={`${btnClass} text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700`}
+                      className={`${settingsBtnClass} text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700`}
                     >
                       <ChevronLeft className="h-3.5 w-3.5" />
                       返回列表
@@ -1037,7 +1002,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                         })
                       }
                     }}
-                    className={inputClass}
+                    className="field-input"
                   >
                     {PROVIDER_PRESETS.map((p) => (
                       <option key={p.provider} value={p.provider}>
@@ -1066,7 +1031,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                         updateEmbedEngine(editingEmbed.id, { baseUrl: next })
                       }
                     }}
-                    className={inputClass}
+                    className="field-input"
                     placeholder="API 地址，如 https://api.openai.com/v1（不要带引号）"
                     spellCheck={false}
                     autoComplete="off"
@@ -1088,7 +1053,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                       type={showKeys.has(editingEmbed.id) ? 'text' : 'password'}
                       value={editingEmbed.apiKey}
                       onChange={(e) => updateEmbedEngine(editingEmbed.id, { apiKey: e.target.value })}
-                      className={`${inputClass} pr-8`}
+                      className="field-input pr-8"
                       placeholder="API Key"
                       autoComplete="off"
                     />
@@ -1110,7 +1075,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                       type="button"
                       onClick={() => void fetchEmbedModels(editingEmbed)}
                       disabled={embedModelsState.status === 'loading'}
-                      className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                      className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
                     >
                       <RefreshCw
                         className={`h-3 w-3 ${embedModelsState.status === 'loading' ? 'animate-spin' : ''}`}
@@ -1129,7 +1094,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                             editingEmbed.provider || detectProvider(editingEmbed.baseUrl)
                           ]?.model || 'text-embedding-3-small'
                         }
-                        className={`${inputClass} min-w-0 flex-1`}
+                        className="field-input min-w-0 flex-1"
                         spellCheck={false}
                       />
                       <datalist id={`embedding-models-${editingEmbed.id}`}>
@@ -1156,7 +1121,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                       type="button"
                       onClick={() => void testEmbedding(editingEmbed)}
                       disabled={embedTest.status === 'loading'}
-                      className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                      className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
                     >
                       <Zap className="h-3 w-3" />
                       测试连接
@@ -1194,7 +1159,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                             dimension: Number(e.target.value) || 0
                           })
                         }
-                        className={inputClass}
+                        className="field-input"
                       />
                     </label>
                     <label className="block">
@@ -1208,7 +1173,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                             batchSize: Math.max(1, Number(e.target.value) || 32)
                           })
                         }
-                        className={inputClass}
+                        className="field-input"
                       />
                     </label>
                   </div>
@@ -1219,7 +1184,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   <button
                     type="button"
                     onClick={() => setEditingEmbeddingId(null)}
-                    className={`${btnClass} w-full justify-center bg-primary text-white hover:bg-primary/90`}
+                    className="btn-primary w-full"
                   >
                     完成编辑
                   </button>
@@ -1231,7 +1196,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 <select
                   value={activeEmbedId}
                   onChange={(e) => updateTaskAssignment('embedding', e.target.value)}
-                  className={inputClass}
+                  className="field-input"
                 >
                   {embedEngines.map((e) => (
                     <option key={e.id} value={e.id}>
@@ -1248,21 +1213,6 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
       {/* ===== 工具服务：联网 / 论文 / MCP（知识库存知识库页） ===== */}
       {section === 'tools' && (
       <section className="space-y-3">
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-          <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(value.webSearch?.enabled ?? false)}`}>
-            联网 {value.webSearch?.enabled ? '开' : '关'}
-          </span>
-          <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(value.webSearch?.academicEnabled ?? false)}`}>
-            学术 S2 {value.webSearch?.academicEnabled ? '开' : '关'}
-          </span>
-          <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(value.webSearch?.sciverseEnabled ?? false)}`}>
-            SciVerse {value.webSearch?.sciverseEnabled ? '开' : '关'}
-          </span>
-          <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(value.mcp?.enabled ?? false)}`}>
-            MCP {value.mcp?.enabled ? '开' : '关'}
-          </span>
-        </div>
-
         {/* MCP 宿主 */}
         <div className={`${cardClass} space-y-2.5`} data-settings-anchor="mcp">
           <div className="flex items-center justify-between gap-2">
@@ -1274,57 +1224,58 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 可接 Zotero 等外部工具（自填 command/URL）。工具名形如 mcp_服务名_工具名，对话中可被模型调用。
               </p>
             </div>
-            <label className="flex items-center gap-1.5 text-xs">
-              <input
-                type="checkbox"
-                checked={value.mcp?.enabled ?? false}
-                onChange={(e) => updateMcp({ enabled: e.target.checked })}
-                className="h-3.5 w-3.5 accent-primary"
-              />
-              总开关
-            </label>
+            <SettingsSwitch
+              on={value.mcp?.enabled ?? false}
+              onChange={(v) => updateMcp({ enabled: v })}
+              label="MCP 总开关"
+            />
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void listMcpTools()}
-              disabled={mcpListState.status === 'loading'}
-              className={`${btnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
-            >
-              <RefreshCw className={`h-3 w-3 ${mcpListState.status === 'loading' ? 'animate-spin' : ''}`} />
-              列出已启用工具
-            </button>
-            {mcpListState.status === 'ok' && (
-              <span className="text-[10px] text-emerald-600">{mcpListState.error}</span>
-            )}
-            {mcpListState.status === 'fail' && (
-              <span className="text-[10px] text-red-500">{mcpListState.error}</span>
-            )}
-          </div>
-          {(value.mcp?.servers || []).map((server) => (
-            <div
-              key={server.id}
-              className="space-y-2 rounded-lg border border-gray-100 bg-gray-50 p-2.5 dark:border-gray-700 dark:bg-gray-900/40"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-gray-800 dark:text-gray-100">
-                    {server.name || server.id}
-                  </div>
-                  {server.description ? (
-                    <p className="text-[10px] text-gray-400">{server.description}</p>
-                  ) : null}
-                </div>
-                <label className="flex shrink-0 items-center gap-1.5 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={server.enabled}
-                    onChange={(e) => updateMcpServer(server.id, { enabled: e.target.checked })}
-                    className="h-3.5 w-3.5 accent-primary"
-                  />
-                  启用
-                </label>
+          <details className="group rounded-lg border border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40">
+            <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+              服务配置
+            </summary>
+            <div className="space-y-2 px-2.5 pb-2.5 pt-1">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void listMcpTools()}
+                  disabled={mcpListState.status === 'loading'}
+                  className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                >
+                  <RefreshCw className={`h-3 w-3 ${mcpListState.status === 'loading' ? 'animate-spin' : ''}`} />
+                  列出已启用工具
+                </button>
+                {mcpListState.status === 'ok' && (
+                  <span className="text-[10px] text-emerald-600">{mcpListState.error}</span>
+                )}
+                {mcpListState.status === 'fail' && (
+                  <span className="text-[10px] text-red-500">{mcpListState.error}</span>
+                )}
               </div>
+              {(value.mcp?.servers || []).map((server) => (
+                <div
+                  key={server.id}
+                  className="space-y-2 rounded-lg border border-gray-100 bg-gray-50 p-2.5 dark:border-gray-700 dark:bg-gray-900/40"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-gray-800 dark:text-gray-100">
+                        {server.name || server.id}
+                      </div>
+                      {server.description ? (
+                        <p className="text-[10px] text-gray-400">{server.description}</p>
+                      ) : null}
+                    </div>
+                    <label className="flex shrink-0 items-center gap-1.5 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={server.enabled}
+                        onChange={(e) => updateMcpServer(server.id, { enabled: e.target.checked })}
+                        className="h-3.5 w-3.5 accent-primary"
+                      />
+                      启用
+                    </label>
+                  </div>
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="text-[10px] text-gray-500">
                   传输
@@ -1335,7 +1286,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                         transport: e.target.value === 'http' ? 'http' : 'stdio'
                       })
                     }
-                    className={`${inputClass} mt-0.5`}
+                    className="field-input mt-0.5"
                   >
                     <option value="stdio">stdio（本地进程）</option>
                     <option value="http">HTTP JSON-RPC</option>
@@ -1350,7 +1301,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                         value={server.command || ''}
                         onChange={(e) => updateMcpServer(server.id, { command: e.target.value })}
                         placeholder="uvx / npx / python"
-                        className={`${inputClass} mt-0.5`}
+                        className="field-input mt-0.5"
                         spellCheck={false}
                       />
                     </label>
@@ -1365,7 +1316,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                           })
                         }
                         placeholder="如：some-mcp-server"
-                        className={`${inputClass} mt-0.5`}
+                        className="field-input mt-0.5"
                         spellCheck={false}
                       />
                     </label>
@@ -1378,7 +1329,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                       value={server.url || ''}
                       onChange={(e) => updateMcpServer(server.id, { url: e.target.value })}
                       placeholder="http://127.0.0.1:3000/mcp"
-                      className={`${inputClass} mt-0.5`}
+                      className="field-input mt-0.5"
                       spellCheck={false}
                     />
                   </label>
@@ -1389,7 +1340,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   type="button"
                   onClick={() => void probeMcpServer(server)}
                   disabled={mcpProbe[server.id]?.status === 'loading'}
-                  className={`${btnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                  className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
                 >
                   <Zap className="h-3 w-3" />
                   测试连通
@@ -1424,11 +1375,13 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 ]
               })
             }}
-            className={`${btnClass} border border-dashed border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-300`}
+            className={`${settingsBtnClass} border border-dashed border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-300`}
           >
             <Plus className="h-3 w-3" />
             添加 MCP 服务
           </button>
+            </div>
+          </details>
         </div>
 
       {/* 外部信息源：网页 / 论文 两条意图入口；MCP（自定义服务）在上方 */}
@@ -1461,7 +1414,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 </p>
               </div>
             </div>
-            <Switch
+            <SettingsSwitch
               on={value.webSearch?.enabled ?? false}
               onChange={(v) => updateWebSearch({ enabled: v })}
               label="网页搜索开关"
@@ -1483,7 +1436,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                         backend: e.target.value as NonNullable<AiSettings['webSearch']['backend']>
                       })
                     }
-                    className={inputClass}
+                    className="field-input"
                   >
                     <option value="auto">自动（推荐：Ollama → 智谱 → DDG）</option>
                     <option value="ollama">Ollama（需 Key）</option>
@@ -1504,7 +1457,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                         maxResults: Math.min(10, Math.max(1, Number(e.target.value) || 5))
                       })
                     }
-                    className={inputClass}
+                    className="field-input"
                   />
                 </label>
               </div>
@@ -1520,7 +1473,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                     value={value.webSearch?.ollamaApiKey || ''}
                     onChange={(e) => updateWebSearch({ ollamaApiKey: e.target.value })}
                     placeholder="Ollama API Key"
-                    className={`${inputClass} pr-8`}
+                    className="field-input pr-8"
                   />
                   <button
                     type="button"
@@ -1539,7 +1492,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   value={value.webSearch?.ollamaBaseUrl || 'https://ollama.com'}
                   onChange={(e) => updateWebSearch({ ollamaBaseUrl: e.target.value })}
                   placeholder="https://ollama.com"
-                  className={inputClass}
+                  className="field-input"
                   spellCheck={false}
                 />
               </div>
@@ -1555,7 +1508,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                     value={value.webSearch?.zhipuApiKey || ''}
                     onChange={(e) => updateWebSearch({ zhipuApiKey: e.target.value })}
                     placeholder="智谱 API Key（可选，专用搜索）"
-                    className={`${inputClass} pr-8`}
+                    className="field-input pr-8"
                   />
                   <button
                     type="button"
@@ -1574,7 +1527,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   value={value.webSearch?.zhipuBaseUrl || 'https://open.bigmodel.cn/api/paas/v4'}
                   onChange={(e) => updateWebSearch({ zhipuBaseUrl: e.target.value })}
                   placeholder="https://open.bigmodel.cn/api/paas/v4"
-                  className={inputClass}
+                  className="field-input"
                   spellCheck={false}
                 />
               </div>
@@ -1585,7 +1538,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   rows={2}
                   value={value.webSearch?.prompt || ''}
                   onChange={(e) => updateWebSearch({ prompt: e.target.value })}
-                  className={`${inputClass} resize-y leading-6`}
+                  className="field-input resize-y leading-6"
                 />
               </label>
             </div>
@@ -1611,7 +1564,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 </p>
               </div>
             </div>
-            <Switch
+            <SettingsSwitch
               on={Boolean(
                 value.webSearch?.academicEnabled || value.webSearch?.sciverseEnabled
               )}
@@ -1654,7 +1607,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   value={value.webSearch?.semanticScholarApiKey || ''}
                   onChange={(e) => updateWebSearch({ semanticScholarApiKey: e.target.value })}
                   placeholder="可选 API Key（提高配额，semanticscholar.org/product/api）"
-                  className={`${inputClass} pr-8`}
+                  className="field-input pr-8"
                 />
                 <button
                   type="button"
@@ -1690,7 +1643,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                     value={value.webSearch?.sciverseApiKey || ''}
                     onChange={(e) => updateWebSearch({ sciverseApiKey: e.target.value })}
                     placeholder="Token（sci_…，sciverse.space 控制台申请）"
-                    className={`${inputClass} pr-8`}
+                    className="field-input pr-8"
                   />
                   <button
                     type="button"
@@ -1709,7 +1662,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   value={value.webSearch?.sciverseBaseUrl || 'https://api.sciverse.space'}
                   onChange={(e) => updateWebSearch({ sciverseBaseUrl: e.target.value })}
                   placeholder="https://api.sciverse.space"
-                  className={inputClass}
+                  className="field-input"
                   spellCheck={false}
                 />
                 {value.webSearch?.sciverseEnabled && !value.webSearch?.sciverseApiKey?.trim() && (
@@ -1745,7 +1698,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                     topK: Math.min(20, Math.max(1, Number(e.target.value) || 1))
                   })
                 }
-                className={inputClass}
+                className="field-input"
               />
               <span className="mt-0.5 block text-[10px] text-gray-400">默认 6</span>
             </label>
@@ -1765,7 +1718,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                     )
                   })
                 }
-                className={inputClass}
+                className="field-input"
               />
             </label>
             <label className="block">
@@ -1784,7 +1737,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                     )
                   })
                 }
-                className={inputClass}
+                className="field-input"
               />
             </label>
             <label className="block">
@@ -1798,7 +1751,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 onChange={(e) =>
                   updateChat({ maxHistoryMessages: Math.max(2, Number(e.target.value) || 2) })
                 }
-                className={inputClass}
+                className="field-input"
               />
             </label>
           </div>
@@ -1812,7 +1765,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
               rows={3}
               value={value.chat.systemPrompt}
               onChange={(e) => updateChat({ systemPrompt: e.target.value })}
-              className={`${inputClass} resize-y leading-6`}
+              className="field-input resize-y leading-6"
             />
           </label>
           {(
@@ -1829,7 +1782,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 rows={2}
                 value={value.chat[key]}
                 onChange={(e) => updateChat({ [key]: e.target.value })}
-                className={`${inputClass} resize-y leading-6`}
+                className="field-input resize-y leading-6"
               />
             </label>
           ))}
@@ -1839,7 +1792,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
               rows={5}
               value={value.chat.outlineSystemPrompt}
               onChange={(e) => updateChat({ outlineSystemPrompt: e.target.value })}
-              className={`${inputClass} resize-y font-mono text-[11px] leading-5`}
+              className="field-input resize-y font-mono text-[11px] leading-5"
             />
           </label>
           {/* 字数路由表：按章节字符数分档决定目标字数 */}
@@ -1865,7 +1818,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                         )
                         updateChat({ outlineLengthTiers: tiers })
                       }}
-                      className={`${inputClass} w-20 px-1.5 py-0.5 text-[11px] ${isLast ? 'opacity-50' : ''}`}
+                      className="field-input w-20 px-1.5 py-0.5 text-[11px] ${isLast ? 'opacity-50' : ''}"
                     />
                     <span className="shrink-0 text-[10px] text-gray-400">字 →</span>
                     <input
@@ -1879,7 +1832,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                         )
                         updateChat({ outlineLengthTiers: tiers })
                       }}
-                      className={`${inputClass} w-20 px-1.5 py-0.5 text-[11px]`}
+                      className="field-input w-20 px-1.5 py-0.5 text-[11px]"
                     />
                     <span className="shrink-0 text-[10px] text-gray-400">字简述</span>
                     {!isLast && (
@@ -1940,7 +1893,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                         .filter(Boolean)
                     })
                   }
-                  className={`${inputClass} resize-y font-mono leading-6`}
+                  className="field-input resize-y font-mono leading-6"
                 />
               </label>
             ))}
@@ -1970,7 +1923,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
               <div className="text-xs font-medium text-gray-800 dark:text-gray-100">书内检索总开关</div>
               <div className="text-[10px] text-gray-400">关闭后对话不再查知识库（仍可用本章正文）</div>
             </div>
-            <Switch
+            <SettingsSwitch
               on={value.retrieval.enabled}
               onChange={(v) => updateRetrieval({ enabled: v })}
               label="书内检索总开关"
@@ -1986,7 +1939,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
               </span>
               <span className="shrink-0 text-[10px] text-gray-400">{hostHint(value.nmem.baseUrl)}</span>
             </div>
-            <Switch
+            <SettingsSwitch
               on={value.nmem.enabled}
               onChange={(v) => updateNmem({ enabled: v })}
               label="Nowledge Mem 开关"
@@ -1996,7 +1949,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
             type="url"
             value={value.nmem.baseUrl}
             onChange={(e) => updateNmem({ baseUrl: e.target.value })}
-            className={inputClass}
+            className="field-input"
             placeholder="http://127.0.0.1:14242"
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -2004,7 +1957,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
               type="button"
               onClick={() => void testNmem()}
               disabled={nmemTest.status === 'loading'}
-              className={`${btnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+              className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
             >
               <Zap className="h-3 w-3" />
               测试连接
@@ -2032,7 +1985,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   onChange={(e) =>
                     updateNmem({ [key]: Math.max(1000, Number(e.target.value) * 1000) })
                   }
-                  className={inputClass}
+                  className="field-input"
                 />
               </label>
             ))}
