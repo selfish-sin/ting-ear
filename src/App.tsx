@@ -1159,6 +1159,8 @@ export default function App() {
             currentView={currentView}
             onViewChange={setCurrentView}
             onOpenSettings={() => setSettingsOpen(true)}
+            settingsActive={settingsOpen}
+            currentBookTitle={currentBook?.title ?? null}
           />
         </div>
 
