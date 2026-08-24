@@ -187,6 +187,8 @@ export interface Api {
   kbReconcile: () => Promise<KbReconcileResult>
   /** 本地即时总览（不打网络）：书架全部书 + 本地账本 + 向量元信息 */
   kbOverview: () => Promise<KbOverviewResult>
+  /** 看板对账缓存（上次 reconcile 落盘快照，打开 tab 先读它秒现）；无缓存时返回 null */
+  kbReconcileCached: () => Promise<KbReconcileResult | null>
   kbSyncBooks: (payload: { bookIds: string[]; force?: boolean }) => Promise<{
     synced: number
     failed: number
@@ -988,6 +990,9 @@ export interface AiChatPayload {
   /** 本轮强制调用的具体工具名（如 academic_search）。与 forceTools 同链透传，
    *  仅在 forceTools=true 时生效：第一轮 toolChoice 指定为该函数而非泛 required。 */
   forceToolName?: string
+  /** 本轮强制调用的能力集合（'book'|'nmem'|'web'|'academic'，可多开）。
+   *  多开时第一轮 toolChoice=required 且工具池收窄为被强制的工具 + 书内检索。 */
+  forceToolNames?: string[]
 }
 
 export type AiQuestionCategory =
@@ -1235,7 +1240,14 @@ export interface AiHistoryRepository {
     messages: AiHistoryMessage[],
     conversationId?: string
   ) => void | Promise<void>
+  /** 读指定会话的消息（会话不存在返回空数组）——用于按 id 定点补写（如建议落盘） */
+  loadConversation: (bookId: string, conversationId: string) => AiHistoryMessage[]
   clear: (bookId?: string) => void | Promise<void>
+  listConversations: (bookId: string) => {
+    activeId: string | null
+    conversations: AiConvSummary[]
+  }
+  renameConversation: (bookId: string, conversationId: string, title: string) => boolean
 }
 
 export interface ImportResult {
