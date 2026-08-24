@@ -883,9 +883,18 @@ export function AiReaderContent({
               navigateToChapter(index)
               setChapterDropdownOpen(false)
             }}
-            className={`flex w-full items-center px-3 py-1.5 text-left text-xs ${index === activeChapter ? 'bg-primary/10 font-medium text-primary' : 'text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5'}`}
+            className={`flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs ${
+              index === activeChapter
+                ? 'bg-primary font-semibold text-white'
+                : 'text-gray-400 hover:bg-gray-50 dark:text-gray-500 dark:hover:bg-white/5'
+            }`}
           >
-            <span className="truncate">{item.title}</span>
+            <span className="min-w-0 flex-1 truncate">{item.title}</span>
+            {index === activeChapter && (
+              <span className="flex-shrink-0 rounded-full bg-white/25 px-1.5 py-px text-[10px] leading-4 text-white">
+                当前
+              </span>
+            )}
           </button>
         ))}
       </AnchoredDropdown>

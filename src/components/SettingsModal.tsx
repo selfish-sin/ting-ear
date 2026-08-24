@@ -155,7 +155,7 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
                   if (e.key === 'Enter') submitSearch()
                 }}
                 placeholder="搜索设置…"
-                className="w-full rounded-lg border border-gray-200 bg-white/70 py-1.5 pl-8 pr-3 text-sm text-gray-700 outline-none focus:border-primary dark:border-gray-600 dark:bg-gray-800/70 dark:text-gray-200"
+                className="w-full rounded-lg border border-gray-200 bg-white/70 py-1.5 pl-8 pr-3 text-sm text-gray-700 outline-none focus:border-primary dark:border-gray-600 dark:bg-dark-muted/70 dark:text-gray-200"
               />
             </label>
             <button

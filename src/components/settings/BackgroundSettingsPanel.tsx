@@ -134,7 +134,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
           {activeThumb ? (
             <img src={activeThumb} alt={activeTitle ?? ''} className="h-full w-full object-cover" />
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gray-100 dark:bg-gray-800">
+            <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gray-100 dark:bg-dark-surface">
               <ImageIcon className="h-5 w-5 text-gray-300" />
               <span className="text-[11px] text-gray-400">无背景</span>
             </div>
@@ -178,7 +178,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
               {presetThumbs[p.id] ? (
                 <img src={presetThumbs[p.id]} alt={p.name} className="h-full w-full object-cover" />
               ) : (
-                <div className="flex h-full w-full items-center justify-center bg-gray-100 dark:bg-gray-800">
+                <div className="flex h-full w-full items-center justify-center bg-gray-100 dark:bg-dark-surface">
                   <ImageIcon className="h-4 w-4 text-gray-300" />
                 </div>
               )}

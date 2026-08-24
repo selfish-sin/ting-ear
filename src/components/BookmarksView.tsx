@@ -223,7 +223,7 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
                   {/* Book header */}
                   <button
                     onClick={() => toggleCollapse(bookId)}
-                    className="w-full flex items-center gap-2 px-4 py-2.5 bg-gray-50 dark:bg-gray-800 text-left"
+                    className="w-full flex items-center gap-2 px-4 py-2.5 bg-gray-50 dark:bg-dark-surface text-left"
                   >
                     {isCollapsed ? (
                       <ChevronRight className="w-4 h-4" />
@@ -270,7 +270,7 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
                                       setEditValue('')
                                     }
                                   }}
-                                  className="flex-1 text-xs px-2 py-1 border rounded bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200"
+                                  className="flex-1 text-xs px-2 py-1 border rounded bg-white dark:bg-dark-muted text-gray-700 dark:text-gray-200"
                                   placeholder="书签备注"
                                 />
                                 <button

@@ -101,7 +101,7 @@ export default function AiPlaybackCapsule({
       </button>
       <span
         data-playback-preview="true"
-        className="mr-1 hidden min-w-0 max-w-[9rem] truncate text-xs text-gray-500 dark:text-gray-400 md:inline"
+        className="mr-1 hidden w-[9rem] min-w-0 truncate text-xs text-gray-500 dark:text-gray-400 md:inline"
       >
         {previewText}
       </span>

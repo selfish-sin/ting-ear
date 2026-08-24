@@ -869,10 +869,10 @@ export default function App() {
       sentences = normalizeSentences(sentences)
       chapters = normalizeChapters(chapters, sentences.length)
       const mode: ChapterMode =
-        chapterMode === 'merged' || chapterMode === 'original'
+        chapterMode === 'merged' || chapterMode === 'original' || chapterMode === 'smart' || chapterMode === 'custom'
           ? chapterMode
-          : book.chapterMode === 'merged'
-            ? 'merged'
+          : book.chapterMode === 'merged' || book.chapterMode === 'smart' || book.chapterMode === 'custom'
+            ? book.chapterMode
             : 'original'
       const sourceBoundaries = resolveSourceBoundaries(book)
 

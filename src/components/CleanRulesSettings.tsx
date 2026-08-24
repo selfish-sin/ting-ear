@@ -500,7 +500,7 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
 
               {/* 编辑区 */}
               {isEditing && (
-                <div className="p-3 space-y-3 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
+                <div className="p-3 space-y-3 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-dark-surface">
                   <div>
                     <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">规则说明</label>
                     <input

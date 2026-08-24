@@ -46,20 +46,32 @@ test('original keeps small bookmark chapters and splits oversized with 第N部�
   assert.equal(chapters[0].startIndex, 0)
 })
 
-test('merged merges undersized chapters (min 35)', () => {
+test('merged splits by fixed 400 ignoring bookmark boundaries', () => {
   const boundaries = [
     { title: 'A', sentenceIndex: 0 },
     { title: 'B', sentenceIndex: 10 },
     { title: 'C', sentenceIndex: 20 },
     { title: 'D', sentenceIndex: 80 }
   ]
-  const original = buildChaptersByMode(120, boundaries, 'original')
   const merged = buildChaptersByMode(120, boundaries, 'merged')
-  assert.ok(original.length > merged.length, 'merged should reduce tiny chapters')
-  assert.ok(
-    merged.every((c) => c.sentenceCount >= 35 || merged.length === 1),
-    'merged chapters should be >=35 (except single-blob)'
-  )
+  // merged now = fixed 400 hard cut, 120 sentences → 1 chapter
+  assert.equal(merged.length, 1, '120 sentences → 1 chapter of 400-chunk')
+  assert.equal(merged[0].sentenceCount, 120)
+  assert.equal(merged[0].startIndex, 0)
+})
+
+test('smart merges by target chapter count', () => {
+  // 200 small chapters of 10 sentences each = 2000 total
+  const boundaries: Array<{ title: string; sentenceIndex: number }> = []
+  for (let i = 0; i < 200; i++) {
+    boundaries.push({ title: `第${i + 1}章`, sentenceIndex: i * 10 })
+  }
+  const smart = buildChaptersByMode(2000, boundaries, 'smart')
+  // target max 50 → should merge to ≤50 chapters
+  assert.ok(smart.length <= 50, `smart should merge to <=50 chapters, got ${smart.length}`)
+  assert.ok(smart.length > 1, 'smart should have more than 1 chapter')
+  // titles should use · separator
+  assert.ok(smart.some((c) => c.title.includes('·')), 'merged titles should use · separator')
 })
 
 test('chaptersToBoundaries roundtrip inputs', () => {

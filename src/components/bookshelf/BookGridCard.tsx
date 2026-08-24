@@ -76,8 +76,8 @@ export default function BookGridCard({
           selected
             ? 'bg-primary text-white shadow-sm'
             : multiSelectMode
-              ? 'bg-white/90 dark:bg-gray-800/90 text-gray-400 hover:text-primary'
-              : 'bg-white/80 dark:bg-gray-800/80 text-gray-300 hover:text-primary opacity-0 group-hover:opacity-100'
+              ? 'bg-white/90 dark:bg-dark-raised/90 text-gray-400 hover:text-primary'
+              : 'bg-white/80 dark:bg-dark-raised/80 text-gray-300 hover:text-primary opacity-0 group-hover:opacity-100'
         }`}
         title={selected ? '取消选择' : '选择'}
       >
@@ -89,7 +89,7 @@ export default function BookGridCard({
         data-no-drag-select
         onClick={(e) => onMenuButtonClick(e, book)}
         onPointerDown={(e) => e.stopPropagation()}
-        className="absolute left-10 top-2 z-10 flex h-6 w-6 items-center justify-center rounded bg-white/85 text-gray-500 opacity-0 shadow-sm transition group-hover:opacity-100 hover:opacity-100 focus-visible:opacity-100 dark:bg-gray-800/85 dark:text-gray-300"
+        className="absolute left-10 top-2 z-10 flex h-6 w-6 items-center justify-center rounded bg-white/85 text-gray-500 opacity-0 shadow-sm transition group-hover:opacity-100 hover:opacity-100 focus-visible:opacity-100 dark:bg-dark-raised/85 dark:text-gray-300"
         aria-label="更多书籍操作"
         title="更多操作"
       >

@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useRef, useTransition, useEffect } from 'react'
-import { X, BookOpen, Combine, History, ChevronRight, ChevronLeft } from 'lucide-react'
+import { X, BookOpen, Combine, History, ChevronRight, ChevronLeft, GitMerge, Save, Check, Trash2 } from 'lucide-react'
 import type { Chapter, ChapterMode, EditRecord } from '../global'
 import {
   buildPseudoChapters,
@@ -11,6 +11,7 @@ import {
   chaptersInRange,
   versionSentenceCount
 } from '../utils/bookData'
+import type { CustomMergePlan } from '../utils/chapterBuilder'
 
 interface RangeSelectorProps {
   chapters: Chapter[]
@@ -115,14 +116,23 @@ export default function RangeSelector({
   )
 
   const [mode, setMode] = useState<ChapterMode>(() => {
+    if (pref.chapterMode) return pref.chapterMode
     if (pref.merged === true) return 'merged'
     if (pref.merged === false) return 'original'
-    if (chapterMode === 'merged' || chapterMode === 'original') return chapterMode
+    if (chapterMode === 'merged' || chapterMode === 'original' || chapterMode === 'smart' || chapterMode === 'custom') return chapterMode
     return 'original'
   })
 
+  // 自定义模式状态
+  const [customMerges, setCustomMerges] = useState<Array<number[]>>([])
+  const [mergeSelection, setMergeSelection] = useState<number[]>([]) // 正在选中的章节下标
+  const [showSavePlan, setShowSavePlan] = useState(false)
+  const [planName, setPlanName] = useState('')
+  const [savedPlans, setSavedPlans] = useState<CustomMergePlan[]>(() => pref.customPlans || [])
+  const [activePlanName, setActivePlanName] = useState<string | undefined>(pref.activeCustomPlan)
+
   /**
-   * 一次算好 original + merged，切换模式只换指针，不再同步重算。
+   * 一次算好 original + merged + smart，切换模式只换指针，不再同步重算。
    * 大书首次进入章节页时算一次；编辑记录版本另算。
    */
   const chapterSets = useMemo(() => {
@@ -133,15 +143,38 @@ export default function RangeSelector({
         pseudo.map((c) => ({ title: c.title, sentenceIndex: c.startIndex })),
         'merged'
       )
-      return { original: pseudo, merged }
+      const smart = buildDisplayChapters(
+        activeSentenceCount,
+        pseudo.map((c) => ({ title: c.title, sentenceIndex: c.startIndex })),
+        'smart',
+        activeRecord.sentences
+      )
+      return { original: pseudo, merged, smart }
     }
     return {
       original: buildDisplayChapters(activeSentenceCount, boundaries, 'original'),
-      merged: buildDisplayChapters(activeSentenceCount, boundaries, 'merged')
+      merged: buildDisplayChapters(activeSentenceCount, boundaries, 'merged', originalSentences),
+      smart: buildDisplayChapters(activeSentenceCount, boundaries, 'smart', originalSentences)
     }
-  }, [activeRecord, activeSentenceCount, boundaries])
+  }, [activeRecord, activeSentenceCount, boundaries, originalSentences])
 
-  const displayChapters = mode === 'merged' ? chapterSets.merged : chapterSets.original
+  // custom 模式：在 original 基础上应用手动合并
+  const customChapters = useMemo(() => {
+    if (customMerges.length === 0) return chapterSets.original
+    return buildDisplayChapters(
+      activeSentenceCount,
+      boundaries,
+      'custom',
+      originalSentences,
+      { customMerges }
+    )
+  }, [chapterSets.original, customMerges, activeSentenceCount, boundaries, originalSentences])
+
+  const displayChapters =
+    mode === 'original' ? chapterSets.original :
+    mode === 'merged' ? chapterSets.merged :
+    mode === 'smart' ? chapterSets.smart :
+    customChapters
   const originalCount = chapterSets.original.length
 
   const restoreFromPref = useCallback(
@@ -169,11 +202,20 @@ export default function RangeSelector({
       setSelectedChapters(new Set())
       setScrollTop(0)
       if (listRef.current) listRef.current.scrollTop = 0
+      // 切换到 custom 模式时重置合并状态
+      if (next === 'custom') {
+        setCustomMerges([])
+        setMergeSelection([])
+      }
     })
   }
 
   const goToChapters = () => {
-    const list = mode === 'merged' ? chapterSets.merged : chapterSets.original
+    const list =
+      mode === 'original' ? chapterSets.original :
+      mode === 'merged' ? chapterSets.merged :
+      mode === 'smart' ? chapterSets.smart :
+      customChapters
     setSelectedChapters(restoreFromPref(list))
     setScrollTop(0)
     setPage(1)
@@ -188,10 +230,15 @@ export default function RangeSelector({
   }, [page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleConfirm = () => {
-    if (selectedChapters.size === 0) return
+    // 自定义模式下，默认阅读全部章节
+    let chaptersToRead = selectedChapters
+    if (mode === 'custom' && selectedChapters.size === 0) {
+      chaptersToRead = new Set(displayChapters.map((_, i) => i))
+    }
+    if (chaptersToRead.size === 0) return
     let minStart = Infinity
     let maxEnd = 0
-    for (const idx of selectedChapters) {
+    for (const idx of chaptersToRead) {
       const ch = displayChapters[idx]
       if (!ch) continue
       minStart = Math.min(minStart, ch.startIndex)
@@ -199,10 +246,12 @@ export default function RangeSelector({
     }
     if (minStart < Infinity) {
       savePlayPref(bookId, {
-        merged: mode === 'merged',
+        merged: mode !== 'original',
+        chapterMode: mode,
         recordId: selectedRecordId,
         range: { start: minStart, end: maxEnd },
-        ver: activeSentenceCount
+        ver: activeSentenceCount,
+        ...(mode === 'custom' ? { customPlans: savedPlans, activeCustomPlan: activePlanName } : {})
       })
       onConfirm(
         { start: minStart, end: maxEnd },
@@ -222,6 +271,83 @@ export default function RangeSelector({
     })
   }, [])
 
+  // ======== 自定义模式：合并操作 ========
+
+  // 切换选中状态（自定义模式下用于标记合并候选）
+  const toggleMergeCandidate = useCallback((idx: number) => {
+    setMergeSelection((prev) => {
+      if (prev.includes(idx)) return prev.filter((i) => i !== idx)
+      // 必须选中相邻章节
+      if (prev.length === 0) return [idx]
+      const last = prev[prev.length - 1]
+      const first = prev[0]
+      if (idx === last + 1) return [...prev, idx]
+      if (idx === first - 1) return [idx, ...prev]
+      // 不相邻，重新开始选
+      return [idx]
+    })
+  }, [])
+
+  // 确认合并选中章节
+  const confirmMerge = () => {
+    if (mergeSelection.length < 2) return
+    // 排序确保下标有序
+    const sorted = [...mergeSelection].sort((a, b) => a - b)
+    setCustomMerges((prev) => [...prev, sorted])
+    setMergeSelection([])
+  }
+
+  // 撤销上一次合并
+  const undoLastMerge = () => {
+    setCustomMerges((prev) => prev.slice(0, -1))
+  }
+
+  // 清除所有合并
+  const clearAllMerges = () => {
+    setCustomMerges([])
+    setMergeSelection([])
+  }
+
+  // 保存当前合并方案
+  const saveCurrentPlan = () => {
+    if (!planName.trim()) return
+    const plan: CustomMergePlan = {
+      name: planName.trim(),
+      baseMode: 'original',
+      merges: customMerges,
+      createdAt: new Date().toISOString()
+    }
+    const updated = [...savedPlans.filter((p) => p.name !== plan.name), plan]
+    setSavedPlans(updated)
+    setActivePlanName(plan.name)
+    setShowSavePlan(false)
+    setPlanName('')
+    // 持久化到 localStorage
+    savePlayPref(bookId, {
+      ...loadPlayPref(bookId),
+      customPlans: updated,
+      activeCustomPlan: plan.name
+    })
+  }
+
+  // 加载已保存的合并方案
+  const loadPlan = (plan: CustomMergePlan) => {
+    setCustomMerges(plan.merges)
+    setActivePlanName(plan.name)
+  }
+
+  // 删除已保存的合并方案
+  const deletePlan = (name: string) => {
+    const updated = savedPlans.filter((p) => p.name !== name)
+    setSavedPlans(updated)
+    if (activePlanName === name) setActivePlanName(undefined)
+    savePlayPref(bookId, {
+      ...loadPlayPref(bookId),
+      customPlans: updated.length > 0 ? updated : undefined,
+      activeCustomPlan: undefined
+    })
+  }
+
   const total = displayChapters.length
   const startIdx = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN)
   const visibleCount = Math.ceil(VIEWPORT_H / ROW_H) + OVERSCAN * 2
@@ -237,7 +363,7 @@ export default function RangeSelector({
         onClick={onCancel}
       >
         <div
-          className="w-full max-w-md bg-white dark:bg-gray-800 rounded-xl shadow-2xl overflow-hidden"
+          className="w-full max-w-md bg-white dark:bg-dark-raised rounded-xl shadow-2xl overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-700">
@@ -324,7 +450,7 @@ export default function RangeSelector({
       onClick={onCancel}
     >
       <div
-        className="w-full max-w-md bg-white dark:bg-gray-800 rounded-xl shadow-2xl overflow-hidden"
+        className="w-full max-w-md bg-white dark:bg-dark-raised rounded-xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-700">
@@ -344,7 +470,11 @@ export default function RangeSelector({
             <p className="text-xs text-gray-400">
               {mode === 'merged'
                 ? `原始 ${originalCount} 章 → 合并 ${displayChapters.length} 章`
-                : `${displayChapters.length} 章（原始）`}
+                : mode === 'smart'
+                  ? `原始 ${originalCount} 章 → 智能 ${displayChapters.length} 章`
+                  : mode === 'custom'
+                    ? `原始 ${originalCount} 章 → 自定义 ${displayChapters.length} 章${customMerges.length > 0 ? `（${customMerges.length} 组合并）` : ''}`
+                    : `${displayChapters.length} 章（原始）`}
             </p>
             <div className="flex items-center gap-2">
               <div className="flex rounded-md border border-gray-200 dark:border-gray-600 overflow-hidden text-xs">
@@ -371,6 +501,30 @@ export default function RangeSelector({
                   <Combine className="w-3 h-3" />
                   合并
                 </button>
+                <button
+                  type="button"
+                  onClick={() => switchMode('smart')}
+                  className={`px-2 py-0.5 flex items-center gap-0.5 ${
+                    mode === 'smart'
+                      ? 'bg-primary text-white'
+                      : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700'
+                  }`}
+                >
+                  <Combine className="w-3 h-3" />
+                  智能
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchMode('custom')}
+                  className={`px-2 py-0.5 flex items-center gap-0.5 ${
+                    mode === 'custom'
+                      ? 'bg-primary text-white'
+                      : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700'
+                  }`}
+                >
+                  <GitMerge className="w-3 h-3" />
+                  自定义
+                </button>
               </div>
               <button
                 onClick={() =>
@@ -385,6 +539,96 @@ export default function RangeSelector({
             </div>
           </div>
 
+          {/* 自定义模式工具栏 */}
+          {mode === 'custom' && (
+            <div className="flex items-center gap-2 mb-2 flex-wrap">
+              {mergeSelection.length >= 2 && (
+                <button
+                  onClick={confirmMerge}
+                  className="flex items-center gap-1 px-2 py-1 text-xs bg-primary text-white rounded hover:bg-primary/90"
+                >
+                  <Check className="w-3 h-3" /> 合并选中的 {mergeSelection.length} 章
+                </button>
+              )}
+              {customMerges.length > 0 && (
+                <>
+                  <button
+                    onClick={undoLastMerge}
+                    className="px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                  >
+                    撤销合并
+                  </button>
+                  <button
+                    onClick={clearAllMerges}
+                    className="px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                  >
+                    清除全部
+                  </button>
+                </>
+              )}
+              <button
+                onClick={() => setShowSavePlan(true)}
+                className="flex items-center gap-1 px-2 py-1 text-xs text-primary hover:bg-primary/5 rounded"
+              >
+                <Save className="w-3 h-3" /> 保存方案
+              </button>
+              {savedPlans.length > 0 && (
+                <div className="flex items-center gap-1 flex-wrap">
+                  {savedPlans.map((plan) => (
+                    <div key={plan.name} className="flex items-center gap-1">
+                      <button
+                        onClick={() => loadPlan(plan)}
+                        className={`px-2 py-1 text-xs rounded ${
+                          activePlanName === plan.name
+                            ? 'bg-primary/10 text-primary border border-primary/20'
+                            : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'
+                        }`}
+                      >
+                        {plan.name}
+                      </button>
+                      <button
+                        onClick={() => deletePlan(plan.name)}
+                        className="text-gray-300 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {mergeSelection.length > 0 && mergeSelection.length < 2 && (
+                <span className="text-xs text-gray-400">再选 1 章即可合并</span>
+              )}
+            </div>
+          )}
+
+          {/* 保存方案输入框 */}
+          {mode === 'custom' && showSavePlan && (
+            <div className="flex items-center gap-2 mb-2">
+              <input
+                type="text"
+                value={planName}
+                onChange={(e) => setPlanName(e.target.value)}
+                placeholder="方案名称"
+                className="flex-1 px-2 py-1 text-xs border border-gray-200 dark:border-gray-600 rounded bg-transparent"
+                autoFocus
+              />
+              <button
+                onClick={saveCurrentPlan}
+                disabled={!planName.trim()}
+                className="px-2 py-1 text-xs bg-primary text-white rounded hover:bg-primary/90 disabled:opacity-40"
+              >
+                保存
+              </button>
+              <button
+                onClick={() => { setShowSavePlan(false); setPlanName('') }}
+                className="px-2 py-1 text-xs text-gray-400 hover:bg-gray-100 rounded"
+              >
+                取消
+              </button>
+            </div>
+          )}
+
           {/* 虚拟列表：只渲染可视区 + overscan，上千章也不卡 */}
           <div
             ref={listRef}
@@ -395,16 +639,27 @@ export default function RangeSelector({
             <div style={{ height: topPad }} />
             {displayChapters.slice(startIdx, endIdx).map((ch, offset) => {
               const idx = startIdx + offset
+              const isMergeCandidate = mode === 'custom' && mergeSelection.includes(idx)
               return (
                 <label
                   key={`${ch.startIndex}-${idx}`}
-                  className="flex items-center gap-3 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer"
+                  className={`flex items-center gap-3 px-3 rounded-lg cursor-pointer ${
+                    isMergeCandidate
+                      ? 'bg-primary/10 border border-primary/30'
+                      : 'hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                  }`}
                   style={{ height: ROW_H }}
                 >
                   <input
                     type="checkbox"
-                    checked={selectedChapters.has(idx)}
-                    onChange={() => toggleChapter(idx)}
+                    checked={mode === 'custom' ? isMergeCandidate : selectedChapters.has(idx)}
+                    onChange={() => {
+                      if (mode === 'custom') {
+                        toggleMergeCandidate(idx)
+                      } else {
+                        toggleChapter(idx)
+                      }
+                    }}
                     className="w-4 h-4 rounded border-gray-300 text-primary"
                   />
                   <span className="flex-1 text-sm text-gray-700 dark:text-gray-200 truncate">
@@ -417,9 +672,27 @@ export default function RangeSelector({
             <div style={{ height: bottomPad }} />
           </div>
 
-          {selectedChapters.size > 0 && (
+          {/* 自定义模式下显示合并提示 */}
+          {mode === 'custom' && (
+            <p className="text-xs text-gray-400 mt-2">
+              {mergeSelection.length === 0
+                ? '勾选相邻章节后点「合并」按钮'
+                : mergeSelection.length === 1
+                  ? `已选 1 章，再选相邻 1 章即可合并`
+                  : `已选 ${mergeSelection.length} 章，点「合并选中的 ${mergeSelection.length} 章」确认`}
+            </p>
+          )}
+
+          {selectedChapters.size > 0 && mode !== 'custom' && (
             <p className="text-xs text-primary mt-2">
               已选 {selectedChapters.size}/{displayChapters.length}
+            </p>
+          )}
+
+          {/* 自定义模式下也显示已选阅读范围 */}
+          {mode === 'custom' && selectedChapters.size > 0 && (
+            <p className="text-xs text-primary mt-2">
+              阅读范围：已选 {selectedChapters.size}/{displayChapters.length}
             </p>
           )}
         </div>
@@ -431,11 +704,18 @@ export default function RangeSelector({
             <ChevronLeft className="w-4 h-4" /> 上一页
           </button>
           <button
-            onClick={handleConfirm}
-            disabled={selectedChapters.size === 0}
+            onClick={() => {
+              if (mode === 'custom' && mergeSelection.length >= 2) {
+                // 有待确认的合并 → 先确认合并
+                confirmMerge()
+              } else {
+                handleConfirm()
+              }
+            }}
+            disabled={mode !== 'custom' && selectedChapters.size === 0}
             className="btn-primary"
           >
-            开始阅读
+            {mode === 'custom' && mergeSelection.length >= 2 ? '确认合并' : '开始阅读'}
           </button>
         </div>
       </div>

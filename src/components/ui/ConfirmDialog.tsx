@@ -1,9 +1,10 @@
-import { useEffect } from 'react'
-import { cn } from '../../utils/cn'
+import { useEffect, useRef } from 'react'
+import { FOCUSABLE_SELECTOR, nextFocusIndex } from '../../utils/uiKeyboard'
 import { Switch } from './Switch'
 
 /**
- * 共享确认对话框：遮罩 + 面板 + Esc 关闭，危险操作可红底确认并带附加勾选。
+ * 共享确认对话框：遮罩 + 面板 + Esc 关闭 + Tab 焦点锁在框内。
+ * 危险操作可红底确认并带附加勾选。
  */
 export function ConfirmDialog({
   open,
@@ -30,13 +31,46 @@ export function ConfirmDialog({
   onConfirm: () => void
   onCancel: () => void
 }): JSX.Element | null {
+  const panelRef = useRef<HTMLDivElement>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel()
+    previousFocusRef.current = document.activeElement as HTMLElement | null
+    const panel = panelRef.current
+    panel?.focus()
+
+    const focusables = (): HTMLElement[] => {
+      if (!panel) return []
+      return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+        (el) => !el.hasAttribute('disabled')
+      )
     }
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onCancel()
+        return
+      }
+      if (e.key !== 'Tab') return
+      const nodes = focusables()
+      if (nodes.length === 0) {
+        e.preventDefault()
+        panel?.focus()
+        return
+      }
+      const from = nodes.indexOf(document.activeElement as HTMLElement)
+      const next = nextFocusIndex(from, e.shiftKey ? -1 : 1, nodes.length)
+      e.preventDefault()
+      nodes[next]?.focus()
+    }
+
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      previousFocusRef.current?.focus?.()
+    }
   }, [open, onCancel])
 
   if (!open) return null
@@ -48,7 +82,11 @@ export function ConfirmDialog({
       aria-modal="true"
     >
       <div className="absolute inset-0 bg-black/50" aria-hidden="true" onClick={onCancel} />
-      <div className="panel-surface relative z-10 w-full max-w-md rounded-2xl p-5 bg-white/80 dark:bg-dark-surface/80">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="panel-surface relative z-10 w-full max-w-md rounded-2xl p-5 bg-white/80 dark:bg-dark-surface/80 outline-none"
+      >
         <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">{title}</h3>
         {description ? (
           <p className="mt-1 text-sm leading-relaxed whitespace-pre-line text-gray-400">{description}</p>

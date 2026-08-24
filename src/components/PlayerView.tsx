@@ -146,7 +146,7 @@ export const SentenceRow = memo(function SentenceRow({
                 if (e.key === 'Enter') onBookmarkSubmit(index)
                 if (e.key === 'Escape') onBookmarkCancel()
               }}
-              className="w-32 text-xs px-2 py-1 border rounded bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200"
+              className="w-32 text-xs px-2 py-1 border rounded bg-white dark:bg-dark-muted text-gray-700 dark:text-gray-200"
             />
             <button
               onClick={() => onBookmarkSubmit(index)}
@@ -664,7 +664,7 @@ export default function PlayerView({
       {/* Loading overlay */}
       {isLoading && (
         <div className="absolute inset-0 bg-black/10 dark:bg-black/30 flex items-center justify-center z-10">
-          <div className="bg-white dark:bg-gray-800 rounded-lg px-4 py-3 shadow-lg flex items-center gap-2">
+          <div className="bg-white dark:bg-dark-raised rounded-lg px-4 py-3 shadow-lg flex items-center gap-2">
             <Loader2 className="w-5 h-5 animate-spin text-primary" />
             <span className="text-sm text-gray-700 dark:text-gray-200">加载音频中...</span>
           </div>
@@ -712,14 +712,25 @@ export default function PlayerView({
                         ? handleChapterSelect(ch)
                         : (setChapterDropdownOpen(false), onReselectRange?.(1))
                     }
-                    className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-white/5 truncate ${
-                      ch.title === currentChapter?.title
-                        ? 'text-primary font-medium bg-primary/5'
-                        : 'text-gray-700 dark:text-gray-300'
+                    className={`flex w-full items-center text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-white/5 ${
+                      ch === currentChapter
+                        ? 'bg-primary text-white font-semibold'
+                        : 'text-gray-400 dark:text-gray-500'
                     } ${!inRange ? 'opacity-40' : ''}`}
                   >
-                    {ch.title}
-                    <span className="text-xs text-gray-400 ml-1.5">({ch.sentenceCount})</span>
+                    <span className="min-w-0 flex-1 truncate">{ch.title}</span>
+                    {ch === currentChapter && (
+                      <span className="flex-shrink-0 rounded-full bg-white/25 px-1.5 py-px text-[10px] font-normal text-white">
+                        当前
+                      </span>
+                    )}
+                    <span
+                      className={`flex-shrink-0 text-xs ml-1.5 ${
+                        ch === currentChapter ? 'text-white/70' : 'text-gray-400 dark:text-gray-500'
+                      }`}
+                    >
+                      ({ch.sentenceCount})
+                    </span>
                   </button>
                 )
               })}
@@ -1080,7 +1091,7 @@ export default function PlayerView({
           className={`absolute bottom-4 right-4 z-20 w-9 h-9 rounded-full flex items-center justify-center shadow-lg border transition-all ${
             autoScroll
               ? 'bg-primary text-white border-primary hover:opacity-90'
-              : 'bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-600 hover:text-primary hover:border-primary/50'
+              : 'bg-white dark:bg-dark-raised text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-600 hover:text-primary hover:border-primary/50'
           }`}
           title={autoScroll ? '自动滚动：开（点击关闭）' : '自动滚动：关（点击开启）'}
         >

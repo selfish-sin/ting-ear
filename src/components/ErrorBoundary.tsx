@@ -60,7 +60,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 复制详情
               </button>
             </div>
-            <details className="mt-6 rounded-lg bg-gray-100 p-3 text-left dark:bg-gray-800">
+            <details className="mt-6 rounded-lg bg-gray-100 p-3 text-left dark:bg-dark-surface">
               <summary className="cursor-pointer select-none text-xs text-gray-500 dark:text-gray-400">
                 技术详情
               </summary>

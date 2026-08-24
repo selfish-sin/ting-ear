@@ -322,7 +322,7 @@ export default function TextCleanerView({
   return (
     <div className="flex-1 flex flex-col bg-transparent min-h-0 overflow-hidden">
       {/* 顶部工具栏 */}
-      <div className="panel-chrome flex items-center gap-3 px-4 py-3 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+      <div className="panel-chrome flex items-center gap-3 px-4 py-3 bg-white dark:bg-dark-surface border-b border-gray-200 dark:border-gray-700">
         <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200 flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-primary" />
           文本清洗
@@ -392,7 +392,7 @@ export default function TextCleanerView({
       <div className="flex-1 flex min-h-0">
         {/* 左侧：原始文本 / 手动编辑 */}
         <div className="flex-1 flex flex-col border-r border-gray-200 dark:border-gray-700 min-h-0">
-          <div className="panel-chrome px-3 py-1.5 bg-gray-100 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 text-xs text-gray-500 flex-shrink-0">
+          <div className="panel-chrome px-3 py-1.5 bg-gray-100 dark:bg-dark-surface border-b border-gray-200 dark:border-gray-700 text-xs text-gray-500 flex-shrink-0">
             原始文本 · {sourceText.length} 字
           </div>
           <div className="flex-1 p-4 overflow-y-auto text-sm text-gray-600 dark:text-gray-300 whitespace-pre-wrap font-mono min-h-0">
@@ -463,7 +463,7 @@ export default function TextCleanerView({
                   {manualSentences.map((s, i) => (
                     <div
                       key={i}
-                      className={`flex gap-2 rounded-lg bg-white dark:bg-gray-800 border px-3 py-2 transition-colors ${
+                      className={`flex gap-2 rounded-lg bg-white dark:bg-dark-raised border px-3 py-2 transition-colors ${
                         selectedIndices.has(i)
                           ? 'border-blue-400 dark:border-blue-500 bg-blue-50/50 dark:bg-blue-900/10'
                           : 'border-green-200 dark:border-green-800'
@@ -509,7 +509,7 @@ export default function TextCleanerView({
                   {splitReadableSentences(cleanedText).map((s, i) => (
                     <div
                       key={i}
-                      className="flex gap-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 px-3 py-2 hover:border-primary/40 transition-colors"
+                      className="flex gap-2 rounded-lg bg-white dark:bg-dark-raised border border-gray-100 dark:border-gray-700 px-3 py-2 hover:border-primary/40 transition-colors"
                     >
                       <span className="flex-shrink-0 w-6 h-6 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 text-xs flex items-center justify-center mt-0.5">
                         {i + 1}

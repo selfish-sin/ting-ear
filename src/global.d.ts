@@ -622,8 +622,8 @@ export interface ShelfBook {
   currentChapterIndex: number
 }
 
-/** 预选页分章模式：原始=书签边界(+超长切段)；合并=35~400 */
-export type ChapterMode = 'original' | 'merged'
+/** 预选页分章模式：原始=书签边界(+超长切段)；合并=自适应阈值~400；智能=自适应+段落停顿+保留小章标题；自定义=在任意基础模式上手动合并相邻章节 */
+export type ChapterMode = 'original' | 'merged' | 'smart' | 'custom'
 
 /** 导入时读到的书签/目录分界点（原料，切换原始/合并时共用） */
 export interface ChapterBoundary {

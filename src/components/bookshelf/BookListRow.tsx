@@ -72,8 +72,8 @@ export default function BookListRow({
           selected
             ? 'bg-primary text-white shadow-sm'
             : multiSelectMode
-              ? 'bg-white/90 dark:bg-gray-800/90 text-gray-400 hover:text-primary'
-              : 'bg-white/80 dark:bg-gray-800/80 text-gray-300 hover:text-primary opacity-0 group-hover:opacity-100'
+              ? 'bg-white/90 dark:bg-dark-raised/90 text-gray-400 hover:text-primary'
+              : 'bg-white/80 dark:bg-dark-raised/80 text-gray-300 hover:text-primary opacity-0 group-hover:opacity-100'
         }`}
         title={selected ? '取消选择' : '选择'}
       >

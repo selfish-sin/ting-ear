@@ -14,7 +14,8 @@ import {
   CHAPTER_MAX_SENTENCES,
   buildChaptersByMode,
   chaptersToBoundaries,
-  rebuildChaptersForSentences
+  rebuildChaptersForSentences,
+  type CustomMergePlan
 } from './chapterBuilder'
 
 /** 打开/入库时：单章超过此句数视为「巨章」，必须切开 */
@@ -260,9 +261,11 @@ export function mergeSmallChapters(
 export function buildDisplayChapters(
   totalSentences: number,
   boundaries: Boundary[],
-  mode: ChapterMode
+  mode: ChapterMode,
+  sentences?: string[],
+  options?: { targetMaxChapters?: number; customMerges?: Array<number[]> }
 ): Chapter[] {
-  return buildChaptersByMode(totalSentences, boundaries, mode).map((c) => ({
+  return buildChaptersByMode(totalSentences, boundaries, mode, sentences, options).map((c) => ({
     title: c.title,
     startIndex: c.startIndex,
     sentenceCount: c.sentenceCount,
@@ -287,14 +290,20 @@ export function resolveSourceBoundaries(book: {
 
 // ===== 预选页偏好缓存（按书持久化到 localStorage）=====
 export interface PlayPref {
-  /** 「合并小章节」开关 */
+  /** 「合并小章节」开关（旧字段，向后兼容） */
   merged?: boolean
+  /** 分章模式（v2：original/merged/smart/custom） */
+  chapterMode?: ChapterMode
   /** 上次阅读选择的版本：null = 原始版本，undefined = 无缓存 */
   recordId?: string | null
   /** 上次确认的句子范围 */
   range?: { start: number; end: number }
   /** 所选版本的句数快照，用于校验内容变化（清洗后句数变了就作废缓存） */
   ver?: number
+  /** 自定义合并方案列表 */
+  customPlans?: CustomMergePlan[]
+  /** 当前激活的自定义方案名称 */
+  activeCustomPlan?: string
 }
 
 const PLAY_PREF_KEY = (id: string): string => `ting-ear-playpref-${id}`
@@ -635,7 +644,7 @@ export function healBookLayoutForReading(book: BookData): { book: BookData; chan
   const looksLikeBlob = chapters.length <= 1 && total > OVERSIZED_CHAPTER_SENTENCES
 
   if (hasOversized || looksLikeBlob || chapters.length === 0) {
-    const mode = book.chapterMode === 'merged' ? 'merged' : 'original'
+    const mode = book.chapterMode === 'merged' ? 'merged' : book.chapterMode === 'smart' ? 'smart' : book.chapterMode === 'custom' ? 'original' : 'original'
     const rebuilt = rebuildChaptersForSentences(sentences, chapters, { mode })
     chapters = rebuilt.map((c) => ({
       title: c.title,
@@ -987,7 +996,7 @@ function normalizeBookDataUncached(
 
   const rawMode = (value as Record<string, unknown>).chapterMode
   const chapterMode: ChapterMode | undefined =
-    rawMode === 'original' || rawMode === 'merged' ? rawMode : undefined
+    rawMode === 'original' || rawMode === 'merged' || rawMode === 'smart' || rawMode === 'custom' ? rawMode : undefined
 
   // timeMap：长度匹配且全是有限数字时直接复用，避免大书再 map 一遍
   let timeMap: number[] | undefined

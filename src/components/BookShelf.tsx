@@ -1660,7 +1660,7 @@ export default function BookShelf({
           <form
             onSubmit={handleSubmitBookTitle}
             onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-lg bg-white dark:bg-gray-800 shadow-2xl p-5"
+            className="w-full max-w-md rounded-lg bg-white dark:bg-dark-raised shadow-2xl p-5"
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-semibold text-gray-800 dark:text-gray-100">编辑文章标题</h3>
@@ -1714,7 +1714,7 @@ export default function BookShelf({
           <form
             onSubmit={handleSubmitAlbum}
             onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-xl bg-white dark:bg-gray-800 shadow-2xl p-5"
+            className="w-full max-w-md rounded-xl bg-white dark:bg-dark-raised shadow-2xl p-5"
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-semibold text-gray-800 dark:text-gray-100">
@@ -1768,7 +1768,7 @@ export default function BookShelf({
           onClick={() => setIsAddContentOpen(false)}
         >
           <div
-            className="w-full max-w-lg max-h-[80vh] flex flex-col rounded-xl bg-white dark:bg-gray-800 shadow-2xl"
+            className="w-full max-w-lg max-h-[80vh] flex flex-col rounded-xl bg-white dark:bg-dark-raised shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-gray-700">

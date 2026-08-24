@@ -303,7 +303,7 @@ app.whenReady().then(async () => {
     .then(() => {
       console.info('[Main] EngineManager initialized successfully')
       // 旧版内置千问凭据 → 迁移为普通自定义引擎（需在 setActiveEngine 前完成）
-      engineManager!.migrateLegacyQwen(settingsService.getLegacyQwen(), settings.ttsEngine)
+      engineManager!.migrateLegacyQwen(settingsService!.getLegacyQwen(), settings.ttsEngine)
       engineManager!.setActiveEngine(settings.ttsEngine || 'edge')
       // 缓存清理延后到空闲，避免启动时扫盘抢 I/O
       setTimeout(() => {

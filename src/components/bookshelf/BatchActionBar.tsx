@@ -179,7 +179,7 @@ export default function BatchActionBar({
           <FolderInput className="w-3 h-3" /> 加入专辑
         </button>
         {albumMenuOpen && (
-          <div className="absolute right-0 top-full mt-1 z-40 w-56 max-h-72 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-xl py-1">
+          <div className="absolute right-0 top-full mt-1 z-40 w-56 max-h-72 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-dark-raised shadow-xl py-1">
             <button
               type="button"
               onClick={() => setCreating(true)}

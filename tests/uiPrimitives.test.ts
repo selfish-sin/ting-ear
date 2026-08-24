@@ -53,6 +53,7 @@ function run(): void {
   assert.match(open, /删除《示例》/)
   assert.match(open, /同时删除远程知识库源/)
   assert.match(open, /role="dialog"/)
+  assert.match(open, /tabindex="-1"/)
 
   const seg = renderToStaticMarkup(
     React.createElement(SegmentedControl, {
@@ -66,6 +67,9 @@ function run(): void {
   )
   assert.match(seg, /网格/)
   assert.match(seg, /列表/)
+  // 选中项与 ModeSwitch 一致：实心主色白字，避免白底白字
+  assert.match(seg, /bg-primary/)
+  assert.match(seg, /text-white/)
 
   const selectMarkup = renderToStaticMarkup(
     React.createElement(AppSelect, {
@@ -79,6 +83,7 @@ function run(): void {
   )
   assert.match(selectMarkup, /最近阅读/)
   assert.doesNotMatch(selectMarkup, /<select/)
+  assert.match(selectMarkup, /aria-haspopup="listbox"/)
 
   const bar = renderToStaticMarkup(
     React.createElement(PageToolbar, {

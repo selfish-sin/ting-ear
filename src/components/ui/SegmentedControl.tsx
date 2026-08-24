@@ -1,7 +1,7 @@
 import { cn } from '../../utils/cn'
 
 /**
- * 共享分段选择控件：视图切换等场景，选中项白底浮起。
+ * 共享分段选择控件：灰底轨道，选中项实心主色白字（与 ModeSwitch 一致）。
  */
 export function SegmentedControl<T extends string>({
   value,
@@ -28,7 +28,7 @@ export function SegmentedControl<T extends string>({
           className={cn(
             'rounded-lg px-3 py-1.5 text-sm transition-colors',
             value === opt.value
-              ? 'bg-white font-medium text-gray-800 shadow-soft dark:text-gray-100'
+              ? 'bg-primary font-medium text-white shadow-soft'
               : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
           )}
         >

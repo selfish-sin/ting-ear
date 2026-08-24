@@ -8,6 +8,7 @@ import {
 import { useLogStore } from '../stores/logStore'
 import type { LogEntry } from '../global'
 import { EmptyState } from './ui/EmptyState'
+import { PageToolbar } from './ui/PageToolbar'
 import { SegmentedControl } from './ui/SegmentedControl'
 import { Switch } from './ui/Switch'
 import { ConfirmDialog } from './ui/ConfirmDialog'
@@ -106,36 +107,47 @@ export default function LogsView({ showToast }: LogsViewProps) {
 
   return (
     <div className="flex-1 flex flex-col bg-transparent overflow-hidden">
-      {/* Top toolbar */}
-      <div className="panel-chrome flex items-center gap-2 px-4 py-2 border-b border-gray-100 dark:border-gray-800 flex-shrink-0">
-        <SegmentedControl
-          value={levelFilter}
-          onChange={setLevelFilter}
-          ariaLabel="日志级别筛选"
-          options={levels}
-        />
-        <div className="flex-1 relative max-w-xs">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input
-            type="text"
-            placeholder="搜索日志"
-            value={searchKeyword}
-            onChange={(e) => setSearchKeyword(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-primary/30"
-          />
-        </div>
-        <div className="flex-1" />
-        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 tabular-nums" title="主进程实时推送">
-          ● LIVE
-        </span>
-        <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-          <Switch on={autoScroll} onChange={setAutoScroll} label="自动滚动" />
-          <span>自动滚动</span>
-        </div>
-        <button onClick={handleClear} className="p-1.5 text-gray-400 hover:text-red-500 rounded" title="清空日志">
-          <Trash2 className="w-4 h-4" />
-        </button>
-      </div>
+      <PageToolbar
+        left={
+          <div className="flex items-center gap-2 min-w-0">
+            <SegmentedControl
+              value={levelFilter}
+              onChange={setLevelFilter}
+              ariaLabel="日志级别筛选"
+              options={levels}
+            />
+            <div className="relative flex-1 max-w-xs">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="搜索日志"
+                value={searchKeyword}
+                onChange={(e) => setSearchKeyword(e.target.value)}
+                className="field-input pl-9 pr-3 py-1.5"
+              />
+            </div>
+          </div>
+        }
+        right={
+          <>
+            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 tabular-nums" title="主进程实时推送">
+              ● LIVE
+            </span>
+            <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+              <Switch on={autoScroll} onChange={setAutoScroll} label="自动滚动" />
+              <span>自动滚动</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleClear}
+              className="p-1.5 text-gray-400 hover:text-red-500 rounded"
+              title="清空日志"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </>
+        }
+      />
 
       {/* 原始即时日志：纯文本行，新日志实时追加 */}
       <div
