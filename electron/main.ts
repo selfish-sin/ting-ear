@@ -353,6 +353,9 @@ app.on('before-quit', () => {
 app.on('will-quit', () => {
   flushLibraryProgressOnQuit()
   globalShortcut.unregisterAll()
+  // 兜底强退：后台服务（TTS/OCR/嵌入模型等）挂起时 app.quit() 可能永远不完成，
+  // 进程不退出 → 单实例锁不释放 → 下次启动静默失败。3 秒后强制退出。
+  setTimeout(() => process.exit(0), 3000)
 })
 
 process.on('uncaughtException', (error) => {
