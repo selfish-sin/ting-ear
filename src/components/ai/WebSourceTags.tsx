@@ -38,7 +38,7 @@ export default function WebSourceTags({ sources, webSearchUsed }: WebSourceTagsP
           className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
             webSearchUsed
               ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300'
-              : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+              : 'bg-gray-100 text-gray-500 dark:bg-dark-muted dark:text-gray-400'
           }`}
           title={title}
         >

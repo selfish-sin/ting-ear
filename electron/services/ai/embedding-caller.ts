@@ -1,6 +1,7 @@
 import axios from 'axios'
 import type { AiEmbeddingSettings } from '../../../src/global'
 import { sanitizeBaseUrlInput } from './llm-caller'
+import { embedWithLocalModel } from './local-embedding'
 
 export interface EmbeddingResult {
   vectors: number[][]
@@ -90,12 +91,18 @@ async function postEmbeddingBatchWithRetry(
 /**
  * 调用 OpenAI 兼容 /embeddings 接口，返回向量数组。
  * 支持 batchSize 分批（避免单次请求过大）。
+ * local=true 时改为进程内加载 GGUF（node-llama-cpp），不发起任何请求。
  */
 export async function callEmbedding(
   texts: string[],
   settings: AiEmbeddingSettings,
   signal?: AbortSignal
 ): Promise<EmbeddingResult> {
+  if (settings.local) {
+    const modelPath = settings.modelPath?.trim()
+    if (!modelPath) throw new Error('未配置本地嵌入模型文件路径')
+    return embedWithLocalModel(texts, modelPath, signal)
+  }
   const baseUrl = sanitizeBaseUrlInput(settings.baseUrl)
   if (!baseUrl) throw new Error('未配置嵌入模型 API 地址')
   if (!settings.model) throw new Error('未配置嵌入模型名称')

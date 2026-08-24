@@ -139,6 +139,35 @@ export class IngestScheduler {
     return join(this.getDataDir(), 'ingest-status.json')
   }
 
+  /** 看板对账缓存：上次 reconcile 的完整快照，重启后打开看板先读它秒现再后台刷新 */
+  private reconcileCachePath(): string {
+    return join(this.getDataDir(), 'kb-dashboard-cache.json')
+  }
+
+  /**
+   * 读看板缓存（打开知识库 tab 时先调，零网络秒现）。
+   * 缺失/损坏/结构不符 → 返回 null，调用方回退到 overview+reconcile。
+   */
+  async loadReconcileCache(): Promise<KbReconcileResult | null> {
+    try {
+      if (!existsSync(this.reconcileCachePath())) return null
+      const raw = JSON.parse(await readFile(this.reconcileCachePath(), 'utf-8'))
+      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.rows)) return null
+      return raw as KbReconcileResult
+    } catch {
+      return null
+    }
+  }
+
+  /** 落盘看板缓存；失败只记日志，绝不抛给调用方 */
+  private async saveReconcileCache(result: KbReconcileResult): Promise<void> {
+    try {
+      await writeFile(this.reconcileCachePath(), JSON.stringify(result, null, 2), 'utf-8')
+    } catch (e) {
+      this.log('error', `看板缓存落盘失败: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
   async loadStatus(): Promise<SyncStatusV2> {
     try {
       if (existsSync(this.statusPath())) {
@@ -575,7 +604,7 @@ export class IngestScheduler {
       error = e instanceof Error ? e.message : String(e)
     }
 
-    return buildReconcileModel({
+    const result = buildReconcileModel({
       online,
       sources,
       status,
@@ -584,6 +613,9 @@ export class IngestScheduler {
       vectors,
       error
     })
+    // 落盘缓存，下次重启打开看板时先秒现再后台刷新（SWR）
+    await this.saveReconcileCache(result)
+    return result
   }
 
   /**

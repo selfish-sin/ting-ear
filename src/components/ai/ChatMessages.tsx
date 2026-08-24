@@ -43,6 +43,10 @@ interface ChatMessagesProps {
   onRetry?: (messageId: string) => Promise<boolean>
   /** 空状态启动芯片点击回调（由 panel 传入 sendMessage） */
   onStarter?: (text: string) => void
+  /** 推荐跟进问题点击回调（由 Panel 传入：填入输入框，不直接发送） */
+  onSuggestion?: (text: string) => void
+  /** 换一批：重新生成最后一条助手消息的推荐追问 */
+  onRegenerateSuggestions?: (assistantMessageId: string) => void
 }
 
 const AssistantMarkdown = memo(function AssistantMarkdown({
@@ -188,7 +192,9 @@ export default function ChatMessages({
   onEdit,
   onRegenerate,
   onRetry,
-  onStarter
+  onStarter,
+  onSuggestion,
+  onRegenerateSuggestions
 }: ChatMessagesProps) {
   const endRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -340,7 +346,7 @@ export default function ChatMessages({
             <div
               key={message.id}
               id={`ai-msg-${message.id}`}
-              className="group/turn relative flex scroll-mt-3"
+              className="group/turn relative flex flex-col scroll-mt-3"
             >
               <div
                 className={cn(
@@ -486,6 +492,61 @@ export default function ChatMessages({
                   </div>
                 )}
               </div>
+              {/* 推荐跟进问题芯片：仅最后一条助手消息、非流式时显示 */}
+              {!isUser &&
+                isLastAssistant &&
+                message.status === 'complete' &&
+                !isStreaming &&
+                message.suggestions &&
+                message.suggestions.length > 0 &&
+                onSuggestion && (
+                  <div className="mr-auto mt-1.5 flex max-w-[92%] flex-wrap items-center gap-1.5">
+                    <span
+                      className="flex items-center gap-1 text-[10px] text-gray-400 dark:text-gray-500"
+                      title={
+                        message.suggestionsMeta?.engineName
+                          ? `由 ${message.suggestionsMeta.engineName} 生成`
+                          : '推荐追问'
+                      }
+                    >
+                      追问建议
+                      {message.suggestionsMeta?.usedFallback ? ' · 通用' : ''}
+                    </span>
+                    {message.suggestions.map((text, i) => (
+                      <button
+                        key={`${message.id}-sug-${i}`}
+                        type="button"
+                        onClick={() => onSuggestion(text)}
+                        className="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-500 transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary dark:border-dark-border dark:bg-dark-surface dark:text-gray-400"
+                      >
+                        {text}
+                      </button>
+                    ))}
+                    {onRegenerateSuggestions && (
+                      <button
+                        type="button"
+                        onClick={() => onRegenerateSuggestions(message.id)}
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] text-gray-400 transition-colors hover:bg-gray-50 hover:text-primary dark:hover:bg-white/5"
+                        title="换一批：重新生成推荐追问（消耗少量 token）"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        换一批
+                      </button>
+                    )}
+                    {message.suggestionsMeta?.error && (
+                      <span
+                        className="w-full text-[10px] leading-4 text-amber-600/80 dark:text-amber-400/70"
+                        title={message.suggestionsMeta.error}
+                      >
+                        追问建议生成失败：
+                        {message.suggestionsMeta.error.length > 80
+                          ? `${message.suggestionsMeta.error.slice(0, 80)}…`
+                          : message.suggestionsMeta.error}
+                        （已用通用问题兜底）
+                      </span>
+                    )}
+                  </div>
+                )}
             </div>
           )
         })}

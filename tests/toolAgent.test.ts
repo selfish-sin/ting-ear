@@ -53,8 +53,8 @@ console.log('\nTool agent + MCP host + conv ensure')
   // 学术引导：学术工具在列时含触发词；强制学术时含「必须先」
   const acadHint = toolsSystemPrompt(['web_search', 'academic_search'])
   assert.match(acadHint?.content || '', /论文.*academic_search/)
-  const forceAcadHint = toolsSystemPrompt(['academic_search'], { forceToolName: 'academic_search' })
-  assert.match(forceAcadHint?.content || '', /必须先用 academic_search/)
+  const forceAcadHint = toolsSystemPrompt(['academic_search'], { forceToolNames: ['academic_search'] })
+  assert.match(forceAcadHint?.content || '', /必须先调用 academic_search/)
   console.log('  ok builtin tool defs respect switches + academic guidance')
 }
 

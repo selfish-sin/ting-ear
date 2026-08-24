@@ -1,12 +1,10 @@
-import { Switch } from '../ui/Switch'
 import { cn } from '../../utils/cn'
-
-export type ForceMode = 'none' | 'any' | 'academic'
+import type { ForceCallMode } from '../../stores/aiStore'
 
 /**
- * 能力菜单（纯展示，不连 store）：
- * - 默认能力：书内检索 / 记忆库 / 联网 / 学术检索 / MCP，用 Switch，改动后跨轮次记住。
- * - 本轮：先查资料再答 / 先查论文，aria-pressed 按钮，互斥；再点已选项回到 'none'。
+ * 能力菜单（纯展示，不连 store）——一张能力列表，每行 = 能力名 + 「强制」按钮：
+ * - 默认自动调用：模型按需使用（书内检索始终开启；其余能力按设置可用）。
+ * - 点行尾「强制」按钮 = 该能力每轮强制调用，直到手动解除；可多开。aria-pressed 按钮。
  * - 回调由上层（AiChatPanel / ChatInput）注入。
  */
 export function CapabilityMenu(props: {
@@ -15,105 +13,76 @@ export function CapabilityMenu(props: {
   web: boolean
   academic: boolean
   mcp: boolean
-  forceMode: ForceMode
+  /** 当前被「强制调用」的能力集合 */
+  forced: ForceCallMode[]
   forceDisabled: boolean
-  academicRoundDisabled: boolean
+  academicForceDisabled: boolean
   onToggleRetrieval: () => void
   onToggleNmem: () => void
   onToggleWeb: () => void
   onToggleAcademic: () => void
   onToggleMcp: () => void
-  onForceMode: (mode: ForceMode) => void
+  onToggleForce: (mode: ForceCallMode) => void
 }): JSX.Element {
-  const {
-    retrieval,
-    nmem,
-    web,
-    academic,
-    mcp,
-    forceMode,
-    forceDisabled,
-    academicRoundDisabled,
-    onToggleRetrieval,
-    onToggleNmem,
-    onToggleWeb,
-    onToggleAcademic,
-    onToggleMcp,
-    onForceMode
-  } = props
+  const { forced, forceDisabled, academicForceDisabled, onToggleForce } = props
 
-  const toggles: Array<{ label: string; on: boolean; onChange: () => void }> = [
-    { label: '书内检索', on: retrieval, onChange: onToggleRetrieval },
-    { label: '记忆库', on: nmem, onChange: onToggleNmem },
-    { label: '联网', on: web, onChange: onToggleWeb },
-    { label: '学术检索', on: academic, onChange: onToggleAcademic },
-    { label: 'MCP', on: mcp, onChange: onToggleMcp }
-  ]
+  const forceBtnClass = (pressed: boolean, disabled: boolean) =>
+    cn(
+      'rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+      pressed
+        ? 'border-primary bg-primary text-white'
+        : 'border-gray-300 bg-transparent text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:border-gray-600 dark:text-gray-400 dark:hover:bg-gray-800',
+      disabled && 'cursor-not-allowed opacity-40'
+    )
 
-  // 本轮项：点击已选中项 → 回到 'none'（互斥）
-  const roundItems: Array<{
-    label: string
-    pressed: boolean
-    disabled: boolean
-    onPress: () => void
+  const rows: Array<{
+    name: string
+    note?: string
+    mode?: ForceCallMode
+    disabled?: boolean
+    title?: string
   }> = [
-    {
-      label: '先查资料再答',
-      pressed: forceMode === 'any',
-      disabled: forceDisabled,
-      onPress: () => onForceMode(forceMode === 'any' ? 'none' : 'any')
-    },
-    {
-      label: '先查论文',
-      pressed: forceMode === 'academic',
-      disabled: academicRoundDisabled,
-      onPress: () => onForceMode(forceMode === 'academic' ? 'none' : 'academic')
-    }
+    { name: '书内检索', note: '始终开启', mode: 'book' },
+    { name: '知识库（NMEM）', mode: 'nmem' },
+    { name: '联网', mode: 'web' },
+    { name: '学术检索', mode: 'academic', disabled: academicForceDisabled },
+    { name: 'MCP', note: '自动可用' }
   ]
 
   return (
-    <div className="space-y-3 text-sm">
-      <div>
-        <div className="mb-1 text-xs text-gray-500 dark:text-gray-400">
-          默认能力（改了就记住）
-        </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-          {toggles.map((t) => (
-            <label
-              key={t.label}
-              className="flex cursor-pointer items-center gap-1.5"
-            >
-              <Switch on={t.on} onChange={() => t.onChange()} />
-              <span className="text-gray-700 dark:text-gray-300">{t.label}</span>
-            </label>
-          ))}
-        </div>
+    <div className="space-y-2 text-sm">
+      <div className="text-[11px] leading-4 text-gray-500 dark:text-gray-400">
+        默认自动调用（模型按需使用）；点「强制」则每轮调用，直到手动解除
       </div>
-
-      <div>
-        <div className="mb-1 text-xs text-gray-500 dark:text-gray-400">
-          本轮（只对下一句，发送后关）
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {roundItems.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              aria-pressed={item.pressed}
-              disabled={item.disabled}
-              onClick={item.onPress}
-              className={cn(
-                'rounded-full border px-3 py-1 text-xs transition-colors',
-                item.pressed
-                  ? 'border-primary bg-primary text-white'
-                  : 'border-gray-300 bg-transparent text-gray-600 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800',
-                item.disabled && 'cursor-not-allowed opacity-40'
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+      <div className="space-y-1">
+        {rows.map((row) => {
+          const isForced = row.mode ? forced.includes(row.mode) : false
+          const disabled = row.mode ? forceDisabled || Boolean(row.disabled) : false
+          return (
+            <div key={row.name} className="flex items-center justify-between gap-2 py-0.5">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-gray-700 dark:text-gray-300">{row.name}</span>
+                {row.note && (
+                  <span className="shrink-0 text-[10px] text-gray-400 dark:text-gray-500">
+                    {row.note}
+                  </span>
+                )}
+              </div>
+              {row.mode ? (
+                <button
+                  type="button"
+                  aria-pressed={isForced}
+                  disabled={disabled}
+                  onClick={() => onToggleForce(row.mode as ForceCallMode)}
+                  className={forceBtnClass(isForced, disabled)}
+                  title={row.title ?? `${row.name}：打开则每轮强制调用`}
+                >
+                  强制
+                </button>
+              ) : null}
+            </div>
+          )
+        })}
       </div>
     </div>
   )

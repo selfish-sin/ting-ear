@@ -359,7 +359,7 @@ export default function SelectionPopup({
       role="toolbar"
       aria-label="选中文本快捷工具栏"
       data-selection-toolbar="true"
-      className="fixed z-[80] flex max-w-[min(96vw,28rem)] items-center gap-0.5 rounded-xl border border-white/10 bg-gray-900/95 p-1 text-xs text-white shadow-xl backdrop-blur-sm dark:bg-gray-800/95"
+      className="fixed z-[80] flex max-w-[min(96vw,28rem)] items-center gap-0.5 rounded-xl border border-white/10 bg-gray-900/95 p-1 text-xs text-white shadow-xl backdrop-blur-sm dark:bg-dark-bg/95"
       style={{ left: `${position.left}px`, top: `${position.top}px` }}
       onMouseDown={(event) => event.preventDefault()}
     >

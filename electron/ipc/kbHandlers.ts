@@ -50,6 +50,18 @@ export function registerKbHandlers(settingsService: SettingsService, logService:
     }
   })
 
+  // 对账缓存：打开 tab 时先读盘秒现（零网络），再后台调 reconcile 刷新
+  ipcMain.handle('kb:reconcile-cached', async () => {
+    const sched = scheduler()
+    if (!sched) return null
+    try {
+      return await sched.loadReconcileCache()
+    } catch (e) {
+      logService.error('KB', `读取看板缓存失败: ${e instanceof Error ? e.message : String(e)}`)
+      return null
+    }
+  })
+
   // 批量同步：书架右键/批量栏入口
   ipcMain.handle('kb:sync-books', async (event, payload: { bookIds: string[]; force?: boolean }) => {
     const sched = scheduler()

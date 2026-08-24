@@ -174,7 +174,20 @@ async function run(): Promise<void> {
     }
   }
 
-  console.log('Embedding caller result: 6 passed')
+  // 7. 本地模式：未配置路径 → 明确报错（不加载原生模型）
+  {
+    await assert.rejects(
+      callEmbedding(['x'], { ...settings, local: true, modelPath: '' }),
+      /未配置本地嵌入模型文件路径/
+    )
+    await assert.rejects(
+      callEmbedding(['x'], { ...settings, local: true, modelPath: 'D:/nonexistent-bge-m3.gguf' }),
+      /本地嵌入模型文件不存在/
+    )
+    console.log('  ok local mode validates model path before loading GGUF')
+  }
+
+  console.log('Embedding caller result: 7 passed')
 }
 
 void run()

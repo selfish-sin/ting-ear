@@ -115,6 +115,15 @@ export interface Api {
     payload: AiChatPayload
   ) => Promise<{ success: boolean; error?: string }>
   aiCancel: (requestId: string) => Promise<{ success: boolean }>
+  /** 重新生成某条消息的推荐追问（结果仍走 onAiChatSuggestions 事件回传）。
+   *  带上消息快照与归属信息，主进程在进程内上下文丢失（如重启后）时也能重建。 */
+  aiChatSuggestionsRegenerate: (
+    requestId: string,
+    bookId: string,
+    bookTitle: string,
+    conversationId: string,
+    messages: AiHistoryMessage[]
+  ) => Promise<{ ok: boolean }>
   aiHistoryGet: (bookId: string) => Promise<AiHistoryMessage[]>
   aiHistoryClear: (bookId?: string) => Promise<{ success: boolean; error?: string }>
   aiConvList: (bookId: string) => Promise<{
@@ -216,6 +225,12 @@ export interface Api {
     topK?: number,
     maxChars?: number
   ) => Promise<{ results: Array<{ text: string; chapter: number; score: number }> }>
+  /** 嵌入连接测试：远程打 /embeddings，本地则加载 GGUF 算一个向量 */
+  aiEmbedTest: (settings: AiEmbeddingSettings) => Promise<{
+    success: boolean
+    dimension?: number
+    error?: string
+  }>
   onVecProgress: (callback: (progress: {
     bookId: string
     phase: 'chunking' | 'embedding' | 'saving' | 'done' | 'error'
@@ -263,6 +278,7 @@ export interface Api {
   onAiChatSources: (callback: (event: AiChatSourcesEvent) => void) => () => void
   onAiChatDone: (callback: (event: AiChatDoneEvent) => void) => () => void
   onAiChatError: (callback: (event: AiChatErrorEvent) => void) => () => void
+  onAiChatSuggestions: (callback: (event: AiChatSuggestionsEvent) => void) => () => void
   onAiIngestError: (callback: (message: string) => void) => () => void
   // Floating ball
   showFloatingBall: () => Promise<void>
@@ -781,6 +797,8 @@ export interface AiHistoryMessage {
   content: string
   /** 稳定消息 ID；旧历史可能缺失，加载时会补齐 */
   id?: string
+  /** 生成该消息的请求 ID；用于「换一批」回源。旧历史可能缺失，缺失时加载后由前端补一个 */
+  requestId?: string
   sources?: AiSourceRef[]
   /** 联网搜索结果（与书内 sources 分离，刷新后仍保留） */
   webSources?: AiWebSourceRef[]
@@ -796,6 +814,8 @@ export interface AiHistoryMessage {
   thinkingMode?: boolean
   retrievalStatus?: 'done' | 'offline' | 'error' | 'skipped'
   retrievalError?: string
+  /** 推荐跟进问题（随消息落盘，刷新后仍可点击） */
+  suggestions?: string[]
 }
 
 export interface AiConversation {
@@ -844,6 +864,10 @@ export interface AiEmbeddingSettings {
   dimension: number
   /** 批量 ingest 每批条数 */
   batchSize: number
+  /** 本地 GGUF 嵌入（node-llama-cpp 进程内推理），不经过任何服务 */
+  local?: boolean
+  /** 本地模型文件路径（local=true 时生效，如 xxx/bge-m3-q8_0.gguf） */
+  modelPath?: string
 }
 
 /** 嵌入引擎卡片；ingest 仍读 `embedding`（= 当前选中的这一台） */
@@ -865,6 +889,8 @@ export interface AiSettings {
     chat: string
     outline: string
     embedding: string
+    /** 辅助任务（推荐追问 / 标题精修）引擎；'auto' = 跟随对话引擎 */
+    aux: string
   }
   /** 真 MCP 宿主（stdio/HTTP） */
   mcp: AiMcpSettings
@@ -934,6 +960,8 @@ export interface AiSettings {
     greetingPatterns: string[]
     chapterPatterns: string[]
     bookWidePatterns: string[]
+    /** 对话标题自动精修（走辅助任务引擎；规则标题为即时兜底） */
+    titlePolish?: boolean
   }
 }
 
@@ -1066,6 +1094,10 @@ export interface AiChatMessage {
   thinkingMode?: boolean
   retrievalStatus?: 'searching' | 'done' | 'offline' | 'error' | 'skipped'
   retrievalError?: string
+  /** AI 回复完成后动态生成的推荐跟进问题 */
+  suggestions?: string[]
+  /** 建议生成元信息（不落盘，仅当轮显示用） */
+  suggestionsMeta?: { usedFallback?: boolean; engineName?: string; error?: string }
 }
 
 export interface AiChatChunkEvent {
@@ -1080,6 +1112,17 @@ export interface AiChatChunkEvent {
 export interface AiChatDoneEvent {
   requestId: string
   cancelled: boolean
+}
+
+export interface AiChatSuggestionsEvent {
+  requestId: string
+  suggestions: string[]
+  /** 是否混入兜底问题（模型输出未解析出 3 条） */
+  usedFallback?: boolean
+  /** 生成建议所用的模型名（便于用户了解 token 归属） */
+  engineName?: string
+  /** 全部候选引擎都失败时的错误原因（UI 以小字提示，完整原因在 logs） */
+  error?: string
 }
 
 export interface AiChatErrorEvent {

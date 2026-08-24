@@ -22,6 +22,9 @@ extraResources:
     to: ocr
   - from: resources/backgrounds
     to: backgrounds
+# node-llama-cpp 的原生二进制必须解包到文件系统，不能从 asar 内加载
+asarUnpack:
+  - 'node_modules/node-llama-cpp/**'
 win:
   executableName: 听伴
   icon: icon.ico

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp, ListTree } from 'lucide-react'
 import type { AiChatMessage } from '../../global'
 import { cn } from '../../utils/cn'
@@ -8,11 +8,12 @@ interface TurnNavProps {
 }
 
 /**
- * 单对话内多轮快速导航：列出本会话用户提问，点击滚到对应气泡。
+ * 单对话内多轮快速导航：列出本会话用户提问，点击滚到对应气泡，滚动时高亮当前问。
  * （不是会话列表；会话列表仍用顶栏「历史」展开）
  */
 export default function TurnNav({ messages }: TurnNavProps) {
   const [open, setOpen] = useState(false)
+  const [activeId, setActiveId] = useState<string | null>(null)
 
   const turns = useMemo(() => {
     const items: Array<{ id: string; index: number; preview: string }> = []
@@ -30,7 +31,33 @@ export default function TurnNav({ messages }: TurnNavProps) {
     return items
   }, [messages])
 
+  // 滚动时高亮当前问：观测各提问气泡是否进入视口上 30% 的“阅读带”，取最靠上的一条
+  useEffect(() => {
+    if (turns.length < 2) {
+      setActiveId(null)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const intersecting = entries.filter((e) => e.isIntersecting)
+        if (intersecting.length === 0) return
+        const top = intersecting.reduce((a, b) =>
+          a.boundingClientRect.top <= b.boundingClientRect.top ? a : b
+        )
+        setActiveId(top.target.id.replace(/^ai-msg-/, ''))
+      },
+      { rootMargin: '0px 0px -70% 0px', threshold: 0 }
+    )
+    for (const t of turns) {
+      const el = document.getElementById(`ai-msg-${t.id}`)
+      if (el) observer.observe(el)
+    }
+    return () => observer.disconnect()
+  }, [turns])
+
   if (turns.length < 2) return null
+
+  const activeIndex = turns.find((t) => t.id === activeId)?.index
 
   const scrollTo = (id: string) => {
     document.getElementById(`ai-msg-${id}`)?.scrollIntoView({
@@ -49,6 +76,7 @@ export default function TurnNav({ messages }: TurnNavProps) {
         <ListTree className="h-3.5 w-3.5 flex-shrink-0" />
         <span className="min-w-0 flex-1 truncate">
           本轮导航 · {turns.length} 问
+          {activeIndex ? ` · 当前 Q${activeIndex}` : ''}
         </span>
         {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
       </button>
@@ -62,7 +90,8 @@ export default function TurnNav({ messages }: TurnNavProps) {
               onClick={() => scrollTo(t.id)}
               className={cn(
                 'flex w-full items-start gap-1.5 rounded-md px-2 py-1 text-left text-[11px] transition',
-                'text-gray-600 hover:bg-primary/5 hover:text-primary dark:text-gray-300'
+                'text-gray-600 hover:bg-primary/5 hover:text-primary dark:text-gray-300',
+                t.id === activeId && 'bg-primary/5 text-primary dark:text-primary-300'
               )}
               title={t.preview}
             >

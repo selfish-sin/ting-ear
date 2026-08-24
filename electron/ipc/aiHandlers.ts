@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import type { AiChatPayload, AiLlmSettings, AiQuestionCategory, BookData, ChapterOutlineGenerateRequest, ChapterOutlineRecord } from '../../src/global'
+import type { AiChatPayload, AiEmbeddingSettings, AiHistoryMessage, AiLlmSettings, AiQuestionCategory, BookData, ChapterOutlineGenerateRequest, ChapterOutlineRecord } from '../../src/global'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import { getDataDir, getIngestScheduler } from './fileHandlers'
@@ -60,7 +60,10 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       vecPromise = (async () => {
         if (!hasVectors(getDataDir, bookId)) return []
         const embedding = mergeAiSettings(settingsService.get().ai).embedding
-        if (!embedding.baseUrl || !embedding.model) return []
+        const embedReady = embedding.local
+          ? Boolean(embedding.modelPath?.trim())
+          : Boolean(embedding.baseUrl?.trim() && embedding.model?.trim())
+        if (!embedReady) return []
         const { vectors } = await callEmbedding([query], embedding, signal)
         if (!vectors.length) return []
         // chapter 类问题：只在该章 chunk 上算 cosine，避免 topK 槽位被别章占满
@@ -85,7 +88,22 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       })().catch(() => [])
     }
 
-    const [nmemResults, vecResults] = await Promise.all([nmemPromise, vecPromise])
+    const [nmemResultsRaw, vecResults] = await Promise.all([nmemPromise, vecPromise])
+
+    // P0 修复：nmem 新版返回 `library:src_xxx` 格式 source，resolveMemorySourceLabels
+    // 反查 original_name 后仍可能不含 [bookId=]（如源名是纯书名.md），导致 buildSourceRefs
+    // 全量丢弃。这里在 RRF 融合前，对不含 [bookId=] 的 nmem 结果用当前请求的 bookId 补标签。
+    const nmemResults = bookId
+      ? nmemResultsRaw.map((m) => {
+          if (m.source.includes('[bookId=')) return m
+          // 去掉 library:src_xxx 前缀，用源名（或兜底标签）做 chapterTitle
+          const cleanName = m.source.replace(/^library:src_[a-zA-Z0-9_-]+$/i, '书籍片段').trim()
+          return {
+            ...m,
+            source: `${cleanName} [bookId=${bookId}]`
+          }
+        })
+      : nmemResultsRaw
 
     // RRF（Reciprocal Rank Fusion）：两源分数尺度不可比（nmem Rust 侧 vs 本地 cosine 0..1），
     // 不再比绝对分数，只比各自排名，融合后对尺度差异天然鲁棒。
@@ -139,6 +157,19 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
         detail,
         { code: info.code, model: info.model, at: info.at }
       )
+    },
+    onSuggestions: (info) => {
+      const engine = info.engineName ? ` model=${info.engineName}` : ''
+      if (info.error) {
+        logService.warn('AI', `推荐追问生成失败${engine}: ${info.error}`)
+      } else if (info.rawPreview) {
+        logService.info(
+          'AI',
+          `推荐追问生成: 模型输出未解析出有效问题，已用兜底问题${engine}；原始输出：${info.rawPreview}`
+        )
+      } else {
+        logService.info('AI', `推荐追问生成: ${info.count} 条${engine}`)
+      }
     }
   })
 
@@ -155,6 +186,29 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
   ipcMain.handle('ai:cancel', (_event, requestId: string) => ({
     success: service.cancel(requestId)
   }))
+
+  /** 换一批：重新生成某条消息的推荐追问（结果经 ai:chat:suggestions 事件回传） */
+  ipcMain.handle(
+    'ai:chat:suggestions:regenerate',
+    (
+      event,
+      requestId: string,
+      bookId: string,
+      bookTitle: string,
+      conversationId: string,
+      messages: AiHistoryMessage[]
+    ) => {
+      if (typeof requestId !== 'string' || !requestId) return { ok: false }
+      const sender = {
+        send: (channel: string, payload: Record<string, unknown>) => {
+          if (!event.sender.isDestroyed()) event.sender.send(channel, payload)
+        }
+      }
+      return {
+        ok: service.regenerateSuggestions(requestId, bookId, bookTitle, conversationId, messages, sender)
+      }
+    }
+  )
 
   ipcMain.handle('ai:history:get', (_event, bookId: string) => history.load(bookId))
 
@@ -492,6 +546,19 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
 
   // === 本地向量知识库 ===
 
+  /** 嵌入连接测试：远程打 /embeddings，本地则加载 GGUF 算一个向量 */
+  ipcMain.handle('ai:embed:test', async (_event, settings: AiEmbeddingSettings) => {
+    try {
+      const { dimension } = await callEmbedding(['测试'], settings)
+      return { success: true, dimension }
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error)
+      }
+    }
+  })
+
   ipcMain.handle('ai:vec:status', async (_event, bookId: string) => {
     // 返回完整向量元信息（model/dimension/chunkCount/createdAt），
     // 前端据此判断当前 embedding 配置是否与已建向量库兼容（模型变更需重建）
@@ -505,8 +572,16 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     if (localIngestRunning.has(book.id)) return { success: false, error: '该书正在建立知识库' }
 
     const embedding = mergeAiSettings(settingsService.get().ai).embedding
-    if (!embedding.baseUrl || !embedding.model) {
-      return { success: false, error: '未配置嵌入模型，请前往设置 → 嵌入模型' }
+    const embedReady = embedding.local
+      ? Boolean(embedding.modelPath?.trim())
+      : Boolean(embedding.baseUrl?.trim() && embedding.model?.trim())
+    if (!embedReady) {
+      return {
+        success: false,
+        error: embedding.local
+          ? '未配置本地嵌入模型文件路径，请前往设置 → 嵌入模型'
+          : '未配置嵌入模型，请前往设置 → 嵌入模型'
+      }
     }
 
     localIngestRunning.set(book.id, new AbortController())
@@ -553,7 +628,10 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     if (!hasVectors(getDataDir, bookId)) return { results: [] }
 
     const embedding = mergeAiSettings(settingsService.get().ai).embedding
-    if (!embedding.baseUrl || !embedding.model) return { results: [] }
+    const embedReady = embedding.local
+      ? Boolean(embedding.modelPath?.trim())
+      : Boolean(embedding.baseUrl?.trim() && embedding.model?.trim())
+    if (!embedReady) return { results: [] }
 
     try {
       const { vectors } = await callEmbedding([query], embedding)

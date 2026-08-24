@@ -18,6 +18,7 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
   const [data, setData] = useState<KbReconcileResult | null>(cachedData)
   const [overview, setOverview] = useState<KbOverviewResult | null>(cachedOverview)
   const [loading, setLoading] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [syncState, setSyncState] = useState<SyncState>('idle')
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [selectedOrphans, setSelectedOrphans] = useState<Set<string>>(new Set())
@@ -29,11 +30,22 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
   const [deleteOrphansOpen, setDeleteOrphansOpen] = useState(false)
   const embedding = useSettingsStore((state) => state.settings.ai?.embedding)
 
-  // 打开 tab：本地即时层（缓存秒现 + overview 不打网络立即渲染书架），
-  // 异步远程对账补充每本书的远程真实状态；离线时只降级为黄标，不弹错。
+  // 打开 tab（SWR）：先读落盘缓存秒现 → 本地即时层 overview → 后台 reconcile 刷新真实状态。
+  // 缓存命中时每行直接显示上次对账的完整状态（无「远程检查中」转圈），角标「刷新中」透明告知后台在更新。
+  // 无缓存（首次/重启后首次）回退到 overview+reconcile，行为与改造前一致。
   useEffect(() => {
     let cancelled = false
-    // ?. 防御：preload 旧产物缺 kbOverview 时降级（只等 reconcile），不让整个 tab 崩
+    // ① 磁盘缓存秒现（tab 切回时有内存缓存则跳过读盘）
+    if (!cachedData) {
+      void window.api.kbReconcileCached?.()
+        .then((r) => {
+          if (cancelled || !r) return
+          cachedData = r
+          setData(r)
+        })
+        .catch(() => {})
+    }
+    // ② 本地即时层（不打网络，给时间戳兜底；无缓存时也用于占位渲染）
     void window.api.kbOverview?.()
       .then((r) => {
         if (cancelled) return
@@ -41,6 +53,8 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
         setOverview(r)
       })
       .catch(() => {})
+    // ③ 后台刷新真实远程状态（命中缓存时不闪 loading）
+    setRefreshing(true)
     void window.api.kbReconcile()
       .then((r) => {
         if (cancelled) return
@@ -48,6 +62,9 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
         setData(r)
       })
       .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setRefreshing(false)
+      })
     return () => {
       cancelled = true
     }
@@ -289,6 +306,7 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
           {(data?.checkedAt || overview?.checkedAt) && (
             <span className="text-xs text-gray-400">
               {new Date(data?.checkedAt || overview?.checkedAt || '').toLocaleTimeString()}
+              {refreshing && data && <span className="text-gray-300"> · 刷新中</span>}
             </span>
           )}
         </div>

@@ -122,7 +122,7 @@ export default function EvidencePanel({
     label: hasBook ? `书内 ${sources.length}` : status === 'offline' ? '书内·离线' : '书内 0',
     tone: hasBook
       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-      : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
+      : 'bg-gray-100 text-gray-500 dark:bg-dark-muted dark:text-gray-400',
     icon: <BookOpen className="h-3 w-3" />
   })
   chips.push({
@@ -144,7 +144,7 @@ export default function EvidencePanel({
     tone:
       hasWeb || webSearchUsed
         ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300'
-        : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
+        : 'bg-gray-100 text-gray-500 dark:bg-dark-muted dark:text-gray-400',
     icon: <Globe className="h-3 w-3" />
   })
   if (hasAcademic || otherTraces.some((t) => toolKind(t.name) === 'academic')) {
@@ -153,7 +153,7 @@ export default function EvidencePanel({
       label: hasAcademic ? `学术 ${academicSources.length}` : '学术 0',
       tone: hasAcademic
         ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-300'
-        : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
+        : 'bg-gray-100 text-gray-500 dark:bg-dark-muted dark:text-gray-400',
       icon: <GraduationCap className="h-3 w-3" />
     })
   }
@@ -163,7 +163,7 @@ export default function EvidencePanel({
       label: hasMcp ? `MCP ${mcpTraces.length}` : 'MCP 0',
       tone: hasMcp
         ? 'bg-violet-100 text-violet-800 dark:bg-violet-950/50 dark:text-violet-300'
-        : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
+        : 'bg-gray-100 text-gray-500 dark:bg-dark-muted dark:text-gray-400',
       icon: <Plug className="h-3 w-3" />
     })
   }

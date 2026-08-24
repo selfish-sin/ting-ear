@@ -138,7 +138,54 @@ async function run(): Promise<void> {
   )
   assert.match(linkMarkup, /href="https:\/\/example\.com"/)
 
+  // 推荐跟进问题：芯片渲染在气泡下方（消息行必须 flex-col，横向 flex 会把芯片挤到气泡右侧被裁掉）
+  const msgWithSuggestions: AiChatMessage[] = [
+    {
+      id: 'a-sug',
+      role: 'assistant',
+      parts: [{ type: 'text', text: '回答内容' }],
+      createdAt: '2026-08-23T00:00:00.000Z',
+      status: 'complete',
+      suggestions: ['这本书主要讲什么', '第1章讲了什么']
+    }
+  ]
+  const sugMarkup = renderToStaticMarkup(
+    createElement(ChatMessages, {
+      messages: msgWithSuggestions,
+      onSuggestion: () => undefined
+    })
+  )
+  assert.match(sugMarkup, /这本书主要讲什么/)
+  assert.match(sugMarkup, /第1章讲了什么/)
+  assert.match(
+    sugMarkup,
+    /<div id="ai-msg-a-sug"[^>]*class="[^"]*group\/turn[^"]*flex-col/,
+    '消息行必须是纵向 flex，否则追问芯片与气泡同排被挤出可视区'
+  )
+
   console.log('  ok renders configuration guidance, Markdown messages, chat controls, and a resizable sidebar')
+
+  // TurnNav：单问不显示，多问显示「本轮导航」+ Q 徽标；点击行带高亮类
+  const { default: TurnNav } = await import('../src/components/ai/TurnNav')
+  const singleTurn = renderToStaticMarkup(
+    createElement(TurnNav, {
+      messages: [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: '唯一问题' }] } as never]
+    })
+  )
+  assert.equal(singleTurn, '', '少于两问不渲染导航')
+  const multiTurn = renderToStaticMarkup(
+    createElement(TurnNav, {
+      messages: [
+        { id: 'u1', role: 'user', parts: [{ type: 'text', text: '第一个问题' }] } as never,
+        { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: '回答一' }] } as never,
+        { id: 'u2', role: 'user', parts: [{ type: 'text', text: '第二个问题' }] } as never,
+        { id: 'a2', role: 'assistant', parts: [{ type: 'text', text: '回答二' }] } as never
+      ]
+    })
+  )
+  assert.match(multiTurn, /本轮导航 · 2 问/)
+  assert.doesNotMatch(multiTurn, /Q1/, '导航默认折叠，Q 列表展开后才渲染')
+  console.log('  ok TurnNav hidden below two turns and shows turn count header when multi-turn')
   console.log('AI components result: 1 passed')
 }
 

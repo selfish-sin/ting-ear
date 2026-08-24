@@ -90,6 +90,20 @@ const api = {
   aiHistoryGet: (bookId: string) => ipcRenderer.invoke('ai:history:get', bookId),
   aiHistoryClear: (bookId?: string) => ipcRenderer.invoke('ai:history:clear', bookId),
   aiConvList: (bookId: string) => ipcRenderer.invoke('ai:conv:list', bookId),
+  aiChatSuggestionsRegenerate: (
+    requestId: string,
+    bookId: string,
+    bookTitle: string,
+    conversationId: string,
+    messages: unknown[]
+  ) => ipcRenderer.invoke(
+    'ai:chat:suggestions:regenerate',
+    requestId,
+    bookId,
+    bookTitle,
+    conversationId,
+    messages
+  ),
   aiConvLoad: (bookId: string, convId: string) => ipcRenderer.invoke('ai:conv:load', bookId, convId),
   aiConvCreate: (bookId: string, title?: string, options?: unknown) =>
     ipcRenderer.invoke('ai:conv:create', bookId, title, options),
@@ -111,6 +125,7 @@ const api = {
   aiNmemDedupe: () => ipcRenderer.invoke('ai:nmem:dedupe'),
   kbReconcile: () => ipcRenderer.invoke('kb:reconcile'),
   kbOverview: () => ipcRenderer.invoke('kb:overview'),
+  kbReconcileCached: () => ipcRenderer.invoke('kb:reconcile-cached'),
   kbSyncBooks: (payload: { bookIds: string[]; force?: boolean }) => ipcRenderer.invoke('kb:sync-books', payload),
   kbRemoveBook: (bookId: string) => ipcRenderer.invoke('kb:remove-book', bookId),
   kbDeleteSources: (sourceIds: string[]) => ipcRenderer.invoke('kb:delete-sources', sourceIds),
@@ -126,6 +141,7 @@ const api = {
   aiVecCancel: (bookId: string) => ipcRenderer.invoke('ai:vec:cancel', bookId),
   aiVecSearch: (bookId: string, query: string, topK?: number, maxChars?: number) =>
     ipcRenderer.invoke('ai:vec:search', bookId, query, topK, maxChars),
+  aiEmbedTest: (settings: unknown) => ipcRenderer.invoke('ai:embed:test', settings),
   onVecProgress: (callback: (progress: unknown) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload)
     ipcRenderer.on('ai:vec:progress', handler)
@@ -162,6 +178,11 @@ const api = {
     const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload)
     ipcRenderer.on('ai:chat:error', handler)
     return () => ipcRenderer.removeListener('ai:chat:error', handler)
+  },
+  onAiChatSuggestions: (callback: (event: unknown) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload)
+    ipcRenderer.on('ai:chat:suggestions', handler)
+    return () => ipcRenderer.removeListener('ai:chat:suggestions', handler)
   },
   onAiIngestError: (callback: (message: string) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, message: string) => callback(message)

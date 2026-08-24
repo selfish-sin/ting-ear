@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   AiService,
   buildPromptMessages,
@@ -10,6 +13,7 @@ import {
   shouldPrefetchBookRetrieve,
   shouldPrefetchExternalEvidence
 } from '../electron/services/ai/ai-service'
+import { JsonAiHistoryRepository } from '../electron/services/ai/ai-history'
 import { excludePrefetchedBookTool, listBuiltinToolDefs } from '../electron/services/ai/tool-registry'
 import { NmemBridgeError } from '../electron/services/ai/nmem-bridge'
 import { AI_DEFAULTS, mergeAiSettings } from '../src/aiSettings'
@@ -28,6 +32,7 @@ interface SentEvent {
 
 const history: AiHistoryRepository = {
   load: () => [],
+  loadConversation: () => [],
   save: (_bookId, messages) => {
     savedMessages = messages
   },
@@ -475,7 +480,72 @@ async function run(): Promise<void> {
     console.log('  ok pretty-prints tool arguments for the process timeline')
   }
 
-  console.log('RAG orchestration result: 12 passed')
+  // 建议写回会话文件：生成发生在主流程保存之后，不补写则刷新/重开即丢 chips
+  {
+    const dir = mkdtempSync(join(tmpdir(), 'ting-ear-sug-persist-'))
+    try {
+      const repo = new JsonAiHistoryRepository(dir)
+      const conv = repo.ensureActiveConversation('book-1', { scope: 'book' })
+      // aux 引擎指向不可达端口 + 短超时：建议生成快速失败 → 兜底建议 → 写回
+      const failFast: AiSettings = {
+        ...PREFETCH_DEFAULTS,
+        taskAssignment: {
+          ...PREFETCH_DEFAULTS.taskAssignment,
+          chat: 'dead-engine',
+          aux: 'dead-engine'
+        },
+        engines: [
+          {
+            id: 'dead-engine',
+            name: '不可达',
+            baseUrl: 'http://127.0.0.1:1',
+            apiKey: '',
+            model: 'm',
+            timeoutMs: 1500
+          }
+        ]
+      }
+      const sugEvents: SentEvent[] = []
+      const sugService = new AiService({
+        getSettings: () => failFast,
+        history: repo,
+        retrieve: async () => [],
+        stream: async function* () {
+          yield '写回测试回答'
+        }
+      })
+      await sugService.chat(
+        'sug-persist-1',
+        { ...payload('这本书讲了什么？'), conversationId: conv.id },
+        { send: (channel, eventPayload) => sugEvents.push({ channel, payload: eventPayload }) }
+      )
+      const deadline = Date.now() + 10000
+      let persisted: { suggestions?: string[] } | undefined
+      while (Date.now() < deadline) {
+        persisted = repo.loadConversation('book-1', conv.id).at(-1) as {
+          suggestions?: string[]
+        }
+        if (persisted?.suggestions?.length) break
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      assert.ok(
+        persisted?.suggestions?.length,
+        'assistant message suggestions are written back to the conversation file'
+      )
+      assert.equal(
+        sugEvents.some(
+          (e) => e.channel === 'ai:chat:suggestions' && e.payload.usedFallback === true
+        ),
+        true,
+        'fallback suggestions were also sent to the UI'
+      )
+      console.log('  ok persists suggestions back into the conversation (survives refresh)')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  console.log('RAG orchestration result: 13 passed')
 }
 
 void run()

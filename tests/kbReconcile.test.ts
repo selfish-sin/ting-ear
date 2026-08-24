@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildReconcileModel, type ReconcileInput } from '../electron/services/ai/kb-reconcile'
@@ -471,7 +471,76 @@ async function main(): Promise<void> {
     }
   }
 
-  console.log('KB Reconcile result: 16 passed')
+  // ── 看板 SWR 缓存：reconcile 落盘 + loadReconcileCache 读取 ──
+  {
+    const root = mkdtempSync(join(tmpdir(), 'ting-ear-swrcache-'))
+    try {
+      const nmem = new FakeNmem()
+      nmem.sources.set('src-1', { id: 'src-1', name: '测试书 [bookId=book-1]', status: 'ready', version: 1 })
+      const ingest = new IngestService(nmem as unknown as NmemBridge)
+      const book = makeBook()
+      const scheduler = new IngestScheduler(
+        () => root,
+        nmem as unknown as NmemBridge,
+        ingest,
+        () => [book],
+        () => undefined,
+        () => [{ id: book.id, fingerprint: 'fp-1', sentenceCount: 3 }]
+      )
+
+      // 缓存文件不存在 → null
+      const before = await scheduler.loadReconcileCache()
+      assert.equal(before, null)
+
+      // reconcile 落盘缓存
+      const result = await scheduler.reconcile()
+      assert.equal(result.online, true)
+      assert.equal(result.rows[0].remoteStatus, 'ready')
+      const cachePath = join(root, 'kb-dashboard-cache.json')
+      assert.ok(existsSync(cachePath), 'reconcile 应写出 kb-dashboard-cache.json')
+
+      // 读回应与结果一致
+      const cached = await scheduler.loadReconcileCache()
+      assert.ok(cached, '缓存命中应返回非 null')
+      assert.equal(cached!.online, true)
+      assert.equal(cached!.rows.length, 1)
+      assert.equal(cached!.rows[0].bookId, 'book-1')
+      assert.equal(cached!.rows[0].remoteStatus, 'ready')
+      console.log('  ok reconcile persists cache + loadReconcileCache round-trip')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  // ── loadReconcileCache 防御：损坏 JSON / 结构不符 → null ──
+  {
+    const root = mkdtempSync(join(tmpdir(), 'ting-ear-swrcache-bad-'))
+    try {
+      const nmem = new FakeNmem()
+      const ingest = new IngestService(nmem as unknown as NmemBridge)
+      const scheduler = new IngestScheduler(
+        () => root,
+        nmem as unknown as NmemBridge,
+        ingest,
+        () => [],
+        () => undefined
+      )
+
+      // 损坏 JSON
+      writeFileSync(join(root, 'kb-dashboard-cache.json'), '{not valid json', 'utf-8')
+      assert.equal(await scheduler.loadReconcileCache(), null)
+
+      // 结构不符（无 rows 数组）
+      writeFileSync(join(root, 'kb-dashboard-cache.json'), JSON.stringify({ online: true }), 'utf-8')
+      assert.equal(await scheduler.loadReconcileCache(), null)
+
+      console.log('  ok loadReconcileCache returns null on corrupt/invalid cache')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  console.log('KB Reconcile result: 18 passed')
 }
 
 void main()

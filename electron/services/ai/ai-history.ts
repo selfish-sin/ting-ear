@@ -151,7 +151,24 @@ function normalizeMessages(messages: AiHistoryMessage[]): AiHistoryMessage[] {
 function autoTitle(messages: AiHistoryMessage[], currentTitle: string): string {
   if (currentTitle && currentTitle !== '新对话') return currentTitle
   const firstUser = messages.find((m) => m.role === 'user' && m.content.trim())
-  return firstUser?.content.trim().slice(0, 30) || currentTitle || '新对话'
+  return firstUser ? polishTitleText(firstUser.content) : currentTitle || '新对话'
+}
+
+/**
+ * 把首条提问加工成对话标题：去问候/客套前缀、按句子边界截断、限长。
+ * 纯规则、零 token；LLM 精修（可选）在辅助任务引擎就绪后由上层调用。
+ */
+export function polishTitleText(raw: string): string {
+  let s = raw.replace(/\s+/g, ' ').trim()
+  s = s.replace(/^(?:请问|你好|您好|嗨|哈喽|Hi|Hello)[，,。！!：:\s]*/i, '')
+  s = s.replace(
+    /^(?:你|您|能不能|可不可以)(?:能|可以)?(?:帮我|给我|帮我一下)?(?:讲讲|说说|解释一下|介绍一下|说明一下|讲一下|分析一下)?\s*/i,
+    ''
+  )
+  const boundary = s.search(/[？?。！!；;]/)
+  if (boundary > 0) s = s.slice(0, boundary + 1)
+  s = s.trim().slice(0, 30)
+  return s || raw.trim().slice(0, 30)
 }
 
 function emptyBookState(): BookHistoryState {

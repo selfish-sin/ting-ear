@@ -59,6 +59,11 @@ export const BUILTIN_TOOL_NAMES = {
 
 const RESULT_CHAR_LIMIT = 8000
 
+/** P2 修复：Agent 模式下 executeBuiltinTool 直接调 ctx.retrieve() 无超时保护。
+ *  预检索路径有 4s 预算（PREFETCH_RETRIEVE_BUDGET_MS），但 agent tool 路径没有。
+ *  这里套 15s 超时，超时返回空结果让模型继续回答，而非整轮卡死。 */
+const TOOL_RETRIEVE_TIMEOUT_MS = 15000
+
 function clip(text: string, max = RESULT_CHAR_LIMIT): string {
   if (text.length <= max) return text
   return `${text.slice(0, max)}\n…(已截断，共 ${text.length} 字)`
@@ -181,28 +186,35 @@ export async function executeBuiltinTool(
     }
     const chapterOnly = Boolean(args.chapter_only)
     try {
-      const memories = await ctx.retrieve(query, topK, ctx.signal, {
+      // P2 修复：Agent 模式检索套超时，避免 nmem 卡死整轮
+      const retrievePromise = ctx.retrieve(query, topK, ctx.signal, {
         bookId: ctx.bookId,
         chapterIndex: ctx.currentChapterIndex,
         category: chapterOnly ? 'chapter' : 'book_wide'
       })
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        const timer = setTimeout(() => reject(new Error('书内检索超时（15s），请稍后重试或检查知识库服务')), TOOL_RETRIEVE_TIMEOUT_MS)
+        ctx.signal.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('请求已取消')) }, { once: true })
+      })
+      const memories = await Promise.race([retrievePromise, timeoutPromise])
       const sources = buildSourceRefs(memories, {
         bookId: ctx.bookId,
         currentChapterIndex: Math.max(0, ctx.currentChapterIndex ?? 0),
         category: chapterOnly ? 'chapter' : 'book_wide'
       })
       if (sources.length === 0) {
+        const hasRawHits = memories.length > 0
         const hint =
-          memories.length > 0
+          hasRawHits
             ? `知识库返回了 ${memories.length} 条片段，但来源标签无法匹配当前书籍（bookId=${ctx.bookId || '无'}）。请重建本地知识库，或检查 nmem 源名是否含 [bookId=…]。`
             : '未检索到书内片段。可尝试：1) AI 面板点「知识库」建立本地向量；2) 确认 nmem 在线且本书已同步；3) 换更具体的关键词。'
+        // P1 修复：搜到了但全被丢弃（标签不匹配）应标红失败，而非绿色「完成」
         return {
-          content: JSON.stringify({
-            count: 0,
-            results: [],
-            hint,
-            raw_hits: memories.length
-          }),
+          content: JSON.stringify(
+            hasRawHits
+              ? { error: hint, count: 0, results: [], raw_hits: memories.length }
+              : { count: 0, results: [], hint }
+          ),
           sources: []
         }
       }
@@ -359,7 +371,7 @@ export function excludePrefetchedBookTool(
 /** 注入 system 提示：告诉模型可用工具 */
 export function toolsSystemPrompt(
   toolNames: string[],
-  options?: { bookEvidenceAlreadyInjected?: boolean; forceToolName?: string }
+  options?: { bookEvidenceAlreadyInjected?: boolean; forceToolNames?: string[] }
 ): AiPromptMessage | null {
   if (toolNames.length === 0) return null
   const bookHint = options?.bookEvidenceAlreadyInjected
@@ -369,10 +381,8 @@ export function toolsSystemPrompt(
   const academicHint = hasAcademic
     ? '需要学术论文、文献、研究、学者、综述或学术定义时调用 academic_search（不要用 web_search 替代学术检索）；'
     : ''
-  const forceHint = options?.forceToolName
-    ? options.forceToolName === BUILTIN_TOOL_NAMES.academicSearch
-      ? '本轮必须先用 academic_search 检索论文再回答，不得跳过。'
-      : `本轮必须先调用 ${options.forceToolName} 再回答，不得跳过。`
+  const forceHint = options?.forceToolNames?.length
+    ? `本轮必须先调用 ${options.forceToolNames.join('、')} 再回答，不得跳过。`
     : ''
   return {
     role: 'system',

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { JsonAiHistoryRepository } from '../electron/services/ai/ai-history'
+import { JsonAiHistoryRepository, polishTitleText } from '../electron/services/ai/ai-history'
 
 console.log('\nAI history')
 
@@ -256,7 +256,44 @@ try {
   )
   console.log('  ok chapter conversation with messages is not pruned by ensure')
 
-  console.log('AI history result: 13 passed')
+  // suggestions 落盘 round-trip：保存带建议的助手消息，重载后仍在（刷新不丢）
+  const sugRepo = new JsonAiHistoryRepository(testDir)
+  const sugConv = sugRepo.ensureActiveConversation('book-sug', {
+    chapterKey: '1:1:1',
+    chapterTitle: '章S'
+  })
+  sugRepo.saveConversation('book-sug', sugConv.id, [
+    { id: 'us', role: 'user', content: '问题' },
+    {
+      id: 'as',
+      role: 'assistant',
+      content: '回答',
+      suggestions: ['追问一：这段依据是什么？', '追问二：能举例吗？']
+    }
+  ] as never)
+  flush(sugRepo)
+  const sugReload = new JsonAiHistoryRepository(testDir)
+  const reloadedSug = sugReload
+    .loadConversation('book-sug', sugConv.id)
+    .at(-1) as unknown as { suggestions?: string[] }
+  assert.deepEqual(reloadedSug.suggestions, [
+    '追问一：这段依据是什么？',
+    '追问二：能举例吗？'
+  ])
+  console.log('  ok suggestions persist through save/reload round-trip')
+
+  // 标题规则精修：去掉打招呼/祈使前缀、按句子边界截断、超长截 30 字
+  assert.equal(polishTitleText('请问这本书主要讲了什么？'), '这本书主要讲了什么？')
+  assert.equal(polishTitleText('你好，你能帮我解释一下什么是量子纠缠吗？'), '什么是量子纠缠吗？')
+  assert.equal(
+    polishTitleText('第一个问题，请你讲讲书里的人物设定。第二个问题有点长……'),
+    '第一个问题，请你讲讲书里的人物设定。'
+  )
+  assert.equal(polishTitleText('字'.repeat(35)).length, 30)
+  assert.equal(polishTitleText('请问'), '请问', '全被剥离时回退原文')
+  console.log('  ok polishTitleText strips greetings and truncates at sentence/30 chars')
+
+  console.log('AI history result: 15 passed')
 } finally {
   rmSync(testDir, { recursive: true, force: true })
 }

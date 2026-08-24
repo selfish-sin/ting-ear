@@ -1,9 +1,10 @@
 import { useRef, useState, type RefObject } from 'react'
-import { Plus, Send, Square } from 'lucide-react'
+import { Plus, Send, Square, X } from 'lucide-react'
 import QuoteChips from './QuoteChips'
-import { CapabilityMenu, type ForceMode } from './CapabilityMenu'
+import { CapabilityMenu } from './CapabilityMenu'
 import AnchoredDropdown, { type DropdownAnchor } from '../ui/AnchoredDropdown'
 import { clampComposerHeight, COMPOSER_MIN_PX } from '../../utils/composerHeight'
+import { FORCE_CAP_LABELS, type ForceCallMode } from '../../stores/aiStore'
 
 /** [+] 能力菜单的默认能力开关（持久设置，由上层 AiChatPanel 注入真实 settings 读写） */
 export interface ChatCapability {
@@ -22,10 +23,10 @@ export interface ChatCapability {
 interface ChatInputProps {
   isStreaming: boolean
   isConfigured: boolean
-  /** 是否有任何可用能力（书内检索/联网/学术/MCP 任一开启）——「先查资料再答」的灰掉条件 */
-  hasAnyCapability?: boolean
-  /** 是否有可用的学术检索能力（学术开关开）——「先查论文」的灰掉条件 */
-  hasAcademic?: boolean
+  /** 强制调用 pill 禁用条件（未配置或正在生成） */
+  forceDisabled?: boolean
+  /** 「强制论文」额外禁用条件（没有任何学术检索配置） */
+  academicForceDisabled?: boolean
   onSend: (text: string, options?: { forceTools?: boolean; forceToolName?: string }) => Promise<boolean>
   onCancel: () => Promise<void>
   quotes?: string[]
@@ -33,12 +34,16 @@ interface ChatInputProps {
   inputRef?: RefObject<HTMLTextAreaElement>
   /** [+] 能力菜单：默认能力开关回调由上层注入 */
   capability?: ChatCapability
+  /** 被「强制调用」的能力集合（会话级持久，直到手动解除；可多开） */
+  forceMode?: ForceCallMode[]
+  onToggleForceCall?: (mode: ForceCallMode) => void
+  onClearForceCall?: () => void
 }
 
 /** 已开能力一行：按 props 里的开关拼「书内 · 联网」这种短名 */
 const CAPABILITY_SHORT_LABELS: Array<[key: 'retrieval' | 'nmem' | 'web' | 'academic' | 'mcp', label: string]> = [
   ['retrieval', '书内'],
-  ['nmem', '记忆库'],
+  ['nmem', '知识库'],
   ['web', '联网'],
   ['academic', '学术'],
   ['mcp', 'MCP']
@@ -47,28 +52,27 @@ const CAPABILITY_SHORT_LABELS: Array<[key: 'retrieval' | 'nmem' | 'web' | 'acade
 export default function ChatInput({
   isStreaming,
   isConfigured,
-  hasAnyCapability = true,
-  hasAcademic = false,
+  forceDisabled = false,
+  academicForceDisabled = false,
   onSend,
   onCancel,
   quotes = [],
   onRemoveQuote = () => undefined,
   inputRef,
-  capability
+  capability,
+  forceMode = [],
+  onToggleForceCall = () => undefined,
+  onClearForceCall = () => undefined
 }: ChatInputProps) {
   const [text, setText] = useState('')
   const [isComposing, setIsComposing] = useState(false)
-  // 「本轮工具指定」：只影响下一条消息，发送成功后自动关。本地 state，不进 Zustand/设置。
-  // none=不指定 / any=先查资料再答 / academic=先查论文
-  const [forceMode, setForceMode] = useState<ForceMode>('none')
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuAnchor, setMenuAnchor] = useState<DropdownAnchor | null>(null)
   const plusButtonRef = useRef<HTMLButtonElement>(null)
   const fallbackInputRef = useRef<HTMLTextAreaElement>(null)
   const textareaRef = inputRef ?? fallbackInputRef
 
-  const forceDisabled = !isConfigured || isStreaming || !hasAnyCapability
-  const academicRoundDisabled = !isConfigured || isStreaming || !hasAcademic
+  const inputDisabled = !isConfigured || isStreaming
 
   // 已开能力一行：全关则不渲染
   const activeCapabilityLabels = capability
@@ -83,21 +87,13 @@ export default function ChatInput({
   }
 
   const submit = async () => {
-    if (!isConfigured || isStreaming || !text.trim()) return
+    if (inputDisabled || !text.trim()) return
     // 只在输入框内容仍等于发送快照时才清空：
     // await 期间用户继续打字的新内容不能被无条件清掉
     const snapshot = text
-    const sentForce = forceMode
-    const sentForceToolName = forceMode === 'academic' ? 'academic_search' : undefined
-    if (
-      await onSend(snapshot, {
-        forceTools: sentForce !== 'none',
-        forceToolName: sentForceToolName
-      })
-    ) {
+    // 强制调用模式在 store 里会话级持久，这里不传 options，由 sendMessage 读取
+    if (await onSend(snapshot)) {
       setText((current) => (current === snapshot ? '' : current))
-      // 发送成功后把开关拨回关；失败/被拦则保持当前开关，避免用户白点一次
-      if (sentForce !== 'none') setForceMode('none')
       // 发送成功后把输入框高度收回最小
       const el = textareaRef.current
       if (el) el.style.height = `${COMPOSER_MIN_PX}px`
@@ -165,6 +161,19 @@ export default function ChatInput({
               {activeCapabilityLabels.join(' · ')}
             </span>
           )}
+          {forceMode.length > 0 && (
+            <button
+              type="button"
+              onClick={onClearForceCall}
+              disabled={inputDisabled}
+              className="flex h-6 flex-shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/5 px-2 text-[11px] text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40 dark:text-primary-300"
+              title={`强制调用：${forceMode.map((m) => FORCE_CAP_LABELS[m]).join('、')}（每轮强制，点 ✕ 全部解除）`}
+              aria-label="解除强制调用"
+            >
+              强制 {forceMode.map((m) => FORCE_CAP_LABELS[m]).join('、')}
+              <X className="h-3 w-3" />
+            </button>
+          )}
           {isStreaming ? (
             <button
               type="button"
@@ -207,15 +216,15 @@ export default function ChatInput({
             web={capability?.web ?? false}
             academic={capability?.academic ?? false}
             mcp={capability?.mcp ?? false}
-            forceMode={forceMode}
-            forceDisabled={forceDisabled}
-            academicRoundDisabled={academicRoundDisabled}
+            forced={forceMode}
+            forceDisabled={inputDisabled || forceDisabled}
+            academicForceDisabled={inputDisabled || academicForceDisabled}
             onToggleRetrieval={capability?.onToggleRetrieval ?? (() => undefined)}
             onToggleNmem={capability?.onToggleNmem ?? (() => undefined)}
             onToggleWeb={capability?.onToggleWeb ?? (() => undefined)}
             onToggleAcademic={capability?.onToggleAcademic ?? (() => undefined)}
             onToggleMcp={capability?.onToggleMcp ?? (() => undefined)}
-            onForceMode={setForceMode}
+            onToggleForce={onToggleForceCall}
           />
         </div>
       </AnchoredDropdown>

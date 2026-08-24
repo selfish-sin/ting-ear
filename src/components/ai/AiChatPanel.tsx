@@ -9,7 +9,7 @@ import {
   Trash2
 } from 'lucide-react'
 import type { AiChatMessage, AiSourceRef, BookData } from '../../global'
-import { useAiStore } from '../../stores/aiStore'
+import { useAiStore, type ForceCallMode } from '../../stores/aiStore'
 import { useBookStore } from '../../stores/bookStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useSettingsStore } from '../../stores/settingsStore'
@@ -22,6 +22,7 @@ import ChatMessages from './ChatMessages'
 import ConversationHistory from './ConversationHistory'
 import KnowledgeBaseButton from './KnowledgeBaseButton'
 import NmemBanner from './NmemBanner'
+import TurnNav from './TurnNav'
 
 import { mergeAiSettings } from '../../aiSettings'
 
@@ -29,10 +30,10 @@ interface AiChatPanelContentProps {
   messages: AiChatMessage[]
   isStreaming: boolean
   isConfigured: boolean
-  /** 是否有任何可用能力（书内检索/联网/学术/MCP 任一开启） */
-  hasAnyCapability?: boolean
-  /** 是否有可用的学术检索能力（学术开关开） */
-  hasAcademic?: boolean
+  /** 强制调用 pill 禁用条件（未配置或正在生成） */
+  forceDisabled?: boolean
+  /** 「强制论文」额外禁用条件（没有任何学术检索配置） */
+  academicForceDisabled?: boolean
   onSend: (text: string, options?: { forceTools?: boolean; forceToolName?: string }) => Promise<boolean>
   onCancel: () => Promise<void>
   onClear: () => Promise<void>
@@ -55,12 +56,22 @@ interface AiChatPanelContentProps {
   onEditMessage?: (messageId: string, newText: string) => Promise<boolean>
   onRegenerate?: (messageId: string) => Promise<boolean>
   onRetryMessage?: (messageId: string) => Promise<boolean>
+  /** 换一批：重新生成某条助手消息的推荐追问 */
+  onRegenerateSuggestions?: (assistantMessageId: string) => void
   focusRequestId?: number | null
   onFocusRequestConsumed?: (requestId: number) => void
-  /** 当前章名（顶栏主行） */
+  /** 当前章名（顶栏副行） */
   activeChapterTitle?: string
+  /** 当前会话标题（顶栏主行，优先于章节名） */
+  conversationTitle?: string
+  /** 内联改名当前会话 */
+  onRenameConversation?: (title: string) => Promise<boolean> | boolean
   /** [+] 能力菜单的默认能力开关（持久设置，由外层注入真实 settings 读写） */
   capability?: ChatCapability
+  /** 被「强制调用」的能力集合（会话级持久，直到手动解除；可多开） */
+  forceMode?: ForceCallMode[]
+  onToggleForceCall?: (mode: ForceCallMode) => void
+  onClearForceCall?: () => void
 }
 
 const headerIconBtn =
@@ -221,8 +232,8 @@ export function AiChatPanelContent({
   messages,
   isStreaming,
   isConfigured,
-  hasAnyCapability = true,
-  hasAcademic = false,
+  forceDisabled = false,
+  academicForceDisabled = false,
   onSend,
   onCancel,
   onClear,
@@ -244,12 +255,20 @@ export function AiChatPanelContent({
   onEditMessage,
   onRegenerate,
   onRetryMessage,
+  onRegenerateSuggestions,
   focusRequestId = null,
   onFocusRequestConsumed = () => undefined,
   activeChapterTitle = '',
-  capability
+  conversationTitle = '',
+  onRenameConversation = () => false,
+  capability,
+  forceMode = [],
+  onToggleForceCall = () => undefined,
+  onClearForceCall = () => undefined
 }: AiChatPanelContentProps) {
   const [collapsed, setCollapsed] = useState(false)
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [titleDraft, setTitleDraft] = useState('')
   const [panelWidth, setPanelWidth] = useState(400)
   const resizeOriginRef = useRef<{ x: number; width: number } | null>(null)
   const chatInputRef = useRef<HTMLTextAreaElement>(null)
@@ -349,14 +368,45 @@ export function AiChatPanelContent({
             <div className="flex items-center gap-1">
               <Sparkles className="h-4 w-4 flex-shrink-0 text-primary dark:text-primary-300" />
               <div className="min-w-0 flex-1">
-                <div
-                  className="truncate text-sm font-semibold leading-tight text-gray-700 dark:text-gray-200"
-                  title={activeChapterTitle || undefined}
-                >
-                  {activeChapterTitle || 'AI 对话'}
-                </div>
+                {editingTitle ? (
+                  <input
+                    value={titleDraft}
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    onFocus={(e) => e.target.select()}
+                    onBlur={() => {
+                      const next = titleDraft.trim()
+                      setEditingTitle(false)
+                      if (next && next !== conversationTitle) {
+                        void onRenameConversation(next)
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+                      if (e.key === 'Escape') setEditingTitle(false)
+                    }}
+                    autoFocus
+                    maxLength={60}
+                    className="w-full rounded border border-primary/40 bg-white px-1.5 py-0.5 text-sm font-semibold leading-tight text-gray-800 outline-none dark:bg-gray-900 dark:text-gray-100"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTitleDraft(conversationTitle || activeChapterTitle || '')
+                      setEditingTitle(true)
+                    }}
+                    className="block w-full truncate text-left text-sm font-semibold leading-tight text-gray-700 hover:text-primary dark:text-gray-200 dark:hover:text-primary-300"
+                    title={
+                      conversationTitle
+                        ? `对话：${conversationTitle}（点击重命名）`
+                        : '点击设置对话标题'
+                    }
+                  >
+                    {conversationTitle || activeChapterTitle || 'AI 对话'}
+                  </button>
+                )}
                 <div className="truncate text-[10px] leading-tight text-gray-400 dark:text-gray-400">
-                  本章对话
+                  {conversationTitle && activeChapterTitle ? activeChapterTitle : '本章对话'}
                 </div>
               </div>
               <NewConversationButton />
@@ -394,6 +444,8 @@ export function AiChatPanelContent({
             isConfigured={isConfigured}
           />
 
+          <TurnNav messages={messages} />
+
           <ChatMessages
             messages={messages}
             isStreaming={isStreaming}
@@ -406,18 +458,33 @@ export function AiChatPanelContent({
             onRegenerate={onRegenerate}
             onRetry={onRetryMessage}
             onStarter={onSend}
+            onRegenerateSuggestions={onRegenerateSuggestions}
+            onSuggestion={(text) => {
+              // 填入输入框并聚焦，不直接发送
+              const ta = chatInputRef.current
+              if (ta) {
+                // 通过原生 setter 设值再派发 input 事件，React 才能同步到 state
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
+                setter?.call(ta, text)
+                ta.dispatchEvent(new Event('input', { bubbles: true }))
+                ta.focus()
+              }
+            }}
           />
           <ChatInput
             isStreaming={isStreaming}
             isConfigured={isConfigured}
-            hasAnyCapability={hasAnyCapability}
-            hasAcademic={hasAcademic}
+            forceDisabled={forceDisabled}
+            academicForceDisabled={academicForceDisabled}
             onSend={onSend}
             onCancel={onCancel}
             quotes={quotes}
             onRemoveQuote={onRemoveQuote}
             inputRef={chatInputRef}
             capability={capability}
+            forceMode={forceMode}
+            onToggleForceCall={onToggleForceCall}
+            onClearForceCall={onClearForceCall}
           />
         </>
       )}
@@ -447,6 +514,8 @@ export default function AiChatPanel({
   // 都重渲染整个 AiChatPanel 及子树（跳动根因之一）
   const messages = useAiStore((s) => s.messages)
   const isStreaming = useAiStore((s) => s.isStreaming)
+  const conversations = useAiStore((s) => s.conversations)
+  const activeConvId = useAiStore((s) => s.activeConvId)
   const nmemStatus = useAiStore((s) => s.nmemStatus)
   const nmemError = useAiStore((s) => s.nmemError)
   const bookIngestStatus = useAiStore((s) => s.bookIngestStatus)
@@ -454,6 +523,7 @@ export default function AiChatPanel({
   const nmemManualSyncing = useAiStore((s) => s.nmemManualSyncing)
   const quotes = useAiStore((s) => s.quotes)
   const pendingChatFocusRequestId = useAiStore((s) => s.pendingChatFocusRequestId)
+  const forceCallMode = useAiStore((s) => s.forceCallMode)
   // actions 引用稳定（zustand v5），一次取回不会随 state 变化触发重渲染
   const {
     initialize,
@@ -470,7 +540,11 @@ export default function AiChatPanel({
     deleteMessage,
     editAndResend,
     regenerate,
-    retryError
+    retryError,
+    renameConversation,
+    regenerateSuggestions,
+    toggleForceCall,
+    clearForceCall
   } = useAiStore.getState()
 
   useEffect(() => {
@@ -507,22 +581,18 @@ export default function AiChatPanel({
         aiSettings?.llm
   const isConfigured = Boolean(chatEngine?.baseUrl?.trim() && chatEngine?.model?.trim())
 
-  // 本轮工具指定的灰掉条件之一：没有任何可用能力
+  // 强制调用 pill 的灰掉条件：未配置或正在生成；「强制论文」还需有学术检索配置（开关或 Key）
   const mergedAi = mergeAiSettings(aiSettings)
-  const hasAnyCapability =
-    Boolean(mergedAi.retrieval?.enabled) ||
-    Boolean(mergedAi.nmem?.enabled) ||
-    Boolean(mergedAi.webSearch?.enabled) ||
-    Boolean(mergedAi.webSearch?.academicEnabled) ||
-    Boolean(mergedAi.webSearch?.sciverseEnabled && mergedAi.webSearch?.sciverseApiKey?.trim()) ||
-    Boolean(mergedAi.mcp?.enabled)
-  const hasAcademic =
+  const academicActive =
     Boolean(mergedAi.webSearch?.academicEnabled) ||
     Boolean(mergedAi.webSearch?.sciverseEnabled && mergedAi.webSearch?.sciverseApiKey?.trim())
+  const hasAcademicConfig =
+    academicActive || Boolean(mergedAi.webSearch?.semanticScholarApiKey?.trim())
+  const forceDisabled = !isConfigured || isStreaming
+  const academicForceDisabled = forceDisabled || !hasAcademicConfig
   const [deleteConversationOpen, setDeleteConversationOpen] = useState(false)
 
   // [+] 能力菜单的默认能力开关：直接读写持久设置（默认能力跨轮次记住）
-  const academicActive = hasAcademic
   const mcpActive = Boolean(mergedAi.mcp?.enabled)
   const capability: ChatCapability = {
     retrieval: Boolean(mergedAi.retrieval?.enabled),
@@ -586,8 +656,8 @@ export default function AiChatPanel({
         messages={messages}
         isStreaming={isStreaming}
         isConfigured={isConfigured}
-        hasAnyCapability={hasAnyCapability}
-        hasAcademic={hasAcademic}
+        forceDisabled={forceDisabled}
+        academicForceDisabled={academicForceDisabled}
         onSend={sendMessage}
         onCancel={cancelStream}
         onExpandReload={async () => {
@@ -616,10 +686,21 @@ export default function AiChatPanel({
         onEditMessage={editAndResend}
         onRegenerate={regenerate}
         onRetryMessage={retryError}
+        onRegenerateSuggestions={(id) => void regenerateSuggestions(id)}
         focusRequestId={pendingChatFocusRequestId}
         onFocusRequestConsumed={consumeChatFocusRequest}
         activeChapterTitle={activeChapterTitle}
+        conversationTitle={activeConvId
+          ? conversations.find((c) => c.id === activeConvId)?.title || ''
+          : ''}
+        onRenameConversation={(title) => {
+          const convId = useAiStore.getState().activeConvId
+          return convId ? renameConversation(convId, title) : false
+        }}
         capability={capability}
+        forceMode={forceCallMode}
+        onToggleForceCall={toggleForceCall}
+        onClearForceCall={clearForceCall}
       />
       <ConfirmDialog
         open={deleteConversationOpen}

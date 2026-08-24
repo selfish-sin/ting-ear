@@ -5,6 +5,7 @@ import type {
   AiChatErrorEvent,
   AiChatPayload,
   AiChatSourcesEvent,
+  AiChatSuggestionsEvent,
   Api
 } from '../src/global'
 import { textFromSteps } from '../src/utils/aiTurnSteps'
@@ -26,6 +27,7 @@ let chunkListener: ((event: AiChatChunkEvent) => void) | null = null
 let doneListener: ((event: AiChatDoneEvent) => void) | null = null
 let errorListener: ((event: AiChatErrorEvent) => void) | null = null
 let sourcesListener: ((event: AiChatSourcesEvent) => void) | null = null
+let suggestionsListener: ((event: AiChatSuggestionsEvent) => void) | null = null
 let sentRequest: { requestId: string; payload: unknown } | null = null
 let canceledRequestId = ''
 let chatShouldSucceed = true
@@ -33,6 +35,10 @@ let pendingChatResponse: Promise<{ success: boolean; error?: string }> | null = 
 let historyLoadError: Error | null = null
 /** 最近一次 aiConvLoad 的 (bookId, convId) —— 用来断言 syncChapter 真的重载了会话 */
 let lastConvLoad: { bookId: string; convId: string } | null = null
+/** 换一批 regenerate 收到的 requestId 列表 */
+const aiChatSuggestionsRegenerateCalls: Array<string | undefined> = []
+/** 换一批 regenerate 收到的完整参数（requestId, bookId, bookTitle, conversationId, messages） */
+const aiChatSuggestionsRegenerateArgs: unknown[][] = []
 
 const fakeApi: Partial<Api> = {
   aiHistoryGet: async () => {
@@ -148,6 +154,17 @@ const fakeApi: Partial<Api> = {
     return () => {
       errorListener = null
     }
+  },
+  onAiChatSuggestions: (callback) => {
+    suggestionsListener = callback
+    return () => {
+      suggestionsListener = null
+    }
+  },
+  aiChatSuggestionsRegenerate: async (...args: unknown[]) => {
+    aiChatSuggestionsRegenerateCalls.push(args[0] as string | undefined)
+    aiChatSuggestionsRegenerateArgs.push(args)
+    return { ok: true }
   }
 }
 
@@ -282,7 +299,82 @@ async function run(): Promise<void> {
   doneListener?.({ requestId, cancelled: false })
   assert.equal(useAiStore.getState().isStreaming, false)
   assert.equal(useAiStore.getState().messages.at(-1)?.status, 'complete')
+  // 推荐跟进问题：完成后异步到达，挂到对应 requestId 的助手消息
+  suggestionsListener?.({
+    requestId,
+    suggestions: ['继续讲讲', '换个角度'],
+    usedFallback: true,
+    engineName: 'glm-4-flash'
+  })
+  assert.deepEqual(
+    useAiStore.getState().messages.at(-1)?.suggestions,
+    ['继续讲讲', '换个角度']
+  )
+  assert.deepEqual(
+    useAiStore.getState().messages.at(-1)?.suggestionsMeta,
+    { usedFallback: true, engineName: 'glm-4-flash', error: undefined },
+    'usedFallback/engineName 透明信息挂到消息上'
+  )
   console.log('  ok appends ordered chunks to the pending assistant message')
+  console.log('  ok attaches suggestions to the completed assistant message')
+
+  // 换一批：清空该消息 suggestions 并调用 regenerate IPC
+  const beforeRequestId = useAiStore.getState().messages.at(-1)?.requestId
+  assert.ok(beforeRequestId)
+  await useAiStore.getState().regenerateSuggestions(
+    useAiStore.getState().messages.at(-1)?.id ?? ''
+  )
+  assert.equal(
+    useAiStore.getState().messages.at(-1)?.suggestions,
+    undefined,
+    'regenerate 先清空旧建议，等待新建议异步到达'
+  )
+  assert.equal(aiChatSuggestionsRegenerateCalls.at(-1), beforeRequestId)
+  suggestionsListener?.({
+    requestId: beforeRequestId,
+    suggestions: ['换一批的新问题']
+  })
+  assert.deepEqual(useAiStore.getState().messages.at(-1)?.suggestions, ['换一批的新问题'])
+  // 快照参数：主进程上下文丢失（重启后换一批）时用它重建，快照以该助手消息收尾
+  const regenArgs = aiChatSuggestionsRegenerateArgs.at(-1) as unknown[]
+  assert.equal(regenArgs[0], beforeRequestId)
+  assert.equal(regenArgs[1], useAiStore.getState().bookId)
+  assert.equal(regenArgs[2], useAiStore.getState().bookTitle)
+  assert.equal(regenArgs[3], useAiStore.getState().activeConvId)
+  const snapshot = regenArgs[4] as Array<{ id: string; role: string; requestId?: string }>
+  assert.equal(snapshot.at(-1)?.id, useAiStore.getState().messages.at(-1)?.id)
+  assert.equal(snapshot.at(-1)?.role, 'assistant')
+  assert.equal(snapshot.at(-1)?.requestId, beforeRequestId)
+  console.log('  ok regenerate passes turn snapshot (id/role/requestId) for context rebuild')
+
+  // 旧历史消息没有 requestId（字段落地前的会话）：regenerate 应补一个并把建议挂回原消息
+  const lastMessageId = useAiStore.getState().messages.at(-1)?.id ?? ''
+  useAiStore.setState((s) => ({
+    messages: s.messages.map((m) => ({ ...m, requestId: undefined }))
+  }))
+  await useAiStore.getState().regenerateSuggestions(lastMessageId)
+  const synArgs = aiChatSuggestionsRegenerateArgs.at(-1) as unknown[]
+  assert.ok(
+    typeof synArgs[0] === 'string' && synArgs[0] !== beforeRequestId,
+    '旧消息缺 requestId 时应合成一个新 id'
+  )
+  const synRequestId = synArgs[0] as string
+  assert.equal(
+    (synArgs[4] as Array<{ requestId?: string }>).at(-1)?.requestId,
+    synRequestId,
+    '合成 id 要随快照传给主进程'
+  )
+  suggestionsListener?.({
+    requestId: synRequestId,
+    suggestions: ['旧消息换一批的问题']
+  })
+  assert.deepEqual(
+    useAiStore.getState().messages.at(-1)?.suggestions,
+    ['旧消息换一批的问题'],
+    '合成 id 的换一批结果应挂回原消息'
+  )
+  console.log('  ok regenerates for old history messages lacking requestId (synthesizes + snapshot)')
+  console.log('  ok regenerate clears stale suggestions and refills via regenerate IPC')
 
   // 乱序 chunk 应缓冲重组，而不是静默丢弃
   assert.equal(await useAiStore.getState().sendMessage('乱序测试'), true)
@@ -381,6 +473,25 @@ async function run(): Promise<void> {
   const normalReqId = useAiStore.getState().currentRequestId
   doneListener?.({ requestId: normalReqId, cancelled: false })
   console.log('  ok forwards forceTools to the chat payload (true when set, false otherwise)')
+
+  // 强制调用集合：toggleForceCall 后 payload.forceTools=true 且 forceToolNames 带上能力名；解除后恢复
+  useAiStore.getState().toggleForceCall('web')
+  useAiStore.getState().toggleForceCall('academic')
+  assert.deepEqual(useAiStore.getState().forceCallMode, ['web', 'academic'])
+  assert.equal(await useAiStore.getState().sendMessage('强制联网和论文'), true)
+  const forcedPayload = sentRequest?.payload as AiChatPayload
+  assert.equal(forcedPayload.forceTools, true, 'forced caps must set payload.forceTools')
+  assert.deepEqual(forcedPayload.forceToolNames, ['web', 'academic'], 'forceToolNames carries the caps')
+  const forcedReqId = useAiStore.getState().currentRequestId
+  doneListener?.({ requestId: forcedReqId, cancelled: false })
+  useAiStore.getState().clearForceCall()
+  assert.deepEqual(useAiStore.getState().forceCallMode, [], 'clearForceCall resets the set')
+  assert.equal(await useAiStore.getState().sendMessage('恢复自动'), true)
+  const clearedPayload = sentRequest?.payload as AiChatPayload
+  assert.equal(clearedPayload.forceTools, false, 'cleared force set must not force tools')
+  const clearedReqId = useAiStore.getState().currentRequestId
+  doneListener?.({ requestId: clearedReqId, cancelled: false })
+  console.log('  ok toggleForceCall drives forceToolNames until cleared')
 
   // 按章会话：syncChapter(A)→syncChapter(B)→syncChapter(A,{force}) 会再 aiConvLoad A
   useAiStore.setState({ activeConvId: null, messages: [], currentChapterKey: null, conversations: [] })

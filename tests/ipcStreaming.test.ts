@@ -40,6 +40,7 @@ async function run(): Promise<void> {
   const saved: AiPromptMessage[][] = []
   const history: AiHistoryRepository = {
     load: () => [],
+    loadConversation: () => [],
     save: (_bookId, messages) => saved.push(messages),
     clear: () => undefined
   }

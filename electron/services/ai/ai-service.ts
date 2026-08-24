@@ -15,17 +15,21 @@ import type {
 import {
   AiServiceError,
   streamChat,
+  collectStreamText,
   type StreamChatOptions,
   type StreamPart,
   type StreamToolCall
 } from './llm-caller'
 import { resolveEngine } from './ai-config'
 import { NmemBridgeError, type NmemMemory } from './nmem-bridge'
+import { parseSuggestionList, fallbackSuggestions, withSuggestionFallbacks } from './suggestions-parser'
+import { polishTitleText } from './ai-history'
 import { webSearch, type WebSearchResult } from './web-search-service'
 import { semanticScholarSearch } from './semantic-scholar-service'
 import { sciverseMetaSearch } from './sciverse-service'
 import { resolveWebSearchHttpBackend } from '../../../src/webSearch'
 import {
+  BUILTIN_TOOL_NAMES,
   executeBuiltinTool,
   excludePrefetchedBookTool,
   isBuiltinTool,
@@ -83,6 +87,14 @@ interface AiServiceDependencies {
     messageRoles?: string[]
     at: string
   }) => void
+  /** 推荐追问生成结果（成功条数 / 失败原因），写入日志面板便于用户自查 */
+  onSuggestions?: (info: {
+    requestId: string
+    count: number
+    error?: string
+    rawPreview?: string
+    engineName?: string
+  }) => void
 }
 
 function matchesPatterns(patterns: string[], text: string): boolean {
@@ -93,6 +105,49 @@ function matchesPatterns(patterns: string[], text: string): boolean {
       return false
     }
   })
+}
+
+/**
+ * 强制调用某能力时自动临时开启对应开关（仅本轮生效，不写回设置）。
+ * 让默认关闭的联网/论文/知识库（NMEM）也能在「强制」时被真正收集并执行。
+ */
+const FORCE_CAP_TO_TOOL: Record<string, string> = {
+  web: BUILTIN_TOOL_NAMES.webSearch,
+  academic: BUILTIN_TOOL_NAMES.academicSearch,
+  book: BUILTIN_TOOL_NAMES.searchBook,
+  nmem: BUILTIN_TOOL_NAMES.searchBook
+}
+const VALID_FORCE_CAPS = new Set(Object.keys(FORCE_CAP_TO_TOOL))
+
+/** 归一化本轮强制能力集合（新数组字段 + 兼容旧单值 forceToolName） */
+function normalizeForcedCaps(payload: AiChatPayload): string[] {
+  const caps = Array.isArray(payload.forceToolNames)
+    ? payload.forceToolNames.filter((c) => VALID_FORCE_CAPS.has(c))
+    : []
+  const legacy = payload.forceToolName?.trim()
+  if (legacy) {
+    if (legacy === BUILTIN_TOOL_NAMES.academicSearch) caps.push('academic')
+    else if (legacy === BUILTIN_TOOL_NAMES.webSearch) caps.push('web')
+    else if (legacy === BUILTIN_TOOL_NAMES.searchBook) caps.push('book')
+  }
+  return [...new Set(caps)]
+}
+
+function withForcedToolsEnabled(settings: AiSettings, forcedCaps: string[]): AiSettings {
+  if (forcedCaps.length === 0) return settings
+  let next = settings
+  for (const cap of forcedCaps) {
+    if (cap === 'web' && !next.webSearch?.enabled) {
+      next = { ...next, webSearch: { ...(next.webSearch ?? {}), enabled: true } }
+    } else if (cap === 'academic' && !next.webSearch?.academicEnabled && !next.webSearch?.sciverseEnabled) {
+      next = { ...next, webSearch: { ...(next.webSearch ?? {}), academicEnabled: true } }
+    } else if (cap === 'book' && !next.retrieval?.enabled) {
+      next = { ...next, retrieval: { ...(next.retrieval ?? {}), enabled: true } }
+    } else if (cap === 'nmem' && !next.nmem?.enabled) {
+      next = { ...next, nmem: { ...(next.nmem ?? {}), enabled: true } }
+    }
+  }
+  return next
 }
 
 function normalizedQuotes(payload: AiChatPayload): string[] {
@@ -461,6 +516,14 @@ export function buildPromptMessages(
   return guarded
 }
 
+/** 换一批生成建议所需的最小 payload 字段（渲染层消息快照即可重建） */
+interface SuggestionContextPayload {
+  bookId: string
+  bookTitle: string
+  conversationId?: string
+  currentChapterIndex?: number
+}
+
 export class AiService {
   private readonly controllers = new Map<string, AbortController>()
   private readonly stream: NonNullable<AiServiceDependencies['stream']>
@@ -498,15 +561,21 @@ export class AiService {
       }
 
       const forceTools = payload.forceTools === true
-      const forceToolName = payload.forceToolName?.trim() || undefined
-      // 问候默认跳过工具；但用户点了「本轮强制」时仍收集并下发工具
+      const forcedCaps = normalizeForcedCaps(payload)
+      const forcing = forcedCaps.length > 0
+      // 强制调用时自动临时开启对应能力（仅本轮），让默认关闭的联网/论文/知识库也能被强制使用
+      const roundSettings = withForcedToolsEnabled(settings, forcedCaps)
+      // 问候默认跳过工具；但用户点了「强制调用」时仍收集并下发工具
       // （用户明确要搜，不要因为「你好」被跳过）
-      const tools = category === 'greeting' && !forceTools ? [] : await this.collectTools(settings, controller.signal)
-      const agentMode = settings.agent?.mode || 'auto'
+      const tools =
+        category === 'greeting' && !forceTools && !forcing
+          ? []
+          : await this.collectTools(roundSettings, controller.signal)
+      const agentMode = roundSettings.agent?.mode || 'auto'
       const useAgent =
-        (category !== 'greeting' || forceTools) &&
+        (category !== 'greeting' || forceTools || forcing) &&
         tools.length > 0 &&
-        (agentMode === 'tools' || agentMode === 'auto' || forceTools)
+        (agentMode === 'tools' || agentMode === 'auto' || forceTools || forcing)
 
       if (useAgent) {
         await this.chatWithAgent({
@@ -514,12 +583,12 @@ export class AiService {
           payload,
           sender,
           controller,
-          settings,
+          settings: roundSettings,
           chatEngine,
           recentMessages,
           tools,
-          forceTools,
-          forceToolName
+          forceTools: forceTools || forcing,
+          forcedCaps
         })
       } else {
         await this.chatWithPrefetch({
@@ -527,12 +596,13 @@ export class AiService {
           payload,
           sender,
           controller,
-          settings,
+          settings: roundSettings,
           chatEngine,
           recentMessages,
           category
         })
       }
+
     } catch (error) {
       if (controller.signal.aborted || (error instanceof AiServiceError && error.code === 'cancelled')) {
         sender.send('ai:chat:done', { requestId, cancelled: true })
@@ -603,7 +673,7 @@ export class AiService {
     recentMessages: AiHistoryMessage[]
     tools: OpenAiToolDef[]
     forceTools?: boolean
-    forceToolName?: string
+    forcedCaps: string[]
   }): Promise<void> {
     const {
       requestId,
@@ -615,7 +685,7 @@ export class AiService {
       recentMessages,
       tools,
       forceTools,
-      forceToolName
+      forcedCaps
     } = args
 
     // 预检索按需：章内问题有全文则跳过书内检索；联网/学术仅 prefetch 模式挡首字
@@ -640,7 +710,18 @@ export class AiService {
     let seq = 0
 
     const bookAlreadyRetrieved = prefetched.sources.length > 0
-    const agentTools = excludePrefetchedBookTool(tools, bookAlreadyRetrieved)
+    const baseToolPool = excludePrefetchedBookTool(tools, bookAlreadyRetrieved)
+    // 强制时把工具池收窄为被强制的工具 + 书内检索（书内始终可用）
+    const forcedToolNames = new Set(
+      forcedCaps
+        .map((cap) => FORCE_CAP_TO_TOOL[cap])
+        .filter((name): name is string => Boolean(name))
+    )
+    const agentTools = forcedToolNames.size > 0
+      ? baseToolPool.filter(
+          (t) => forcedToolNames.has(t.function.name) || t.function.name === BUILTIN_TOOL_NAMES.searchBook
+        )
+      : baseToolPool
     const toolNames = agentTools.map((t) => t.function.name)
     const budgetInfo: { webTrimmed?: boolean; webDropped?: boolean } = {}
     const baseMessages = buildPromptMessages(
@@ -660,7 +741,7 @@ export class AiService {
     }
     const toolHint = toolsSystemPrompt(toolNames, {
       bookEvidenceAlreadyInjected: bookAlreadyRetrieved,
-      forceToolName
+      forceToolNames: [...forcedToolNames]
     })
     const working: AiPromptMessage[] = toolHint
       ? [toolHint, ...baseMessages]
@@ -677,20 +758,19 @@ export class AiService {
       // 最后一轮不再给 tools，强制出最终回答
       const isLastRound = round >= maxRounds - 1
       const roundTools = isLastRound ? undefined : agentTools
-      // 本轮强制：第一轮 toolChoice=required（供应商要求至少一次 function call）；
-      // 若指定了具体工具名且该工具本轮可用，则指定函数而非泛 required。
+      // 本轮强制：第一轮 toolChoice 指定被强制的工具（唯一时指定函数，多个时 required）；
       // 后续轮仍 auto。最后一轮不给 tools，逼出最终回答。
       const forceRequired =
         forceTools && round === 0 && roundTools && roundTools.length > 0
-      const forceNamedTool =
-        forceRequired &&
-        forceToolName &&
-        roundTools.some((t) => t.function.name === forceToolName)
+      const forcedInPool = [...forcedToolNames].filter((name) =>
+        roundTools?.some((t) => t.function.name === name)
+      )
+      const forceNamedTool = forceRequired && forcedInPool.length === 1
 
       for await (const raw of this.stream(chatEngine, working, controller.signal, {
         tools: roundTools,
         toolChoice: forceNamedTool
-          ? { type: 'function', function: { name: forceToolName } }
+          ? { type: 'function', function: { name: forcedInPool[0] } }
           : forceRequired
             ? 'required'
             : roundTools && roundTools.length > 0
@@ -908,6 +988,27 @@ export class AiService {
       payload.conversationId
     )
     sender.send('ai:chat:done', { requestId, cancelled: false })
+
+    // 异步生成推荐跟进问题（不阻塞；用「辅助任务」引擎，默认跟随对话引擎，失败自动回退主对话引擎）
+    if (!controller.signal.aborted) {
+      const auxEngine = resolveEngine(settings, 'aux')
+      this.trackSuggestionContext(requestId, payload, completedMessages, auxEngine, settings)
+      console.log('[AiService] starting generateSuggestions for', requestId)
+      void this.generateSuggestions(
+        requestId,
+        payload,
+        completedMessages,
+        auxEngine,
+        settings,
+        sender,
+        controller.signal
+      )
+    }
+
+    // 可选：用辅助引擎把规则标题精修得更凝练（幂等：标题已被手动改过或已精修则跳过）
+    if (settings.chat?.titlePolish && !controller.signal.aborted) {
+      void this.polishConversationTitle(payload, completedMessages)
+    }
   }
 
   /**
@@ -1306,6 +1407,290 @@ export class AiService {
       payload.conversationId
     )
     sender.send('ai:chat:done', { requestId, cancelled: false })
+
+    // 异步生成推荐跟进问题（不阻塞；用「辅助任务」引擎，默认跟随对话引擎，失败自动回退主对话引擎）
+    if (!controller.signal.aborted) {
+      const auxEngine = resolveEngine(settings, 'aux')
+      this.trackSuggestionContext(requestId, payload, completedMessages, auxEngine, settings)
+      console.log('[AiService] starting generateSuggestions for', requestId)
+      void this.generateSuggestions(
+        requestId,
+        payload,
+        completedMessages,
+        auxEngine,
+        settings,
+        sender,
+        controller.signal
+      )
+    }
+
+    // 可选：用辅助引擎把规则标题精修得更凝练（幂等：标题已被手动改过或已精修则跳过）
+    if (settings.chat?.titlePolish && !controller.signal.aborted) {
+      void this.polishConversationTitle(payload, completedMessages)
+    }
+  }
+
+  /** 换一批用的生成上下文（requestId → 上次对话上下文），上限防泄漏 */
+  private readonly suggestionContexts = new Map<
+    string,
+    {
+      payload: SuggestionContextPayload
+      messages: AiHistoryMessage[]
+      engine: ReturnType<typeof resolveEngine>
+      settings: AiSettings
+    }
+  >()
+  private readonly SUGGESTION_CONTEXT_LIMIT = 50
+
+  private trackSuggestionContext(
+    requestId: string,
+    payload: SuggestionContextPayload,
+    messages: AiHistoryMessage[],
+    engine: ReturnType<typeof resolveEngine>,
+    settings: AiSettings
+  ): void {
+    this.suggestionContexts.set(requestId, { payload, messages, engine, settings })
+    if (this.suggestionContexts.size > this.SUGGESTION_CONTEXT_LIMIT) {
+      const oldest = this.suggestionContexts.keys().next().value
+      if (oldest !== undefined) this.suggestionContexts.delete(oldest)
+    }
+  }
+
+  /** 重新生成某条消息的推荐追问（结果仍走 ai:chat:suggestions 事件回传）。
+   *  优先用进程内快照；丢失（如重启后换一批）时用渲染层传来的消息快照重建。 */
+  regenerateSuggestions(
+    requestId: string,
+    bookId: string,
+    bookTitle: string,
+    conversationId: string,
+    messages: AiHistoryMessage[],
+    sender: AiEventSender
+  ): boolean {
+    const context = this.suggestionContexts.get(requestId)
+    if (context) {
+      console.log('[AiService] regenerating suggestions for', requestId, '(live context)')
+      void this.generateSuggestions(
+        requestId,
+        context.payload,
+        context.messages,
+        context.engine,
+        context.settings,
+        sender,
+        new AbortController().signal
+      )
+      return true
+    }
+    if (messages.length === 0) return false
+    const settings = this.dependencies.getSettings()
+    console.log('[AiService] regenerating suggestions for', requestId, '(rebuilt from snapshot)')
+    void this.generateSuggestions(
+      requestId,
+      { bookId, bookTitle, conversationId, currentChapterIndex: undefined },
+      messages,
+      resolveEngine(settings, 'aux'),
+      settings,
+      sender,
+      new AbortController().signal
+    )
+    return true
+  }
+
+  /**
+   * 对话标题精修（可选开关）：新对话标题仍由规则即时生成；这里用辅助引擎
+   * 把首问加工成更凝练的标题。仅当标题仍是规则生成值（未被手动改名/未被精修过）才执行，
+   * 失败静默保留规则标题。
+   */
+  private async polishConversationTitle(
+    payload: AiChatPayload,
+    messages: AiHistoryMessage[]
+  ): Promise<void> {
+    try {
+      const firstUser = messages.find((m) => m.role === 'user' && m.content.trim())
+      if (!firstUser) return
+      const ruleTitle = polishTitleText(firstUser.content)
+      if (!ruleTitle || ruleTitle === '新对话') return
+
+      const { conversations, activeId } = this.dependencies.history.listConversations(payload.bookId)
+      const conv =
+        conversations.find((c) => c.id === payload.conversationId) ||
+        conversations.find((c) => c.id === activeId)
+      if (!conv || conv.title !== ruleTitle) return
+
+      const auxEngine = resolveEngine(this.dependencies.getSettings(), 'aux')
+      const result = await collectStreamText(
+        auxEngine,
+        [
+          {
+            role: 'system',
+            content: '你是一个对话标题生成器。基于用户的第一句提问，生成一个 4-12 字的对话标题。'
+          },
+          {
+            role: 'user',
+            content: `第一句提问：${firstUser.content.trim().slice(0, 120)}\n只输出标题本身，不要引号、编号、标点或解释。`
+          }
+        ],
+        new AbortController().signal,
+        { maxTokens: 40 }
+      )
+
+      const polished = parseSuggestionList(result)[0]?.slice(0, 24) || result.trim().slice(0, 24)
+      if (!polished || polished === ruleTitle || polished.length < 2) return
+      this.dependencies.history.renameConversation(payload.bookId, conv.id, polished)
+    } catch (error) {
+      // 精修失败不影响主对话，保留规则标题
+      console.log('[AiService] title polish skipped:', error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  /**
+   * 对话完成后异步生成推荐跟进问题。
+   * 引擎 fallback 链：aux 引擎失败 → 主对话引擎 → 都失败才发通用兜底问题。
+   * 不阻塞主对话流；失败原因随事件回传（UI 小字提示），完整原因写 logs。
+   */
+  private async generateSuggestions(
+    requestId: string,
+    payload: SuggestionContextPayload,
+    completedMessages: AiHistoryMessage[],
+    auxEngine: ReturnType<typeof resolveEngine>,
+    settings: AiSettings,
+    sender: AiEventSender,
+    signal: AbortSignal
+  ): Promise<void> {
+    try {
+      // 构建最近对话摘要（最多 4 条消息、每条 300 字，控制 token 成本）
+      const dialogue = completedMessages.slice(-4).map(m => {
+        const role = m.role === 'user' ? '用户' : '助手'
+        const text = m.content || ''
+        return `${role}: ${text.slice(0, 300)}`
+      }).join('\n')
+
+      const bookContext = payload.bookTitle ? `当前阅读：《${payload.bookTitle}》` : ''
+      const chapterContext = payload.currentChapterIndex !== undefined
+        ? `第 ${payload.currentChapterIndex + 1} 章`
+        : ''
+
+      const systemPrompt = [
+        '你是一个阅读助手，刚刚完成了一轮问答。',
+        bookContext,
+        chapterContext,
+        '现在请基于这段对话，生成 3 个用户可能继续追问的问题。',
+        '要求：',
+        '1. 每个问题 8-20 个字，具体自然，能接住刚才的话题（深入追问、换角度、补细节都可以）。',
+        '2. 不要重复用户已经问过的问题。',
+        '3. 不要泛泛而谈（禁止“还有什么吗”“能再讲讲吗”这类空话）。',
+        '4. 不要任何开头语、结束语、解释、编号、符号或引号。',
+        '5. 即使对话信息很少，也要围绕这本书硬编 3 个问题，绝对不能输出空内容。',
+        '好坏示例（只参考风格，不要照抄）：',
+        '  好：卫分证和卫气营血辨证是什么关系？',
+        '  坏：还有什么要问的吗？',
+        '  好：银翘散在什么情况下需要加减？',
+        '  坏：能再讲一下吗？',
+        '输出格式：一共 3 行，每行一个以问号结尾的问题，除此之外什么都不要写。'
+      ].filter(Boolean).join('\n')
+
+      const userPrompt = `对话上下文：\n${dialogue}`
+
+      const suggestionMessages: AiPromptMessage[] = [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt }
+      ]
+
+      // fallback 链：默认跟随对话引擎时 aux 与 chat 是同一个引擎，自然跳过重试
+      const chatEngine = resolveEngine(settings, 'chat')
+      const engines = [auxEngine]
+      const sameAsAux =
+        chatEngine === auxEngine ||
+        (chatEngine?.baseUrl === auxEngine?.baseUrl && chatEngine?.model === auxEngine?.model)
+      if (chatEngine && !sameAsAux) engines.push(chatEngine)
+
+      let result = ''
+      let usedEngine: ReturnType<typeof resolveEngine> | undefined
+      let chainError: unknown
+      for (const engine of engines) {
+        if (signal.aborted) return
+        try {
+          result = await collectStreamText(engine, suggestionMessages, signal, { maxTokens: 200 })
+          usedEngine = engine
+          break
+        } catch (error) {
+          chainError = error
+          console.warn(
+            `[AiService] suggestions engine failed (${engine?.model || 'unknown'}):`,
+            error instanceof Error ? error.message : String(error)
+          )
+        }
+      }
+      if (signal.aborted) return
+      if (!usedEngine) throw chainError
+
+      const parsed = parseSuggestionList(result)
+      if (parsed.length === 0) {
+        // 模型输出没能解析出有效问题：记下原始输出便于排查，再用兜底问题顶上
+        console.log('[AiService] suggestion raw response:', JSON.stringify(result.slice(0, 300)))
+      }
+      const suggestions = withSuggestionFallbacks(parsed, payload.bookTitle)
+      const usedFallback = suggestions.some((s) => !parsed.includes(s))
+
+      await this.persistSuggestions(payload, completedMessages, suggestions)
+      sender.send('ai:chat:suggestions', {
+        requestId,
+        suggestions,
+        usedFallback,
+        engineName: usedEngine?.model || undefined
+      })
+      this.dependencies.onSuggestions?.({
+        requestId,
+        count: suggestions.length,
+        engineName: usedEngine?.model,
+        rawPreview: parsed.length === 0 ? result.trim().slice(0, 300) || undefined : undefined
+      })
+    } catch (err) {
+      // 推荐问题生成失败不影响主对话；兜底问题照发，保证 UI 永远有内容可点
+      if (!signal.aborted) {
+        const fallback = fallbackSuggestions(payload.bookTitle)
+        await this.persistSuggestions(payload, completedMessages, fallback)
+        const errorMsg = err instanceof Error ? err.message : String(err)
+        sender.send('ai:chat:suggestions', {
+          requestId,
+          suggestions: fallback,
+          usedFallback: true,
+          engineName: undefined,
+          error: errorMsg
+        })
+        console.warn('[AiService] generateSuggestions failed:', errorMsg)
+        this.dependencies.onSuggestions?.({
+          requestId,
+          count: 0,
+          engineName: undefined,
+          error: errorMsg
+        })
+      }
+    }
+  }
+
+  /**
+   * 把生成的建议写回会话文件。生成发生在主流程保存（completedMessages 落盘）之后，
+   * 不补写则刷新/重开会话后 chips 消失。按消息 id 定点替换当前会话中对应消息的
+   * suggestions——避免换一批时用旧上下文整段覆盖（丢后到的轮次），也天然幂等。
+   */
+  private async persistSuggestions(
+    payload: SuggestionContextPayload,
+    completedMessages: AiHistoryMessage[],
+    suggestions: string[]
+  ): Promise<void> {
+    try {
+      if (!payload.conversationId) return
+      const last = completedMessages.at(-1)
+      if (!last || last.role !== 'assistant') return
+      const current = this.dependencies.history.loadConversation(payload.bookId, payload.conversationId)
+      const idx = current.findIndex((m) => m.id === last.id)
+      if (idx === -1) return
+      const next = [...current]
+      next[idx] = { ...next[idx], suggestions }
+      await this.dependencies.history.save(payload.bookId, next, payload.conversationId)
+    } catch (err) {
+      console.warn('[AiService] persistSuggestions failed:', err instanceof Error ? err.message : String(err))
+    }
   }
 }
 

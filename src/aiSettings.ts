@@ -115,7 +115,8 @@ export const AI_DEFAULTS: AiSettings = {
   taskAssignment: {
     chat: 'default',
     outline: 'default',
-    embedding: 'default-embed'
+    embedding: 'default-embed',
+    aux: 'auto'
   },
   mcp: {
     enabled: false,
@@ -176,6 +177,7 @@ export const AI_DEFAULTS: AiSettings = {
       { maxChars: Infinity, targetWords: 5000 }
     ],
     maxHistoryMessages: 10,
+    titlePolish: true,
     greetingPatterns: ['^(你好|您好|嗨|hello|hi)[！!。.，, ]*$'],
     chapterPatterns: [
       '(本章|这一章|这章|当前章(?:节)?|本节|这一节)',
@@ -284,9 +286,14 @@ export function isEngineReady(engine: Partial<AiLlmSettings> | null | undefined)
  * 从引擎列表中解析指定任务的引擎配置。
  * 优先 taskAssignment 指定引擎；若该引擎 baseUrl/model 为空，依次降级到其它可用引擎、旧 llm 字段。
  * （避免「空引擎被选中 → fetch Invalid URL」）
+ * aux 任务：'auto'（默认）跟随对话引擎，可显式指定一台（如免费档 glm-4-flash / deepseek-v4-flash）。
  */
-export function resolveEngine(settings: AiSettings, task: 'chat' | 'outline'): AiLlmSettings {
-  const engineId = settings.taskAssignment?.[task] || 'default'
+export function resolveEngine(settings: AiSettings, task: 'chat' | 'outline' | 'aux'): AiLlmSettings {
+  const rawId = settings.taskAssignment?.[task]
+  const engineId =
+    task === 'aux' && (rawId === 'auto' || !rawId)
+      ? settings.taskAssignment?.chat || 'default'
+      : rawId || 'default'
   const assigned = settings.engines?.find((e) => e.id === engineId)
   if (assigned && isEngineReady(assigned)) return assigned
 
@@ -337,7 +344,9 @@ function sanitizeEmbeddingFields(input?: Partial<AiEmbeddingSettings> | null): A
     dimension:
       typeof input?.dimension === 'number' && input.dimension >= 0 ? Math.floor(input.dimension) : 0,
     batchSize:
-      typeof input?.batchSize === 'number' && input.batchSize > 0 ? Math.floor(input.batchSize) : 32
+      typeof input?.batchSize === 'number' && input.batchSize > 0 ? Math.floor(input.batchSize) : 32,
+    local: input?.local === true,
+    modelPath: typeof input?.modelPath === 'string' ? input.modelPath.trim() : ''
   }
 }
 
@@ -392,7 +401,8 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
     taskAssignment: {
       ...AI_DEFAULTS.taskAssignment,
       ...(input?.taskAssignment || {}),
-      embedding: activeEmbed.id
+      embedding: activeEmbed.id,
+      aux: typeof input?.taskAssignment?.aux === 'string' ? input.taskAssignment.aux : 'auto'
     },
     mcp: {
       enabled:
@@ -483,6 +493,10 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
     chat: {
       ...AI_DEFAULTS.chat,
       ...(input?.chat || {}),
+      titlePolish:
+        typeof input?.chat?.titlePolish === 'boolean'
+          ? input.chat.titlePolish
+          : AI_DEFAULTS.chat.titlePolish,
       fullTextMaxChars:
         typeof input?.chat?.fullTextMaxChars === 'number' && input.chat.fullTextMaxChars > 0
           ? Math.floor(input.chat.fullTextMaxChars)

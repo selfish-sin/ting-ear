@@ -6,6 +6,7 @@ import type {
   AiChatErrorEvent,
   AiChatMessage,
   AiChatSourcesEvent,
+  AiChatSuggestionsEvent,
   AiConvSummary,
   AiHistoryMessage,
   AiSourceRef,
@@ -23,6 +24,17 @@ import { usePlayerStore } from './playerStore'
 import { useSettingsStore } from './settingsStore'
 
 type ConvSummary = AiConvSummary
+
+/** 可被「强制调用」的能力（book=书内检索、nmem=知识库、web=联网、academic=学术） */
+export type ForceCallMode = 'book' | 'nmem' | 'web' | 'academic'
+
+const FORCE_CAP_LABELS: Record<ForceCallMode, string> = {
+  book: '书内检索',
+  nmem: '知识库',
+  web: '联网',
+  academic: '论文'
+}
+export { FORCE_CAP_LABELS }
 
 interface AiState {
   bookId: string | null
@@ -49,6 +61,10 @@ interface AiState {
   conversations: ConvSummary[]
   activeConvId: string | null
   currentChapterKey: string | null
+  /** 被「强制调用」的能力集合（默认空 = 自动；可多开；新建对话复位） */
+  forceCallMode: ForceCallMode[]
+  toggleForceCall: (mode: ForceCallMode) => void
+  clearForceCall: () => void
   addQuote: (text: string) => void
   removeQuote: (index: number) => void
   clearQuotes: () => void
@@ -85,6 +101,8 @@ interface AiState {
   regenerate: (assistantMessageId: string) => Promise<boolean>
   /** 错误消息重试 */
   retryError: (assistantMessageId: string) => Promise<boolean>
+  /** 换一批：重新生成某条助手消息的推荐追问 */
+  regenerateSuggestions: (assistantMessageId: string) => Promise<boolean>
   dispose: () => void
 }
 
@@ -113,6 +131,7 @@ function toHistoryMessages(messages: AiChatMessage[]): AiHistoryMessage[] {
       id: message.id,
       role: message.role,
       content: textOf(message),
+      requestId: message.requestId,
       sources: message.sources,
       webSources: message.webSources,
       webSearchUsed: message.webSearchUsed,
@@ -121,7 +140,8 @@ function toHistoryMessages(messages: AiChatMessage[]): AiHistoryMessage[] {
       reasoning: message.reasoning,
       retrievalStatus:
         message.retrievalStatus === 'searching' ? 'skipped' : message.retrievalStatus,
-      retrievalError: message.retrievalError
+      retrievalError: message.retrievalError,
+      suggestions: message.suggestions
     }))
 }
 
@@ -133,6 +153,7 @@ function toChatMessage(message: AiHistoryMessage): AiChatMessage | null {
     parts: [{ type: 'text', text: message.content }],
     createdAt: new Date().toISOString(),
     status: 'complete',
+    requestId: message.requestId,
     sources: message.sources,
     webSources: message.webSources,
     webSearchUsed: message.webSearchUsed,
@@ -140,7 +161,8 @@ function toChatMessage(message: AiHistoryMessage): AiChatMessage | null {
     steps: hydrateTurnSteps(message),
     reasoning: message.reasoning,
     retrievalStatus: message.retrievalStatus,
-    retrievalError: message.retrievalError
+    retrievalError: message.retrievalError,
+    suggestions: message.suggestions
   }
 }
 
@@ -342,6 +364,20 @@ export const useAiStore = create<AiState>((set, get) => {
           isStreaming: false,
           currentRequestId: null
         }))
+      }),
+      // 推荐跟进问题：对话完成后异步到达，挂到对应 requestId 的助手消息上
+      window.api.onAiChatSuggestions((event: AiChatSuggestionsEvent) => {
+        set((state) => ({
+          messages: updateAssistant(state.messages, event.requestId, (message) => ({
+            ...message,
+            suggestions: event.suggestions,
+            suggestionsMeta: {
+              usedFallback: Boolean(event.usedFallback),
+              engineName: event.engineName,
+              error: event.error
+            }
+          }))
+        }))
       })
     ]
   }
@@ -395,6 +431,11 @@ export const useAiStore = create<AiState>((set, get) => {
       currentRequestId: requestId
     })
 
+    // 工具强制调用：会话级持久集合，直到手动解除（新建对话复位）；
+    // 这里统一生效，编辑重发/重新生成/重试也会带上当前强制集合
+    const forcedCaps = get().forceCallMode
+    const forcing = forcedCaps.length > 0
+
     try {
       const result = await window.api.aiChat(requestId, {
         bookId: state.bookId,
@@ -404,8 +445,8 @@ export const useAiStore = create<AiState>((set, get) => {
         quotes,
         injectFullText,
         fullText: injectFullText ? fullText : undefined,
-        forceTools: Boolean(options?.forceTools),
-        forceToolName: options?.forceToolName,
+        forceTools: forcing || Boolean(options?.forceTools),
+        forceToolNames: forcing ? forcedCaps : undefined,
         ...readingContext
       })
       if (result.success) {
@@ -453,6 +494,16 @@ export const useAiStore = create<AiState>((set, get) => {
     conversations: [],
     activeConvId: null,
     currentChapterKey: null,
+    forceCallMode: [],
+
+    toggleForceCall: (mode) =>
+      set((state) => ({
+        forceCallMode: state.forceCallMode.includes(mode)
+          ? state.forceCallMode.filter((m) => m !== mode)
+          : [...state.forceCallMode, mode]
+      })),
+
+    clearForceCall: () => set({ forceCallMode: [] }),
 
     addQuote: (rawText) => {
       const text = rawText.trim()
@@ -802,10 +853,8 @@ export const useAiStore = create<AiState>((set, get) => {
         activeConvId
       }))
 
-      return startGeneration(promptMessages, assistantMessage, {
-        forceTools: options?.forceTools,
-        forceToolName: options?.forceToolName
-      })
+      // 强制调用模式由 startGeneration 统一读取（编辑重发/重新生成/重试也生效）
+      return startGeneration(promptMessages, assistantMessage, options)
     },
 
     cancelStream: async () => {
@@ -890,6 +939,7 @@ export const useAiStore = create<AiState>((set, get) => {
           activeConvId: conv.id,
           messages: [],
           currentSources: [],
+          forceCallMode: [],
           conversations: [
             {
               id: conv.id,
@@ -1085,6 +1135,40 @@ export const useAiStore = create<AiState>((set, get) => {
     retryError: async (assistantMessageId) => {
       // 错误重试与重新生成相同：去掉错误助手消息再请求
       return get().regenerate(assistantMessageId)
+    },
+
+    regenerateSuggestions: async (assistantMessageId) => {
+      const message = get().messages.find((m) => m.id === assistantMessageId)
+      if (!message || get().isStreaming) return false
+      // 旧历史落盘时没有 requestId：补一个并写回消息，让建议事件能挂回这条消息
+      let requestId = message.requestId
+      if (!requestId) {
+        requestId = newId('request')
+        set((state) => ({
+          messages: state.messages.map((m) =>
+            m.id === assistantMessageId ? { ...m, requestId } : m
+          )
+        }))
+      }
+      // 先把旧建议清掉，避免“换一批”期间还挂着旧 chips
+      set((state) => ({
+        messages: updateAssistant(state.messages, requestId as string, (m) => ({
+          ...m,
+          suggestions: undefined,
+          suggestionsMeta: undefined
+        }))
+      }))
+      // 把该轮为止的消息快照带上：主进程进程内上下文丢失（如重启后）时也能重建
+      const index = get().messages.findIndex((m) => m.id === assistantMessageId)
+      const snapshot = toHistoryMessages(get().messages.slice(0, index + 1))
+      const result = await window.api?.aiChatSuggestionsRegenerate(
+        requestId as string,
+        get().bookId ?? '',
+        get().bookTitle,
+        get().activeConvId ?? '',
+        snapshot
+      )
+      return Boolean(result?.ok)
     },
 
     dispose: () => {

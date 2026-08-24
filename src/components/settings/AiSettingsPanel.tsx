@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  Check,
   ChevronLeft,
   Eye,
   EyeOff,
@@ -141,11 +142,12 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
     const taskAssignment = { ...value.taskAssignment }
     if (taskAssignment.chat === id) taskAssignment.chat = remaining[0].id
     if (taskAssignment.outline === id) taskAssignment.outline = remaining[0].id
+    if (taskAssignment.aux === id) taskAssignment.aux = 'auto'
     onChange({ ...value, engines: remaining, llm: remaining[0], taskAssignment })
     if (editingEngineId === id) setEditingEngineId(null)
   }
 
-  const updateTaskAssignment = (task: 'chat' | 'outline' | 'embedding', engineId: string) => {
+  const updateTaskAssignment = (task: 'chat' | 'outline' | 'aux' | 'embedding', engineId: string) => {
     if (task === 'embedding') {
       const engines = value.embeddingEngines?.length
         ? value.embeddingEngines
@@ -392,6 +394,18 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
   const testEmbedding = async (engine: AiEmbeddingEngine) => {
     setEmbedTest({ status: 'loading' })
     try {
+      if (engine.local) {
+        const result = await window.api.aiEmbedTest(engine)
+        if (result.success) {
+          setEmbedTest({
+            status: 'ok',
+            error: result.dimension ? `维度 ${result.dimension}` : undefined
+          })
+        } else {
+          setEmbedTest({ status: 'fail', error: result.error || '连接失败' })
+        }
+        return
+      }
       const config = {
         baseUrl: engine.baseUrl,
         apiKey: engine.apiKey,
@@ -410,6 +424,20 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
     } catch (error) {
       setEmbedTest({ status: 'fail', error: error instanceof Error ? error.message : String(error) })
     }
+  }
+
+  /** 本地模式：浏览选择 GGUF，并把模型标识设为文件名（不含量化后缀） */
+  const pickLocalModel = async (engine: AiEmbeddingEngine) => {
+    const files = await window.api.selectFile()
+    if (!files || files.length === 0) return
+    const filePath = files[0]
+    const base = filePath.split(/[\\/]/).pop() || ''
+    const modelName =
+      base
+        .replace(/\.gguf$/i, '')
+        .replace(/[-_](?:q\d+[._]?\d*|[qf]\d+[._]?[a-z0-9_]*|fp16|f16|bf16|int8|int4|ggml)/i, '')
+        .trim() || 'bge-m3'
+    updateEmbedEngine(engine.id, { modelPath: filePath, model: modelName || engine.model })
   }
 
   const fetchEmbedModels = async (engine: AiEmbeddingEngine) => {
@@ -836,7 +864,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
             )}
 
             {/* 任务分配：始终紧凑一行 */}
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <label className="block">
                 <span className="mb-1 block text-[11px] font-medium text-gray-500">AI 对话使用</span>
                 <select
@@ -865,7 +893,25 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   ))}
                 </select>
               </label>
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-medium text-gray-500">辅助任务使用</span>
+                <select
+                  value={value.taskAssignment?.aux || 'auto'}
+                  onChange={(e) => updateTaskAssignment('aux', e.target.value)}
+                  className="field-input"
+                >
+                  <option value="auto">跟随对话引擎（自动）</option>
+                  {engines.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {engineDisplayName(e)}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
+            <p className="text-[10px] text-gray-400">
+              辅助任务（推荐追问 / 对话标题精修）建议选免费或便宜档（如 glm-4-flash、deepseek-v4-flash），省 token 也够用。
+            </p>
 
             {/* 嵌入模型：多台卡片 + 新增，ingest 用下面选中的那一台 */}
             <div data-settings-anchor="embedding" className="space-y-2">
@@ -886,11 +932,29 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 </button>
               </div>
 
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-medium text-gray-500">
+                  当前嵌入模型（知识库检索使用这一台）
+                </span>
+                <select
+                  value={activeEmbedId}
+                  onChange={(e) => updateTaskAssignment('embedding', e.target.value)}
+                  className="field-input"
+                >
+                  {embedEngines.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name || e.model || '未配置嵌入模型'}
+                      {e.local ? '（本地 GGUF）' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
               {!editingEmbed ? (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {embedEngines.map((engine) => {
                     const roles: string[] = []
-                    if (engine.id === activeEmbedId) roles.push('本地向量')
+                    if (engine.id === activeEmbedId) roles.push('当前')
                     return (
                       <div key={engine.id} className={cardClass}>
                         <div className="flex items-start justify-between gap-2">
@@ -899,14 +963,16 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                               {engine.name || engine.model || '未配置嵌入模型'}
                             </div>
                             <div className="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400">
-                              {PROVIDER_PRESETS.find(
-                                (p) => p.provider === (engine.provider || detectProvider(engine.baseUrl))
-                              )?.label || '自定义'}
-                              {' · '}
-                              {engine.model || '未选模型'}
+                              {engine.local
+                                ? '本地模型 · 进程内 GGUF'
+                                : `${PROVIDER_PRESETS.find(
+                                    (p) => p.provider === (engine.provider || detectProvider(engine.baseUrl))
+                                  )?.label || '自定义'} · ${engine.model || '未选模型'}`}
                             </div>
                             <div className="mt-0.5 truncate text-[11px] text-gray-400">
-                              {hostHint(engine.baseUrl)} · {maskKey(engine.apiKey)}
+                              {engine.local
+                                ? engine.modelPath || '未选择模型文件'
+                                : `${hostHint(engine.baseUrl)} · ${maskKey(engine.apiKey)}`}
                             </div>
                             <div className="mt-1.5 flex flex-wrap gap-1">
                               {roles.map((r) => (
@@ -935,6 +1001,17 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                               <Pencil className="h-3 w-3" />
                               编辑
                             </button>
+                            {engine.id !== activeEmbedId && (
+                              <button
+                                type="button"
+                                onClick={() => updateTaskAssignment('embedding', engine.id)}
+                                className={`${settingsBtnClass} border border-gray-200 bg-gray-50 text-primary hover:bg-primary/10 dark:border-gray-600 dark:bg-gray-700`}
+                                title="设为当前嵌入模型（知识库检索使用）"
+                              >
+                                <Check className="h-3 w-3" />
+                                设为当前
+                              </button>
+                            )}
                             {embedEngines.length > 1 && (
                               <button
                                 type="button"
@@ -983,6 +1060,61 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                     placeholder="名称（可选）"
                   />
 
+                  <select
+                    value={editingEmbed.local ? 'local' : 'remote'}
+                    onChange={(e) =>
+                      updateEmbedEngine(editingEmbed.id, { local: e.target.value === 'local' })
+                    }
+                    className="field-input"
+                  >
+                    <option value="remote">远程 API（OpenAI 兼容 /embeddings）</option>
+                    <option value="local">本地模型（node-llama-cpp 加载 GGUF）</option>
+                  </select>
+
+                  {editingEmbed.local ? (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={editingEmbed.modelPath || ''}
+                          onChange={(e) =>
+                            updateEmbedEngine(editingEmbed.id, { modelPath: e.target.value })
+                          }
+                          className="field-input min-w-0 flex-1"
+                          placeholder="GGUF 文件路径，如 D:/projects/ting-ear/data/models/bge-m3-q8_0.gguf"
+                          spellCheck={false}
+                          autoComplete="off"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void pickLocalModel(editingEmbed)}
+                          className={`${settingsBtnClass} shrink-0 border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                        >
+                          浏览…
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                        进程内加载 GGUF 计算向量，不经过任何服务。首次加载约需十几秒，之后常驻内存。
+                      </p>
+                      {editingEmbed.model && (
+                        <p className="text-[11px] text-gray-400">
+                          模型标识：{editingEmbed.model}（用于向量库兼容校验，换模型后旧向量库需重建）
+                        </p>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void testEmbedding(editingEmbed)}
+                          disabled={embedTest.status === 'loading'}
+                          className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                        >
+                          <Zap className="h-3 w-3" />
+                          测试连接
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
                   <select
                     value={editingEmbed.provider || detectProvider(editingEmbed.baseUrl)}
                     onChange={(e) => {
@@ -1135,6 +1267,8 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                       「{editingEmbed.model}」看起来不像嵌入模型，向量化可能失败或得到垃圾分数。
                     </p>
                   )}
+                    </>
+                  )}
 
                   {(embedTest.status !== 'idle' || embedModelsState.status !== 'idle') && (
                     <div className="flex items-center gap-3 text-xs">
@@ -1190,21 +1324,6 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                   </button>
                 </div>
               ) : null}
-
-              <label className="block">
-                <span className="mb-1 block text-[11px] font-medium text-gray-500">本地向量使用</span>
-                <select
-                  value={activeEmbedId}
-                  onChange={(e) => updateTaskAssignment('embedding', e.target.value)}
-                  className="field-input"
-                >
-                  {embedEngines.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.name || e.model || '未配置嵌入模型'}
-                    </option>
-                  ))}
-                </select>
-              </label>
             </div>
           </div>
       </section>
@@ -1755,6 +1874,21 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
               />
             </label>
           </div>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="min-w-0">
+              <span className="block text-xs font-medium text-gray-700 dark:text-gray-200">
+                对话标题自动精修
+              </span>
+              <p className="text-[10px] text-gray-400">
+                新对话时用「辅助任务」引擎把首问加工成更凝练的标题（规则标题即时兜底，精修失败不影响）。
+              </p>
+            </div>
+            <SettingsSwitch
+              on={value.chat.titlePolish ?? false}
+              onChange={(v) => updateChat({ titlePolish: v })}
+              label="标题精修"
+            />
+          </div>
         </div>
 
         <div className={`${cardClass} space-y-3`} data-settings-anchor="prompts">
@@ -1910,7 +2044,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
             书内检索 {value.retrieval.enabled ? '开' : '关'}
           </span>
           <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(value.nmem.enabled)}`}>
-            Nowledge Mem {value.nmem.enabled ? '开' : '关'}
+            NMEM {value.nmem.enabled ? '开' : '关'}
           </span>
           <span className={`rounded-md px-2 py-1 text-center text-[10px] font-medium ${toolOn(Boolean(value.embedding.baseUrl))}`}>
             本地向量 {value.embedding.baseUrl ? '已配' : '未配'}
@@ -1935,14 +2069,14 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className="truncate text-xs font-medium text-gray-700 dark:text-gray-200">
-                Nowledge Mem 外部知识库
+                NMEM 外部知识库
               </span>
               <span className="shrink-0 text-[10px] text-gray-400">{hostHint(value.nmem.baseUrl)}</span>
             </div>
             <SettingsSwitch
               on={value.nmem.enabled}
               onChange={(v) => updateNmem({ enabled: v })}
-              label="Nowledge Mem 开关"
+              label="NMEM 开关"
             />
           </div>
           <input
