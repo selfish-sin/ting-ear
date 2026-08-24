@@ -353,12 +353,13 @@ export default function ChatMessages({
               >
                 {isUser ? (
                   editingId === message.id ? (
-                    <div className="space-y-2">
+                    <div className="w-[min(480px,78vw)] space-y-2">
                       <textarea
                         value={editDraft}
                         onChange={(e) => setEditDraft(e.target.value)}
-                        rows={3}
-                        className="w-full resize-y rounded-md border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-primary/50 dark:border-dark-border dark:bg-dark-surface dark:text-gray-100"
+                        rows={4}
+                        autoFocus
+                        className="max-h-72 w-full resize-y overflow-auto rounded-md border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-primary/50 dark:border-dark-border dark:bg-dark-surface dark:text-gray-100"
                       />
                       <div className="flex justify-end gap-2">
                         <button
