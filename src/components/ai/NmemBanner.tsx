@@ -38,7 +38,7 @@ function formatEta(ms: number): string {
  * - 本书未同步 → 同步本书按钮（同时触发 nmem + 本地向量）
  * - 同步中 / 本地向量化中 → 组合进度（真实进度条 + 不确定进度条 + ETA + 取消）
  * - 本地向量库已建立 → 全书检索本地可用，未同步提示不再打扰（失败提示除外）
- * 全部就绪时不显示。未同步/失败/未知提示可 ✕ 关闭（切书或状态变化后恢复）。
+ * 全部就绪时不显示。离线/未同步/失败/未知提示可 ✕ 关闭（切书或状态变化后恢复）。
  */
 export default function NmemBanner({
   status,
@@ -117,10 +117,10 @@ export default function NmemBanner({
     setEta('')
   }, [currentBookId])
 
-  // 状态变化（如 none → failed）时重新显示被 ✕ 关闭的提示
+  // 状态变化（如 none → failed，或重试后离线 → checking → 离线）时重新显示被 ✕ 关闭的提示
   useEffect(() => {
     setDismissed(false)
-  }, [bookIngestStatus])
+  }, [bookIngestStatus, status])
 
   const vecBuilding = vecProgress !== null
   const vecPct = vecProgress && vecProgress.total > 0
@@ -248,6 +248,7 @@ export default function NmemBanner({
   }
 
   if (status === 'offline') {
+    if (dismissed) return null
     return (
       <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
         <CloudOff className="h-3.5 w-3.5 flex-shrink-0" />
@@ -261,6 +262,14 @@ export default function NmemBanner({
         >
           <RefreshCw className="h-3 w-3" />
           重试
+        </button>
+        <button
+          type="button"
+          onClick={() => setDismissed(true)}
+          title="关闭提示"
+          className="flex-shrink-0 rounded p-0.5 text-amber-400 hover:bg-amber-100 hover:text-amber-700 dark:hover:bg-amber-900/40 dark:hover:text-amber-100"
+        >
+          <X className="h-3 w-3" />
         </button>
       </div>
     )

@@ -102,7 +102,7 @@ export default function BookListRow({
         )}
       </div>
       <div
-        className="flex-1 min-w-0 cursor-pointer"
+        className="flex-1 min-w-0 cursor-pointer select-text"
         onClick={(e) => {
           // 修饰键点击不吞：冒泡到整卡 onClick 走桌面多选/范围选
           if (e.ctrlKey || e.metaKey || e.shiftKey) return

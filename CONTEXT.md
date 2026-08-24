@@ -1,6 +1,6 @@
 # 听伴 (TingEar) CONTEXT
 
-> 最近核对：2026-08-24 | 工具强制调用（能力单列表 + 每行「强制」按钮，多开集合）+ 追问建议 fallback 链/错误上屏 + 换一批重载/重启可恢复（快照重建）+ 知识库（NMEM）命名统一 + titlePolish 默认开
+> 最近核对：2026-08-24 | 工具强制调用（能力单列表 + 每行「强制」按钮，多开集合）+ 追问建议 fallback 链/错误上屏 + 换一批重载/重启可恢复（快照重建）+ 知识库（NMEM）命名统一 + titlePolish 默认开 + 知识库离线横幅可 ✕ 关闭 + 侧栏/书架卡文本放开选中
 
 ## 一分钟速览
 
@@ -146,7 +146,7 @@ webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置
 - 200 响应中的 error envelope 或空正文算失败；主模型失败可试一次备用模型；模型请求失败（含 400）经 `onModelError` 写 logs.json（含服务端原文+模型名），供排查间歇失败
 - **暂停即时性**：`cancelStream` 乐观取消（立即 `isStreaming=false`，保留 `currentRequestId` 让 done/error 仍能匹配完成最终状态）；主进程工具循环 await 后检查 abort 即时 break；预检索 `await webPromise` 后检查 abort 直接返回 `aborted:true`
 - **prompt 消息序列**：`buildPromptMessages` 合并所有 policy system 提示到首条 system（避免 system 出现在 user 之后导致部分供应商 400）；其后全为 user 消息 + 历史
-- nmem 断线只降级当前请求；面板横幅 + `statusCacheMs` 轮询（静默轮询不先置 `checking`，避免 NmemBanner loading 行周期插入/移除造成布局抖动）
+- nmem 断线只降级当前请求；面板横幅 + `statusCacheMs` 轮询（静默轮询不先置 `checking`，避免 NmemBanner loading 行周期插入/移除造成布局抖动）；离线/未同步/失败/未知横幅均可 ✕ 关闭（切书或状态变化后恢复）
 - **本地向量知识库**（`local-ingest`/`vector-store`/`embedding-caller`/`local-embedding`）：
   - 分块：按章→句子边界对齐，≤800 字，**块间 2 句重叠**，**章名拼进 embedding 文本**（存储 `text` 仍是纯正文）；`VectorChunk` 带 `chapterTitle`（旧文件缺省回退「第 N 章」）
   - **本地 GGUF 嵌入模式**（`embedding-caller` 在 `settings.local` 时路由到 `local-embedding.ts`）：node-llama-cpp 动态 `import()`（**ESM-only 包**，CJS main 里只能函数内动态 import，否则 top-level await 编译失败）；`getEmbeddingFor` 返回 `LlamaEmbedding{vector:Float32Array}` 需取 `.vector`；进程内缓存 embedding context，modelPath 切换时 dispose 重建；冷启动约 20s（加载 GGUF），bge-m3 输出 1024 维。**打包坑**：`electron-builder.yml` 需 `asarUnpack: node_modules/node-llama-cpp/**`，否则打包后二进制无法加载。模型文件放数据目录 `models/`（如 `data/models/bge-m3-q8_0.gguf`，606MB）
@@ -239,6 +239,7 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 - **危险操作统一 `ConfirmDialog`**：`src/` 无任何 `confirm(`/`window.confirm` 调用；打开后 Tab 锁在框内，Esc/点遮罩关闭。系统设置危险区、KB 删源/删孤儿、删除专辑、清空对话/日志、全书大纲确认、数据迁移（带说明，不静默）全部走 `ui/ConfirmDialog`
 - 清洗纯规则；音量 0~200%；封面 `COVER_STYLE_VERSION=v2-light`
 - AI 阅读 A–F、共享右键菜单、连续阅读排版、章节标题去重、全局 focus-visible 已完成
+- **文本可选**：AI 面板全域强制可选中（`data-ai-chat-host` 熔断 `user-select:text !important`）；听书正文/正文/大纲默认可选（正文有选区浮层）；侧栏与书架卡片（网格/列表）标题作者已放开选中（卡片外壳仍 `select-none`，保长按刷选与点击语义）；标题栏拖拽区/截图遮罩/播放控制条保持不可选
 - AI 对话：学术强制按钮（`forceToolName`→第一轮指定函数 toolChoice）；暂停乐观取消（`isStreaming` 即时 false）；流式滚动即时 + `AssistantMarkdown` memo 消除 O(n²) 重渲染；prompt system 合并首位防 400；模型失败写 logs.json 抓原文；助手消息加左侧绿色边框+阴影区分用户消息；`AiChatPanel` 拆 selector 订阅防全量重渲染
 - **问答 Agent 化已完成**（`feat/outline-summary-redesign` 内）：对话头部标题（点击内联改名）+ TurnNav 多问导航（滚动高亮）+ 标题规则精修（`polishTitleText`，可选 aux LLM 精修）+ `taskAssignment.aux` 辅助任务引擎（默认跟随对话引擎，可指免费档）+ 推荐追问成本下调（4×300 字窗口、maxTokens 200）+ 换一批（`ai:chat:suggestions:regenerate`，快照重建，重载/重启后仍可用）+ usedFallback/engineName 透明 + suggestions 落盘
 - **工具强制调用已完成**：能力菜单合并为**一张列表**（默认自动调用 + 每行「强制」按钮，可多开），`aiStore.forceCallMode: ForceCallMode[]`（`book|nmem|web|academic`，新建对话复位）→ `payload.forceToolNames`；主进程 `normalizeForcedCaps`/`withForcedToolsEnabled` 强制时临时开启对应能力（不写回设置）、agent 池收窄、toolChoice 唯一=指定函数/多=required；书内检索固定开启；「记忆库」统一改叫「知识库（NMEM）」（设置 KB 页 Nowledge Mem → NMEM）；默认值 `chat.titlePolish=true`（新对话标题自动用 aux 引擎精修，规则标题兜底），`nmem.enabled` 保持默认开（默认能力全开）

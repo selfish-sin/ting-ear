@@ -128,7 +128,7 @@ export default function BookGridCard({
           e.stopPropagation()
           onOpen(book)
         }}
-        className="cursor-pointer"
+        className="cursor-pointer select-text"
       >
         <div className="flex items-center gap-1">
           <h4

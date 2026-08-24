@@ -83,7 +83,7 @@ export function SideNavView({
 
   return (
     <aside
-      className={`panel-nav h-full flex flex-col select-none bg-surface/80 dark:bg-dark-surface/80 border-r border-gray-200 dark:border-dark-border shrink-0 transition-[width] duration-200 ease-in-out ${
+      className={`panel-nav h-full flex flex-col bg-surface/80 dark:bg-dark-surface/80 border-r border-gray-200 dark:border-dark-border shrink-0 transition-[width] duration-200 ease-in-out ${
         expanded ? 'w-52' : 'w-14'
       }`}
     >
