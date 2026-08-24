@@ -387,6 +387,67 @@ export function findChapterIndex(chapters: Chapter[], sentenceIndex: number): nu
   return index >= 0 ? index : 0
 }
 
+/**
+ * 文本被替换/重分句后重建章节：优先用每章首句在新区间做 20 字前缀匹配，
+ * 匹配失败退化为按比例映射。供「切除空格」「导入校对稿」等原地改文本的路径使用。
+ */
+export function mapChaptersToNewSentences(
+  oldChapters: Chapter[],
+  oldSentences: string[],
+  newSentences: string[]
+): Chapter[] {
+  const chapterList: Chapter[] = []
+  for (let ci = 0; ci < oldChapters.length; ci++) {
+    const ch = oldChapters[ci]
+    const oldFirstSentence = oldSentences[ch.startIndex] || ''
+    const needle = oldFirstSentence.length >= 20 ? oldFirstSentence.substring(0, 20) : oldFirstSentence
+    let foundIdx = -1
+    if (needle) {
+      for (let si = 0; si < newSentences.length; si++) {
+        if (newSentences[si].startsWith(needle)) {
+          foundIdx = si
+          break
+        }
+      }
+    }
+    if (foundIdx >= 0) {
+      // 下一章首句也匹配到，则本章到此为止
+      let nextStart = newSentences.length
+      const nextCh = oldChapters[ci + 1]
+      if (nextCh) {
+        const nextFirst = oldSentences[nextCh.startIndex] || ''
+        const nNeedle = nextFirst.length >= 20 ? nextFirst.substring(0, 20) : nextFirst
+        if (nNeedle) {
+          for (let si = foundIdx + 1; si < newSentences.length; si++) {
+            if (newSentences[si].startsWith(nNeedle)) {
+              nextStart = si
+              break
+            }
+          }
+        }
+      }
+      chapterList.push({
+        title: ch.title,
+        startIndex: foundIdx,
+        sentenceCount: Math.max(1, nextStart - foundIdx)
+      })
+    } else {
+      // 匹配失败：按句数比例映射
+      const oldTotal = oldSentences.length || 1
+      const newTotal = newSentences.length || 1
+      const newStart = Math.round((ch.startIndex / oldTotal) * newTotal)
+      const oldEnd = ch.startIndex + ch.sentenceCount
+      const newEnd = Math.round((oldEnd / oldTotal) * newTotal)
+      chapterList.push({
+        title: ch.title,
+        startIndex: Math.min(newStart, newSentences.length - 1),
+        sentenceCount: Math.max(1, Math.min(newEnd - newStart, newSentences.length - newStart))
+      })
+    }
+  }
+  return chapterList
+}
+
 export function normalizeBookTitle(value: string): string | null {
   const title = sanitizeReadableText(value).trim()
   if (!title || title.length > BOOK_TITLE_MAX_LENGTH) return null
@@ -397,7 +458,7 @@ function normalizeEditHistory(value: unknown, light = false): EditRecord[] | und
   if (!Array.isArray(value)) return undefined
   const records = value.flatMap((item): EditRecord[] => {
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.type !== 'string') return []
-    if (!['trim-spaces', 'ai-clean', 'manual'].includes(item.type)) return []
+    if (!['trim-spaces', 'ai-clean', 'manual', 'external'].includes(item.type)) return []
     const sentences = normalizeSentences(item.sentences, light)
     if (sentences.length === 0) return []
     return [

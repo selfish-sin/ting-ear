@@ -383,6 +383,15 @@ export interface Api {
     error?: string
   }>
   exportBookmarks: (bookId: string) => Promise<{ success: boolean; error?: string }>
+  /** 导出校对稿（当前文本 → TXT，每句一行），供外部 Agent 整本校对 */
+  exportProofread: (bookId: string) => Promise<{ success: boolean; filePath?: string; error?: string }>
+  /** 导入校对稿（TXT → 分句替换正文；导入前文本备份为 external 版本记录） */
+  importProofread: (bookId: string) => Promise<{
+    success: boolean
+    book?: BookData
+    stats?: { oldCount: number; newCount: number }
+    error?: string
+  }>
 
   // Cover operations
   saveCover: (
@@ -430,6 +439,8 @@ export interface Api {
   dataDirGetDefault: () => Promise<string>
   /** 在系统文件管理器中打开文件夹 */
   dataDirOpen: (dirPath?: string) => Promise<{ success: boolean; error?: string }>
+  /** 在系统文件管理器中定位文件（文件缺失时回退打开所在文件夹） */
+  showItemInFolder: (filePath: string) => Promise<{ success: boolean; error?: string; fallback?: 'folder' }>
   /** 选择文件夹对话框 */
   dataDirSelect: () => Promise<{ success: boolean; path?: string; error?: string }>
   /** 验证路径有效性 */
@@ -661,7 +672,7 @@ export interface CustomAlbum {
 
 export interface EditRecord {
   id: string
-  type: 'trim-spaces' | 'ai-clean' | 'manual'
+  type: 'trim-spaces' | 'ai-clean' | 'manual' | 'external'
   label: string
   timestamp: string
   sentenceCount: number

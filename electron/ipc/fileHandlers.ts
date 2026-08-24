@@ -1,11 +1,11 @@
 import { ipcMain, dialog, BrowserWindow, shell } from 'electron'
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, rmSync, unlinkSync, readdirSync, statSync, copyFileSync } from 'fs'
 import { writeFile, rename, copyFile, stat as fsStat } from 'fs/promises'
-import { join, resolve, isAbsolute } from 'path'
+import { join, resolve, isAbsolute, dirname } from 'path'
 import { app } from 'electron'
 import { v4 as uuidv4 } from 'uuid'
 import { parseEpub } from '../services/parsers/epubParser'
-import { parseTxt } from '../services/parsers/txtParser'
+import { parseTxt, decodeBufferSafe } from '../services/parsers/txtParser'
 import { parsePdf } from '../services/parsers/pdfParser'
 import { parseDocx } from '../services/parsers/docxParser'
 import { parseMarkdown } from '../services/parsers/mdParser'
@@ -19,13 +19,15 @@ import {
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import type { EngineManager } from '../services/tts-engines/engine-manager'
-import type { BookData, CustomAlbum } from '../../src/global'
+import type { BookData, CustomAlbum, EditRecord } from '../../src/global'
 import { validateAlbums } from '../../src/utils/albumUtils'
+import { formatFullTime } from '../../src/utils/timeFormat'
 import { PRESET_BACKGROUNDS } from '../../src/backgroundPresets'
 import {
   buildSkeletonStructure,
   healBookLayoutForReading,
   isUnhealthyBookLayout,
+  mapChaptersToNewSentences,
   MAX_STRUCTURE_BLOCKS_IN_MEMORY,
   normalizeBookData,
   normalizeChapters,
@@ -850,56 +852,7 @@ export function registerFileHandlers(
 
       // Rebuild chapters: search for first sentence of each old chapter in new sentences.
       // Fallback to proportional mapping if text not found.
-      const chapterList: Array<{ title: string; startIndex: number; sentenceCount: number }> = []
-      for (let ci = 0; ci < book.chapters.length; ci++) {
-        const ch = book.chapters[ci]
-        const oldFirstSentence = book.sentences[ch.startIndex] || ''
-        // Search for this sentence in the new array (full match or prefix of 20+ chars)
-        let foundIdx = -1
-        const needle =
-          oldFirstSentence.length >= 20 ? oldFirstSentence.substring(0, 20) : oldFirstSentence
-        if (needle) {
-          for (let si = 0; si < newSentences.length; si++) {
-            if (newSentences[si].startsWith(needle)) {
-              foundIdx = si
-              break
-            }
-          }
-        }
-        if (foundIdx >= 0) {
-          // Determine sentenceCount: up to next chapter start or end
-          const nextStart =
-            ci + 1 < book.chapters.length
-              ? (() => {
-                  const nextFirst = book.sentences[book.chapters[ci + 1].startIndex] || ''
-                  const nNeedle = nextFirst.length >= 20 ? nextFirst.substring(0, 20) : nextFirst
-                  if (nNeedle) {
-                    for (let si = foundIdx + 1; si < newSentences.length; si++) {
-                      if (newSentences[si].startsWith(nNeedle)) return si
-                    }
-                  }
-                  return newSentences.length
-                })()
-              : newSentences.length
-          chapterList.push({
-            title: ch.title,
-            startIndex: foundIdx,
-            sentenceCount: Math.max(1, nextStart - foundIdx)
-          })
-        } else {
-          // Fallback: proportional mapping
-          const oldTotal = book.sentences.length || 1
-          const newTotal = newSentences.length || 1
-          const newStart = Math.round((ch.startIndex / oldTotal) * newTotal)
-          const oldEnd = ch.startIndex + ch.sentenceCount
-          const newEnd = Math.round((oldEnd / oldTotal) * newTotal)
-          chapterList.push({
-            title: ch.title,
-            startIndex: Math.min(newStart, newSentences.length - 1),
-            sentenceCount: Math.max(1, Math.min(newEnd - newStart, newSentences.length - newStart))
-          })
-        }
-      }
+      const chapterList = mapChaptersToNewSentences(book.chapters, book.sentences, newSentences)
 
       const updatedBook = normalizeBookData({
         ...book,
@@ -920,6 +873,96 @@ export function registerFileHandlers(
       return { success: false, error: String(error) }
     } finally {
       setActiveCleanRules(null)
+    }
+  })
+
+  // === 校对稿导出/导入（外部 Agent 校对通道）===
+  /** 把当前文本导出为 TXT 校对稿：每句一行，供外部 Agent 整本校对/重构 */
+  ipcMain.handle('file:exportProofread', async (event, bookId: string) => {
+    try {
+      const book = libraryStorage.loadSingleBook(bookId)
+      if (!book) return { success: false, error: '书籍不存在' }
+      const win = BrowserWindow.getFocusedWindow()
+      if (!win) return { success: false, error: '无活动窗口' }
+      const safeTitle = book.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 60)
+      const result = await dialog.showSaveDialog(win, {
+        title: '导出校对稿',
+        defaultPath: join(
+          app.getPath('downloads') || app.getPath('home'),
+          `${safeTitle}_校对稿_${formatFullTime(new Date()).replace(/[: ]/g, '-')}.txt`
+        ),
+        filters: [{ name: '文本文件', extensions: ['txt'] }]
+      })
+      if (result.canceled || !result.filePath) return { success: false, error: '已取消' }
+      writeFileSync(result.filePath, book.sentences.join('\n'), 'utf-8')
+      logService.info('Parser', `导出校对稿：《${book.title}》 → ${result.filePath}（${book.sentences.length} 句）`)
+      return { success: true, filePath: result.filePath }
+    } catch (error) {
+      return { success: false, error: String(error) }
+    }
+  })
+
+  /**
+   * 导入校对稿：选 TXT → 同一套分句切成句子 → 重建章节（首句匹配/比例兜底）
+   * → 备份导入前文本为 external 版本记录 → 替换正文并落盘（进度按 clamp 保留）。
+   */
+  ipcMain.handle('file:importProofread', async (event, bookId: string) => {
+    try {
+      const book = libraryStorage.loadSingleBook(bookId)
+      if (!book) return { success: false, error: '书籍不存在' }
+      const win = BrowserWindow.getFocusedWindow()
+      if (!win) return { success: false, error: '无活动窗口' }
+      const open = await dialog.showOpenDialog(win, {
+        title: '导入校对稿',
+        properties: ['openFile'],
+        filters: [{ name: '文本文件', extensions: ['txt', 'md'] }]
+      })
+      if (open.canceled || !open.filePaths[0]) return { success: false, error: '已取消' }
+      const raw = readFileSync(open.filePaths[0])
+      const newSentences = splitSentences(decodeBufferSafe(raw))
+      if (newSentences.length === 0) {
+        return { success: false, error: '导入文件没有可朗读文本，已保留原书内容' }
+      }
+      const oldCount = book.sentences.length
+      // 备份当前文本为可回退版本（external 类型，不被清洗/手动版本覆盖）
+      const backupRecord: EditRecord = {
+        id: `edit_${Date.now()}`,
+        type: 'external',
+        label: `导入校对稿前 · ${formatFullTime(new Date())}`,
+        timestamp: new Date().toISOString(),
+        sentenceCount: oldCount,
+        sentences: book.sentences
+      }
+      const chapters = normalizeChapters(
+        mapChaptersToNewSentences(book.chapters, book.sentences, newSentences),
+        newSentences.length
+      )
+      const updatedBook = normalizeBookData({
+        ...book,
+        sentences: newSentences,
+        chapters,
+        sourceBoundaries: chaptersToBoundaries(chapters),
+        editHistory: [...(book.editHistory || []), backupRecord].slice(-20),
+        // 正文已变，structure 的 block.text 会过期（渲染端读 block.text），必须重建伪结构
+        structure: generatePseudoStructure(newSentences, chapters).structure,
+        structureMeta: {
+          schemaVersion: 1 as const,
+          contentHash: hashSentences(newSentences),
+          sourceFormat: 'proofread'
+        }
+      })
+      if (!updatedBook) {
+        return { success: false, error: '导入结果无效，已保留原书内容' }
+      }
+      const bookToSave = healBookLayoutForReading(updatedBook).book
+      libraryStorage.saveSingleBook(bookToSave)
+      logService.info(
+        'Parser',
+        `导入校对稿：《${book.title}》(${oldCount}句 → ${newSentences.length}句)`
+      )
+      return { success: true, book: bookToSave, stats: { oldCount, newCount: newSentences.length } }
+    } catch (error) {
+      return { success: false, error: String(error) }
     }
   })
 
@@ -1293,6 +1336,27 @@ export function registerFileHandlers(
     } catch (error) {
       return { success: false, error: String(error) }
     }
+  })
+
+  // 在系统文件管理器中定位文件（选中该项）；文件已缺失时回退打开所在文件夹
+  ipcMain.handle('file:show-in-folder', async (_event, filePath: string) => {
+    if (typeof filePath !== 'string' || !filePath) {
+      return { success: false, error: '无效的文件路径' }
+    }
+    if (existsSync(filePath)) {
+      shell.showItemInFolder(filePath)
+      return { success: true }
+    }
+    const dir = dirname(filePath)
+    if (existsSync(dir)) {
+      try {
+        await shell.openPath(dir)
+        return { success: true, fallback: 'folder' }
+      } catch (error) {
+        return { success: false, error: String(error) }
+      }
+    }
+    return { success: false, error: '文件不存在，且所在文件夹也不存在' }
   })
 
   // 选择文件夹对话框

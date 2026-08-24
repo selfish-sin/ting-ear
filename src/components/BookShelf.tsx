@@ -959,6 +959,52 @@ export default function BookShelf({
     }
   }
 
+  const handleShowInFolder = async (book: BookData) => {
+    try {
+      if (!book.filePath) {
+        showToast('error', '未记录源文件路径（旧版本导入的书）')
+        return
+      }
+      const result = await window.api?.showItemInFolder(book.filePath)
+      if (result && !result.success) {
+        showToast('error', result.error || '无法打开文件位置')
+      } else if (result?.fallback === 'folder') {
+        showToast('info', '源文件已不在原位置，已打开所在文件夹')
+      }
+    } catch (error) {
+      showToast('error', `打开文件位置失败: ${(error as Error)?.message || '未知'}`)
+    }
+  }
+
+  const handleExportProofread = async (book: BookData) => {
+    try {
+      const result = await window.api?.exportProofread(book.id)
+      if (result?.success) {
+        showToast('success', result.filePath ? `已导出校对稿：${result.filePath}` : '已导出校对稿')
+      } else {
+        showToast('error', result?.error || '导出失败')
+      }
+    } catch (error) {
+      showToast('error', `导出校对稿失败: ${(error as Error)?.message || '未知'}`)
+    }
+  }
+
+  const handleImportProofread = async (book: BookData) => {
+    try {
+      const result = await window.api?.importProofread(book.id)
+      if (result?.success) {
+        const stats = result.stats
+        const countNote = stats ? `（${stats.oldCount} 句 → ${stats.newCount} 句）` : ''
+        showToast('success', `已导入校对稿${countNote}，导入前文本已备份为版本`)
+        await loadBooks()
+      } else {
+        showToast('error', result?.error || '导入失败')
+      }
+    } catch (error) {
+      showToast('error', `导入校对稿失败: ${(error as Error)?.message || '未知'}`)
+    }
+  }
+
   const bookMenuGroups: ContextMenuGroup[] = contextMenu
     ? [
         {
@@ -989,6 +1035,12 @@ export default function BookShelf({
                 />
               ),
               onSelect: () => toggleFavorite(contextMenu.book.id)
+            },
+            {
+              id: 'show-in-folder',
+              label: '在文件夹中打开',
+              icon: <Folder className="h-4 w-4" />,
+              onSelect: () => void handleShowInFolder(contextMenu.book)
             }
           ]
         },
@@ -1013,6 +1065,23 @@ export default function BookShelf({
               label: '更换封面',
               icon: <Image className="h-4 w-4" />,
               onSelect: () => handleUploadCover(contextMenu.book)
+            }
+          ]
+        },
+        {
+          id: 'proofread',
+          items: [
+            {
+              id: 'export-proofread',
+              label: '导出校对稿',
+              icon: <Download className="h-4 w-4" />,
+              onSelect: () => void handleExportProofread(contextMenu.book)
+            },
+            {
+              id: 'import-proofread',
+              label: '导入校对稿',
+              icon: <Upload className="h-4 w-4" />,
+              onSelect: () => void handleImportProofread(contextMenu.book)
             }
           ]
         },

@@ -18,7 +18,7 @@ interface ParseResult {
  * 回退链：UTF-8 → GBK → Windows-1252 → latin1（latin1 无损兜底，绝不出方块）
  * 每步均用 errors='ignore' 模式，非法字节直接丢弃而非渲染为 。
  */
-function decodeBufferSafe(buffer: Buffer): string {
+export function decodeBufferSafe(buffer: Buffer): string {
   const iconv = require('iconv-lite')
 
   // 有效 UTF-8 可无歧义识别，必须先于统计检测，避免短中文被误判为 Windows-1252。

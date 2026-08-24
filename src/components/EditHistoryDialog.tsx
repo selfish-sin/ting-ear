@@ -54,9 +54,17 @@ export default function EditHistoryDialog({
                 ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/20 dark:text-purple-400'
                 : record.type === 'manual'
                 ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/20 dark:text-blue-400'
+                : record.type === 'external'
+                ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/20 dark:text-amber-400'
                 : 'bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-400'
             }`}>
-              {record.type === 'ai-clean' ? 'AI 清洗' : record.type === 'manual' ? '手动' : '清洗'}
+              {record.type === 'ai-clean'
+                ? 'AI 清洗'
+                : record.type === 'manual'
+                ? '手动'
+                : record.type === 'external'
+                ? '外部校对'
+                : '清洗'}
             </span>
             <span className="text-xs text-gray-400">{index + 1} / {records.length}</span>
           </div>

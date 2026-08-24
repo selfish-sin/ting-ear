@@ -31,6 +31,10 @@ const api = {
     ipcRenderer.invoke('book:reparse', bookId, options),
   migrateAllChapters: () => ipcRenderer.invoke('book:migrate-all-chapters'),
   exportBookmarks: (bookId: string) => ipcRenderer.invoke('file:exportBookmarks', bookId),
+  /** 导出校对稿（当前文本 → TXT，每句一行） */
+  exportProofread: (bookId: string) => ipcRenderer.invoke('file:exportProofread', bookId),
+  /** 导入校对稿（TXT → 分句替换正文，导入前文本备份为版本） */
+  importProofread: (bookId: string) => ipcRenderer.invoke('file:importProofread', bookId),
 
   // === Cover operations ===
   saveCover: (bookId: string, dataUrl: string) => ipcRenderer.invoke('cover:save', bookId, dataUrl),
@@ -444,6 +448,8 @@ const api = {
   dataDirGetDefault: () => ipcRenderer.invoke('dataDir:getDefault'),
   /** 在系统文件管理器中打开文件夹 */
   dataDirOpen: (dirPath?: string) => ipcRenderer.invoke('dataDir:open', dirPath),
+  /** 在系统文件管理器中定位文件（文件缺失时回退打开所在文件夹） */
+  showItemInFolder: (filePath: string) => ipcRenderer.invoke('file:show-in-folder', filePath),
   /** 选择文件夹对话框 */
   dataDirSelect: () => ipcRenderer.invoke('dataDir:select'),
   /** 验证路径有效性 */
