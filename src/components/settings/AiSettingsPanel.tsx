@@ -61,13 +61,17 @@ function providerLabel(engine: AiEngine): string {
   return PROVIDER_PRESETS.find((p) => p.provider === id)?.label || id || '自定义'
 }
 
-/** 引擎显示名：有自定义名用自定义名，否则自动拼 provider-model */
-function engineDisplayName(engine: AiEngine): string {
+/** 引擎记忆名：有自定义名用自定义名，否则适配提供商标签 */
+function engineBaseName(engine: AiEngine): string {
   if (engine.name) return engine.name
   const pid = engine.provider || detectProvider(engine.baseUrl)
-  const short = pid || '自定义'
-  if (engine.model) return `${short}-${engine.model}`
-  return '自定义引擎'
+  return pid && pid !== 'other' ? providerLabel(engine) : '自定义引擎'
+}
+
+/** 引擎显示名：记忆名 + 当前模型名（缺模型时只显示记忆名） */
+function engineDisplayName(engine: AiEngine): string {
+  const base = engineBaseName(engine)
+  return engine.model ? `${base} · ${engine.model}` : base
 }
 
 function hostHint(url: string): string {
@@ -477,9 +481,9 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
   }
 
   const chatEngineName =
-    engineDisplayName(engines.find((e) => e.id === (value.taskAssignment?.chat || engines[0]?.id)) || engines[0])
+    engineBaseName(engines.find((e) => e.id === (value.taskAssignment?.chat || engines[0]?.id)) || engines[0])
   const outlineEngineName =
-    engineDisplayName(engines.find((e) => e.id === (value.taskAssignment?.outline || engines[0]?.id)) || engines[0])
+    engineBaseName(engines.find((e) => e.id === (value.taskAssignment?.outline || engines[0]?.id)) || engines[0])
 
   const toolOn = (on: boolean) =>
     on
@@ -566,11 +570,8 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                           <div className="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
                             {engineDisplayName(engine)}
                           </div>
-                          <div className="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400">
-                            {providerLabel(engine)} · {engine.model || '未选模型'}
-                          </div>
                           <div className="mt-0.5 truncate text-[11px] text-gray-400">
-                            {hostHint(engine.baseUrl)} · {maskKey(engine.apiKey)}
+                            {providerLabel(engine)} · {hostHint(engine.baseUrl)} · {maskKey(engine.apiKey)}
                           </div>
                           {roles.length > 0 && (
                             <div className="mt-1.5 flex flex-wrap gap-1">
@@ -943,7 +944,7 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                 >
                   {embedEngines.map((e) => (
                     <option key={e.id} value={e.id}>
-                      {e.name || e.model || '未配置嵌入模型'}
+                      {e.model ? `${e.name || '嵌入引擎'} · ${e.model}` : e.name || e.model || '未配置嵌入模型'}
                       {e.local ? '（本地 GGUF）' : ''}
                     </option>
                   ))}
@@ -960,19 +961,21 @@ export default function AiSettingsPanel({ value, onChange, section = 'models' }:
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
-                              {engine.name || engine.model || '未配置嵌入模型'}
+                              {engine.model
+                                ? `${engine.name || '嵌入引擎'} · ${engine.model}`
+                                : engine.name || '未配置嵌入模型'}
                             </div>
                             <div className="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400">
                               {engine.local
                                 ? '本地模型 · 进程内 GGUF'
                                 : `${PROVIDER_PRESETS.find(
                                     (p) => p.provider === (engine.provider || detectProvider(engine.baseUrl))
-                                  )?.label || '自定义'} · ${engine.model || '未选模型'}`}
+                                  )?.label || '自定义'} · ${hostHint(engine.baseUrl)}`}
                             </div>
                             <div className="mt-0.5 truncate text-[11px] text-gray-400">
                               {engine.local
                                 ? engine.modelPath || '未选择模型文件'
-                                : `${hostHint(engine.baseUrl)} · ${maskKey(engine.apiKey)}`}
+                                : maskKey(engine.apiKey)}
                             </div>
                             <div className="mt-1.5 flex flex-wrap gap-1">
                               {roles.map((r) => (

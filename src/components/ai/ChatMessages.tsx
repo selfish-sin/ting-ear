@@ -352,6 +352,7 @@ export default function ChatMessages({
                 className={cn(
                   'min-w-0 max-w-[92%] select-text text-sm leading-6',
                   isUser ? 'ml-auto' : 'mr-auto',
+                  isUser && editingId === message.id && 'w-[min(480px,92%)]',
                   isUser
                     ? 'rounded-lg bg-primary/10 px-3 py-2 text-gray-800 dark:text-gray-100'
                     : 'rounded-lg bg-black/[0.03] px-3 py-2 text-gray-700 shadow-sm dark:bg-white/5 dark:text-gray-200'
@@ -359,7 +360,7 @@ export default function ChatMessages({
               >
                 {isUser ? (
                   editingId === message.id ? (
-                    <div className="w-[min(480px,78vw)] space-y-2">
+                    <div className="space-y-2">
                       <textarea
                         value={editDraft}
                         onChange={(e) => setEditDraft(e.target.value)}
