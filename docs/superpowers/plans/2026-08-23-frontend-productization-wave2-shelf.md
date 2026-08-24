@@ -66,7 +66,7 @@ assert.equal(resolveShelfEmptyKind({ displayCount: 0, searchKeyword: '', activeA
 assert.equal(resolveShelfEmptyKind({ displayCount: 0, searchKeyword: '', activeAlbumId: null }), 'library')
 assert.equal(formatBookProgress('第十二章', 12.4), '第十二章 · 12%')
 assert.equal(formatBookProgress(undefined, 0), '已读 0%')
-assert.equal(formatBookProgress('', 100).includes('句'), false)
+assert.equal(formatBookProgress('', 100), '已读 100%')
 console.log('ok shelfCopy')
 ```
 
@@ -96,7 +96,7 @@ console.log('ok shelfCopy')
 
 勾选 / 更多 / 星标：`opacity-0 group-hover:opacity-100`（多选或 selected 时勾选常驻）。更多按钮不要 `opacity-70` 常驻。
 
-格式徽章：从封面 `absolute top-2 right-2` 挪到标题行右侧小字，或删除。不要盖住封面。
+格式徽章：从封面 `absolute top-2 right-2` 挪到标题行右侧小字（不要盖住封面）。
 
 选中态：卡片 `ring-2 ring-primary/30` 一条即可；删掉封面 inset ring 叠加。
 

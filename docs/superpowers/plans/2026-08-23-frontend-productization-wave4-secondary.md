@@ -102,7 +102,7 @@
 ### Task 4: 知识库行压缩 + 工具页去重 + 开关对齐
 
 **Files:**
-- `KbSettingsPanel.tsx`：每行显示书名、远程点、本地向量点、一个主按钮「同步」或 disabled「已是最新」。账本 hash / 强制重传 / 孤儿进「详情」`<details>`。行内「Nowledge Mem」改成「云端知识库」。
+- `KbSettingsPanel.tsx`：每行显示书名、远程点、本地向量点、一个主按钮「同步」或 disabled「已是最新」。账本 hash / 强制重传 / 孤儿进「详情」`<details>`。产品名称保持「Nowledge Mem」，不要改成「云端知识库」。
 - `ToolsSettingsPage.tsx`：去掉顶上四枚重复状态条。每工具一张：标题 + `Switch` + 折叠配置。
 - `AiSettingsPanel.tsx`：私有 `Switch`/`inputClass`/`btnClass` 改用 primitives / `field-input` / `btn-primary`（白字）。不拆文件。
 - `CleanRulesSettings.tsx`：试跑区默认 `<details>` 折叠；开关改 `Switch`；去掉与页头重复的大标题。
@@ -119,7 +119,7 @@
 
 **Files:**
 - `ErrorBoundary.tsx`：对人隐藏 componentStack（放在 `<details>技术详情</details>`）。主按钮「重新加载」→ `window.location.reload()`。次按钮「复制详情」写 clipboard。不要红 `h1` 吓人，用 `text-lg font-semibold`。
-- 剩下的 `confirm(` / `window.confirm`：系统设置危险区、KB 删源、书签删除、KnowledgeBaseButton 删库、AiReader 大纲确认等，全部换 `ConfirmDialog`。数据迁移那种需要「是否搬迁数据」的，用带说明的 ConfirmDialog，不要静默。
+- 剩下的 `confirm(` / `window.confirm`：系统设置危险区（迁移/导入覆盖/清书架/清历史/清语音缓存/清日志/删全部数据）、KB 删源与孤儿、书签删除、KnowledgeBaseButton 删库、ConversationHistory 清空对话历史、LogsView 清空日志、AiReader 大纲确认等，全部换 `ConfirmDialog`。数据迁移那种需要「是否搬迁数据」的，用带说明的 ConfirmDialog，不要静默。
 - `CONTEXT.md`：更新侧栏 IA、通顶布局、AI 输入卡、零件清单。
 
 - [ ] **Step 1:** 全 `src` 搜 `confirm(` 只允许注释

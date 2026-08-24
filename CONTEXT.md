@@ -1,6 +1,6 @@
 # 听伴 (TingEar) CONTEXT
 
-> 最近核对：2026-08-23 | 侧栏通顶 IA + 共享零件 + 设置外壳统一 + AI 输入卡；全 `confirm(` 已换 `ConfirmDialog`
+> 最近核对：2026-08-24 | 工具强制调用（能力单列表 + 每行「强制」按钮，多开集合）+ 追问建议 fallback 链/错误上屏 + 换一批重载/重启可恢复（快照重建）+ 知识库（NMEM）命名统一 + titlePolish 默认开
 
 ## 一分钟速览
 
@@ -19,22 +19,22 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/SettingsModal.tsx` | 设置壳：左导航 7 页 + 搜索，`h-[85vh] max-w-5xl`，`panel-surface` | 改设置入口/导航 |
 | `src/components/settings/catalog.ts` | 导航分组、搜索词、锚点 | 改设置分组或搜索 |
 | `src/components/settings/primitives.tsx` | 统一分组/行/开关/滑条 | 改设置控件皮肤 |
-| `src/components/settings/*` | Appearance/Models（对话引擎+可多台嵌入+朗读卡片）/Chat/Tools/Kb/System + Background/TTS/Ai/Kb 分面板 | 改各设置页 |
+| `src/components/settings/*` | Appearance/Models（对话引擎+可多台嵌入〔远程 API / 本地 GGUF 模式〕+朗读卡片）/Chat/Tools/Kb/System + Background/TTS/Ai/Kb 分面板 | 改各设置页 |
 | `src/components/ui/ContextMenu.tsx` | Portal 右键菜单（视口钳制、键盘、焦点恢复） | 改任何右键/溢出菜单 |
-| `src/components/ui/*` | 共享零件：`ConfirmDialog`（遮罩+Esc+危险/勾选）、`EmptyState`、`PageToolbar`、`SegmentedControl`、`AppSelect`、`Switch`、`AnchoredDropdown` | 改任何共享 UI 零件 |
+| `src/components/ui/*` | 共享零件：`ConfirmDialog`（遮罩+Esc+Tab 焦点锁+危险/勾选）、`EmptyState`、`PageToolbar`、`SegmentedControl`（选中实心主色白字）、`AppSelect`（上下键+Enter）、`Switch`、`AnchoredDropdown`；键盘循环在 `utils/uiKeyboard.ts` | 改任何共享 UI 零件 |
 | `src/components/reader/AiReaderView.tsx` | AI 阅读三栏；大纲面板、连续正文、AI 侧栏；旧书伪结构 | 改 AI 阅读布局/生命周期 |
 | `src/components/reader/ContentCards.tsx` / `ContentCard.tsx` | 章节标题去重、正文右键、连续排版、当前句/raw 高亮 | 改正文/高亮/滚动 |
 | `src/components/reader/ChapterOutlinePanel.tsx` | **唯一挂载**的当前章大纲 UI（Brief 渲染/升级/重试/改名）；关系纵览 tab 已删 | 改大纲面板 |
 | `src/components/reader/ChapterOutline.tsx` / `SectionNav.tsx` | **已删除**（曾未挂载） | — |
 | `src/components/reader/ModeSwitch.tsx` / `ReaderHeader.tsx` | AI 阅读/听书切换；阅读页顶栏 | 改模式控件/页头 |
-| `src/components/ai/*` | 侧栏、消息、引用、选区、检索、nmem 横幅、`KnowledgeBaseButton`；`WebCitationPopover` 点开 [W]/[A]；`ChatInput`+`CapabilityMenu` 输入卡（工具收纳/高度钳制） | 改 AI 对话交互 |
+| `src/components/ai/*` | 侧栏、消息、引用、选区、检索、nmem 横幅、`KnowledgeBaseButton`；`WebCitationPopover` 点开 [W]/[A]；`ChatInput`+`CapabilityMenu` 输入卡（工具收纳/高度钳制）；`TurnNav` 对话内多问跳转导航（已接线，滚动高亮当前问） | 改 AI 对话交互 |
 | `src/utils/aiCitations.ts` / `src/utils/aiTurnSteps.ts` | 统一 [N]/[W]/[A] 链接；时间线 hydrate/合并 | 改引用或思考链 |
 | `src/utils/openExternalUrl.ts` | 渲染层统一外链打开（仅放行 http(s)→`window.open`→主进程 `safeOpenExternal`） | 改外链打开行为 |
 | `electron/services/ai/turn-timeline.ts` | 主进程按发生顺序攒思考/工具/正文 | 改 agent 流式时间线 |
-| `src/components/settings/AiSettingsPanel.tsx` / `src/aiSettings.ts` | AI 表单与默认值/深合并/路由正则 | 改 AI 配置或 prompt |
+| `src/components/settings/AiSettingsPanel.tsx` / `src/aiSettings.ts` | AI 表单与默认值/深合并/路由正则；嵌入区块顶部「当前嵌入模型」选择器（`taskAssignment.embedding`）+ 每卡「设为当前」，编辑卡支持远程 API / 本地模型两种模式（`local`/`modelPath` 字段），本地「测试连接」走 `aiEmbedTest`；任务分配三格（对话/大纲/**辅助任务** `taskAssignment.aux`，默认 `'auto'` 跟随对话引擎）；对话页「标题自动精修」开关（`chat.titlePolish`，走 aux 引擎） | 改 AI 配置或 prompt |
 | `src/hooks/useTTS.ts` | 书籍播放、ttsSkip、唯一 Audio、`speakRaw`/`stopRaw`、系统兜底 | 改 TTS 生命周期 |
 | `src/utils/audioOutput.ts` / `ttsSkip.ts` / `ttsSession.ts` / `contentHash.ts` / `uiReady.ts` | GainNode、跳过导航、raw 互斥、SHA-256 前 16 位、`waitForReaderReady` | 改音量/跳过/哈希/打开就绪 |
-| `src/utils/bookData.ts` | 分句/章节/structure 校验/pseudo 重建/PlayPref/`healBookLayoutForReading`/`normalizeAndHealBook` | 改文本数据或结构一致性 |
+| `src/utils/bookData.ts` | 分句/章节/structure 校验/pseudo 重建/PlayPref/`healBookLayoutForReading`/`normalizeAndHealBook`/`mapChaptersToNewSentences`（文本替换后按首句 20 字前缀匹配重建章节，比例兜底，供切除空格/导入校对稿复用） | 改文本数据或结构一致性 |
 | `src/stores/playerStore.ts` / `bookStore.ts` / `settingsStore.ts` / `aiStore.ts` | 播放（`prepareForBook`）、书籍（`enterPlayerSession`）、`readerMode`、AI 流状态 | 改状态默认值 |
 | `src/cleanRules.ts` / `src/shortcuts.ts` | 默认清洗规则；快捷键定义 | 改规则或键位 |
 | `src/backgroundPresets.ts` / `src/panelSurface.ts` / `src/components/AppBackground.tsx` | 底图预设；组件不透明度+毛玻璃；根层=纯色+图（`useIsDark` 在 `src/hooks/useIsDark.ts`） | 改背景三层 |
@@ -42,13 +42,13 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/settings/BackgroundSettingsPanel.tsx` | 背景 Tab 4 段：①底图（无背景/预设/上传+模糊+压暗）②底层色 ③组件浓度+毛玻璃 ④正文浓度 | 改背景设置 UI |
 | `src/styles/globals.css` | 全局样式 + `data-panel-on` 统一半透明面板（fx 仅 `plain|frost`）；主题色固定太古蓝（静态变量，无 `--on-primary-rgb` 引用） | 改背景叠层样式/主色 |
 | `electron/main.ts` / `preload.ts` | 启动、托盘、`window.api` | 改主进程或桥接 |
-| `electron/ipc/aiHandlers.ts` | `ai:chat/*`、`ai:nmem:*`、`ai:outline:*`；`localIngestRunning` 模块级导出供 kbHandlers 共享 | 改 AI/大纲 IPC |
-| `electron/ipc/fileHandlers.ts` | 导入/导出、JSON 读写、`getDataDir`（自动 ingest 已移除，同步走手动入口） | 改导入/持久化 |
+| `electron/ipc/aiHandlers.ts` | `ai:chat/*`（含 `ai:chat:suggestions:regenerate` 换一批）、`ai:nmem:*`、`ai:outline:*`、`ai:embed:test`；`localIngestRunning` 模块级导出供 kbHandlers 共享 | 改 AI/大纲 IPC |
+| `electron/ipc/fileHandlers.ts` | 导入/导出、JSON 读写、`getDataDir`（自动 ingest 已移除，同步走手动入口）、`file:show-in-folder`（书架右键「在文件夹中打开」，文件缺失回退打开所在文件夹）、`file:exportProofread`/`file:importProofread`（**外部 Agent 校对通道**：导出当前文本为每句一行 TXT；导入 TXT 用同一套分句重切、首句匹配重建章节、导入前文本备份为 `external` 版本记录、重建伪 structure，进度按 clamp 保留） | 改导入/持久化 |
 | `electron/ipc/kbHandlers.ts` | **知识库手动同步**：`kb:reconcile`（远程对账）/`kb:overview`（本地即时总览，不打网络）/`kb:sync-books`（含 skipped 语义）/`remove-book/delete-sources/vec-ingest` + `kb:sync-progress` 事件 | 改知识库同步/对账入口 |
-| `electron/services/ai/llm-caller.ts` / `ai-service.ts` | SSE、错误分类、路由、RAG 编排、代理走 axios、智谱别名 | 改模型请求/检索编排 |
+| `electron/services/ai/llm-caller.ts` / `ai-service.ts` / `suggestions-parser.ts` | SSE、错误分类、路由、RAG 编排、代理走 axios、智谱别名；推荐追问健壮解析（`parseSuggestionList`：拆行/单行编号/问句切分/句读切分/前缀清理/去重）+ 兜底补位；`resolveEngine(settings, 'aux')` 取辅助任务引擎 | 改模型请求/检索编排 |
 | `electron/services/ai/nmem-bridge.ts` | nmem health/search/ingest HTTP | 改知识库协议 |
-| `electron/services/ai/local-ingest.ts` / `vector-store.ts` / `embedding-caller.ts` | **本地向量知识库**：按章分块(≤800字+2句重叠+章名拼进 embedding)→OpenAI 兼容 embedding→`vectors/{bookId}.json`(base64 Float32)；检索=进程内缓存(mtime 失效)+cosine+章节过滤+相对分数阈值；`readVectorMeta` 供 KbSettingsPanel 展示模型/维度/块数 | 改本地索引/分块/检索 |
-| `electron/services/ai/ingest-service.ts` / `ingest-scheduler.ts` / `kb-reconcile.ts` | **整本**一书一源同步、`ingest-status.json`、排队重试；`BookSyncState.fingerprint` 对账内容变更；`kb-reconcile.ts` 纯函数 `buildReconcileModel`（远程源↔书架↔向量元数据对账：ready/indexing/failed/missing/unknown + 重复计数 + 孤儿源）；scheduler 新增 `overview()`（本地即时层，不打网络）与 `syncBooksById` skipped 语义（hash 匹配 → `{ok:true, skipped:true}` 不发起上传） | 改知识库导入/手动同步对账 |
+| `electron/services/ai/local-ingest.ts` / `vector-store.ts` / `embedding-caller.ts` / `local-embedding.ts` | **本地向量知识库**：按章分块(≤800字+2句重叠+章名拼进 embedding)→OpenAI 兼容 embedding（`embedding-caller` 在 `settings.local` 时路由到 `local-embedding` 的 node-llama-cpp 进程内 GGUF，否则 `/embeddings`）→`vectors/{bookId}.json`(base64 Float32)；检索=进程内缓存(mtime 失效)+cosine+章节过滤+相对分数阈值；`readVectorMeta` 供 KbSettingsPanel 展示模型/维度/块数 | 改本地索引/分块/检索/嵌入引擎 |
+| `electron/services/ai/ingest-service.ts` / `ingest-scheduler.ts` / `kb-reconcile.ts` | **整本**一书一源同步、`ingest-status.json`、排队重试；`BookSyncState.fingerprint` 对账内容变更；`kb-reconcile.ts` 纯函数 `buildReconcileModel`（远程源↔书架↔向量元数据对账：ready/indexing/failed/missing/unknown + 重复计数 + 孤儿源）；scheduler 新增 `overview()`（本地即时层，不打网络）与 `syncBooksById` skipped 语义（hash 匹配 → `{ok:true, skipped:true}` 不发起上传）；`reconcile()` 末尾落盘 `kb-dashboard-cache.json`（看板 SWR），`loadReconcileCache()` 供打开 tab 先读盘秒现 | 改知识库导入/手动同步对账 |
 | `electron/services/ai/outline-*.ts` | 生成规则、输入校验、FIFO 队列、v4 缓存（可读 v3～当前）；产物=纯文本内容简述（schema=3） | 改大纲流水线 |
 | `electron/services/ai/ai-history.ts` / `ai-config.ts` | `ai-history.json`；主进程 AI 配置入口 | 改历史或配置读取 |
 | `electron/ipc/ttsHandlers.ts` + `tts-engines/*` | 合成/引擎 CRUD；Edge/千问/HTTP | 改 TTS |
@@ -83,6 +83,8 @@ useTTS.playSentence
 ```
 
 历史 `llmConfigs` / `cleanPrompt` 读设置时丢弃。规则可可视化编辑；AI 生成规则仅支持「粘贴导入」。
+
+**外部 Agent 校对通道**（书架右键「导出/导入校对稿」）：导出=当前 `sentences` 每句一行 TXT；导入=外部校对稿经 `decodeBufferSafe`+`splitSentences` 重切 → `mapChaptersToNewSentences` 重建章节 → **导入前文本备份为 `EditRecord.type='external'` 版本**（编辑历史可回退，白名单 `normalizeEditHistory` 已含 external）→ 替换正文并**重建伪 structure**（渲染端读 `block.text`，旧 structure 会显示过期文本）→ 落盘。进度由 `normalizeBookData` clamp 保留；`structureMeta.sourceFormat='proofread'`。
 
 ## 播放器 UI 约定
 
@@ -137,14 +139,17 @@ webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置
 对话输入框「强制」/「学术」：仅本轮生效，发送成功后复位；不写回设置。「强制」=第一轮 `toolChoice=required`；「学术」=第一轮 `toolChoice={type:function,function:{name:academic_search}}`（指定函数，需学术开关开）。`forceToolName` 沿 `forceTools` 同链透传（ChatInput→aiStore→payload→ai-service→chatWithAgent toolChoice）
 `ToolTraceCard` 成功默认收起（一行摘要），调用中/失败默认展开
 ```
-- **AI 输入卡**（`ChatInput` + `CapabilityMenu`）：输入区自动长高、按面板高度钳制（`utils/composerHeight.ts` 的 `clampComposerHeight`）；工具（书内/记忆库/联网/学术/MCP）收纳进 `CapabilityMenu` 胶囊，不再顶栏五色 pill；发送旁无「强制/学术」按钮（仅本轮生效，发完复位）
+- **AI 输入卡**（`ChatInput` + `CapabilityMenu`）：输入区自动长高、按面板高度钳制（`utils/composerHeight.ts` 的 `clampComposerHeight`）；能力菜单=**一张列表**（书内检索「始终开启」/知识库（NMEM）/联网/学术检索/MCP·自动可用），每行行尾一个「强制」按钮（默认关，可多开）——**默认自动调用**（模型按需使用，书内检索始终可用），打开「强制」=该能力每轮强制调用，会话级持久（`aiStore.forceCallMode: ForceCallMode[]`，新建对话复位），输入框旁显示「强制 书内检索、联网 ✕」药丸点 ✕ 全部解除；主进程 `normalizeForcedCaps`（新 `payload.forceToolNames` 数组 + 兼容旧单值 `forceToolName`）+ `withForcedToolsEnabled` 自动临时开启对应能力（仅本轮不写回设置），agent 池收窄为强制工具 + 书内检索，第一轮 toolChoice 唯一工具=指定函数 / 多工具=required；发消息不需要在对话里打字强调
+- **推荐追问**（`generateSuggestions`，`AiServiceDependencies.onSuggestions`）：最后一条助手消息 `status=complete` 且非流式时，`ChatMessages` 渲染追问 chips（点击填入输入框，不直接发送）；渲染行必须 `flex flex-col`——水平 flex 会把 chips 挤出可视区（历史 bug，有回归测试）。主进程 `sender.send('ai:chat:suggestions')` → preload `onAiChatSuggestions` → aiStore `updateAssistant` 把 `suggestions` + `suggestionsMeta`（`usedFallback`/`engineName`/`error`）挂到消息上。**fallback 链**：aux 引擎（`resolveEngine(settings,'aux')`，默认跟随对话引擎）失败 → 主对话引擎重试 → 全部失败才发通用兜底问题，此时事件带 `error`，chips 下方小字显示失败原因（截断 80 字，完整在 tooltip，logs 照写）；同一引擎（aux==chat）自动跳过重试。**保证永远有内容**：解析结果不足 3 条用 `withSuggestionFallbacks` 兜底补位（含书名定制）；提示词硬性要求「即使对话信息很少也要硬编 3 个问题，禁止输出空内容」。**坑（已修）**：旧解析器曾把模型输出整段丢弃 → count:0「无有效建议」chips 永不出现；现走 `parseSuggestionList` 兜底解析，解析为 0 时把模型原始输出前 300 字带进日志（`rawPreview`）便于排查。**成本**：对话窗口 `slice(-4)×300 字`、maxTokens=200，每答一轮 ≈500–1500 输入 token。**换一批**：chips 行尾 RefreshCw → 渲染条件只看「有建议+complete+非流式」；aiStore `regenerateSuggestions` 把该轮为止的消息快照（`toHistoryMessages(messages.slice(0, idx+1))`）连同 `requestId/bookId/bookTitle/conversationId` 走 `ai:chat:suggestions:regenerate`（5 参），主进程优先用 `suggestionContexts`（requestId → 上次上下文，Map 上限 50，含 settings 供 fallback 链复用）重生成；进程内缓存丢失（重启后换一批）时用渲染层快照重建（payload 仅 bookId/bookTitle/conversationId，`SuggestionContextPayload`）。**坑（已修）**：`AiHistoryMessage` 曾无 `requestId` 字段、`toChatMessage` 不拷贝 → 会话重载后换一批按钮不渲染；现已双向拷贝 + 旧消息缺失时 aiStore 合成新 requestId（写回消息让建议事件挂回）。chips 组带小标题「追问建议」，兜底时显示「· 通用」，title 提示「由 {模型名} 生成」。**落盘**：`AiHistoryMessage.suggestions?: string[]` 双向拷贝（`toHistoryMessages`/`toChatMessage`）。**真正写盘在主进程**：生成发生在主流程保存（completedMessages 落盘）之后，`generateSuggestions` 成功/兜底两条路径都调 `persistSuggestions`——`loadConversation(bookId, conversationId)` 按消息 id 定点替换 suggestions 再 `save`（防换一批时用旧上下文整段覆盖丢后到的轮次，天然幂等）。`AiHistoryRepository` 接口因此加了 `loadConversation`。**坑（已修）**：此前只做了渲染层字段拷贝、主进程从不补写 → 单轮后刷新 chips 即丢（有回归测试：不可达 aux 引擎快速失败 → 兜底建议仍落盘）
+- **对话标题与导航**：`AiChatPanel` 头部主行显示当前会话标题（回退章节名/首问规则标题），点击内联改名（≤60 字，`renameConversation`）；`autoTitle` 走 `polishTitleText`（去「请问/你好/你能帮我」前缀、按句子边界截断、≤30 字，全剥落回退原文）；设置「对话标题自动精修」开启时，新对话后台用 aux 引擎异步精修标题并写回（幂等：仅当标题仍是规则标题时覆盖，失败静默保留）。`TurnNav`（已接线）：≥2 问时在消息区上方显示「本轮导航 · N 问 · 当前 Q{index}」，点击滚到对应气泡，IntersectionObserver（rootMargin `0px 0px -70%`）滚动高亮当前问
 
 - 200 响应中的 error envelope 或空正文算失败；主模型失败可试一次备用模型；模型请求失败（含 400）经 `onModelError` 写 logs.json（含服务端原文+模型名），供排查间歇失败
 - **暂停即时性**：`cancelStream` 乐观取消（立即 `isStreaming=false`，保留 `currentRequestId` 让 done/error 仍能匹配完成最终状态）；主进程工具循环 await 后检查 abort 即时 break；预检索 `await webPromise` 后检查 abort 直接返回 `aborted:true`
 - **prompt 消息序列**：`buildPromptMessages` 合并所有 policy system 提示到首条 system（避免 system 出现在 user 之后导致部分供应商 400）；其后全为 user 消息 + 历史
 - nmem 断线只降级当前请求；面板横幅 + `statusCacheMs` 轮询（静默轮询不先置 `checking`，避免 NmemBanner loading 行周期插入/移除造成布局抖动）
-- **本地向量知识库**（`local-ingest`/`vector-store`/`embedding-caller`）：
+- **本地向量知识库**（`local-ingest`/`vector-store`/`embedding-caller`/`local-embedding`）：
   - 分块：按章→句子边界对齐，≤800 字，**块间 2 句重叠**，**章名拼进 embedding 文本**（存储 `text` 仍是纯正文）；`VectorChunk` 带 `chapterTitle`（旧文件缺省回退「第 N 章」）
+  - **本地 GGUF 嵌入模式**（`embedding-caller` 在 `settings.local` 时路由到 `local-embedding.ts`）：node-llama-cpp 动态 `import()`（**ESM-only 包**，CJS main 里只能函数内动态 import，否则 top-level await 编译失败）；`getEmbeddingFor` 返回 `LlamaEmbedding{vector:Float32Array}` 需取 `.vector`；进程内缓存 embedding context，modelPath 切换时 dispose 重建；冷启动约 20s（加载 GGUF），bge-m3 输出 1024 维。**打包坑**：`electron-builder.yml` 需 `asarUnpack: node_modules/node-llama-cpp/**`，否则打包后二进制无法加载。模型文件放数据目录 `models/`（如 `data/models/bge-m3-q8_0.gguf`，606MB）
   - 存储：`vectors/{bookId}.json`，向量 base64 Float32（**注意 `decodeVec` 必须用 `buf.buffer.slice(byteOffset,…)` 而非 `new Float32Array(buf.buffer)`——Buffer 走共享内存池，`.buffer` 比实际大，直接用会读出垃圾**）
   - embedding 请求：**单批指数退避重试**（5xx/429/网络错误 4 次，800ms→1.6s→3.2s，4xx 不重试直接抛）；单批重试耗尽后 `ingestBookLocal` **降级跳过该批**保留已成功向量（按 chunk 索引收集，跳过批次不写入避免错位），全书所有批次失败才抛错。`IngestProgress.skipped` 报告跳过块数
   - 检索：**进程内缓存**（`getCachedVectors`，按文件 mtime 失效，一次性解码全部 Float32Array，热路径跳过逐块 base64）；cosine topK + **相对分数阈值**（默认保留 ≥0.5×最高分，绝对地板 0.3，`minScoreRatio:0` 关闭→旧行为）
@@ -158,7 +163,7 @@ webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置
   - **坑（已修）**：`ai:nmem:ingest` 不再自动连带 `ingestBookLocal`——本地向量化只由 `KnowledgeBaseButton` 的 `ai:vec:ingest` 发起。否则未点按钮也会发 `ai:vec:progress`，`KnowledgeBaseButton` 假显 building、`NmemBanner` 假显进度，无法辨识是否真正向量化过
 - **prompt 9 层组装**（`buildPromptMessages`）：system→webSearch→readerContext→chapterFullText→bookEvidence→webResults→selectedQuotes→history；**总字符预算 60000 守卫**，超限按优先级丢 chapterFullText→webResults→readerContext（证据/历史始终保留）
 - **ingest：整本一书一源**（`IngestService` + `IngestScheduler`），状态在 `ingest-status.json`；旧按章状态会触发整本重传。**同步已改为纯手动**（移除导入触发 `tryIngest` 与 30s 探针 `catchUp`/`start/stop/timer`）：入口=书架右键「同步到知识库」+ 批量栏「同步知识库」+ KbSettingsPanel 行内。不阻塞导入。**本地 contentHash 是唯一重传依据**：hash 匹配且状态正常 → 直接信任本地、不查远程、不重传（绝不因 nmem 抖动/重启而每次打开全量重导）。`IngestScheduler` 有 **per-book in-flight 锁** + **status 串行写队列**（防批量并行 tryIngest 覆盖 `ingest-status.json` 丢状态→探针再传升 nmem v2）。`ai:nmem:ingest` 统一走共享 scheduler。**坑：nmem 不按 name 去重，重传会升 version(v1/v2/v3) 或新建 src_***；上传成功后按 bookId 扫远程删兄弟源。`listSources` 必须读 `original_name`+`lifecycle_state` 并用 `offset/limit` 翻页（默认只 50 条）。`dedupeSources`/`ai:nmem:dedupe`（**「全部去重」按钮已迁移到 KbSettingsPanel**）按 `[bookId=]` 分组，保留 ready→高 version，删多余；会修正本地 sourceId 指向保留源。已废弃 `verifyExisting`
-- **知识库手动同步与对账**（`kb-manual-sync` + `kb-dashboard-trust`）：`IngestScheduler` 新增 `reconcile/removeFromRemote/deleteSourcesById/syncBooksById`；`BookSyncState` 增 `fingerprint`（同步时写入书架指纹，对账时与 `library/index.json` 指纹对比检测「内容已变更」，旧记录无指纹不误报）。IPC `kb:*` 见 `kbHandlers.ts`，进度走 `kb:sync-progress` 事件。**KbSettingsPanel 打开即渲染**：先 `kb:overview`（本地即时层，书架+账本+向量元，不打网络 <50ms）再自动 `kb:reconcile`（远程补充层，nmem 离线只降黄标不弹错）；行呈三段式（`[nmem]` 远程真实状态 / `[向量库]` 存在+模型兼容性（模型 ≠ 当前 embedding → 黄标需重建）/ `[账本]` 纯灰字历史参考），行内操作不折叠（同步到 nmem / 已是最新 / 建·重建向量库）。**同步语义（A1 修复）**：`syncBooksById` 预判 `bookNeedsSync`——hash 匹配标记 `skipped:true`（「已是最新」）不再假报「同步成功」；force 或内容变更才真上传。`getBookIngestStatus`（对话头部）会 `getSource` 核对远程：远程无此源 → `unknown`（横幅提示可重新同步，AI 面板同步走 force 重传）；nmem 离线 → 信任账本不打网络。孤儿源（远程有 bookId 书架无书）可控列删。删书不动远程源，手动清理。
+- **知识库手动同步与对账**（`kb-manual-sync` + `kb-dashboard-trust`）：`IngestScheduler` 新增 `reconcile/removeFromRemote/deleteSourcesById/syncBooksById`；`BookSyncState` 增 `fingerprint`（同步时写入书架指纹，对账时与 `library/index.json` 指纹对比检测「内容已变更」，旧记录无指纹不误报）。IPC `kb:*` 见 `kbHandlers.ts`，进度走 `kb:sync-progress` 事件。**KbSettingsPanel 打开即渲染**：先 `kb:reconcile-cached`（落盘快照 `kb-dashboard-cache.json` 秒现，零网络零 loading）→ `kb:overview`（本地即时层，书架+账本+向量元，不打网络 <50ms）→ 后台 `kb:reconcile`（远程补充层，nmem 离线只降黄标不弹错）；命中缓存时角标「刷新中」透明告知后台在更新，无缓存（首次）回退到 overview+reconcile 不回退；行呈三段式（`[nmem]` 远程真实状态 / `[向量库]` 存在+模型兼容性（模型 ≠ 当前 embedding → 黄标需重建）/ `[账本]` 纯灰字历史参考），行内操作不折叠（同步到 nmem / 已是最新 / 建·重建向量库）。**同步语义（A1 修复）**：`syncBooksById` 预判 `bookNeedsSync`——hash 匹配标记 `skipped:true`（「已是最新」）不再假报「同步成功」；force 或内容变更才真上传。`getBookIngestStatus`（对话头部）会 `getSource` 核对远程：远程无此源 → `unknown`（横幅提示可重新同步，AI 面板同步走 force 重传）；nmem 离线 → 信任账本不打网络。孤儿源（远程有 bookId 书架无书）可控列删。删书不动远程源，手动清理。
 - 选区：去空白 >2 字显示 `SelectionPopup`；引用最多 5 条；「问 AI」持久请求展开侧栏并聚焦
 - 历史：`ai-history.json` 每书最多 200 条；损坏文件整体抛错，禁止静默覆盖
 - `speakRaw`：卡片/回答朗读，不写 `currentSentenceIndex`/历史/字幕；`rawSpeechActive` 隔离书籍会话
@@ -195,7 +200,7 @@ npm run dev          # Vite 默认 5191
 npm run build / typecheck / lint / test
 ```
 
-数据目录 `%APPDATA%/ting-ear/听伴/`（或自定义）：分片书架 `library/index.json` + `library/books/{id}.json` + `progress.json`（进度高频小文件；旧 `books.json` 启动时自动迁移）；另有 `ai-history.json`、`settings.json`、`engines.json`、`bookmarks.json`、`history.json`、`albums.json`、`logs.json`、`ingest-status.json`、`outlines/`、`covers/`、`cache/`。路径统一 `getDataDir()`。写盘有空数组覆盖保护与 `.bak`；`settings.json` / logs 用原子写（tmp+rename）；日志批量 flush（约 1.5s 或 20 条）。启动时主进程同步活动 TTS 引擎为 `settings.ttsEngine`。默认 `windowAlwaysOnTop=false`。
+数据目录 `%APPDATA%/ting-ear/听伴/`（或自定义）：分片书架 `library/index.json` + `library/books/{id}.json` + `progress.json`（进度高频小文件；旧 `books.json` 启动时自动迁移）；另有 `ai-history.json`、`settings.json`、`engines.json`、`bookmarks.json`、`history.json`、`albums.json`、`logs.json`、`ingest-status.json`、`kb-dashboard-cache.json`（看板 SWR 缓存：上次 reconcile 快照，打开 tab 先读它秒现再后台刷新）、`outlines/`、`covers/`、`cache/`、`models/`（本地嵌入 GGUF）。路径统一 `getDataDir()`。写盘有空数组覆盖保护与 `.bak`；`settings.json` / logs 用原子写（tmp+rename）；日志批量 flush（约 1.5s 或 20 条）。启动时主进程同步活动 TTS 引擎为 `settings.ttsEngine`。默认 `windowAlwaysOnTop=false`。
 
 ## 断点恢复（autoResume）
 
@@ -231,15 +236,17 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 
 - 在线 Edge/千问/HTTP + 系统 Web Speech 临时兜底；引擎管理与导入导出可用
 - **ErrorBoundary 错误页**：无红色 h1；主按钮「重新加载」`window.location.reload()`，次按钮「复制详情」写剪贴板；componentStack 收进 `<details>技术详情</details>` 对人隐藏
-- **危险操作统一 `ConfirmDialog`**：`src/` 无任何 `confirm(`/`window.confirm` 调用；系统设置危险区、KB 删源/删孤儿、删除专辑、清空对话/日志、全书大纲确认、数据迁移（带说明，不静默）全部走 `ui/ConfirmDialog`
+- **危险操作统一 `ConfirmDialog`**：`src/` 无任何 `confirm(`/`window.confirm` 调用；打开后 Tab 锁在框内，Esc/点遮罩关闭。系统设置危险区、KB 删源/删孤儿、删除专辑、清空对话/日志、全书大纲确认、数据迁移（带说明，不静默）全部走 `ui/ConfirmDialog`
 - 清洗纯规则；音量 0~200%；封面 `COVER_STYLE_VERSION=v2-light`
 - AI 阅读 A–F、共享右键菜单、连续阅读排版、章节标题去重、全局 focus-visible 已完成
 - AI 对话：学术强制按钮（`forceToolName`→第一轮指定函数 toolChoice）；暂停乐观取消（`isStreaming` 即时 false）；流式滚动即时 + `AssistantMarkdown` memo 消除 O(n²) 重渲染；prompt system 合并首位防 400；模型失败写 logs.json 抓原文；助手消息加左侧绿色边框+阴影区分用户消息；`AiChatPanel` 拆 selector 订阅防全量重渲染
+- **问答 Agent 化已完成**（`feat/outline-summary-redesign` 内）：对话头部标题（点击内联改名）+ TurnNav 多问导航（滚动高亮）+ 标题规则精修（`polishTitleText`，可选 aux LLM 精修）+ `taskAssignment.aux` 辅助任务引擎（默认跟随对话引擎，可指免费档）+ 推荐追问成本下调（4×300 字窗口、maxTokens 200）+ 换一批（`ai:chat:suggestions:regenerate`，快照重建，重载/重启后仍可用）+ usedFallback/engineName 透明 + suggestions 落盘
+- **工具强制调用已完成**：能力菜单合并为**一张列表**（默认自动调用 + 每行「强制」按钮，可多开），`aiStore.forceCallMode: ForceCallMode[]`（`book|nmem|web|academic`，新建对话复位）→ `payload.forceToolNames`；主进程 `normalizeForcedCaps`/`withForcedToolsEnabled` 强制时临时开启对应能力（不写回设置）、agent 池收窄、toolChoice 唯一=指定函数/多=required；书内检索固定开启；「记忆库」统一改叫「知识库（NMEM）」（设置 KB 页 Nowledge Mem → NMEM）；默认值 `chat.titlePolish=true`（新对话标题自动用 aux 引擎精修，规则标题兜底），`nmem.enabled` 保持默认开（默认能力全开）
 - 正文虚拟化：ContentCards 的 JS 虚拟化（垫片+offsetHeight 测量+切片）独占；**移除 `.reader-block-virtual` 的 `content-visibility:auto`**（与 JS 虚拟化冲突，120px 占位经 :hover 滚动锚定引爆测量循环造成鼠标移动时正文跳动）；class 名保留但不设视觉属性
 - 大纲按当前章按需生成，缓存 **v4**（可读 v3～当前），产物 schema=3 纯文本内容简述（summary/summaryLength）；`ChapterOutlinePanel` 为唯一大纲 UI（默认收起，展开懒触发；旧 `ChapterOutline`/`SectionNav`/关系纵览 tab 已删）
 - TTS 内存预取缓存 LRU 上限 50 句；听书大章仅渲染当前句附近窗口
 - 知识库 **整本**同步（非按章）；**纯手动**（导入/探针自动同步已移除）：入口=书架右键「同步到知识库」+ 批量栏「同步知识库」+ 设置「知识库」页行内。源名 `书名 [bookId=id]`（`parseSourceMetadata` 同时兼容旧前缀格式）；nmem 默认 `127.0.0.1:14242`。`IngestScheduler` 提供 `reconcile/removeFromRemote/deleteSourcesById/syncBooksById`，「知识库」页 **打开即看板**（本地 `kb:overview` 即时渲染 + 自动 `kb:reconcile` 补远程真实状态；`fingerprint` 内容变更检测 + 向量元数据兼容性 + 孤儿源），离线降级「nmem 离线」黄标。`syncBooksById` 带 skipped 语义（已最新不假报成功）；`getBookIngestStatus` 核对远程可出 `unknown`（横幅可 force 重传）。**nmem 在线状态只由健康检查决定**——检索 `done` 事件不再把 nmemStatus 置 online（防本地向量兜底成功造成假在线）。删书不动远程，手动清理
-- 本地向量检索：双源 nmem‖local 并行 → **RRF 融合**（不比绝对分数，只比排名）；本地有进程内缓存、章节过滤、相对分数阈值；embedding 模型/维度变更须重建知识库（`VectorCompatError`）
+- 本地向量检索：双源 nmem‖local 并行 → **RRF 融合**（不比绝对分数，只比排名）；本地有进程内缓存、章节过滤、相对分数阈值；embedding 模型/维度变更须重建知识库（`VectorCompatError`）。嵌入引擎可选**本地 GGUF 进程内推理**（node-llama-cpp，见上「本地 GGUF 嵌入模式」）；当前激活嵌入引擎未切换，旧向量库仍以原远程模型为身份
 - Electron 主进程 `fetch` 不读代理环境变量；检测到代理时模型请求走 axios（见 `llm-caller.ts`）
 - 智谱旧别名 `GLM-4.7-Flash` → 请求层映射 `glm-4.7`
 - **外部信息源**（设置 → 工具，`external-source-refactor`）：UI 按意图收敛为「网页 / 论文」两条入口，Key 收进 `<details>` 高级配置；MCP 为通用自定义服务（stdio/HTTP），**Zotero 预置模板已删**（旧 `zotero` 配置加载时自动清理，`REMOVED_MCP_TEMPLATE_IDS`）。**坑（已修）**：`healMcpServerConfig` 不再把「HTTP+空 URL」静默改回 stdio——保留用户选择的 transport，由 `isMcpServerConfigured` 明确报「HTTP 传输需要填写 URL」。智谱搜索（`web-search-service.ts`）解析 `message.citations` 按 `[citation:N]` 切块，产出带真实 URL 的多条结果（旧响应无 citations 时兜底单条）；DDG lite 跳转链接 `uddg=` 解码 + 超时 8s（国内不可达时快速失败）。对话栏胶囊：书内 / 记忆库 / 联网 / 学术 / MCP。学术默认关；auto 模式不预检索论文，需要时模型调 `academic_search`

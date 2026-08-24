@@ -47,8 +47,8 @@
 
 **Interfaces:**
 - Produces:
-  - `NAV_EXPANDED_KEY = 'ting-ear.nav.expanded'`
-  - `NAV_TOOLS_OPEN_KEY = 'ting-ear.nav.toolsOpen'`
+  - `NAV_EXPANDED_KEY = 'ting-ear-nav-expanded'`
+  - `NAV_TOOLS_OPEN_KEY = 'ting-ear-nav-tools-open'`
   - `readBoolFlag(key: string, fallback: boolean, storage?: Pick<Storage, 'getItem'> | null): boolean`
   - `writeBoolFlag(key: string, value: boolean, storage?: Pick<Storage, 'setItem'> | null): void`
   - `isToolView(view: string): boolean` — `quicktext | textclean | logs`
@@ -77,8 +77,8 @@ const storage = {
 }
 
 function run(): void {
-  assert.equal(NAV_EXPANDED_KEY, 'ting-ear.nav.expanded')
-  assert.equal(NAV_TOOLS_OPEN_KEY, 'ting-ear.nav.toolsOpen')
+  assert.equal(NAV_EXPANDED_KEY, 'ting-ear-nav-expanded')
+  assert.equal(NAV_TOOLS_OPEN_KEY, 'ting-ear-nav-tools-open')
   assert.equal(isToolView('logs'), true)
   assert.equal(isToolView('quicktext'), true)
   assert.equal(isToolView('textclean'), true)
@@ -108,8 +108,8 @@ Expected: FAIL — `Cannot find module '../src/utils/navChrome'`
 Create `src/utils/navChrome.ts`:
 
 ```ts
-export const NAV_EXPANDED_KEY = 'ting-ear.nav.expanded'
-export const NAV_TOOLS_OPEN_KEY = 'ting-ear.nav.toolsOpen'
+export const NAV_EXPANDED_KEY = 'ting-ear-nav-expanded'
+export const NAV_TOOLS_OPEN_KEY = 'ting-ear-nav-tools-open'
 
 export const TOOL_VIEWS = ['quicktext', 'textclean', 'logs'] as const
 
@@ -574,17 +574,15 @@ TitleBar：非沉浸 `h-8`；三个窗控都 `w-11`；关闭 `w-11`（现在关�
 
 沉浸逻辑保持：侧栏 `w-0`，TitleBar 透明窗控。
 
-- [ ] **Step 1: 没有好测的纯函数则手工对照** 改完跑 `npm run typecheck`
+- [ ] **Step 1: 实现布局**（没有好测的纯函数，手工对照）
 
-Expected: 通过
-
-- [ ] **Step 2: 实现布局**
-
-- [ ] **Step 3: typecheck**
+- [ ] **Step 2: typecheck**
 
 Run: `npm run typecheck`
 
-- [ ] **Step 4: Commit**
+Expected: 通过
+
+- [ ] **Step 3: Commit**
 
 ```bash
 git add src/App.tsx src/components/TitleBar.tsx src/components/Toast.tsx CONTEXT.md
@@ -593,7 +591,7 @@ git commit -m "feat: sidebar full-height chrome and toast z-index"
 
 ---
 
-### Task 7: ConfirmDialog 接入删除书 / 清历史 / 删对话
+### Task 7: ConfirmDialog 接入删除书 / 删专辑 / 清历史 / 删对话
 
 **Files:**
 - Modify: `src/components/BookShelf.tsx` `handleDeleteBook`
@@ -605,18 +603,20 @@ git commit -m "feat: sidebar full-height chrome and toast z-index"
 - description: `进度和书签将一并清除。`
 - checkboxLabel: `同时删除远程知识库源`
 - danger
-- 确认后：若 checkbox 则先 `kbRemoveBook`（失败只 warn），再 `deleteBook` + `removeBook`
+- 确认后保持现有顺序：若勾选先 `window.api.kbRemoveBook`（失败仅 warn 不阻断，与现状一致），再 `window.api.deleteBook`，最后 store 的 `removeBook(book.id)`。注意：`kbRemoveBook`/`deleteBook` 是 IPC 不是 store 函数；`removeBook` 内部会再调一次 `deleteBook`，外部不要重复调
 - 取消则关对话框，不删
 
 批量删除同样改成一个对话框 + checkbox，不要 `confirm` 两次。
 
 清历史：title `清空收听历史`，description `此操作不可撤销。`，danger，无 checkbox。
 
+删专辑：title `删除专辑「${title}」`，description `专辑内的书籍不会被删除，只是移出该专辑。`，无 checkbox。
+
 删对话：title `删除当前对话`，description `只删这一次，不影响其它会话。`
 
 本波不要改封面点击。
 
-- [ ] **Step 1: 确认 `src` 里这三处不再调用 `confirm(` / `window.confirm`**
+- [ ] **Step 1: 确认 `src` 里这几处（删书/批量删/删专辑/清历史/删对话）不再调用 `confirm(` / `window.confirm`**
 
 - [ ] **Step 2: 实现 state**（`deleteTarget: BookData | null` 等）+ 渲染 `ConfirmDialog`
 

@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - 不改 `electron/`、store 业务语义、settings JSON schema
-- 侧栏展开用 localStorage：`ting-ear.nav.expanded`、`ting-ear.nav.toolsOpen`
+- 侧栏展开用 localStorage：`ting-ear-nav-expanded`、`ting-ear-nav-tools-open`（与现有连字符键风格一致）
 - 实心主色按钮：`bg-primary text-white`（不要 `--on-primary-rgb` 当按钮字色）
 - 中文注释、2 空格、单引号，与周围文件一致
 - 测试风格：文件内 `assert`/`run` + `process.exit`；或 `node:assert/strict`

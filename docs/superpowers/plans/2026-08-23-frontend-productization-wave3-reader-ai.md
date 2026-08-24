@@ -24,8 +24,8 @@
 
 **Modify:**
 - `src/components/reader/ReaderHeader.tsx` — `h-11`
-- `src/components/reader/ModeSwitch.tsx` — 选中 `text-white`
-- `src/components/PlayerView.tsx` — 句号 hover 才显示
+- `src/components/reader/ModeSwitch.tsx` — 选中态是实心 `bg-primary` 底，白字已由 Wave 1 Task 4 覆盖，本波仅验证
+- `src/components/PlayerView.tsx` — 已读字色调整
 - `src/components/ControlBar.tsx` — 音量滑条
 - `src/components/ai/ChatInput.tsx`
 - `src/components/ai/AiChatPanel.tsx`
@@ -146,7 +146,7 @@ export function CapabilityMenu(props: {
 ```
 默认能力（改了就记住）
   书内检索
-  记忆库
+  Nowledge Mem
   联网
   学术检索
   MCP
@@ -187,7 +187,7 @@ div.px-3.pb-3.pt-2
 textarea：
 - `min-h-[72px] resize-none overflow-y-auto leading-6`
 - `onInput`/`onChange` 后：`el.style.height = 'auto'`；`el.style.height = clampComposerHeight(el.scrollHeight, panelEl.clientHeight) + 'px'`
-- 面板高度：`closest('aside')?.clientHeight ?? 0`
+- 面板高度：用面板容器 ref 的 `clientHeight` 传入（不要 `closest('aside')`，容器不是 aside）
 - 发送成功把 height 重设为 `COMPOSER_MIN_PX`
 - 保留 `isComposing`；Enter 发送、Shift+Enter 换行
 - **删除**输入行里的「强制」「学术」按钮
@@ -242,13 +242,13 @@ AiChatPanel 顶栏：Sparkles 改主色；标题主行当前章名（从现有 `
 
 ---
 
-### Task 6: 阅读顶栏 + 听书句号 + 音量滑条
+### Task 6: 阅读顶栏 + 听书字色 + 音量滑条
 
 **Files:**
 - Modify: `src/components/reader/ReaderHeader.tsx` — `h-9` → `h-11`，`px-3`
-- Modify: `src/components/reader/ModeSwitch.tsx` — 选中 `text-white`
+- Modify: `src/components/reader/ModeSwitch.tsx` — 仅验证（实心底白字已在 Wave 1 Task 4 改）
 - Modify: `src/components/reader/AiPlaybackCapsule.tsx` — 预览 `text-xs`（≥12px），播放钮 `text-white`
-- Modify: `src/components/PlayerView.tsx` `SentenceRow` — 句号 `opacity-0 group-hover:opacity-100`，当前句常显；已读不要 `text-gray-400` 死灰，用 `text-gray-500/80`
+- Modify: `src/components/PlayerView.tsx` `SentenceRow` — 已读不要 `text-gray-400` 死灰，用 `text-gray-500/80`（现状没有句号按钮控件，不要新造）
 - Modify: `src/components/ControlBar.tsx` — 音量组：静音按钮 + `<input type="range" min={0} max={VOLUME_MAX} step={0.05} value={displayVolume} onChange=...>` 宽 `w-20 sm:w-24`；去掉音量 +/-（保留静音）。倍速点击数字用 AnchoredDropdown 列出 0.8/1.0/1.2/1.5/2.0，+/- 可留在下拉里或旁边
 - 在线/离线按钮 title 改为「系统语音」/「在线语音」
 
