@@ -28,7 +28,7 @@ interface BookState {
   readerMode: 'ai-reading' | 'listening'
 
   // UI state
-  currentView: 'shelf' | 'player' | 'bookmarks' | 'history' | 'logs' | 'quicktext' | 'textclean'
+  currentView: 'shelf' | 'player' | 'bookmarks' | 'history' | 'logs' | 'quicktext'
   isLoading: boolean
   loadingMessage: string
 

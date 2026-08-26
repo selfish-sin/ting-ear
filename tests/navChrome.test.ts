@@ -20,7 +20,7 @@ function run(): void {
   assert.equal(NAV_TOOLS_OPEN_KEY, 'ting-ear.nav.toolsOpen')
   assert.equal(isToolView('logs'), true)
   assert.equal(isToolView('quicktext'), true)
-  assert.equal(isToolView('textclean'), true)
+  assert.equal(isToolView('textclean'), false)
   assert.equal(isToolView('shelf'), false)
   assert.equal(isToolView('player'), false)
   assert.equal(readBoolFlag(NAV_EXPANDED_KEY, false, storage), false)

@@ -11,7 +11,7 @@ import { SideNavView } from './SideNavView'
 
 export { SideNavView } from './SideNavView'
 
-export type SideNavViewId = 'shelf' | 'player' | 'bookmarks' | 'history' | 'logs' | 'quicktext' | 'textclean'
+export type SideNavViewId = 'shelf' | 'player' | 'bookmarks' | 'history' | 'logs' | 'quicktext'
 
 interface SideNavProps {
   currentView: string

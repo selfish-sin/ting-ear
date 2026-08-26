@@ -7,7 +7,6 @@ import {
   ScrollText,
   Settings,
   FileText,
-  Sparkles,
   Wrench,
   ChevronsLeft,
   ChevronsRight
@@ -124,7 +123,6 @@ export function SideNavView({
           <>
             {expanded && <GroupTitle text="工具" />}
             <NavItem id="quicktext" label="快速文本" icon={FileText} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
-            <NavItem id="textclean" label="清洗格式" icon={Sparkles} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
             <NavItem id="logs" label="日志" icon={ScrollText} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
           </>
         )}

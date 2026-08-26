@@ -11,6 +11,7 @@ import { parseDocx } from '../services/parsers/docxParser'
 import { parseMarkdown } from '../services/parsers/mdParser'
 import { parseHtml } from '../services/parsers/htmlParser'
 import { parseMobi } from '../services/parsers/mobiParser'
+import { stripProofreadMarkup, diffSentenceStats } from '../utils/proofreadText'
 import {
   preprocessText,
   splitSentences,
@@ -853,11 +854,23 @@ export function registerFileHandlers(
       // Rebuild chapters: search for first sentence of each old chapter in new sentences.
       // Fallback to proportional mapping if text not found.
       const chapterList = mapChaptersToNewSentences(book.chapters, book.sentences, newSentences)
+      const chapters = normalizeChapters(chapterList, newSentences.length)
+      // 正文已变，structure 的 block.text 会过期（渲染端读 block.text），必须重建伪结构；
+      // 否则清洗后 AI 阅读正文仍是旧文本（与导入校对稿重建同规，contentHash 也随之更新，
+      // 否则 outline 缓存按旧 hash 命中错内容）
+      const pseudo = generatePseudoStructure(newSentences, chapters)
 
       const updatedBook = normalizeBookData({
         ...book,
         sentences: newSentences,
-        chapters: normalizeChapters(chapterList, newSentences.length)
+        chapters,
+        sourceBoundaries: chaptersToBoundaries(chapters),
+        structure: pseudo.structure,
+        structureMeta: {
+          schemaVersion: 1 as const,
+          contentHash: hashSentences(newSentences),
+          sourceFormat: 'reprocessed'
+        }
       })
       if (!updatedBook) {
         return { success: false, error: '处理结果无效，已保留原书内容' }
@@ -902,24 +915,80 @@ export function registerFileHandlers(
     }
   })
 
+  /** 预览导出校对稿：返回当前正文的句数/字符数/抽样（不落盘），供导出前确认页展示 */
+  ipcMain.handle('file:exportProofreadPreview', async (event, bookId: string) => {
+    try {
+      const book = libraryStorage.loadSingleBook(bookId)
+      if (!book) return { success: false, error: '书籍不存在' }
+      const sentences = book.sentences || []
+      return {
+        success: true,
+        sentenceCount: sentences.length,
+        charCount: sentences.reduce((sum, s) => sum + s.length, 0),
+        preview: sentences.slice(0, 30)
+      }
+    } catch (error) {
+      return { success: false, error: String(error) }
+    }
+  })
+
+  /** 选校对稿文件（TXT/MD）；取消返回 null */
+  const pickProofreadFile = async (win: BrowserWindow): Promise<string | null> => {
+    const open = await dialog.showOpenDialog(win, {
+      title: '导入校对稿',
+      properties: ['openFile'],
+      filters: [{ name: '文本文件', extensions: ['txt', 'md'] }]
+    })
+    if (open.canceled || !open.filePaths[0]) return null
+    return open.filePaths[0]
+  }
+
+  /** 读校对稿：先剥格式标记（外部 Agent 的 .md 常带 <a id="…"> 锚点等），再用同一套分句切成句子 */
+  const readProofreadSentences = (filePath: string): string[] =>
+    splitSentences(stripProofreadMarkup(decodeBufferSafe(readFileSync(filePath))))
+
   /**
-   * 导入校对稿：选 TXT → 同一套分句切成句子 → 重建章节（首句匹配/比例兜底）
-   * → 备份导入前文本为 external 版本记录 → 替换正文并落盘（进度按 clamp 保留）。
+   * 预览校对稿：选文件 → 剥标记+分句 → 返回统计与抽样（不落盘），
+   * 供导入前确认「是否真的是校对版」。
    */
-  ipcMain.handle('file:importProofread', async (event, bookId: string) => {
+  ipcMain.handle('file:proofreadPreview', async (event, bookId: string) => {
     try {
       const book = libraryStorage.loadSingleBook(bookId)
       if (!book) return { success: false, error: '书籍不存在' }
       const win = BrowserWindow.getFocusedWindow()
       if (!win) return { success: false, error: '无活动窗口' }
-      const open = await dialog.showOpenDialog(win, {
-        title: '导入校对稿',
-        properties: ['openFile'],
-        filters: [{ name: '文本文件', extensions: ['txt', 'md'] }]
-      })
-      if (open.canceled || !open.filePaths[0]) return { success: false, error: '已取消' }
-      const raw = readFileSync(open.filePaths[0])
-      const newSentences = splitSentences(decodeBufferSafe(raw))
+      const filePath = await pickProofreadFile(win)
+      if (!filePath) return { success: false, canceled: true }
+      const newSentences = readProofreadSentences(filePath)
+      if (newSentences.length === 0) {
+        return { success: false, error: '导入文件没有可朗读文本，已保留原书内容' }
+      }
+      return {
+        success: true,
+        canceled: false,
+        filePath,
+        stats: diffSentenceStats(book.sentences, newSentences),
+        preview: newSentences.slice(0, 30)
+      }
+    } catch (error) {
+      return { success: false, error: String(error) }
+    }
+  })
+
+  /**
+   * 导入校对稿：剥标记 → 同一套分句切成句子 → 重建章节（首句匹配/比例兜底）
+   * → 备份导入前文本为 external 版本记录 → 替换正文并落盘（进度按 clamp 保留）。
+   * filePath 由预览确认后传入（旧单参调用仍弹文件选择框，兼容）。
+   */
+  ipcMain.handle('file:importProofread', async (event, bookId: string, filePath?: string) => {
+    try {
+      const book = libraryStorage.loadSingleBook(bookId)
+      if (!book) return { success: false, error: '书籍不存在' }
+      const win = BrowserWindow.getFocusedWindow()
+      if (!win) return { success: false, error: '无活动窗口' }
+      const path = filePath || (await pickProofreadFile(win))
+      if (!path) return { success: false, error: '已取消' }
+      const newSentences = readProofreadSentences(path)
       if (newSentences.length === 0) {
         return { success: false, error: '导入文件没有可朗读文本，已保留原书内容' }
       }
@@ -942,7 +1011,11 @@ export function registerFileHandlers(
         sentences: newSentences,
         chapters,
         sourceBoundaries: chaptersToBoundaries(chapters),
-        editHistory: [...(book.editHistory || []), backupRecord].slice(-20),
+        // external 备份同类型只留最新一条（与清洗/手动记录一致），避免重复导入堆出多条「导入校对稿前」
+        editHistory: [
+          ...(book.editHistory || []).filter((r) => r.type !== 'external'),
+          backupRecord
+        ].slice(-20),
         // 正文已变，structure 的 block.text 会过期（渲染端读 block.text），必须重建伪结构
         structure: generatePseudoStructure(newSentences, chapters).structure,
         structureMeta: {

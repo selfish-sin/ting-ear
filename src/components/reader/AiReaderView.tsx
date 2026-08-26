@@ -9,19 +9,29 @@ import {
   ListTree,
   Loader2,
   MessageSquareText,
+  Search,
+  Trash2,
   X
 } from 'lucide-react'
+import { useSafeTimeout } from '../../hooks/useSafeTimeout'
 import { useBookStore } from '../../stores/bookStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useAiStore } from '../../stores/aiStore'
-import type { Block, BookData, Chapter, ChapterOutlineRecord, StructuredChapter } from '../../global'
+import type {
+  Block,
+  BookData,
+  Chapter,
+  ChapterOutlineRecord,
+  EditRecord,
+  StructuredChapter
+} from '../../global'
 import { chapterDisplayTitle, chapterKey } from '../../utils/bookData'
 import ReaderHeader from './ReaderHeader'
 import ChapterOutlinePanel from './ChapterOutlinePanel'
 import ContentCards from './ContentCards'
 import AiChatPanel from '../ai/AiChatPanel'
 import AiPlaybackCapsule from './AiPlaybackCapsule'
-import AnchoredDropdown from '../ui/AnchoredDropdown'
+import AnchoredDropdown, { type DropdownAnchor } from '../ui/AnchoredDropdown'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 
 /** 全书大纲任务进度（手动触发） */
@@ -185,10 +195,35 @@ export function AiReaderContent({
   const [chapterDropdownOpen, setChapterDropdownOpen] = useState(false)
   /** 章节下拉锚点：createPortal 到 body 后需按钮的窗口坐标来 fixed 定位 */
   const [chapterDropdownRect, setChapterDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null)
+  const [versionDropdownOpen, setVersionDropdownOpen] = useState(false)
+  const [versionDropdownRect, setVersionDropdownRect] = useState<DropdownAnchor | null>(null)
+  /** 版本下拉里待删除的历史记录；null=未打开确认框 */
+  const [deleteVersionRecord, setDeleteVersionRecord] = useState<EditRecord | null>(null)
   const [aiPanelOpen, setAiPanelOpen] = useState(false)
   /** 首次点开 AI 才挂载侧栏，避免进书时就跑 initialize 抢主线程 */
   const [aiPanelMounted, setAiPanelMounted] = useState(false)
   const pendingChatFocusRequestId = useAiStore((s) => s.pendingChatFocusRequestId)
+
+  // === 搜索功能（同听书 PlayerView）：全文扫句快速导引文本 ===
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  // 防抖后的查询词：只有它才驱动全文扫描，避免每敲一字就扫数十万句
+  const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [searchMatches, setSearchMatches] = useState<number[]>([])
+  const [searchCurrent, setSearchCurrent] = useState(0)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  // 搜索前的位置，用于「返回」
+  const searchOriginRef = useRef<number | null>(null)
+  const safeTimeout = useSafeTimeout()
+
+  // 进入沉浸时关掉下拉/搜索，避免 portal 浮层残留
+  useEffect(() => {
+    if (!immersive) return
+    setChapterDropdownOpen(false)
+    setVersionDropdownOpen(false)
+    setSearchOpen(false)
+    setSearchQuery('')
+  }, [immersive])
 
   // 「问 AI」等外部请求：确保侧栏挂载并打开
   useEffect(() => {
@@ -216,6 +251,108 @@ export function AiReaderContent({
   }, [onSeekToSentence, setCurrentSentenceIndex])
 
   const playFrom = onPlayFromSentence || onSeekToChapter
+
+  // === 搜索：Ctrl+F 打开 ===
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+        e.preventDefault()
+        searchOriginRef.current = usePlayerStore.getState().currentSentenceIndex
+        setSearchOpen(true)
+        safeTimeout(() => searchInputRef.current?.focus(), 50)
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [safeTimeout])
+
+  // === 搜索：输入防抖（250ms 内连续敲字不触发扫描） ===
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(searchQuery), 250)
+    return () => clearTimeout(timer)
+  }, [searchQuery])
+
+  // === 搜索：计算匹配（只对防抖后的查询词全文扫描） ===
+  useEffect(() => {
+    if (!debouncedQuery.trim()) {
+      setSearchMatches([])
+      setSearchCurrent(0)
+      return
+    }
+    const q = debouncedQuery.trim().toLowerCase()
+    const matches: number[] = []
+    for (let i = 0; i < sentences.length; i++) {
+      if (sentences[i].toLowerCase().includes(q)) matches.push(i)
+    }
+    setSearchMatches(matches)
+    setSearchCurrent(0)
+  }, [debouncedQuery, sentences])
+
+  // 正文是「当前章 + 虚拟窗口」渲染：跳转目标句可能还没进 DOM。
+  // 返回 true=已精确定位；false=未渲染，顺带滚向目标前方最近的已渲染段逼出目标段。
+  const locateAndScroll = useCallback((sentenceIdx: number) => {
+    const container = document.querySelector('[data-content-cards]')
+    if (!container) return false
+    const target = container.querySelector(`[data-sentence-index="${sentenceIdx}"]`)
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return true
+    }
+    // 目标段还没进虚拟窗口：滚到其前方最近的已渲染段，让窗口继续往下展开
+    const nearest =
+      Array.from(container.querySelectorAll<HTMLElement>('[data-vblock-id]'))
+        .reverse()
+        .find((el) => {
+          const start = Number(el.dataset.sentenceStart)
+          return !Number.isNaN(start) && start <= sentenceIdx
+        }) ?? null
+    if (nearest) {
+      const cRect = container.getBoundingClientRect()
+      const bRect = nearest.getBoundingClientRect()
+      const top = container.scrollTop + (bRect.top - cRect.top) - cRect.height * 0.25
+      container.scrollTo({ top: Math.max(0, top), behavior: 'auto' })
+    }
+    return false
+  }, [])
+
+  // 最多重试约 2s，等切章渲染 + 虚拟窗口把目标句带进 DOM 后精确居中
+  const scrollToSentence = useCallback(
+    (sentenceIdx: number) => {
+      let attempts = 0
+      const tryScroll = () => {
+        if (locateAndScroll(sentenceIdx)) return
+        attempts += 1
+        if (attempts < 20) safeTimeout(tryScroll, 60)
+      }
+      safeTimeout(tryScroll, 120)
+    },
+    [locateAndScroll, safeTimeout]
+  )
+
+  // === 搜索：跳转到指定匹配 ===
+  const goToMatch = useCallback(
+    (matchIdx: number) => {
+      if (searchMatches.length === 0) return
+      const clamped = ((matchIdx % searchMatches.length) + searchMatches.length) % searchMatches.length
+      setSearchCurrent(clamped)
+      const sentenceIdx = searchMatches[clamped]
+      // 移动播放头：目标在其他章时 activeChapter 由它派生自动切章，只定位不朗读
+      seekOnly(sentenceIdx)
+      scrollToSentence(sentenceIdx)
+    },
+    [searchMatches, seekOnly, scrollToSentence]
+  )
+
+  // === 搜索：返回搜索前的位置 ===
+  const handleSearchReturn = useCallback(() => {
+    const origin = searchOriginRef.current
+    if (origin == null) return
+    seekOnly(origin)
+    scrollToSentence(origin)
+    setSearchOpen(false)
+    setSearchQuery('')
+    searchOriginRef.current = null
+  }, [seekOnly, scrollToSentence])
 
   // 换书时清空大纲缓存并取消全书任务（activeChapter 由句子索引派生，无需手动重置）
   useEffect(() => {
@@ -607,6 +744,22 @@ export function AiReaderContent({
     [currentBook]
   )
 
+  // 版本下拉删除历史记录：整条移除（含句子快照）并落盘；当前正文不受影响
+  const handleDeleteVersionRecord = useCallback(async (record: EditRecord) => {
+    setDeleteVersionRecord(null)
+    const bookId = currentBook?.id
+    if (!bookId) return
+    const book = useBookStore.getState().books.find((b) => b.id === bookId)
+    if (!book) return
+    const history = (book.editHistory || []).filter((r) => r.id !== record.id)
+    const saved = await useBookStore
+      .getState()
+      .updateBookAndPersist({ ...book, editHistory: history })
+    if (!saved) {
+      console.error(`删除版本记录失败：${record.label}`)
+    }
+  }, [currentBook])
+
   const navigateToChapter = useCallback((index: number) => {
     const clamped = Math.max(0, Math.min(structure.length - 1, index))
     const start = structure[clamped]?.sentenceRange[0]
@@ -722,15 +875,88 @@ export function AiReaderContent({
               )}
             </button>
             {onSelectVersion && (
-              <button type="button" onClick={() => onSelectVersion()} className="icon-btn" title="切换版本">
-                <Layers className="h-4 w-4" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    const r = (event.currentTarget as HTMLButtonElement).getBoundingClientRect()
+                    setVersionDropdownRect({ top: r.bottom, left: r.left, width: r.width })
+                    setChapterDropdownOpen(false)
+                    setVersionDropdownOpen((value) => !value)
+                  }}
+                  className={`icon-btn ${versionDropdownOpen ? 'text-primary bg-primary/10' : ''}`}
+                  title="切换版本"
+                >
+                  <Layers className="h-4 w-4" />
+                </button>
+                <AnchoredDropdown
+                  open={versionDropdownOpen}
+                  anchor={versionDropdownRect}
+                  onClose={() => setVersionDropdownOpen(false)}
+                  minWidth={256}
+                  align="right"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVersionDropdownOpen(false)
+                      onSelectVersion?.('__original__')
+                    }}
+                    className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5"
+                  >
+                    原始版本 · {(currentBook?.originalSentences ?? sentences).length}句
+                  </button>
+                  {currentBook?.editHistory && currentBook.editHistory.length > 0
+                    ? currentBook.editHistory
+                        .slice()
+                        .reverse()
+                        .map((r) => (
+                          <div key={r.id} className="flex items-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVersionDropdownOpen(false)
+                                onSelectVersion?.(r.id)
+                              }}
+                              className="flex-1 min-w-0 w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center justify-between gap-2"
+                            >
+                              <span className="truncate">{r.label}</span>
+                              <span className="text-gray-400 flex-shrink-0">{r.sentenceCount}句</span>
+                            </button>
+                            <button
+                              type="button"
+                              title="删除此版本"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                setDeleteVersionRecord(r)
+                              }}
+                              className="p-1.5 mr-1 text-gray-400 hover:text-red-500 rounded hover:bg-red-50 dark:hover:bg-red-900/20 flex-shrink-0"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))
+                    : null}
+                </AnchoredDropdown>
+              </>
             )}
             {onReselectRange && (
               <button type="button" onClick={() => onReselectRange()} className="icon-btn" title="重选章节范围">
                 <ListChecks className="h-4 w-4" />
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                searchOriginRef.current = currentSentenceIndex
+                setSearchOpen(true)
+                safeTimeout(() => searchInputRef.current?.focus(), 50)
+              }}
+              className="icon-btn"
+              title="搜索 (Ctrl+F)"
+            >
+              <Search className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -745,6 +971,69 @@ export function AiReaderContent({
           </>
         }
       />
+      {/* 搜索栏 */}
+      {searchOpen && !immersive && (
+        <div className="panel-chrome px-3 sm:px-4 py-2 bg-gray-50 dark:bg-dark-muted border-b border-gray-200 dark:border-dark-border flex-shrink-0 flex items-center gap-2 z-30">
+          <Search className="w-4 h-4 text-gray-400 flex-shrink-0" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                goToMatch(e.shiftKey ? searchCurrent - 1 : searchCurrent + 1)
+              }
+              if (e.key === 'Escape') {
+                setSearchOpen(false)
+                setSearchQuery('')
+              }
+            }}
+            placeholder="搜索文本..."
+            className="flex-1 max-w-xs text-sm px-2 py-1 rounded border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 outline-none focus:border-primary"
+          />
+          {searchQuery && (
+            <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">
+              {searchMatches.length > 0 ? `${searchCurrent + 1}/${searchMatches.length}` : '无匹配'}
+            </span>
+          )}
+          <button
+            onClick={() => goToMatch(searchCurrent - 1)}
+            disabled={searchMatches.length === 0}
+            className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-500 disabled:opacity-30"
+            title="上一个 (Shift+Enter)"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => goToMatch(searchCurrent + 1)}
+            disabled={searchMatches.length === 0}
+            className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-500 disabled:opacity-30"
+            title="下一个 (Enter)"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+          <button
+            onClick={handleSearchReturn}
+            disabled={searchOriginRef.current == null}
+            className="text-xs text-gray-500 hover:text-primary px-1.5 py-0.5 rounded hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-30 whitespace-nowrap"
+            title="返回搜索前的位置"
+          >
+            返回
+          </button>
+          <button
+            onClick={() => {
+              setSearchOpen(false)
+              setSearchQuery('')
+            }}
+            className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-400"
+            title="关闭 (Esc)"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
       {bookOutlineJob && !immersive && (
         <div
           data-book-outline-progress="true"
@@ -920,6 +1209,19 @@ export function AiReaderContent({
           if (opt) void generateBookOutlines({ force: opt.force })
         }}
         onCancel={() => setBookOutlineConfirm(null)}
+      />
+
+      <ConfirmDialog
+        open={deleteVersionRecord !== null}
+        title={deleteVersionRecord ? `删除版本「${deleteVersionRecord.label}」？` : ''}
+        description="该版本的文本快照将从编辑历史中永久移除，不可恢复；当前正文与阅读进度不受影响。"
+        danger
+        confirmLabel="删除"
+        onConfirm={() => {
+          const record = deleteVersionRecord
+          if (record) void handleDeleteVersionRecord(record)
+        }}
+        onCancel={() => setDeleteVersionRecord(null)}
       />
     </div>
   )

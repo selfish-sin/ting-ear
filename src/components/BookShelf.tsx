@@ -4,7 +4,6 @@ import {
   Upload,
   BookOpen,
   Trash2,
-  Sparkles,
   Scissors,
   RefreshCw,
   Image,
@@ -20,7 +19,8 @@ import {
   ChevronRight,
   Minus,
   ListChecks,
-  CloudUpload
+  CloudUpload,
+  Copy
 } from 'lucide-react'
 import { useBookStore } from '../stores/bookStore'
 import { useAlbumStore } from '../stores/albumStore'
@@ -39,6 +39,7 @@ import {
   sortAlbumsForDisplay
 } from '../utils/albumUtils'
 import { BOOK_TITLE_MAX_LENGTH, normalizeBookTitle } from '../utils/bookData'
+import { buildProofreadPrompt } from '../utils/proofreadPrompt'
 import { resolveShelfEmptyKind } from '../utils/shelfCopy'
 import type { AlbumItem, BookData, CustomAlbum } from '../global'
 import ContextMenu, { type ContextMenuGroup } from './ui/ContextMenu'
@@ -60,7 +61,6 @@ interface BookShelfProps {
   onOpenBook: (book: BookData) => void
   /** 直接打开章节选择页（跳过缓存，进入预选页章节页） */
   onSelectChapters?: (book: BookData) => void
-  onCleanText?: (book: BookData) => void
   showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
 }
 
@@ -91,7 +91,6 @@ export default function BookShelf({
   onImportFile,
   onOpenBook,
   onSelectChapters,
-  onCleanText,
   showToast
 }: BookShelfProps) {
   const books = useBookStore((s) => s.books)
@@ -148,6 +147,22 @@ export default function BookShelf({
 
   const [reprocessProgress, setReprocessProgress] = useState<{ done: number; total: number } | null>(null)
   const [kbSyncProgress, setKbSyncProgress] = useState<{ done: number; total: number } | null>(null)
+
+  /** 校对稿导入前预览（统计 + 抽样，确认后才真正导入）；null 表示未打开 */
+  const [proofreadPreview, setProofreadPreview] = useState<{
+    book: BookData
+    filePath: string
+    stats: { oldCount: number; newCount: number; unchanged: number; added: number; removed: number }
+    preview: string[]
+  } | null>(null)
+
+  /** 校对稿导出前确认（句数/字符数/抽样 + 推荐提示词）；null 表示未打开 */
+  const [exportProofreadConfirm, setExportProofreadConfirm] = useState<{
+    book: BookData
+    sentenceCount: number
+    charCount: number
+    preview: string[]
+  } | null>(null)
 
   /** 删除确认弹窗目标：单书或批量；null 表示未打开 */
   const [deleteTarget, setDeleteTarget] = useState<
@@ -978,6 +993,27 @@ export default function BookShelf({
 
   const handleExportProofread = async (book: BookData) => {
     try {
+      const result = await window.api?.exportProofreadPreview(book.id)
+      if (!result?.success) {
+        showToast('error', result?.error || '无法读取书籍文本')
+        return
+      }
+      setExportProofreadConfirm({
+        book,
+        sentenceCount: result.sentenceCount || 0,
+        charCount: result.charCount || 0,
+        preview: result.preview || []
+      })
+    } catch (error) {
+      showToast('error', `导出校对稿失败: ${(error as Error)?.message || '未知'}`)
+    }
+  }
+
+  const handleConfirmExportProofread = async () => {
+    if (!exportProofreadConfirm) return
+    const book = exportProofreadConfirm.book
+    setExportProofreadConfirm(null)
+    try {
       const result = await window.api?.exportProofread(book.id)
       if (result?.success) {
         showToast('success', result.filePath ? `已导出校对稿：${result.filePath}` : '已导出校对稿')
@@ -989,9 +1025,53 @@ export default function BookShelf({
     }
   }
 
+  /** 一键复制推荐提示词到剪贴板 */
+  const handleCopyProofreadPrompt = async () => {
+    const text = buildProofreadPrompt(exportProofreadConfirm?.book.title || '')
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        document.body.removeChild(ta)
+      }
+      showToast('success', '提示词已复制，连同校对稿一起发给 AI 即可')
+    } catch {
+      showToast('error', '复制失败，请手动复制提示词')
+    }
+  }
+
   const handleImportProofread = async (book: BookData) => {
     try {
-      const result = await window.api?.importProofread(book.id)
+      const preview = await window.api?.proofreadPreview(book.id)
+      if (!preview?.success) {
+        if (!preview?.canceled) showToast('error', preview?.error || '无法读取校对稿')
+        return
+      }
+      if (!preview.filePath || !preview.stats) return
+      setProofreadPreview({
+        book,
+        filePath: preview.filePath,
+        stats: preview.stats,
+        preview: preview.preview || []
+      })
+    } catch (error) {
+      showToast('error', `读取校对稿失败: ${(error as Error)?.message || '未知'}`)
+    }
+  }
+
+  const handleConfirmImportProofread = async () => {
+    if (!proofreadPreview) return
+    const { book, filePath } = proofreadPreview
+    setProofreadPreview(null)
+    try {
+      const result = await window.api?.importProofread(book.id, filePath)
       if (result?.success) {
         const stats = result.stats
         const countNote = stats ? `（${stats.oldCount} 句 → ${stats.newCount} 句）` : ''
@@ -1146,14 +1226,6 @@ export default function BookShelf({
                   icon: <Scissors className="h-4 w-4" />,
                   onSelect: () => handleReprocessBook(contextMenu.book)
                 },
-                ...(onCleanText
-                  ? [{
-                      id: 'clean',
-                      label: '清洗格式',
-                      icon: <Sparkles className="h-4 w-4" />,
-                      onSelect: () => onCleanText(contextMenu.book)
-                    }]
-                  : []),
                 {
                   id: 'cover-regenerate',
                   label: '重新生成封面',
@@ -1703,6 +1775,174 @@ export default function BookShelf({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {proofreadPreview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setProofreadPreview(null)}
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-lg rounded-xl bg-white dark:bg-dark-raised shadow-2xl p-5"
+          >
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-semibold text-gray-800 dark:text-gray-100">
+                导入校对稿 · 《{proofreadPreview.book.title}》
+              </h3>
+              <button
+                type="button"
+                onClick={() => setProofreadPreview(null)}
+                className="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+                title="关闭"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-gray-400 mb-3">
+              请确认校对稿内容后再导入；导入前当前文本会备份为「外部校对」版本，可从阅读器版本菜单回退。
+            </p>
+            <div className="grid grid-cols-4 gap-2 mb-3 text-center">
+              <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-2">
+                <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                  {proofreadPreview.stats.oldCount}
+                </div>
+                <div className="text-[10px] text-gray-400">原句数</div>
+              </div>
+              <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-2">
+                <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                  {proofreadPreview.stats.newCount}
+                </div>
+                <div className="text-[10px] text-gray-400">新句数</div>
+              </div>
+              <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-2">
+                <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                  {proofreadPreview.stats.unchanged}
+                </div>
+                <div className="text-[10px] text-gray-400">完全相同</div>
+              </div>
+              <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-2">
+                <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                  +{proofreadPreview.stats.added} / -{proofreadPreview.stats.removed}
+                </div>
+                <div className="text-[10px] text-gray-400">新增 / 删除</div>
+              </div>
+            </div>
+            <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-3 max-h-56 overflow-y-auto text-xs leading-relaxed text-gray-600 dark:text-gray-300 whitespace-pre-line">
+              {proofreadPreview.preview.join('\n')}
+              {proofreadPreview.stats.newCount > proofreadPreview.preview.length && (
+                <span className="text-gray-400">
+                  {'\n'}(…共 {proofreadPreview.stats.newCount} 句，导入后可全文查看)
+                </span>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 mt-4">
+              <button
+                type="button"
+                onClick={() => setProofreadPreview(null)}
+                className="px-3 py-1.5 text-sm rounded-lg text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmImportProofread()}
+                className="px-3 py-1.5 text-sm rounded-lg bg-primary text-white hover:bg-primary/90"
+              >
+                确认导入
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {exportProofreadConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setExportProofreadConfirm(null)}
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-lg rounded-xl bg-white dark:bg-dark-raised shadow-2xl p-5"
+          >
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-semibold text-gray-800 dark:text-gray-100">
+                导出校对稿 · 《{exportProofreadConfirm.book.title}》
+              </h3>
+              <button
+                type="button"
+                onClick={() => setExportProofreadConfirm(null)}
+                className="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+                title="关闭"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-gray-400 mb-3">
+              将导出当前正文为 TXT（每句一行，UTF-8），供外部 AI 校对；校对结果通过「导入校对稿」回写，
+              导入前文本会自动备份，可在阅读器版本菜单回退。
+            </p>
+            <div className="grid grid-cols-3 gap-2 mb-3 text-center">
+              <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-2">
+                <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                  {exportProofreadConfirm.sentenceCount}
+                </div>
+                <div className="text-[10px] text-gray-400">句数</div>
+              </div>
+              <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-2">
+                <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                  {exportProofreadConfirm.charCount.toLocaleString()}
+                </div>
+                <div className="text-[10px] text-gray-400">字符数</div>
+              </div>
+              <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-2">
+                <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">每句一行</div>
+                <div className="text-[10px] text-gray-400">TXT · UTF-8</div>
+              </div>
+            </div>
+            <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-3 max-h-40 overflow-y-auto text-xs leading-relaxed text-gray-600 dark:text-gray-300 whitespace-pre-line mb-3">
+              {exportProofreadConfirm.preview.join('\n')}
+              {exportProofreadConfirm.sentenceCount > exportProofreadConfirm.preview.length && (
+                <span className="text-gray-400">
+                  {'\n'}(…共 {exportProofreadConfirm.sentenceCount} 句，导出后可全文查看)
+                </span>
+              )}
+            </div>
+            <div className="mb-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+                  推荐 AI 提示词（连同校对稿一起发给 AI）
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyProofreadPrompt()}
+                  className="flex items-center gap-1 px-2 py-1 text-xs rounded-lg text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                >
+                  <Copy className="w-3.5 h-3.5" />复制提示词
+                </button>
+              </div>
+              <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-3 max-h-40 overflow-y-auto text-xs leading-relaxed text-gray-600 dark:text-gray-300 whitespace-pre-line">
+                {buildProofreadPrompt(exportProofreadConfirm.book.title)}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 mt-4">
+              <button
+                type="button"
+                onClick={() => setExportProofreadConfirm(null)}
+                className="px-3 py-1.5 text-sm rounded-lg text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmExportProofread()}
+                className="px-3 py-1.5 text-sm rounded-lg bg-primary text-white hover:bg-primary/90"
+              >
+                确认导出
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

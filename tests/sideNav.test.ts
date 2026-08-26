@@ -42,15 +42,15 @@ function run(): void {
   assert.match(withBook, /正在读|红楼梦/)
   assert.equal(withBook.includes('disabled'), false)
 
-  // 工具折叠（默认 toolsOpen=false，currentView=shelf）→ 不含「清洗格式」
+  // 工具折叠（默认 toolsOpen=false，currentView=shelf）→ 不含工具项
   const toolsClosed = render({ toolsOpen: false, currentView: 'shelf' })
-  assert.equal(toolsClosed.includes('清洗格式'), false)
+  assert.equal(toolsClosed.includes('快速文本'), false)
 
-  // 工具展开 → 含「快速文本」「清洗格式」「日志」
+  // 工具展开 → 含「快速文本」「日志」（「清洗格式」页已删除）
   const toolsOpen = render({ toolsOpen: true, currentView: 'logs' })
   assert.match(toolsOpen, /快速文本/)
-  assert.match(toolsOpen, /清洗格式/)
   assert.match(toolsOpen, /日志/)
+  assert.equal(toolsOpen.includes('清洗格式'), false)
 
   // settingsActive → 设置按钮带 nav-item-active（书架当前页也会 active，数量应多一个）
   const settingsOff = render({ settingsActive: false, currentView: 'shelf' })

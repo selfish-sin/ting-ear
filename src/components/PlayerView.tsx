@@ -15,7 +15,8 @@ import {
   Search,
   X,
   Camera,
-  Captions
+  Captions,
+  Trash2
 } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useBookStore } from '../stores/bookStore'
@@ -24,10 +25,11 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { clampSentenceIndex, findChapterIndex } from '../utils/bookData'
 import { isSentenceTtsSkipped } from '../utils/ttsSkip'
 import { useSafeTimeout } from '../hooks/useSafeTimeout'
-import type { BookData, Chapter } from '../global'
+import type { BookData, Chapter, EditRecord } from '../global'
 import SelectionPopup from './ai/SelectionPopup'
 import ReaderHeader from './reader/ReaderHeader'
 import AnchoredDropdown, { type DropdownAnchor } from './ui/AnchoredDropdown'
+import { ConfirmDialog } from './ui/ConfirmDialog'
 
 /** 单句行 —— memo 化，仅 props 变化时重渲染 */
 export const SentenceRow = memo(function SentenceRow({
@@ -234,12 +236,30 @@ export default function PlayerView({
   /** 下拉锚点：点击按钮时取 rect，面板 portal 到 body 用 fixed 定位 */
   const [chapterDropdownRect, setChapterDropdownRect] = useState<DropdownAnchor | null>(null)
   const [versionDropdownRect, setVersionDropdownRect] = useState<DropdownAnchor | null>(null)
+  /** 版本下拉里待删除的历史记录；null=未打开确认框 */
+  const [deleteVersionRecord, setDeleteVersionRecord] = useState<EditRecord | null>(null)
   const [bookmarkAdding, setBookmarkAdding] = useState<number | null>(null)
   const [bookmarkInput, setBookmarkInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
 
   // === 自动滚动开关 ===
   const [autoScroll, setAutoScroll] = useState(true)
+
+  // 版本下拉删除历史记录：整条移除（含句子快照）并落盘；当前正文不受影响
+  const handleDeleteVersionRecord = async (record: EditRecord) => {
+    setDeleteVersionRecord(null)
+    const bookId = currentBook?.id
+    if (!bookId) return
+    const book = useBookStore.getState().books.find((b) => b.id === bookId)
+    if (!book) return
+    const history = (book.editHistory || []).filter((r) => r.id !== record.id)
+    const saved = await useBookStore
+      .getState()
+      .updateBookAndPersist({ ...book, editHistory: history })
+    if (!saved) {
+      showToast('error', '删除版本记录失败，书架数据未修改')
+    }
+  }
   // === Audio export ===
   const [exporting, setExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState<{ current: number; total: number } | null>(
@@ -785,7 +805,7 @@ export default function PlayerView({
                 <button
                   onClick={() => {
                     setVersionDropdownOpen(false)
-                    onSelectVersion?.()
+                    onSelectVersion?.('__original__')
                   }}
                   className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5"
                 >
@@ -796,17 +816,30 @@ export default function PlayerView({
                     .slice()
                     .reverse()
                     .map((r) => (
-                      <button
-                        key={r.id}
-                        onClick={() => {
-                          setVersionDropdownOpen(false)
-                          onSelectVersion?.(r.id)
-                        }}
-                        className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center justify-between gap-2"
-                      >
-                        <span className="truncate">{r.label}</span>
-                        <span className="text-gray-400 flex-shrink-0">{r.sentenceCount}句</span>
-                      </button>
+                      <div key={r.id} className="flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVersionDropdownOpen(false)
+                            onSelectVersion?.(r.id)
+                          }}
+                          className="flex-1 min-w-0 w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center justify-between gap-2"
+                        >
+                          <span className="truncate">{r.label}</span>
+                          <span className="text-gray-400 flex-shrink-0">{r.sentenceCount}句</span>
+                        </button>
+                        <button
+                          type="button"
+                          title="删除此版本"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            setDeleteVersionRecord(r)
+                          }}
+                          className="p-1.5 mr-1 text-gray-400 hover:text-red-500 rounded hover:bg-red-50 dark:hover:bg-red-900/20 flex-shrink-0"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     ))
                 ) : (
                   <div className="px-3 py-1.5 text-xs text-gray-400">尚无清洗记录</div>
@@ -1098,6 +1131,19 @@ export default function PlayerView({
           <ArrowDown className="w-4 h-4" />
         </button>
       )}
+
+      <ConfirmDialog
+        open={deleteVersionRecord !== null}
+        title={deleteVersionRecord ? `删除版本「${deleteVersionRecord.label}」？` : ''}
+        description="该版本的文本快照将从编辑历史中永久移除，不可恢复；当前正文与阅读进度不受影响。"
+        danger
+        confirmLabel="删除"
+        onConfirm={() => {
+          const record = deleteVersionRecord
+          if (record) void handleDeleteVersionRecord(record)
+        }}
+        onCancel={() => setDeleteVersionRecord(null)}
+      />
     </div>
   )
 }

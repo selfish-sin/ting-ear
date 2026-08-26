@@ -15,7 +15,6 @@ import SettingsModal from './components/SettingsModal'
 import RangeSelector from './components/RangeSelector'
 import { FloatingBallWindow } from './components/FloatingBall'
 import QuickTextPanel from './components/QuickTextPanel'
-import TextCleanerView from './components/TextCleanerView'
 import { generateCoverDataUrl } from './utils/coverGenerator'
 import {
   buildPseudoChapters,
@@ -61,7 +60,6 @@ import { useLogStore } from './stores/logStore'
 import { useHistoryStore } from './stores/historyStore'
 import { useFloatingBallStore } from './stores/floatingBallStore'
 import { useQuickTextStore } from './stores/quickTextStore'
-import { useTextCleanStore } from './stores/textCleanStore'
 import { v4 as uuidv4 } from 'uuid'
 import type { BookData, ToastItem, Chapter, ChapterMode } from './global'
 import LoadingOverlay from './components/ui/LoadingOverlay'
@@ -669,19 +667,6 @@ export default function App() {
     }
   }, [])
 
-  // === 清洗后自动打开预选页 ===
-  useEffect(() => {
-    const bookId = useTextCleanStore.getState().openBookAfterApply
-    if (bookId && currentView === 'shelf') {
-      const book = useBookStore.getState().books.find((b) => b.id === bookId)
-      if (book) {
-        useTextCleanStore.getState().setOpenBookAfterApply(null)
-        // 清洗后句数可能变化，强制弹预选页展示最新版本，不走缓存跳过
-        handleOpenBook(book, { forceSelector: true })
-      }
-    }
-  }, [currentView, booksLength])
-
   // === History recording (session-based: record when play starts -> stops) ===
   const sessionStartRef = useRef<{
     time: string
@@ -851,23 +836,33 @@ export default function App() {
         setLoading(true, '正在准备阅读界面…')
       }
       try {
-      // 选「原始版本」（recordId 为空）时，永远用导入时的真·原文，而非被覆盖过的 book.sentences
-      let sentences =
-        !recordId && book.originalSentences && book.originalSentences.length > 0
-          ? book.originalSentences
-          : book.sentences
+      // 只有用户显式选择「原始版本」（版本菜单传 '__original__'）才用首次导入的真·原文；
+      // 普通打开（recordId 为空）永远显示当前正文 book.sentences——否则导入校对稿后重开书
+      // 会回到旧文本，且会把旧文本整库保存覆盖掉导入结果（「导入没替换」假象）
+      const usingOriginal = recordId === '__original__'
+      let sentences = usingOriginal ? book.originalSentences : book.sentences
       let chapters = activeChapters || book.chapters
       // 如果选了编辑记录版本，用记录里的句子
+      let usingRecordSentences = false
       if (recordId) {
         const record = book.editHistory?.find((r) => r.id === recordId)
         if (record) {
           sentences = record.sentences
+          usingRecordSentences = true
           // 如果章节来自记录（伪章节），用传入的；否则保留原始章节
           if (!activeChapters) chapters = buildPseudoChapters(sentences)
         }
       }
       sentences = normalizeSentences(sentences)
       chapters = normalizeChapters(chapters, sentences.length)
+      // 版本/原始回看：正文与库内当前文本不同，但 structure 的 block.text 仍是当前文本
+      // （渲染端读 block.text）→ 必须按展示句重建伪结构，否则切版本看不到任何变化。
+      // 常规打开路径不触发（记录不存在 / 原文与当前文本相同都不算变化），避免每次打开全文比对。
+      const textChanged =
+        usingRecordSentences ||
+        (usingOriginal &&
+          (sentences.length !== book.sentences.length ||
+            sentences.some((s, i) => s !== book.sentences[i])))
       const mode: ChapterMode =
         chapterMode === 'merged' || chapterMode === 'original' || chapterMode === 'smart' || chapterMode === 'custom'
           ? chapterMode
@@ -877,8 +872,9 @@ export default function App() {
       const sourceBoundaries = resolveSourceBoundaries(book)
 
       // 关键修复：把用户选中的章节写进书库，阅读器以后都认这套（不再只活在内存里）
-      // 仅当激活的是主文本句数与书库一致时才持久化（编辑记录/句数不一致只会话生效）
-      const canPersistChapters = !recordId && sentences.length === book.sentences.length
+      // 仅当激活的是主文本（句数一致且内容未变）时才持久化（编辑记录/原文回看/句数不一致只会话生效）
+      const canPersistChapters =
+        !recordId && !textChanged && sentences.length === book.sentences.length
       let structure = book.structure
       let structureMeta = book.structureMeta
       if (canPersistChapters && activeChapters) {
@@ -908,6 +904,12 @@ export default function App() {
           // 写回前再 heal，禁止预选页把超长章/巨 structure 持久化
           void updateBookAndPersist(healBookLayoutForReading(toSave).book)
         }
+      } else if (textChanged) {
+        // 版本/原始回看：正文已换但 structure 的 block.text 还是当前文本，渲染端读 block.text
+        // → 必须按展示句重建伪结构（与导入校对稿重建同规），会话内生效不落盘
+        const pseudo = generatePseudoStructure(sentences, chapters)
+        structure = pseudo.structure
+        structureMeta = pseudo.structureMeta
       }
 
       // 打开链路：trusted + 复用 contentHash，禁止再跑全量 block 校验
@@ -918,8 +920,12 @@ export default function App() {
           sentences,
           sourceBoundaries,
           chapterMode: mode,
-          structure: canPersistChapters && activeChapters ? structure : book.structure,
-          structureMeta: canPersistChapters && activeChapters ? structureMeta : book.structureMeta,
+          structure:
+            (canPersistChapters && activeChapters) || textChanged ? structure : book.structure,
+          structureMeta:
+            (canPersistChapters && activeChapters) || textChanged
+              ? structureMeta
+              : book.structureMeta,
           timeMap: recordId ? undefined : book.timeMap
         },
         {
@@ -1181,20 +1187,6 @@ export default function App() {
                 }
                 setRangeSelectorData({ book: normalized, initialPage: 1 })
               }}
-              onCleanText={async (book) => {
-                let fullBook = book.sentences.length > 0 ? book : null
-                if (!fullBook) {
-                  fullBook = await useBookStore.getState().loadFullBook(book.id)
-                }
-                if (!fullBook) {
-                  showToast('error', '加载书籍数据失败')
-                  return
-                }
-                const text = (fullBook.sentences || []).join('\n')
-                tts.stop()
-                useTextCleanStore.getState().setSource(text, book.id)
-                setCurrentView('textclean')
-              }}
               showToast={showToast}
             />
           )}
@@ -1291,15 +1283,6 @@ export default function App() {
           {currentView === 'logs' && <LogsView showToast={showToast} />}
           {currentView === 'quicktext' && (
             <QuickTextPanel showToast={showToast} onRead={startReadingText} />
-          )}
-          {currentView === 'textclean' && (
-            <TextCleanerView
-              showToast={showToast}
-              onBackToShelf={() => setCurrentView('shelf')}
-              onOpenVersion={(book, recordId) => {
-                void handleChapterConfirm(book, null, undefined, recordId)
-              }}
-            />
           )}
         </div>
       </div>

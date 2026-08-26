@@ -67,9 +67,22 @@ export default function RangeSelector({
     [editHistory, originalSentences, sentenceCount]
   )
 
+  // 当前正文与「首次导入原文」锚点不同（导入校对稿/重新处理/清洗后）时，
+  // 版本列表需要独立的「当前正文」项——否则新正文无法被选中，重开书会退回旧文本
+  const currentDiffersFromOriginal =
+    sentenceCount !== (originalSentences?.length ?? sentenceCount)
+
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(() => {
     if (pref.recordId !== undefined && validatePlayPref(pref, prefBook)) return pref.recordId
-    return editHistory && editHistory.length > 0 ? editHistory[editHistory.length - 1].id : null
+    // 无有效预选：
+    //  - 当前正文与原文锚点不同（导入校对稿/重新处理）→ 默认「当前正文」，绝不能退回旧备份/原文
+    //  - 否则当前正文 == 原始版本（未清洗书）；若存在编辑记录（清洗过但句数未变）→
+    //    当前正文 == 最后一条记录，取记录等价且版本菜单可标识
+    return currentDiffersFromOriginal
+      ? '__current__'
+      : editHistory && editHistory.length > 0
+        ? editHistory[editHistory.length - 1].id
+        : null
   })
 
   const recordItems = useMemo(() => {
@@ -84,15 +97,23 @@ export default function RangeSelector({
       count: number
       extra: string
     }
-    const items: Item[] = [
-      {
-        key: '__original__',
-        label: '原始版本',
-        type: 'original',
-        count: total,
+    const items: Item[] = []
+    if (currentDiffersFromOriginal) {
+      items.push({
+        key: '__current__',
+        label: '当前正文',
+        type: 'current',
+        count: sentenceCount ?? 0,
         extra: `${chapters.length} 章`
-      }
-    ]
+      })
+    }
+    items.push({
+      key: '__original__',
+      label: '原始版本',
+      type: 'original',
+      count: total,
+      extra: `${chapters.length} 章`
+    })
     for (const r of editHistory || []) {
       items.push({
         key: r.id,
@@ -103,12 +124,14 @@ export default function RangeSelector({
       })
     }
     return items
-  }, [editHistory, chapters, originalSentences, sentenceCount])
+  }, [editHistory, chapters, originalSentences, sentenceCount, currentDiffersFromOriginal])
 
   const activeRecord = editHistory?.find((r) => r.id === selectedRecordId) || null
   const activeSentenceCount = activeRecord
     ? activeRecord.sentenceCount || activeRecord.sentences.length
-    : originalSentences?.length || sentenceCount || 0
+    : selectedRecordId === '__current__'
+      ? sentenceCount || 0
+      : originalSentences?.length || sentenceCount || 0
 
   const boundaries = useMemo(
     () => resolveSourceBoundaries({ sourceBoundaries, chapters }),
@@ -393,9 +416,7 @@ export default function RangeSelector({
                     selectedRecordId === item.key ||
                     (!selectedRecordId && item.key === '__original__')
                   }
-                  onChange={() =>
-                    setSelectedRecordId(item.key === '__original__' ? null : item.key)
-                  }
+                  onChange={() => setSelectedRecordId(item.key)}
                   className="w-3.5 h-3.5 text-primary"
                 />
                 <div className="flex-1 min-w-0">

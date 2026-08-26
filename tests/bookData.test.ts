@@ -8,7 +8,9 @@ import {
   normalizeBookTitle,
   normalizeChapters,
   normalizeSentenceRange,
-  splitReadableSentences
+  splitReadableSentences,
+  validatePlayPref,
+  versionSentenceCount
 } from '../src/utils/bookData'
 
 let passed = 0
@@ -257,6 +259,65 @@ test('keeps external proofread records in editHistory after normalize', () => {
   assert.ok(book)
   assert.equal(book.editHistory?.[0].type, 'external')
   assert.equal(book.editHistory?.[0].label, '导入校对稿前 · 2026-08-24 10:00:00')
+})
+
+// ── 版本/原文回看与「当前正文」语义（导入校对稿后重开书必看）──
+// 副本：原始版本 = 首次导入原文锚点；当前正文 = book.sentences；
+// 导入校对稿后两者不同（7671 → 6009），未选择任何版本时必须显示当前正文，
+// 否则重开书回到旧文本并把它整库保存覆盖回去（「导入没替换」假象）。
+const proofreadBook = {
+  sentences: Array.from({ length: 3 }, (_, i) => `新句${i}`),
+  originalSentences: Array.from({ length: 5 }, (_, i) => `旧句${i}`),
+  editHistory: [
+    {
+      id: 'edit-ext',
+      type: 'external' as const,
+      label: '导入校对稿前',
+      timestamp: '2026-01-01T00:00:00.000Z',
+      sentenceCount: 5,
+      sentences: Array.from({ length: 5 }, (_, i) => `旧句${i}`)
+    }
+  ]
+}
+
+test('versionSentenceCount: null/undefined/__current__ = 当前正文，__original__ = 原文锚点', () => {
+  assert.equal(versionSentenceCount(undefined, proofreadBook), 3)
+  assert.equal(versionSentenceCount(null, proofreadBook), 3)
+  assert.equal(versionSentenceCount('__current__', proofreadBook), 3)
+  assert.equal(versionSentenceCount('__original__', proofreadBook), 5)
+  assert.equal(versionSentenceCount('edit-ext', proofreadBook), 5)
+  assert.equal(versionSentenceCount('missing', proofreadBook), 0)
+})
+
+test('versionSentenceCount 空选对 RangeSelector 的 {length} 假对象也返回当前句数', () => {
+  // RangeSelector 的 prefBook 只用 length 做校验，绝不 new Array(sentenceCount)（大书会卡死）
+  const fakeBook = {
+    sentences: { length: 3 } as string[],
+    originalSentences: { length: 5 } as string[],
+    editHistory: proofreadBook.editHistory
+  }
+  assert.equal(versionSentenceCount(null, fakeBook), 3)
+  assert.equal(versionSentenceCount('__current__', fakeBook), 3)
+  assert.equal(versionSentenceCount('__original__', fakeBook), 5)
+  const pref = { recordId: null, ver: 3, range: { start: 0, end: 2 } }
+  assert.ok(validatePlayPref(pref, fakeBook))
+})
+
+test('导入校对稿后旧预选（null+原句数）失效，重开不会退回原文', () => {
+  const stalePref = { recordId: null, ver: 5, range: { start: 0, end: 2 } }
+  assert.equal(validatePlayPref(stalePref, proofreadBook), null)
+})
+
+test('重开后新预选（__current__/__original__/记录）按各自句数校验', () => {
+  const current = { recordId: '__current__', ver: 3, range: { start: 0, end: 2 } }
+  assert.ok(validatePlayPref(current, proofreadBook))
+  const original = { recordId: '__original__', ver: 5, range: { start: 0, end: 2 } }
+  assert.ok(validatePlayPref(original, proofreadBook))
+  const record = { recordId: 'edit-ext', ver: 5, range: { start: 0, end: 2 } }
+  assert.ok(validatePlayPref(record, proofreadBook))
+  // 句数变了就作废（清洗/再次导入后 ver 跟不上）
+  const staleCurrent = { recordId: '__current__', ver: 2, range: { start: 0, end: 1 } }
+  assert.equal(validatePlayPref(staleCurrent, proofreadBook), null)
 })
 
 console.log(`Book data result: ${passed} passed`)

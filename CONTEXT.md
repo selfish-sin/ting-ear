@@ -1,6 +1,6 @@
 # 听伴 (TingEar) CONTEXT
 
-> 最近核对：2026-08-24 | 工具强制调用（能力单列表 + 每行「强制」按钮，多开集合）+ 追问建议 fallback 链/错误上屏 + 换一批重载/重启可恢复（快照重建）+ 知识库（NMEM）命名统一 + titlePolish 默认开 + 知识库离线横幅可 ✕ 关闭 + 侧栏/书架卡文本放开选中
+> 最近核对：2026-08-26 | AI 阅读顶栏新增全文搜索（同听书 Ctrl+F，快速导引文本：移动播放头切章 + 虚拟窗口轮询定位） | 校对稿导入回滚修复：普通打开永远显示当前正文（`usingOriginal` 只认显式 `'__original__'`）+ `versionSentenceCount` 空选=当前正文句数（playPref 校验据此失效旧预选）+ RangeSelector 新增「当前正文」版本项 + `book:reprocess` 重建 structure/contentHash | 校对稿通道三修：导入前预览确认（`file:proofreadPreview` 统计+抽样）+ 导入剥 HTML/锚点标记 + 版本/原始回看按展示句重建伪 structure（修「切版本无效果」） | 工具强制调用（能力单列表 + 每行「强制」按钮，多开集合）+ 追问建议 fallback 链/错误上屏 + 换一批重载/重启可恢复（快照重建）+ 知识库（NMEM）命名统一 + titlePolish 默认开 + 知识库离线横幅可 ✕ 关闭 + 侧栏/书架卡文本放开选中
 
 ## 一分钟速览
 
@@ -22,7 +22,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/settings/*` | Appearance/Models（对话引擎+可多台嵌入〔远程 API / 本地 GGUF 模式〕+朗读卡片）/Chat/Tools/Kb/System + Background/TTS/Ai/Kb 分面板 | 改各设置页 |
 | `src/components/ui/ContextMenu.tsx` | Portal 右键菜单（视口钳制、键盘、焦点恢复） | 改任何右键/溢出菜单 |
 | `src/components/ui/*` | 共享零件：`ConfirmDialog`（遮罩+Esc+Tab 焦点锁+危险/勾选）、`EmptyState`、`PageToolbar`、`SegmentedControl`（选中实心主色白字）、`AppSelect`（上下键+Enter）、`Switch`、`AnchoredDropdown`；键盘循环在 `utils/uiKeyboard.ts` | 改任何共享 UI 零件 |
-| `src/components/reader/AiReaderView.tsx` | AI 阅读三栏；大纲面板、连续正文、AI 侧栏；旧书伪结构 | 改 AI 阅读布局/生命周期 |
+| `src/components/reader/AiReaderView.tsx` | AI 阅读三栏；大纲面板、连续正文、AI 侧栏、顶栏搜索（Ctrl+F）；旧书伪结构 | 改 AI 阅读布局/生命周期/搜索跳转 |
 | `src/components/reader/ContentCards.tsx` / `ContentCard.tsx` | 章节标题去重、正文右键、连续排版、当前句/raw 高亮 | 改正文/高亮/滚动 |
 | `src/components/reader/ChapterOutlinePanel.tsx` | **唯一挂载**的当前章大纲 UI（Brief 渲染/升级/重试/改名）；关系纵览 tab 已删 | 改大纲面板 |
 | `src/components/reader/ChapterOutline.tsx` / `SectionNav.tsx` | **已删除**（曾未挂载） | — |
@@ -43,7 +43,8 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/styles/globals.css` | 全局样式 + `data-panel-on` 统一半透明面板（fx 仅 `plain|frost`）；主题色固定太古蓝（静态变量，无 `--on-primary-rgb` 引用） | 改背景叠层样式/主色 |
 | `electron/main.ts` / `preload.ts` | 启动、托盘、`window.api` | 改主进程或桥接 |
 | `electron/ipc/aiHandlers.ts` | `ai:chat/*`（含 `ai:chat:suggestions:regenerate` 换一批）、`ai:nmem:*`、`ai:outline:*`、`ai:embed:test`；`localIngestRunning` 模块级导出供 kbHandlers 共享 | 改 AI/大纲 IPC |
-| `electron/ipc/fileHandlers.ts` | 导入/导出、JSON 读写、`getDataDir`（自动 ingest 已移除，同步走手动入口）、`file:show-in-folder`（书架右键「在文件夹中打开」，文件缺失回退打开所在文件夹）、`file:exportProofread`/`file:importProofread`（**外部 Agent 校对通道**：导出当前文本为每句一行 TXT；导入 TXT 用同一套分句重切、首句匹配重建章节、导入前文本备份为 `external` 版本记录、重建伪 structure，进度按 clamp 保留） | 改导入/持久化 |
+| `electron/ipc/fileHandlers.ts` | 导入/导出、JSON 读写、`getDataDir`（自动 ingest 已移除，同步走手动入口）、`file:show-in-folder`（书架右键「在文件夹中打开」，文件缺失回退打开所在文件夹）、`book:reprocess`（「切除空格」：用户规则重洗 + 重建 structure/contentHash，`structureMeta.sourceFormat='reprocessed'`）、`text:enhancedClean`（快速文本「工整化」与应用清洗规则共用入口）、`file:exportProofreadPreview`/`file:exportProofread`/`file:proofreadPreview`/`file:importProofread`（**外部 Agent 校对通道**：导出前确认页=`exportProofreadPreview` 读句数/字符数/抽样（不落盘）；导出=当前文本为每句一行 TXT；预览=选文件→剥标记+分句→统计/抽样不落盘；导入=剥标记（外部 MD 的 `<a id>` 锚点等）→同一套分句重切、首句匹配重建章节、导入前文本备份为 `external` 版本记录、重建伪 structure，进度按 clamp 保留；import 可带预览确认的 filePath） | 改导入/持久化 |
+| `electron/utils/proofreadText.ts` | `stripProofreadMarkup`（HTML 注释/全部标签/pandoc `{#id}`）、`diffSentenceStats`（句子多重集求交统计）——主进程纯函数 | 改校对稿剥标记或预览统计 |
 | `electron/ipc/kbHandlers.ts` | **知识库手动同步**：`kb:reconcile`（远程对账）/`kb:overview`（本地即时总览，不打网络）/`kb:sync-books`（含 skipped 语义）/`remove-book/delete-sources/vec-ingest` + `kb:sync-progress` 事件 | 改知识库同步/对账入口 |
 | `electron/services/ai/llm-caller.ts` / `ai-service.ts` / `suggestions-parser.ts` | SSE、错误分类、路由、RAG 编排、代理走 axios、智谱别名；推荐追问健壮解析（`parseSuggestionList`：拆行/单行编号/问句切分/句读切分/前缀清理/去重）+ 兜底补位；`resolveEngine(settings, 'aux')` 取辅助任务引擎 | 改模型请求/检索编排 |
 | `electron/services/ai/nmem-bridge.ts` | nmem health/search/ingest HTTP | 改知识库协议 |
@@ -84,7 +85,11 @@ useTTS.playSentence
 
 历史 `llmConfigs` / `cleanPrompt` 读设置时丢弃。规则可可视化编辑；AI 生成规则仅支持「粘贴导入」。
 
-**外部 Agent 校对通道**（书架右键「导出/导入校对稿」）：导出=当前 `sentences` 每句一行 TXT；导入=外部校对稿经 `decodeBufferSafe`+`splitSentences` 重切 → `mapChaptersToNewSentences` 重建章节 → **导入前文本备份为 `EditRecord.type='external'` 版本**（编辑历史可回退，白名单 `normalizeEditHistory` 已含 external）→ 替换正文并**重建伪 structure**（渲染端读 `block.text`，旧 structure 会显示过期文本）→ 落盘。进度由 `normalizeBookData` clamp 保留；`structureMeta.sourceFormat='proofread'`。
+**清洗格式独立页已删（2026-08-26 精简）**：`TextCleanerView`/`textCleanStore`/`EditHistoryDialog` 三个文件连同侧栏 Tab、书架右键「清洗格式」入口全部移除；页面专属后端无其他消费者，一并删除。`text:enhancedClean` IPC 保留——快速文本「工整化」与书架「切除空格」共用。清洗规则生效入口见下方「规则何时生效」。
+
+**规则何时生效（settings → 清洗编辑的 cleanRules）**：① **新导入的书自动应用**（parsePipeline 里 `enhancedClean`，无需手动操作）；② **已入库的书不会自动重洗**——书架右键/批量栏「切除空格」`book:reprocess` 手动重跑（会重建 structure/contentHash，产生一条清洗记录可回退）；③ **快速文本「工整化」**只处理面板内文本。④ **改规则保存即生效**（主进程读 `settings.cleanRules`，无缓存无需刷新）；但已入库的书只有重新走②才按新规则重洗，否则继续用旧规则洗过的正文。
+
+**外部 Agent 校对通道**（书架右键「导出/导入校对稿」）：**导出前有确认页**（`file:exportProofreadPreview` 读句数/字符数/前 30 句抽样，不落盘 → 弹窗展示 + **推荐 AI 提示词**（`src/utils/proofreadPrompt.ts` 的 `buildProofreadPrompt(书名)`，可一键复制，思路同《校对规范》：只修错不改内容、清理垃圾、不留标注、纯正文输出）→ 确认后才 `file:exportProofread` 弹保存框写每句一行 TXT）；导入前有**预览确认**（`file:proofreadPreview`：选文件 → `stripProofreadMarkup` 剥标记 → `splitSentences` 重切 → 返回 `diffSentenceStats` 统计 + 前 30 句抽样，不落盘；确认后才 `file:importProofread(bookId, filePath)` 真正导入）；导入=剥格式标记（**外部 Agent 的 .md 常带 `<a id="…">` 锚点**等，剥掉保留标签内文字）→ `mapChaptersToNewSentences` 重建章节 → **导入前文本备份为 `EditRecord.type='external'` 版本**（编辑历史可回退，白名单 `normalizeEditHistory` 已含 external；**同类型只留最新一条**——再次导入先清旧 external 再追加，与清洗/手动记录一致，不堆多条）→ 替换正文并**重建伪 structure**（渲染端读 `block.text`，旧 structure 会显示过期文本）→ 落盘。进度由 `normalizeBookData` clamp 保留；`structureMeta.sourceFormat='proofread'`。**坑（已修）**：版本/原始回看（`handleChapterConfirm` 的 recordId/usingOriginal 路径）正文换了但 structure 的 `block.text` 还是当前文本 → AI 阅读正文显示无变化（切版本「无效」）；现按展示句重建伪 structure（会话内生效不落盘），`canPersistChapters` 也收紧为「内容未变」才持久化。**坑（2026-08-26 已修，导入「没真替换」根因）**：普通打开书时 recordId 为空被 `usingOriginal = !recordId && originalSentences 存在` 当成「选原始版本」→ 永远显示 `originalSentences`（首次导入原文，导入校对稿后它不变）→ 且重开路径把它整库保存回写，**把导入的 6009 句覆盖回 7671 句**（磁盘证据：logs 有 `导入校对稿 7671→6009`，但书文件 mtime=重开时刻、structureMeta 回退 `pseudo-skeleton`、句首残留 `<a id>` 锚点）。修复：`usingOriginal` 只认显式 `'__original__'`（版本菜单「原始版本」项显式传 `'__original__'`）；`versionSentenceCount` 空选/`'__current__'`=当前正文句数（`validatePlayPref` 据此把导入前旧预选判失效，重开不再退回旧文本）；RangeSelector 当前正文与原文锚点不同（导入校对稿/重新处理/清洗）时新增「当前正文」版本项并默认选中；`book:reprocess`（清洗格式）补重建 structure + 更新 contentHash（此前只换 sentences/chapters，AI 阅读 block.text 仍是旧文本，outline 缓存按旧 hash 命中错内容）。**注意**：回滚发生时导入的 6009 句已被覆盖丢失，需重新导入校对稿文件。**版本入口**：AI 阅读/听书顶栏「切换版本」（Layers 图标）= 下拉列出「原始版本」+ 编辑历史（含 external 校对备份，label+句数），选中后走 `handleChapterConfirm` 重开对应版本文本；AI 阅读页旧实现点击无参直切原文（不弹列表、书未清洗时看起来无反应），已对齐 PlayerView 下拉。每条历史记录行尾有删除按钮（Trash2），弹 `ConfirmDialog` 确认后整条移除（含句子快照）并落盘，当前正文/进度不受影响；删除逻辑统一走 `bookStore.updateBookAndPersist` 并先弹 `ConfirmDialog` 确认（含句子快照整条移除，当前正文/进度不受影响）。
 
 ## 播放器 UI 约定
 
@@ -102,7 +107,7 @@ useTTS.playSentence
 
 ### 侧栏 IA（SideNav）
 
-- 分组：书架（首页）→ 「正在读」（有书才显示）→ 「我的」（书签/历史）→ 「工具」（快速文本/清洗格式/日志，折叠组）→ 底部设置 + 展开/收起
+- 分组：书架（首页）→ 「正在读」（有书才显示）→ 「我的」（书签/历史）→ 「工具」（快速文本/日志，折叠组；「清洗格式」页已删）→ 底部设置 + 展开/收起
 - 展开 `w-52` / 收起 `w-14`（图标栏）；展开状态 + 工具组折叠持久化到 localStorage（`utils/navChrome.ts`），数据/持久化在 `SideNav` 包装层，`SideNavView` 纯展示（可 SSR）
 - 收起时工具图标全量展示（可达性），展开时按 `toolsOpen` 折叠；正在工具视图时视为工具组打开
 
@@ -244,6 +249,7 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 - **问答 Agent 化已完成**（`feat/outline-summary-redesign` 内）：对话头部标题（点击内联改名）+ TurnNav 多问导航（滚动高亮）+ 标题规则精修（`polishTitleText`，可选 aux LLM 精修）+ `taskAssignment.aux` 辅助任务引擎（默认跟随对话引擎，可指免费档）+ 推荐追问成本下调（4×300 字窗口、maxTokens 200）+ 换一批（`ai:chat:suggestions:regenerate`，快照重建，重载/重启后仍可用）+ usedFallback/engineName 透明 + suggestions 落盘
 - **工具强制调用已完成**：能力菜单合并为**一张列表**（默认自动调用 + 每行「强制」按钮，可多开），`aiStore.forceCallMode: ForceCallMode[]`（`book|nmem|web|academic`，新建对话复位）→ `payload.forceToolNames`；主进程 `normalizeForcedCaps`/`withForcedToolsEnabled` 强制时临时开启对应能力（不写回设置）、agent 池收窄、toolChoice 唯一=指定函数/多=required；书内检索固定开启；「记忆库」统一改叫「知识库（NMEM）」（设置 KB 页 Nowledge Mem → NMEM）；默认值 `chat.titlePolish=true`（新对话标题自动用 aux 引擎精修，规则标题兜底），`nmem.enabled` 保持默认开（默认能力全开）
 - 正文虚拟化：ContentCards 的 JS 虚拟化（垫片+offsetHeight 测量+切片）独占；**移除 `.reader-block-virtual` 的 `content-visibility:auto`**（与 JS 虚拟化冲突，120px 占位经 :hover 滚动锚定引爆测量循环造成鼠标移动时正文跳动）；class 名保留但不设视觉属性
+- **AI 阅读全文搜索（2026-08-26，同听书）**：顶栏 Search 按钮 + `Ctrl+F` 打开搜索栏（防抖 250ms 扫全句、计数/上一下一/返回/关闭，逻辑照搬 PlayerView）。跳转=`seekOnly(match)` 移动播放头——activeChapter 由 `currentSentenceIndex` 派生自动切章（只定位不朗读）——再轮询 `[data-content-cards] [data-sentence-index]` 精确滚动；正文是虚拟窗口渲染，目标句可能延迟进 DOM，轮询约 2s 兜底顺带滚向最近已渲染段逼出目标段。沉浸/切出自动关闭
 - 大纲按当前章按需生成，缓存 **v4**（可读 v3～当前），产物 schema=3 纯文本内容简述（summary/summaryLength）；`ChapterOutlinePanel` 为唯一大纲 UI（默认收起，展开懒触发；旧 `ChapterOutline`/`SectionNav`/关系纵览 tab 已删）
 - TTS 内存预取缓存 LRU 上限 50 句；听书大章仅渲染当前句附近窗口
 - 知识库 **整本**同步（非按章）；**纯手动**（导入/探针自动同步已移除）：入口=书架右键「同步到知识库」+ 批量栏「同步知识库」+ 设置「知识库」页行内。源名 `书名 [bookId=id]`（`parseSourceMetadata` 同时兼容旧前缀格式）；nmem 默认 `127.0.0.1:14242`。`IngestScheduler` 提供 `reconcile/removeFromRemote/deleteSourcesById/syncBooksById`，「知识库」页 **打开即看板**（本地 `kb:overview` 即时渲染 + 自动 `kb:reconcile` 补远程真实状态；`fingerprint` 内容变更检测 + 向量元数据兼容性 + 孤儿源），离线降级「nmem 离线」黄标。`syncBooksById` 带 skipped 语义（已最新不假报成功）；`getBookIngestStatus` 核对远程可出 `unknown`（横幅可 force 重传）。**nmem 在线状态只由健康检查决定**——检索 `done` 事件不再把 nmemStatus 置 online（防本地向量兜底成功造成假在线）。删书不动远程，手动清理

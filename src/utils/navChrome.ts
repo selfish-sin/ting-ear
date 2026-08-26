@@ -1,7 +1,7 @@
 export const NAV_EXPANDED_KEY = 'ting-ear.nav.expanded'
 export const NAV_TOOLS_OPEN_KEY = 'ting-ear.nav.toolsOpen'
 
-export const TOOL_VIEWS = ['quicktext', 'textclean', 'logs'] as const
+export const TOOL_VIEWS = ['quicktext', 'logs'] as const
 
 export function isToolView(view: string): boolean {
   return (TOOL_VIEWS as readonly string[]).includes(view)

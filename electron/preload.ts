@@ -33,8 +33,13 @@ const api = {
   exportBookmarks: (bookId: string) => ipcRenderer.invoke('file:exportBookmarks', bookId),
   /** 导出校对稿（当前文本 → TXT，每句一行） */
   exportProofread: (bookId: string) => ipcRenderer.invoke('file:exportProofread', bookId),
-  /** 导入校对稿（TXT → 分句替换正文，导入前文本备份为版本） */
-  importProofread: (bookId: string) => ipcRenderer.invoke('file:importProofread', bookId),
+  /** 预览导出校对稿：当前正文句数/字符数/抽样（不落盘），供导出前确认页 */
+  exportProofreadPreview: (bookId: string) => ipcRenderer.invoke('file:exportProofreadPreview', bookId),
+  /** 预览校对稿：选文件 → 剥标记+分句 → 统计与抽样（不落盘） */
+  proofreadPreview: (bookId: string) => ipcRenderer.invoke('file:proofreadPreview', bookId),
+  /** 导入校对稿（TXT/MD → 剥标记+分句替换正文，导入前文本备份为版本；filePath 来自预览确认） */
+  importProofread: (bookId: string, filePath?: string) =>
+    ipcRenderer.invoke('file:importProofread', bookId, filePath),
 
   // === Cover operations ===
   saveCover: (bookId: string, dataUrl: string) => ipcRenderer.invoke('cover:save', bookId, dataUrl),

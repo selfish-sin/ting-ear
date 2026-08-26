@@ -51,7 +51,7 @@ export default function QuickTextPanel({ showToast, onRead }: QuickTextPanelProp
       return
     }
     try {
-      // 与「清洗格式」的快速清洗共用同一套逻辑：主进程 enhancedClean
+      // 与书架「切除空格」共用同一套主进程逻辑：enhancedClean
       // 会应用你在「设置 → 清洗」里编辑的 cleanRules（含去页码/页眉/空格/标点全角等）
       const res = await window.api?.enhancedClean(text)
       if (!res?.success) {

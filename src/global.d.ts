@@ -403,8 +403,25 @@ export interface Api {
   exportBookmarks: (bookId: string) => Promise<{ success: boolean; error?: string }>
   /** 导出校对稿（当前文本 → TXT，每句一行），供外部 Agent 整本校对 */
   exportProofread: (bookId: string) => Promise<{ success: boolean; filePath?: string; error?: string }>
-  /** 导入校对稿（TXT → 分句替换正文；导入前文本备份为 external 版本记录） */
-  importProofread: (bookId: string) => Promise<{
+  /** 预览导出校对稿：当前正文句数/字符数/抽样（不落盘），供导出前确认页 */
+  exportProofreadPreview: (bookId: string) => Promise<{
+    success: boolean
+    sentenceCount?: number
+    charCount?: number
+    preview?: string[]
+    error?: string
+  }>
+  /** 预览校对稿：选文件 → 剥标记+分句，返回统计与抽样，不落盘 */
+  proofreadPreview: (bookId: string) => Promise<{
+    success: boolean
+    canceled?: boolean
+    filePath?: string
+    stats?: { oldCount: number; newCount: number; unchanged: number; added: number; removed: number }
+    preview?: string[]
+    error?: string
+  }>
+  /** 导入校对稿（TXT/MD → 剥标记+分句替换正文；导入前文本备份为 external 版本记录；filePath 来自预览确认） */
+  importProofread: (bookId: string, filePath?: string) => Promise<{
     success: boolean
     book?: BookData
     stats?: { oldCount: number; newCount: number }

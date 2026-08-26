@@ -327,16 +327,30 @@ export function savePlayPref(bookId: string | undefined, pref: PlayPref): void {
   }
 }
 
-/** 计算某个版本当前的句数（recordId 为空 = 原始版本） */
+/**
+ * 计算某个版本当前的句数：
+ * - `'__original__'` = 首次导入的原文锚点（版本菜单显式选择）
+ * - 其他 recordId = 编辑历史记录（external/清洗/手动）
+ * - `null`/`undefined`/`'__current__'` = 当前正文 book.sentences
+ *   （导入校对稿后 sentences 与 originalSentences 会不同，不能再把「未选择」当原文，
+ *    否则重开书永远显示旧文本）
+ */
 export function versionSentenceCount(
   recordId: string | null | undefined,
   book: { editHistory?: EditRecord[]; originalSentences?: string[]; sentences: string[] }
 ): number {
-  if (recordId) {
+  if (recordId && recordId !== '__current__') {
+    if (recordId === '__original__') {
+      return book.originalSentences?.length || book.sentences.length
+    }
     const rec = book.editHistory?.find((r) => r.id === recordId)
     return rec ? normalizeSentences(rec.sentences).length : 0
   }
-  return book.originalSentences?.length || book.sentences.length
+  // 当前正文：直接读 .length——RangeSelector 的 prefBook 是 {length} 假对象
+  // （只做轻量校验，绝不 new Array(sentenceCount)），normalizeSentences 对非数组会返回 [] 得 0
+  return Array.isArray(book.sentences)
+    ? normalizeSentences(book.sentences).length
+    : (book.sentences as { length?: number }).length || 0
 }
 
 /**
