@@ -1008,6 +1008,11 @@ export interface AiChatPayload {
   bookTitle: string
   /** 目标会话；缺失时后端写入该书 active 会话（兼容旧调用） */
   conversationId?: string
+  /**
+   * 会话范围：book = 全书模式（不注入当前章正文，附加全书大纲层）；
+   * chapter/缺省 = 本章模式（现状）。
+   */
+  scope?: AiConvScope
   messages: AiHistoryMessage[]
   autoContext?: string
   currentChapterIndex?: number
@@ -1157,6 +1162,8 @@ export interface AiChatChunkEvent {
 export interface AiChatDoneEvent {
   requestId: string
   cancelled: boolean
+  /** 全书模式：大纲缓存缺口过半（>50% 章无摘要），本轮退化为仅检索作答 */
+  bookOutlineDegraded?: boolean
 }
 
 export interface AiChatSuggestionsEvent {

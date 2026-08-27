@@ -3,11 +3,13 @@ import { Check, History, MessageSquarePlus, Pencil, Trash2, X } from 'lucide-rea
 import { useAiStore } from '../../stores/aiStore'
 import { cn } from '../../utils/cn'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import NewConversationScopeDialog from './NewConversationScopeDialog'
 
 /**
  * 对话历史：
  * - 默认：顶栏图标 + 下拉
  * - embedded：嵌入侧栏浮层，只渲染列表（由父级控制开关）
+ * 「新对话」弹全书/本章范围确认框；全书会话与章会话并列展示（带「全书」小标识）。
  */
 export default function ConversationHistory({
   embedded = false,
@@ -20,6 +22,7 @@ export default function ConversationHistory({
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
+  const [scopeDialogOpen, setScopeDialogOpen] = useState(false)
   const {
     conversations,
     activeConvId,
@@ -32,21 +35,16 @@ export default function ConversationHistory({
     clearHistory
   } = useAiStore()
 
-  // 只显示当前章的会话（无「全书问答」入口；旧 book 会话不自动合并，留在列表里可删）
+  // 章会话只显示当前章的；全书会话始终显示（并列在列表，随历史可删可改）
   const visible = conversations.filter((conv) => {
     if (conv.scope === 'chapter') {
       return !currentChapterKey || conv.chapterKey === currentChapterKey
     }
-    // 旧 scope=book 会话：仍展示（标成旧对话可删），但不再置顶入口
     return true
   })
 
-  const displayTitle = (conv: (typeof conversations)[number]) => {
-    if ((conv.scope || 'book') === 'book') {
-      return !conv.title || conv.title === '新对话' ? '旧对话' : conv.title
-    }
-    return conv.title || '新对话'
-  }
+  const displayTitle = (conv: (typeof conversations)[number]) =>
+    conv.title || (conv.scope === 'chapter' ? '新对话' : '全书问答')
 
   useEffect(() => {
     if (embedded) {
@@ -83,10 +81,7 @@ export default function ConversationHistory({
     <>
       <button
         type="button"
-        onClick={() => {
-          void newConversation()
-          close()
-        }}
+        onClick={() => setScopeDialogOpen(true)}
         className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-primary/5"
       >
         <MessageSquarePlus className="h-3.5 w-3.5" />
@@ -149,14 +144,18 @@ export default function ConversationHistory({
                   >
                     <span
                       className={cn(
-                        'block truncate text-[11px] leading-tight',
+                        'flex min-w-0 items-center gap-1 text-[11px] leading-tight',
                         conv.id === activeConvId
                           ? 'font-medium text-primary'
                           : 'text-gray-700 dark:text-gray-300'
                       )}
                     >
-                      {(conv.scope || 'book') === 'book' ? '旧 · ' : ''}
-                      {displayTitle(conv)}
+                      <span className="truncate">{displayTitle(conv)}</span>
+                      {(conv.scope || 'book') === 'book' && (
+                        <span className="flex-shrink-0 rounded bg-primary/10 px-1 py-px text-[8px] font-medium leading-tight text-primary dark:bg-primary/15 dark:text-primary-300">
+                          全书
+                        </span>
+                      )}
                     </span>
                     <span className="block text-[10px] text-gray-400">
                       {new Date(conv.createdAt).toLocaleDateString()} · {conv.messageCount} 条
@@ -215,11 +214,24 @@ export default function ConversationHistory({
     />
   )
 
+  const scopeDialog = (
+    <NewConversationScopeDialog
+      open={scopeDialogOpen}
+      onCancel={() => setScopeDialogOpen(false)}
+      onConfirm={(scope) => {
+        setScopeDialogOpen(false)
+        void newConversation(scope)
+        close()
+      }}
+    />
+  )
+
   if (embedded) {
     return (
       <div className="py-1">
         {list}
         {clearConfirmDialog}
+        {scopeDialog}
       </div>
     )
   }
@@ -249,6 +261,7 @@ export default function ConversationHistory({
         </>
       )}
       {clearConfirmDialog}
+      {scopeDialog}
     </div>
   )
 }

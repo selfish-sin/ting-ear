@@ -536,24 +536,8 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
         }
         return existing
       }
-      // 该章尚无会话：若恰好有一条带消息的旧 scope=book 会话（含旧数据没写 scope、
-      // 被迁成 book 的），一次性改挂到当前章当作这章的历史留下。多条 book 会话或该章
-      // 已有自己的会话时不自动合并；多余 book 会话仍保留，历史列表标「旧对话」可删。
-      const bookWithMessages = book.conversations.filter(
-        (conv) => (conv.scope || 'book') === 'book' && conv.messages?.length
-      )
-      if (bookWithMessages.length === 1) {
-        const migrated = bookWithMessages[0]
-        migrated.scope = 'chapter'
-        migrated.chapterKey = chapterKey
-        if (!migrated.title || migrated.title === '全书问答' || migrated.title === '新对话') {
-          migrated.title = options?.chapterTitle || '本章对话'
-        }
-        book.activeId = migrated.id
-        history[bookId] = book
-        this.writeAll(history)
-        return migrated
-      }
+      // 全书会话是首等的（新建对话可选「全书」），绝不自动迁移成章会话；
+      // 该章无会话时直接建本章会话，全书会话留在历史列表可手动切换。
       return this.createConversation(bookId, options?.chapterTitle || '本章对话', {
         scope: 'chapter',
         chapterKey

@@ -3,7 +3,7 @@
   "name": "ai-chat-book-scope",
   "title": "AI 对话全书/本章模式",
   "description": "AI 对话新增全书/本章两种 scope：新建对话弹确认框（默认本章）+头部小标识；全书会话不绑章、返 prompt 注入全书大纲层",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

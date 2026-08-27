@@ -227,7 +227,8 @@ try {
   assert.equal(afterScope?.chapterKey, '3:30:5', 'save preserves chapterKey')
   console.log('  ok save preserves scope/chapterKey on existing chapter conversation')
 
-  // 旧单条 book 会话（带消息）在该章无会话时被改挂到该章
+  // 全书会话首等：该书某章无会话时，全书会话不被自动迁移成章会话——
+// 新建本章会话，全书会话保持 scope=book 留在列表（可手动切换）
   const mig = new JsonAiHistoryRepository(testDir)
   const bookConv = mig.createConversation('book-migrate', '全书问答', { scope: 'book' })
   mig.saveConversation('book-migrate', bookConv.id, [
@@ -238,15 +239,18 @@ try {
     chapterKey: '5:50:5',
     chapterTitle: '第五章'
   })
-  assert.equal(attached.id, bookConv.id, 'single book conversation is reattached to the chapter')
-  assert.equal(attached.scope, 'chapter', 'reattached conversation becomes chapter-scoped')
+  assert.notEqual(attached.id, bookConv.id, 'book conversation is not pulled into the chapter')
+  assert.equal(attached.scope, 'chapter')
   assert.equal(attached.chapterKey, '5:50:5')
+  const bookStill = mig.listConversations('book-migrate').conversations.find((c) => c.id === bookConv.id)
+  assert.equal(bookStill?.scope, 'book', 'book conversation keeps its scope')
+  assert.equal(bookStill?.messageCount, 2, 'book conversation keeps its messages')
   assert.equal(
     mig.loadConversation('book-migrate', bookConv.id).at(-1)?.content,
     '旧全书回答',
-    'reattached conversation keeps its messages'
+    'book conversation messages untouched'
   )
-  console.log('  ok single legacy book conversation is reattached to a chapter with no conversation')
+  console.log('  ok first-class book conversation stays book-scoped when a chapter first opens')
 
   // 有消息的章会话不被 prune（ensure 别的章不删它）
   const keepList = mig.listConversations('book-migrate')

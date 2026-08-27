@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 import { MessageSquarePlus, Pencil, Trash2 } from 'lucide-react'
 import { useAiStore } from '../../stores/aiStore'
 import { cn } from '../../utils/cn'
+import NewConversationScopeDialog from './NewConversationScopeDialog'
 
 /**
  * ChatGPT 式对话列表（侧栏）：
  * - 一排会话标题，点切换
  * - 悬停显示完整标题 / 时间 / 条数（不用夸张放大动画）
- * - 顶部「新对话」
+ * - 顶部「新对话」（弹全书/本章范围确认框）
  */
 export default function ConversationNav() {
   const {
@@ -24,12 +25,13 @@ export default function ConversationNav() {
   const [hoverId, setHoverId] = useState<string | null>(null)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  const [scopeDialogOpen, setScopeDialogOpen] = useState(false)
 
   useEffect(() => {
     void loadConversations()
   }, [loadConversations])
 
-  // 只显示当前章会话；旧 book 会话标成「旧对话」可删，不再置顶入口
+  // 章会话只显示当前章的；全书会话始终并列展示（可切换/改名/删除）
   const visible = conversations.filter((conv) => {
     if (conv.scope === 'chapter') {
       return !currentChapterKey || conv.chapterKey === currentChapterKey
@@ -51,7 +53,7 @@ export default function ConversationNav() {
         <button
           type="button"
           disabled={isStreaming}
-          onClick={() => void newConversation()}
+          onClick={() => setScopeDialogOpen(true)}
           className="flex w-full items-center justify-center gap-1 rounded-md bg-white px-2 py-1.5 text-[11px] font-medium text-primary shadow-sm ring-1 ring-gray-200 transition hover:bg-primary/5 disabled:opacity-40 dark:bg-dark-surface dark:ring-dark-border"
           title="新建对话"
         >
@@ -101,12 +103,15 @@ export default function ConversationNav() {
                     )}
                     title={`${conv.title}\n${new Date(conv.createdAt).toLocaleString()} · ${conv.messageCount} 条`}
                   >
-                    <span className="truncate text-[11px] font-medium leading-tight">
-                      {(conv.scope || 'book') === 'book'
-                        ? conv.title === '新对话'
-                          ? '旧对话'
-                          : conv.title || '旧对话'
-                        : conv.title || '新对话'}
+                    <span className="flex min-w-0 items-center gap-1">
+                      <span className="truncate text-[11px] font-medium leading-tight">
+                        {conv.title || (conv.scope === 'chapter' ? '新对话' : '全书问答')}
+                      </span>
+                      {(conv.scope || 'book') === 'book' && (
+                        <span className="flex-shrink-0 rounded bg-primary/10 px-1 py-px text-[8px] font-medium leading-tight text-primary dark:bg-primary/15 dark:text-primary-300">
+                          全书
+                        </span>
+                      )}
                     </span>
                     <span
                       className={cn(
@@ -152,6 +157,14 @@ export default function ConversationNav() {
           })
         )}
       </div>
+      <NewConversationScopeDialog
+        open={scopeDialogOpen}
+        onCancel={() => setScopeDialogOpen(false)}
+        onConfirm={(scope) => {
+          setScopeDialogOpen(false)
+          void newConversation(scope)
+        }}
+      />
     </div>
   )
 }

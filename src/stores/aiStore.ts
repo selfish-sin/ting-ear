@@ -8,6 +8,7 @@ import type {
   AiChatMessage,
   AiChatSourcesEvent,
   AiChatSuggestionsEvent,
+  AiConvScope,
   AiConvSummary,
   AiHistoryMessage,
   AiSourceRef,
@@ -66,6 +67,11 @@ interface AiState {
   forceCallMode: ForceCallMode[]
   /** 每条助手消息当前选中的回答版本：0=最新（消息体），>=1 对应 versions[i-1]。只读展示态，不落盘 */
   selectedVersionMap: Record<string, number>
+  /**
+   * 全书会话是否退化（大纲缓存缺口过半，仅检索作答）。由主进程 done 事件带出，
+   * 会话切换/新建时复位。仅全书会话有意义。
+   */
+  bookOutlineDegraded?: boolean
   toggleForceCall: (mode: ForceCallMode) => void
   clearForceCall: () => void
   /** 切换某条助手消息的展示版本：0=最新，>=1 回看 versions[i-1] */
@@ -92,7 +98,7 @@ interface AiState {
   cancelStream: () => Promise<void>
   clearHistory: () => Promise<void>
   loadConversations: () => Promise<void>
-  newConversation: () => Promise<void>
+  newConversation: (scope?: AiConvScope) => Promise<void>
   switchConversation: (convId: string) => Promise<void>
   deleteConversation: (convId: string) => Promise<void>
   renameConversation: (convId: string, title: string) => Promise<boolean>
@@ -355,7 +361,11 @@ export const useAiStore = create<AiState>((set, get) => {
               message.retrievalStatus === 'searching' ? 'skipped' : message.retrievalStatus
           })),
           isStreaming: false,
-          currentRequestId: null
+          currentRequestId: null,
+          // 全书会话退化提示（大纲缺口过半）；本章会话恒为 undefined
+          ...(event.bookOutlineDegraded !== undefined
+            ? { bookOutlineDegraded: event.bookOutlineDegraded }
+            : {})
         }))
         // 后端已落盘；前端再同步会话列表标题/条数
         void get().loadConversations()
@@ -407,6 +417,16 @@ export const useAiStore = create<AiState>((set, get) => {
     const quotes = [...state.quotes]
     const quoteRevision = state.quoteRevision
     const readingContext = snapshotReadingContext()
+    // 会话范围：全书会话不注入当前章正文，autoContext 只带书名；本章会话维持现状
+    const activeConv = state.conversations.find((c) => c.id === state.activeConvId)
+    const scope: AiConvScope = activeConv?.scope === 'book' ? 'book' : 'chapter'
+    const isBookScope = scope === 'book'
+    const requestContext = isBookScope
+      ? {
+          autoContext: `书籍：${state.bookTitle}`.trim() || undefined,
+          currentChapterIndex: readingContext.currentChapterIndex
+        }
+      : readingContext
     const bookStore = useBookStore.getState()
     const aiSettings = useSettingsStore.getState().settings.ai
     const maxChars = aiSettings?.chat?.fullTextMaxChars ?? 50000
@@ -421,8 +441,9 @@ export const useAiStore = create<AiState>((set, get) => {
             sentenceCount: bookStore.sentences.length
           }
     const fullText = buildChapterFullText(bookStore.sentences, chapterMeta)
-    // 每轮在字数允许时注入本章，保证追问有正文上下文
-    const injectFullText = shouldInjectFullText(fullText, maxChars, false)
+    // 每轮在字数允许时注入本章，保证追问有正文上下文；全书会话不注入
+    const injectFullText =
+      !isBookScope && shouldInjectFullText(fullText, maxChars, false)
     const requestId = assistantPlaceholder.requestId || newId('request')
     const assistantMessage: AiChatMessage = {
       ...assistantPlaceholder,
@@ -459,11 +480,12 @@ export const useAiStore = create<AiState>((set, get) => {
         conversationId: state.activeConvId,
         messages: promptMessages,
         quotes,
+        scope,
         injectFullText,
         fullText: injectFullText ? fullText : undefined,
         forceTools: forcing || Boolean(options?.forceTools),
         forceToolNames: forcing ? forcedCaps : undefined,
-        ...readingContext
+        ...requestContext
       })
       if (result.success) {
         set((current) =>
@@ -500,6 +522,7 @@ export const useAiStore = create<AiState>((set, get) => {
     currentRequestId: null,
     currentSources: [],
     selectedVersionMap: {},
+    bookOutlineDegraded: undefined,
     nmemStatus: 'checking',
     nmemError: null,
     bookIngestStatus: 'checking',
@@ -743,6 +766,7 @@ export const useAiStore = create<AiState>((set, get) => {
           currentRequestId: null,
           currentSources: [],
           selectedVersionMap: {},
+          bookOutlineDegraded: undefined,
           quotes: sameBook ? get().quotes : [],
           quoteRevision: sameBook ? get().quoteRevision : get().quoteRevision + 1,
           nmemStatus: nmem.status,
@@ -773,6 +797,13 @@ export const useAiStore = create<AiState>((set, get) => {
     syncChapter: async (chapterKey, chapterTitle, options) => {
       const bookId = get().bookId
       if (!bookId || !chapterKey) return
+      // 当前 active 是全书会话：切章不顶掉它（设计：全书会话独立于章，不被切章事件拉走），
+      // 但记录当前章，让章会话列表的过滤仍跟随阅读位置
+      const activeConv = get().conversations.find((c) => c.id === get().activeConvId)
+      if (activeConv?.scope === 'book') {
+        if (get().currentChapterKey !== chapterKey) set({ currentChapterKey: chapterKey })
+        return
+      }
       // force=true 时忽略「已在该章」的 early return，从磁盘重载该章消息
       // （收起侧栏期间切章、或磁盘刚写完时，展开必须看到当前章会话）
       if (options?.force !== true) {
@@ -806,6 +837,7 @@ export const useAiStore = create<AiState>((set, get) => {
         conversations: listed?.conversations ?? get().conversations,
         currentSources: [],
         selectedVersionMap: {},
+        bookOutlineDegraded: undefined,
         isStreaming: false,
         currentRequestId: null
       })
@@ -825,7 +857,7 @@ export const useAiStore = create<AiState>((set, get) => {
               scope: 'chapter',
               chapterKey
             })
-          : await window.api?.aiConvCreate(state.bookId)
+          : await window.api?.aiConvCreate(state.bookId, '新对话', { scope: 'chapter' })
         if (!conv) return false
         activeConvId = conv.id
         set((s) => ({
@@ -904,12 +936,16 @@ export const useAiStore = create<AiState>((set, get) => {
       const result = await window.api?.aiHistoryClear(bookId)
       if (result?.success) {
         const chapterKey = get().currentChapterKey
-        const conv = chapterKey
-          ? await window.api?.aiConvCreate(bookId, '新对话', {
-              scope: 'chapter',
-              chapterKey
-            })
-          : await window.api?.aiConvCreate(bookId)
+        // 清空后按原会话范围重建：被清的是全书会话 → 新会话仍是全书
+        const wasBook = get().conversations.find((c) => c.id === get().activeConvId)?.scope === 'book'
+        const conv = wasBook
+          ? await window.api?.aiConvCreate(bookId, '全书问答', { scope: 'book' })
+          : chapterKey
+            ? await window.api?.aiConvCreate(bookId, '新对话', {
+                scope: 'chapter',
+                chapterKey
+              })
+            : await window.api?.aiConvCreate(bookId, '新对话', { scope: 'chapter' })
         set({
           messages: [],
           conversations: conv
@@ -926,6 +962,7 @@ export const useAiStore = create<AiState>((set, get) => {
             : [],
           activeConvId: conv?.id ?? null,
           selectedVersionMap: {},
+          bookOutlineDegraded: undefined,
           currentSources: []
         })
       }
@@ -943,16 +980,20 @@ export const useAiStore = create<AiState>((set, get) => {
       }
     },
 
-    newConversation: async () => {
+    newConversation: async (scope) => {
       const bookId = get().bookId
       if (!bookId) return
       conversationSwitchGeneration += 1
       if (get().isStreaming) await get().cancelStream()
       const chapterKey = get().currentChapterKey
+      // 全书会话不绑章；本章会话按当前阅读章创建
+      const isBook = scope === 'book'
       const conv = await window.api?.aiConvCreate(
         bookId,
-        '新对话',
-        chapterKey ? { scope: 'chapter', chapterKey } : undefined
+        isBook ? '全书问答' : '新对话',
+        isBook
+          ? { scope: 'book' }
+          : { scope: 'chapter', ...(chapterKey ? { chapterKey } : {}) }
       )
       if (conv) {
         set((state) => ({
@@ -960,6 +1001,7 @@ export const useAiStore = create<AiState>((set, get) => {
           messages: [],
           currentSources: [],
           selectedVersionMap: {},
+          bookOutlineDegraded: undefined,
           forceCallMode: [],
           conversations: [
             {
@@ -993,6 +1035,7 @@ export const useAiStore = create<AiState>((set, get) => {
           .filter((m): m is AiChatMessage => !!m),
         currentSources: [],
         selectedVersionMap: {},
+        bookOutlineDegraded: undefined,
         isStreaming: false,
         currentRequestId: null
       })
@@ -1045,6 +1088,7 @@ export const useAiStore = create<AiState>((set, get) => {
         messages,
         currentSources: [],
         selectedVersionMap: {},
+        bookOutlineDegraded: undefined,
         isStreaming: false,
         currentRequestId: null
       })

@@ -95,6 +95,8 @@ interface AiServiceDependencies {
     rawPreview?: string
     engineName?: string
   }) => void
+  /** 全书模式：读取该书大纲缓存摘要（schema=3，按章序）；缺省则全书会话无大纲层 */
+  loadBookOutline?: (bookId: string) => BookOutlineContext | null
 }
 
 function matchesPatterns(patterns: string[], text: string): boolean {
@@ -354,9 +356,49 @@ function fullTextPrompt(content: string, policyPrompt: string): AiPromptMessage[
 }
 
 /**
- * prompt 总字符预算守卫。各层各自有上限，但全文注入 + 证据 + web + 历史可同时存在，
+ * 全书模式的「全书大纲层」素材：主进程从 outlines/<bookId>.json 读 schema=3 摘要。
+ * summaries 按章序（chapterIndex 升序）；totalChapters 来自书架索引（缺口占比判定）。
+ */
+export interface BookOutlineContext {
+  summaries: Array<{ chapterIndex: number; summary: string }>
+  totalChapters: number
+}
+
+/** 全书大纲缺口判定：有摘要的章不足总章数的一半 → 退化（不发大纲层，仅检索作答） */
+export function isBookOutlineDegraded(outline: BookOutlineContext): boolean {
+  return outline.summaries.length * 2 < Math.max(1, outline.totalChapters)
+}
+
+const BOOK_OUTLINE_TAG = '<book-outline>'
+/** 全书大纲层预算：约 1.2 万字，超长按章序截断（宁可前面完整） */
+const BOOK_OUTLINE_MAX_CHARS = 12000
+
+function bookOutlinePrompt(
+  summaries: Array<{ chapterIndex: number; summary: string }>,
+  budget: number
+): AiPromptMessage[] {
+  const sections: string[] = []
+  for (const { chapterIndex, summary } of summaries) {
+    const section = `## 第${chapterIndex + 1}章\n\n${summary}`
+    const next = sections.join('\n\n').length + section.length
+    if (sections.length > 0 && next > budget) break
+    sections.push(section)
+  }
+  if (sections.length === 0) return []
+  return [
+    {
+      role: 'user',
+      content: `以下是这本书各章的内容简述，按章节顺序排列，作为全书语境的参考：\n${BOOK_OUTLINE_TAG}\n${sections.join(
+        '\n\n'
+      )}\n${BOOK_OUTLINE_TAG}`
+    }
+  ]
+}
+
+/**
+ * prompt 总字符预算守卫。各层各自有上限，但全文注入 + 大纲层 + 证据 + web + 历史可同时存在，
  * 叠加可能超出模型上下文窗口被静默截断。超预算时按优先级丢弃最胖且最可替代的层：
- * 1) chapter-full-text → 2) web-results → 3) reader-context。
+ * 1) chapter-full-text → 2) book-outline → 3) web-results → 4) reader-context。
  * systemPrompt / 证据 / 选中引用 / 历史始终保留。
  */
 const MAX_PROMPT_CHARS = 60000
@@ -405,18 +447,29 @@ export function buildPromptMessages(
   sources: AiSourceRef[] = [],
   webResults: WebSearchResult[] = [],
   /** out 参数：报告预算守卫是否裁剪 / 丢弃了 web 层，供调用方标记工具痕迹 */
-  budgetInfo?: { webTrimmed?: boolean; webDropped?: boolean }
+  budgetInfo?: { webTrimmed?: boolean; webDropped?: boolean },
+  /** 全书模式的「全书大纲层」素材；scope=book 时注入 */
+  bookOutline?: BookOutlineContext | null
 ): AiPromptMessage[] {
   const recentMessages = payload.messages
     .slice(-settings.chat.maxHistoryMessages)
     .map(({ role, content }) => ({ role, content }))
   const category = classifyQuestion(settings, payload)
   const includeContext = Boolean(payload.autoContext?.trim()) && category !== 'greeting'
+  // 全书模式：不注入当前章正文（渲染层也不传 injectFullText，这里双保险）
+  const isBookScope = payload.scope === 'book'
   // 本章注入：与检索并存（当前章字数在上限内时每轮可注入，保证追问有正文）
   const includeFullText =
+    !isBookScope &&
     Boolean(payload.injectFullText) &&
     Boolean(payload.fullText?.trim()) &&
     category !== 'greeting'
+  // 全书大纲层：缺口过半（>50% 章无摘要）退化——不发层，仅检索作答
+  const bookOutlineDegraded = isBookScope && !!bookOutline && isBookOutlineDegraded(bookOutline)
+  const outlineLayer =
+    isBookScope && bookOutline && !bookOutlineDegraded
+      ? bookOutlinePrompt(bookOutline.summaries, BOOK_OUTLINE_MAX_CHARS)
+      : []
   const webSearchPrompt =
     settings.webSearch?.prompt?.trim() ||
     '你已启用联网搜索。回答时请区分书籍内容与网络搜索结果，网络信息需注明来源。优先以书籍内容为准，网络搜索仅作补充。'
@@ -434,6 +487,7 @@ export function buildPromptMessages(
     ...(includeFullText
       ? fullTextPrompt(payload.fullText || '', settings.chat.fullTextInjectPrompt || '')
       : []),
+    ...outlineLayer,
     // 始终附带检索证据（启用检索且有结果时），即使已注入全文
     ...sourcePrompt(sources, settings.retrieval.maxContextChars, settings.chat.evidencePrompt),
     ...webResultsPrompt(webResults),
@@ -476,13 +530,20 @@ export function buildPromptMessages(
     }
   }
 
-  // 总预算守卫：超限时按优先级丢弃（全文 → web（先截断保底）→ 读者上下文）
+  // 总预算守卫：超限时按优先级丢弃（全文 → 大纲层 → web（先截断保底）→ 读者上下文）
   let guarded = messages
   const dropLabels: string[] = []
   if (totalChars(guarded) > MAX_PROMPT_CHARS) {
     const next = dropLayer(guarded, FULL_TEXT_TAG)
     if (next.length !== guarded.length) {
       dropLabels.push(FULL_TEXT_TAG)
+      guarded = next
+    }
+  }
+  if (totalChars(guarded) > MAX_PROMPT_CHARS) {
+    const next = dropLayer(guarded, BOOK_OUTLINE_TAG)
+    if (next.length !== guarded.length) {
+      dropLabels.push(BOOK_OUTLINE_TAG)
       guarded = next
     }
   }
@@ -548,6 +609,12 @@ export class AiService {
     const category = classifyQuestion(settings, payload)
     let chatEngine: ReturnType<typeof resolveEngine> | undefined
 
+    // 全书模式：读大纲缓存摘要（缺口判定 + prompt 层由 buildPromptMessages 用；degraded 状态走 done 事件）
+    const bookOutline = payload.scope === 'book'
+      ? this.dependencies.loadBookOutline?.(payload.bookId) ?? null
+      : null
+    const bookOutlineDegraded = bookOutline ? isBookOutlineDegraded(bookOutline) : undefined
+
     try {
       chatEngine = resolveEngine(settings, 'chat')
       if (!chatEngine.baseUrl?.trim() || !chatEngine.model?.trim()) {
@@ -588,7 +655,9 @@ export class AiService {
           recentMessages,
           tools,
           forceTools: forceTools || forcing,
-          forcedCaps
+          forcedCaps,
+          bookOutline,
+          bookOutlineDegraded
         })
       } else {
         await this.chatWithPrefetch({
@@ -599,13 +668,19 @@ export class AiService {
           settings: roundSettings,
           chatEngine,
           recentMessages,
-          category
+          category,
+          bookOutline,
+          bookOutlineDegraded
         })
       }
 
     } catch (error) {
       if (controller.signal.aborted || (error instanceof AiServiceError && error.code === 'cancelled')) {
-        sender.send('ai:chat:done', { requestId, cancelled: true })
+        sender.send('ai:chat:done', {
+          requestId,
+          cancelled: true,
+          ...(bookOutlineDegraded !== undefined ? { bookOutlineDegraded } : {})
+        })
         return
       }
       const code = error instanceof AiServiceError ? error.code : 'model_error'
@@ -674,6 +749,8 @@ export class AiService {
     tools: OpenAiToolDef[]
     forceTools?: boolean
     forcedCaps: string[]
+    bookOutline?: BookOutlineContext | null
+    bookOutlineDegraded?: boolean
   }): Promise<void> {
     const {
       requestId,
@@ -685,7 +762,9 @@ export class AiService {
       recentMessages,
       tools,
       forceTools,
-      forcedCaps
+      forcedCaps,
+      bookOutline,
+      bookOutlineDegraded
     } = args
 
     // 预检索按需：章内问题有全文则跳过书内检索；联网/学术仅 prefetch 模式挡首字
@@ -729,7 +808,8 @@ export class AiService {
       payload,
       prefetched.sources,
       prefetched.webResults,
-      budgetInfo
+      budgetInfo,
+      bookOutline
     )
     if (budgetInfo.webDropped) {
       // 预算守卫把外部结果整层丢了：痕迹如实标记，避免「显示调了但模型没看到」
@@ -978,7 +1058,11 @@ export class AiService {
         answer.trim() || reasoning.trim() ? completedMessages : recentMessages,
         payload.conversationId
       )
-      sender.send('ai:chat:done', { requestId, cancelled: true })
+      sender.send('ai:chat:done', {
+        requestId,
+        cancelled: true,
+        ...(bookOutlineDegraded !== undefined ? { bookOutlineDegraded } : {})
+      })
       return
     }
 
@@ -987,7 +1071,11 @@ export class AiService {
       completedMessages,
       payload.conversationId
     )
-    sender.send('ai:chat:done', { requestId, cancelled: false })
+    sender.send('ai:chat:done', {
+      requestId,
+      cancelled: false,
+      ...(bookOutlineDegraded !== undefined ? { bookOutlineDegraded } : {})
+    })
 
     // 异步生成推荐跟进问题（不阻塞；用「辅助任务」引擎，默认跟随对话引擎，失败自动回退主对话引擎）
     if (!controller.signal.aborted) {
@@ -1325,6 +1413,8 @@ export class AiService {
     chatEngine: AiLlmSettings
     recentMessages: AiHistoryMessage[]
     category: AiQuestionCategory
+    bookOutline?: BookOutlineContext | null
+    bookOutlineDegraded?: boolean
   }): Promise<void> {
     const {
       requestId,
@@ -1334,7 +1424,9 @@ export class AiService {
       settings,
       chatEngine,
       recentMessages,
-      category
+      category,
+      bookOutline,
+      bookOutlineDegraded
     } = args
 
     const prefetched = await this.prefetchEvidence({
@@ -1356,7 +1448,14 @@ export class AiService {
     let reasoning = ''
     let seq = 0
 
-    const requestMessages = buildPromptMessages(settings, payload, sources, webResults)
+    const requestMessages = buildPromptMessages(
+      settings,
+      payload,
+      sources,
+      webResults,
+      undefined,
+      bookOutline
+    )
 
     for await (const raw of this.stream(chatEngine, requestMessages, controller.signal)) {
       if (controller.signal.aborted) break
@@ -1397,7 +1496,11 @@ export class AiService {
         answer.trim() || reasoning.trim() ? completedMessages : recentMessages,
         payload.conversationId
       )
-      sender.send('ai:chat:done', { requestId, cancelled: true })
+      sender.send('ai:chat:done', {
+        requestId,
+        cancelled: true,
+        ...(bookOutlineDegraded !== undefined ? { bookOutlineDegraded } : {})
+      })
       return
     }
 
@@ -1406,7 +1509,11 @@ export class AiService {
       completedMessages,
       payload.conversationId
     )
-    sender.send('ai:chat:done', { requestId, cancelled: false })
+    sender.send('ai:chat:done', {
+      requestId,
+      cancelled: false,
+      ...(bookOutlineDegraded !== undefined ? { bookOutlineDegraded } : {})
+    })
 
     // 异步生成推荐跟进问题（不阻塞；用「辅助任务」引擎，默认跟随对话引擎，失败自动回退主对话引擎）
     if (!controller.signal.aborted) {

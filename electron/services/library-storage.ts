@@ -212,6 +212,11 @@ export class LibraryStorage {
     }))
   }
 
+  /** 轻量读章数（只走索引，不读全文）：全书会话大纲缺口占比判定用 */
+  getChapterCount(bookId: string): number {
+    return this.loadIndex().find((e) => e.id === bookId)?.chapterCount ?? 0
+  }
+
   /** 按 filePath 查找索引条目并加载完整书籍数据 */
   loadBookByFilePath(filePath: string): BookData | null {
     const entry = this.findByFilePath(filePath)

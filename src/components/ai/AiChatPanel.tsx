@@ -8,7 +8,7 @@ import {
   Sparkles,
   Trash2
 } from 'lucide-react'
-import type { AiChatMessage, AiSourceRef, BookData } from '../../global'
+import type { AiChatMessage, AiConvScope, AiSourceRef, BookData } from '../../global'
 import { useAiStore, type ForceCallMode } from '../../stores/aiStore'
 import { useBookStore } from '../../stores/bookStore'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -21,6 +21,7 @@ import ChatInput, { type ChatCapability } from './ChatInput'
 import ChatMessages from './ChatMessages'
 import ConversationHistory from './ConversationHistory'
 import KnowledgeBaseButton from './KnowledgeBaseButton'
+import NewConversationScopeDialog from './NewConversationScopeDialog'
 import NmemBanner from './NmemBanner'
 import TurnNav from './TurnNav'
 
@@ -155,13 +156,12 @@ function AiPanelMoreMenu({
   )
 }
 
-function NewConversationButton() {
-  const newConversation = useAiStore((s) => s.newConversation)
+function NewConversationButton({ onClick }: { onClick: () => void }) {
   const isStreaming = useAiStore((s) => s.isStreaming)
   return (
     <button
       type="button"
-      onClick={() => void newConversation()}
+      onClick={onClick}
       disabled={isStreaming}
       className={headerIconBtn}
       title="新建对话"
@@ -276,8 +276,17 @@ export function AiChatPanelContent({
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
   const [panelWidth, setPanelWidth] = useState(400)
+  const [newConvScopeOpen, setNewConvScopeOpen] = useState(false)
   const resizeOriginRef = useRef<{ x: number; width: number } | null>(null)
   const chatInputRef = useRef<HTMLTextAreaElement>(null)
+
+  // 当前会话范围（决定标识键与全书提示）；不单独订阅避免全量重渲染
+  const activeConvScope = useAiStore((s) =>
+    s.conversations.find((c) => c.id === s.activeConvId)?.scope
+  )
+  const activeScope: AiConvScope = activeConvScope === 'book' ? 'book' : 'chapter'
+  const bookOutlineDegraded = useAiStore((s) => s.bookOutlineDegraded)
+  const newConversation = useAiStore((s) => s.newConversation)
 
   const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault()
@@ -401,21 +410,36 @@ export function AiChatPanelContent({
                       setTitleDraft(conversationTitle || activeChapterTitle || '')
                       setEditingTitle(true)
                     }}
-                    className="block w-full truncate text-left text-sm font-semibold leading-tight text-gray-700 hover:text-primary dark:text-gray-200 dark:hover:text-primary-300"
+                    className="flex w-full items-center gap-1 truncate text-left text-sm font-semibold leading-tight text-gray-700 hover:text-primary dark:text-gray-200 dark:hover:text-primary-300"
                     title={
                       conversationTitle
                         ? `对话：${conversationTitle}（点击重命名）`
                         : '点击设置对话标题'
                     }
                   >
-                    {conversationTitle || activeChapterTitle || 'AI 对话'}
+                    <span className="truncate">{conversationTitle || activeChapterTitle || 'AI 对话'}</span>
+                    {/* 会话范围小标识：全书/本章（不可交互，仅展示） */}
+                    <span
+                      className={cn(
+                        'flex-shrink-0 rounded px-1 py-px text-[9px] font-medium leading-tight',
+                        activeScope === 'book'
+                          ? 'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary-300'
+                          : 'bg-gray-100 text-gray-400 dark:bg-white/10 dark:text-gray-400'
+                      )}
+                    >
+                      {activeScope === 'book' ? '全书' : '本章'}
+                    </span>
                   </button>
                 )}
                 <div className="truncate text-[10px] leading-tight text-gray-400 dark:text-gray-400">
-                  {conversationTitle && activeChapterTitle ? activeChapterTitle : '本章对话'}
+                  {activeScope === 'book'
+                    ? '全书上下文 · 不随切章切换'
+                    : conversationTitle && activeChapterTitle
+                      ? activeChapterTitle
+                      : '本章对话'}
                 </div>
               </div>
-              <NewConversationButton />
+              <NewConversationButton onClick={() => setNewConvScopeOpen(true)} />
               <ConversationHistory />
               <AiPanelMoreMenu
                 messageCount={messages.length}
@@ -449,6 +473,13 @@ export function AiChatPanelContent({
             onSyncBook={onSyncBookToNmem}
             isConfigured={isConfigured}
           />
+
+          {/* 全书会话退化提示：大纲缓存缺口过半，仅检索作答 */}
+          {activeScope === 'book' && bookOutlineDegraded && (
+            <div className="border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] leading-4 text-amber-700 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300">
+              全书大纲概要缺失（不足一半章节已生成），本轮仅按整本检索作答
+            </div>
+          )}
 
           <TurnNav messages={messages} />
 
@@ -493,6 +524,14 @@ export function AiChatPanelContent({
             forceMode={forceMode}
             onToggleForceCall={onToggleForceCall}
             onClearForceCall={onClearForceCall}
+          />
+          <NewConversationScopeDialog
+            open={newConvScopeOpen}
+            onCancel={() => setNewConvScopeOpen(false)}
+            onConfirm={(scope) => {
+              setNewConvScopeOpen(false)
+              void newConversation(scope)
+            }}
           />
         </>
       )}

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { FOCUSABLE_SELECTOR, nextFocusIndex } from '../../utils/uiKeyboard'
 import { Switch } from './Switch'
 
@@ -17,7 +17,8 @@ export function ConfirmDialog({
   checkboxChecked,
   onCheckboxChange,
   onConfirm,
-  onCancel
+  onCancel,
+  children
 }: {
   open: boolean
   title: string
@@ -30,6 +31,8 @@ export function ConfirmDialog({
   onCheckboxChange?: (v: boolean) => void
   onConfirm: () => void
   onCancel: () => void
+  /** 自定义内容区（置于说明/勾选之后、按钮之前），需自备可聚焦控件的 Tab 锁配合 */
+  children?: ReactNode
 }): JSX.Element | null {
   const panelRef = useRef<HTMLDivElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
@@ -101,6 +104,7 @@ export function ConfirmDialog({
             />
           </label>
         ) : null}
+        {children}
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" onClick={onCancel} className="btn-secondary">
             {cancelLabel ?? '取消'}

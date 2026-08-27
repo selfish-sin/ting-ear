@@ -230,6 +230,23 @@ export class ChapterOutlineRepository {
     return this.readBook(bookId)?.records[chapterKey] ?? null
   }
 
+  /**
+   * 读整书大纲缓存中全部 schema=3 摘要，按章序排列（仅 generated/short_chapter 且有 summary）。
+   * 供全书模式对话注入「全书大纲层」——纯读，不补生成、不改盘。
+   */
+  loadBookSummaries(bookId: string): Array<{ chapterIndex: number; summary: string }> {
+    const file = this.readBook(bookId)
+    if (!file) return []
+    const out: Array<{ chapterIndex: number; summary: string }> = []
+    for (const record of Object.values(file.records)) {
+      if ((record.schemaVersion ?? OUTLINE_SCHEMA_LEGACY) < OUTLINE_SCHEMA_SUMMARY) continue
+      if (record.status !== 'generated' && record.status !== 'short_chapter') continue
+      if (!record.summary?.trim()) continue
+      out.push({ chapterIndex: record.chapterIndex, summary: record.summary.trim() })
+    }
+    return out.sort((a, b) => a.chapterIndex - b.chapterIndex)
+  }
+
   save(record: ChapterOutlineRecord): void {
     const path = this.path(record.bookId)
     mkdirSync(dirname(path), { recursive: true })

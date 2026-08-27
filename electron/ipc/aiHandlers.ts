@@ -170,6 +170,14 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       } else {
         logService.info('AI', `推荐追问生成: ${info.count} 条${engine}`)
       }
+    },
+    loadBookOutline: (bookId) => {
+      const storage = new LibraryStorage(getDataDir)
+      const summaries = getOutlineRepository().loadBookSummaries(bookId)
+      return {
+        summaries,
+        totalChapters: storage.getChapterCount(bookId)
+      }
     }
   })
 
