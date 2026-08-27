@@ -23,17 +23,16 @@ export default function ConversationHistory({
   const [renameDraft, setRenameDraft] = useState('')
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const [scopeDialogOpen, setScopeDialogOpen] = useState(false)
-  const {
-    conversations,
-    activeConvId,
-    currentChapterKey,
-    loadConversations,
-    newConversation,
-    switchConversation,
-    deleteConversation,
-    renameConversation,
-    clearHistory
-  } = useAiStore()
+  // 逐字段 selector 订阅：AI 流式回答时消息高频变更，整库订阅会让本组件每个 chunk 重渲染
+  const conversations = useAiStore((state) => state.conversations)
+  const activeConvId = useAiStore((state) => state.activeConvId)
+  const currentChapterKey = useAiStore((state) => state.currentChapterKey)
+  const loadConversations = useAiStore((state) => state.loadConversations)
+  const newConversation = useAiStore((state) => state.newConversation)
+  const switchConversation = useAiStore((state) => state.switchConversation)
+  const deleteConversation = useAiStore((state) => state.deleteConversation)
+  const renameConversation = useAiStore((state) => state.renameConversation)
+  const clearHistory = useAiStore((state) => state.clearHistory)
 
   // 章会话只显示当前章的；全书会话始终显示（并列在列表，随历史可删可改）
   const visible = conversations.filter((conv) => {

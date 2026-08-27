@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Loader2, PanelLeftClose, PanelLeftOpen, RotateCw, Check, Copy } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -29,7 +29,7 @@ interface ChapterOutlinePanelProps {
   onGenerate: (force: boolean, summaryLength?: number) => void
 }
 
-export default function ChapterOutlinePanel({
+function ChapterOutlinePanelImpl({
   chapter,
   record,
   loading = false,
@@ -206,3 +206,10 @@ export default function ChapterOutlinePanel({
     </aside>
   )
 }
+
+/**
+ * memo：AiReaderView 订阅 currentSentenceIndex（朗读/点句每句变化都会重渲染整棵阅读器树），
+ * 简述面板 props 不含句子索引，包 memo 后 ReactMarkdown 不再被无谓重 parse。
+ */
+const ChapterOutlinePanel = memo(ChapterOutlinePanelImpl)
+export default ChapterOutlinePanel

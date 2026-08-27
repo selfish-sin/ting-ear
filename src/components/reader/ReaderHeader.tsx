@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import ModeSwitch from './ModeSwitch'
 
 interface ReaderHeaderProps {
@@ -14,7 +14,7 @@ interface ReaderHeaderProps {
  * 阅读器统一顶栏：左=章节/导航  中=模式切换  右=工具按钮
  * 两个模式（AI阅读/听书）共用此布局壳，各自传入自己的 left/right。
  */
-export default function ReaderHeader({ left, right, immersive = false }: ReaderHeaderProps) {
+function ReaderHeaderImpl({ left, right, immersive = false }: ReaderHeaderProps) {
   if (immersive) return null
 
   return (
@@ -36,3 +36,7 @@ export default function ReaderHeader({ left, right, immersive = false }: ReaderH
     </header>
   )
 }
+
+// memo：挡掉句子索引等无关更新；left/right 为 ReactNode 引用稳定时跳过重渲染
+const ReaderHeader = memo(ReaderHeaderImpl)
+export default ReaderHeader
