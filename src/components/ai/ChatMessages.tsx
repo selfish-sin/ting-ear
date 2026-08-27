@@ -36,7 +36,7 @@ interface ChatMessagesProps {
   onNavigateSource?: (source: AiSourceRef) => void
   onSpeakRaw?: (text: string) => Promise<void>
   onStopRaw?: () => void
-  onCopy?: (messageId: string) => Promise<boolean>
+  onCopy?: (messageId: string, text?: string) => Promise<boolean>
   onDelete?: (messageId: string) => Promise<void>
   onEdit?: (messageId: string, newText: string) => Promise<boolean>
   onRegenerate?: (messageId: string) => Promise<boolean>
@@ -47,6 +47,10 @@ interface ChatMessagesProps {
   onSuggestion?: (text: string) => void
   /** 换一批：重新生成最后一条助手消息的推荐追问 */
   onRegenerateSuggestions?: (assistantMessageId: string) => void
+  /** 每条助手消息当前选中的回答版本（0=最新，>=1 对应 versions[i-1]） */
+  selectedVersionMap?: Record<string, number>
+  /** 切换某条助手消息的展示版本 */
+  onSelectVersion?: (messageId: string, versionIndex: number) => void
 }
 
 const AssistantMarkdown = memo(function AssistantMarkdown({
@@ -194,7 +198,9 @@ export default function ChatMessages({
   onRetry,
   onStarter,
   onSuggestion,
-  onRegenerateSuggestions
+  onRegenerateSuggestions,
+  selectedVersionMap = {},
+  onSelectVersion
 }: ChatMessagesProps) {
   const endRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -223,9 +229,9 @@ export default function ChatMessages({
     })
   }
 
-  const handleCopy = async (messageId: string) => {
+  const handleCopy = async (messageId: string, text?: string) => {
     if (!onCopy) return
-    const ok = await onCopy(messageId)
+    const ok = await onCopy(messageId, text)
     if (ok) {
       setCopiedId(messageId)
       window.setTimeout(() => {
@@ -333,6 +339,32 @@ export default function ChatMessages({
         {visibleMessages.map((message) => {
           const content = message.parts.map((part) => part.text).join('')
           const isUser = message.role === 'user'
+          // 版本展示：0=消息体（最新）；>=1 回看 versions[i-1]
+          const versionIndex =
+            message.role === 'assistant' ? selectedVersionMap[message.id] ?? 0 : 0
+          const selectedVersion =
+            versionIndex > 0 ? message.versions?.[versionIndex - 1] : undefined
+          // 展示数据源：选中旧版本时用版本快照（正文/引用/思考链整体切），否则消息体
+          const display = selectedVersion
+            ? {
+                ...message,
+                parts: [{ type: 'text' as const, text: selectedVersion.content }],
+                status:
+                  selectedVersion.status === 'error'
+                    ? ('error' as const)
+                    : ('complete' as const),
+                error: selectedVersion.error,
+                sources: selectedVersion.sources,
+                webSources: selectedVersion.webSources,
+                toolTraces: selectedVersion.toolTraces,
+                steps: selectedVersion.steps,
+                reasoning: selectedVersion.reasoning,
+                retrievalStatus: selectedVersion.retrievalStatus ?? 'done',
+                cancelled: selectedVersion.status === 'cancelled'
+              }
+            : message
+          // 展示正文：随版本切换（用户消息无版本，display 即 message）
+          const displayContent = display.parts.map((part) => part.text).join('')
           const isLastAssistant =
             !isUser &&
             message.id === lastMessageId &&
@@ -394,32 +426,82 @@ export default function ChatMessages({
                   )
                 ) : (
                   <div className="ai-markdown break-words">
+                    {/* 版本角标：存在历史版本时显示 <1> 2 3…，当前选中高亮，未完成版带 ⇋ */}
+                    {message.versions && message.versions.length > 0 && (
+                      <div className="mb-1.5 flex flex-wrap items-center gap-1">
+                        {message.versions.map((version, versionIndexInList) => {
+                          const number = versionIndexInList + 1
+                          const active = versionIndex === number
+                          const unfinished = version.status !== 'complete'
+                          return (
+                            <button
+                              key={number}
+                              type="button"
+                              onClick={() => onSelectVersion?.(message.id, number)}
+                              className={cn(
+                                'inline-flex h-5 items-center gap-0.5 rounded px-1.5 font-mono text-[10px] transition-colors',
+                                active
+                                  ? 'bg-primary text-white'
+                                  : 'bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-primary dark:bg-white/10 dark:text-gray-400 dark:hover:bg-white/15',
+                                unfinished && active && 'bg-amber-500'
+                              )}
+                              title={
+                                unfinished
+                                  ? `第 ${number} 版${version.status === 'error' ? '（生成失败）' : '（未完成）'}`
+                                  : `第 ${number} 版`
+                              }
+                            >
+                              <span>{number}</span>
+                              {unfinished && <span className="text-[8px]">⇋</span>}
+                            </button>
+                          )
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => onSelectVersion?.(message.id, 0)}
+                          className={cn(
+                            'inline-flex h-5 items-center rounded px-1.5 font-mono text-[10px] transition-colors',
+                            versionIndex === 0
+                              ? 'bg-primary text-white'
+                              : 'bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-primary dark:bg-white/10 dark:text-gray-400 dark:hover:bg-white/15'
+                          )}
+                          title="最新版"
+                        >
+                          <span>{message.versions.length + 1}</span>
+                        </button>
+                      </div>
+                    )}
                     <EvidencePanel
                       variant="chips"
-                      status={message.retrievalStatus}
-                      sources={message.sources}
-                      webSources={message.webSources}
-                      webSearchUsed={message.webSearchUsed}
-                      toolTraces={message.toolTraces}
-                      error={message.retrievalError}
-                      streaming={message.status === 'streaming'}
+                      status={display.retrievalStatus}
+                      sources={display.sources}
+                      webSources={display.webSources}
+                      webSearchUsed={display.webSearchUsed}
+                      toolTraces={display.toolTraces}
+                      error={display.retrievalError}
+                      streaming={display.status === 'streaming'}
                       onNavigateSource={onNavigateSource}
                     />
                     <div className="space-y-2">
-                      {hydrateTurnSteps(message).map((step) => (
+                      {hydrateTurnSteps(display).map((step) => (
                         <TimelineStep
                           key={step.id}
                           step={step}
-                          message={message}
+                          message={display}
                           onNavigateSource={onNavigateSource}
                         />
                       ))}
                     </div>
-                    {message.status === 'streaming' && (
+                    {display.status === 'streaming' && (
                       <span className="ml-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-primary align-middle" />
                     )}
-                    {message.status === 'error' && (
-                      <p className="mt-2 text-xs text-red-600 dark:text-red-400">{message.error}</p>
+                    {display.status === 'error' && (
+                      <p className="mt-2 text-xs text-red-600 dark:text-red-400">{display.error}</p>
+                    )}
+                    {display.cancelled && (
+                      <p className="mt-2 text-xs text-amber-600/80 dark:text-amber-400/70">
+                        已停止生成（半截回答，可重新生成）
+                      </p>
                     )}
                   </div>
                 )}
@@ -431,10 +513,10 @@ export default function ChatMessages({
                       isUser && 'justify-end'
                     )}
                   >
-                    {onCopy && content && message.status === 'complete' && (
+                    {onCopy && displayContent && message.status === 'complete' && (
                       <ActionButton
                         label={copiedId === message.id ? '已复制' : '复制'}
-                        onClick={() => void handleCopy(message.id)}
+                        onClick={() => void handleCopy(message.id, displayContent)}
                       >
                         {copiedId === message.id ? (
                           <Check className="h-3.5 w-3.5" />
@@ -453,10 +535,10 @@ export default function ChatMessages({
                       </ActionButton>
                     )}
 
-                    {!isUser && message.status === 'complete' && content && onSpeakRaw && (
+                    {!isUser && message.status === 'complete' && displayContent && onSpeakRaw && (
                       <ActionButton
                         label={speakingMessageId === message.id ? '停止' : '朗读'}
-                        onClick={() => toggleSpeech(message.id, content)}
+                        onClick={() => toggleSpeech(message.id, displayContent)}
                       >
                         {speakingMessageId === message.id ? (
                           <Square className="h-3.5 w-3.5 fill-current" />

@@ -835,6 +835,25 @@ export interface AiHistoryMessage {
   retrievalError?: string
   /** 推荐跟进问题（随消息落盘，刷新后仍可点击） */
   suggestions?: string[]
+  /** 重新生成前的历史回答版本（旧→新；消息体始终保存最新版）。旧数据缺省 = 单版本 */
+  versions?: AiAnswerVersion[]
+  /** 上次生成是否被用户停止（半截/超时截断），归档版本时用来标记「未完成」 */
+  cancelled?: boolean
+}
+
+/** 助手回答的历史版本快照（重新生成/重试前的旧回答）。消息体永远是最新版，旧版按时间序放 versions[] */
+export interface AiAnswerVersion {
+  id?: string
+  content: string
+  status: 'complete' | 'error' | 'cancelled'
+  error?: string
+  sources?: AiSourceRef[]
+  webSources?: AiWebSourceRef[]
+  toolTraces?: AiToolTrace[]
+  steps?: AiTurnStep[]
+  reasoning?: string
+  retrievalStatus?: 'done' | 'offline' | 'error' | 'skipped'
+  createdAt: string
 }
 
 export interface AiConversation {
@@ -1120,6 +1139,10 @@ export interface AiChatMessage {
   suggestions?: string[]
   /** 建议生成元信息（不落盘，仅当轮显示用） */
   suggestionsMeta?: { usedFallback?: boolean; engineName?: string; error?: string }
+  /** 重新生成前的历史回答版本（旧→新；消息体始终保存最新版） */
+  versions?: AiAnswerVersion[]
+  /** 上次生成是否被用户停止（半截），归档版本时用来标记「未完成」 */
+  cancelled?: boolean
 }
 
 export interface AiChatChunkEvent {

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type {
+  AiAnswerVersion,
   AiBookIngestStatus,
   AiChatChunkEvent,
   AiChatDoneEvent,
@@ -63,8 +64,12 @@ interface AiState {
   currentChapterKey: string | null
   /** 被「强制调用」的能力集合（默认空 = 自动；可多开；新建对话复位） */
   forceCallMode: ForceCallMode[]
+  /** 每条助手消息当前选中的回答版本：0=最新（消息体），>=1 对应 versions[i-1]。只读展示态，不落盘 */
+  selectedVersionMap: Record<string, number>
   toggleForceCall: (mode: ForceCallMode) => void
   clearForceCall: () => void
+  /** 切换某条助手消息的展示版本：0=最新，>=1 回看 versions[i-1] */
+  selectVersion: (messageId: string, versionIndex: number) => void
   addQuote: (text: string) => void
   removeQuote: (index: number) => void
   clearQuotes: () => void
@@ -91,8 +96,8 @@ interface AiState {
   switchConversation: (convId: string) => Promise<void>
   deleteConversation: (convId: string) => Promise<void>
   renameConversation: (convId: string, title: string) => Promise<boolean>
-  /** 复制消息正文到剪贴板 */
-  copyMessage: (messageId: string) => Promise<boolean>
+  /** 复制消息正文到剪贴板；text 提供时复制指定文本（版本回看场景） */
+  copyMessage: (messageId: string, text?: string) => Promise<boolean>
   /** 删除单条消息（用户消息会连带删除其后紧跟的助手回复） */
   deleteMessage: (messageId: string) => Promise<void>
   /** 编辑用户消息并截断后续，重新生成 */
@@ -141,7 +146,9 @@ function toHistoryMessages(messages: AiChatMessage[]): AiHistoryMessage[] {
       retrievalStatus:
         message.retrievalStatus === 'searching' ? 'skipped' : message.retrievalStatus,
       retrievalError: message.retrievalError,
-      suggestions: message.suggestions
+      suggestions: message.suggestions,
+      versions: message.versions,
+      cancelled: message.cancelled
     }))
 }
 
@@ -162,7 +169,9 @@ function toChatMessage(message: AiHistoryMessage): AiChatMessage | null {
     reasoning: message.reasoning,
     retrievalStatus: message.retrievalStatus,
     retrievalError: message.retrievalError,
-    suggestions: message.suggestions
+    suggestions: message.suggestions,
+    versions: message.versions,
+    cancelled: message.cancelled
   }
 }
 
@@ -340,6 +349,8 @@ export const useAiStore = create<AiState>((set, get) => {
               }
             ],
             status: 'complete',
+            // 停止标志：重新生成/重试时归档旧回答能标成 cancelled（未完成）
+            cancelled: event.cancelled || undefined,
             retrievalStatus:
               message.retrievalStatus === 'searching' ? 'skipped' : message.retrievalStatus
           })),
@@ -386,7 +397,9 @@ export const useAiStore = create<AiState>((set, get) => {
   const startGeneration = async (
     promptMessages: AiHistoryMessage[],
     assistantPlaceholder: AiChatMessage,
-    options?: { forceTools?: boolean; forceToolName?: string }
+    options?: { forceTools?: boolean; forceToolName?: string },
+    /** 原位覆写 index 处的助手消息（重新生成用，不追加新消息） */
+    inPlaceIndex?: number
   ): Promise<boolean> => {
     const state = get()
     if (!state.bookId || !state.activeConvId || state.isStreaming) return false
@@ -425,11 +438,14 @@ export const useAiStore = create<AiState>((set, get) => {
     }
 
     resetSeqState()
-    set({
-      messages: [...get().messages, assistantMessage],
+    set((current) => ({
+      messages:
+        inPlaceIndex !== undefined
+          ? current.messages.map((message, i) => (i === inPlaceIndex ? assistantMessage : message))
+          : [...current.messages, assistantMessage],
       isStreaming: true,
       currentRequestId: requestId
-    })
+    }))
 
     // 工具强制调用：会话级持久集合，直到手动解除（新建对话复位）；
     // 这里统一生效，编辑重发/重新生成/重试也会带上当前强制集合
@@ -483,6 +499,7 @@ export const useAiStore = create<AiState>((set, get) => {
     isStreaming: false,
     currentRequestId: null,
     currentSources: [],
+    selectedVersionMap: {},
     nmemStatus: 'checking',
     nmemError: null,
     bookIngestStatus: 'checking',
@@ -725,6 +742,7 @@ export const useAiStore = create<AiState>((set, get) => {
           isStreaming: false,
           currentRequestId: null,
           currentSources: [],
+          selectedVersionMap: {},
           quotes: sameBook ? get().quotes : [],
           quoteRevision: sameBook ? get().quoteRevision : get().quoteRevision + 1,
           nmemStatus: nmem.status,
@@ -787,6 +805,7 @@ export const useAiStore = create<AiState>((set, get) => {
         messages: (history || []).map(toChatMessage).filter((m): m is AiChatMessage => !!m),
         conversations: listed?.conversations ?? get().conversations,
         currentSources: [],
+        selectedVersionMap: {},
         isStreaming: false,
         currentRequestId: null
       })
@@ -906,6 +925,7 @@ export const useAiStore = create<AiState>((set, get) => {
               ]
             : [],
           activeConvId: conv?.id ?? null,
+          selectedVersionMap: {},
           currentSources: []
         })
       }
@@ -939,6 +959,7 @@ export const useAiStore = create<AiState>((set, get) => {
           activeConvId: conv.id,
           messages: [],
           currentSources: [],
+          selectedVersionMap: {},
           forceCallMode: [],
           conversations: [
             {
@@ -971,6 +992,7 @@ export const useAiStore = create<AiState>((set, get) => {
           .map(toChatMessage)
           .filter((m): m is AiChatMessage => !!m),
         currentSources: [],
+        selectedVersionMap: {},
         isStreaming: false,
         currentRequestId: null
       })
@@ -1022,6 +1044,7 @@ export const useAiStore = create<AiState>((set, get) => {
         activeConvId,
         messages,
         currentSources: [],
+        selectedVersionMap: {},
         isStreaming: false,
         currentRequestId: null
       })
@@ -1040,13 +1063,22 @@ export const useAiStore = create<AiState>((set, get) => {
       return true
     },
 
-    copyMessage: async (messageId) => {
+    copyMessage: async (messageId, text) => {
+      if (text !== undefined) {
+        if (!text) return false
+        try {
+          await navigator.clipboard.writeText(text)
+          return true
+        } catch {
+          return false
+        }
+      }
       const message = get().messages.find((m) => m.id === messageId)
       if (!message) return false
-      const text = textOf(message)
-      if (!text) return false
+      const copyText = textOf(message)
+      if (!copyText) return false
       try {
-        await navigator.clipboard.writeText(text)
+        await navigator.clipboard.writeText(copyText)
         return true
       } catch {
         return false
@@ -1115,26 +1147,63 @@ export const useAiStore = create<AiState>((set, get) => {
       while (userIndex >= 0 && state.messages[userIndex].role !== 'user') userIndex -= 1
       if (userIndex < 0) return false
 
-      const kept = state.messages.slice(0, index)
-      set({ messages: kept })
-
-      const promptMessages = toHistoryMessages(kept)
+      const oldMessage = state.messages[index]
+      // 归档旧回答为版本（含半截/错误/停止状态），原位替换为新生成
+      const archived: AiAnswerVersion = {
+        id: oldMessage.id,
+        content: textOf(oldMessage) || (oldMessage.status === 'error' ? '' : ''),
+        status: oldMessage.cancelled
+          ? 'cancelled'
+          : oldMessage.status === 'error'
+            ? 'error'
+            : 'complete',
+        error: oldMessage.status === 'error' ? oldMessage.error : undefined,
+        sources: oldMessage.sources,
+        webSources: oldMessage.webSources,
+        toolTraces: oldMessage.toolTraces,
+        steps: oldMessage.steps,
+        reasoning: oldMessage.reasoning,
+        retrievalStatus:
+          oldMessage.retrievalStatus === 'searching' ? 'skipped' : oldMessage.retrievalStatus,
+        createdAt: oldMessage.createdAt || new Date().toISOString()
+      }
+      const promptMessages = toHistoryMessages(state.messages.slice(0, index))
       const assistantMessage: AiChatMessage = {
-        id: newId('assistant'),
-        role: 'assistant',
+        ...oldMessage,
+        id: oldMessage.id,
         parts: [{ type: 'text', text: '' }],
         createdAt: new Date().toISOString(),
         status: 'streaming',
         requestId: newId('request'),
         sources: [],
-        retrievalStatus: 'searching'
+        webSources: [],
+        webSearchUsed: false,
+        steps: [],
+        toolTraces: [],
+        retrievalStatus: 'searching',
+        error: undefined,
+        retrievalError: undefined,
+        cancelled: false,
+        suggestions: undefined,
+        suggestionsMeta: undefined,
+        versions: [...(oldMessage.versions || []), archived]
       }
-      return startGeneration(promptMessages, assistantMessage)
+      // 原位替换（不追加）：startGeneration 在第 index 处覆写该消息
+      return startGeneration(promptMessages, assistantMessage, undefined, index)
     },
 
     retryError: async (assistantMessageId) => {
-      // 错误重试与重新生成相同：去掉错误助手消息再请求
+      // 错误重试与重新生成相同：归档错误回答为版本，再原位请求
       return get().regenerate(assistantMessageId)
+    },
+
+    selectVersion: (messageId, versionIndex) => {
+      set((state) => ({
+        selectedVersionMap: {
+          ...state.selectedVersionMap,
+          [messageId]: Math.max(0, versionIndex)
+        }
+      }))
     },
 
     regenerateSuggestions: async (assistantMessageId) => {

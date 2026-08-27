@@ -51,13 +51,17 @@ interface AiChatPanelContentProps {
   onRemoveQuote?: (index: number) => void
   onSpeakRaw?: (text: string) => Promise<void>
   onStopRaw?: () => void
-  onCopyMessage?: (messageId: string) => Promise<boolean>
+  onCopyMessage?: (messageId: string, text?: string) => Promise<boolean>
   onDeleteMessage?: (messageId: string) => Promise<void>
   onEditMessage?: (messageId: string, newText: string) => Promise<boolean>
   onRegenerate?: (messageId: string) => Promise<boolean>
   onRetryMessage?: (messageId: string) => Promise<boolean>
   /** 换一批：重新生成某条助手消息的推荐追问 */
   onRegenerateSuggestions?: (assistantMessageId: string) => void
+  /** 每条助手消息当前选中的回答版本（0=最新，>=1 对应 versions[i-1]） */
+  selectedVersionMap?: Record<string, number>
+  /** 切换某条助手消息的展示版本 */
+  onSelectVersion?: (messageId: string, versionIndex: number) => void
   focusRequestId?: number | null
   onFocusRequestConsumed?: (requestId: number) => void
   /** 当前章名（顶栏副行） */
@@ -256,6 +260,8 @@ export function AiChatPanelContent({
   onRegenerate,
   onRetryMessage,
   onRegenerateSuggestions,
+  selectedVersionMap = {},
+  onSelectVersion = () => undefined,
   focusRequestId = null,
   onFocusRequestConsumed = () => undefined,
   activeChapterTitle = '',
@@ -459,6 +465,8 @@ export function AiChatPanelContent({
             onRetry={onRetryMessage}
             onStarter={onSend}
             onRegenerateSuggestions={onRegenerateSuggestions}
+            selectedVersionMap={selectedVersionMap}
+            onSelectVersion={onSelectVersion}
             onSuggestion={(text) => {
               // 填入输入框并聚焦，不直接发送
               const ta = chatInputRef.current
@@ -524,6 +532,7 @@ export default function AiChatPanel({
   const quotes = useAiStore((s) => s.quotes)
   const pendingChatFocusRequestId = useAiStore((s) => s.pendingChatFocusRequestId)
   const forceCallMode = useAiStore((s) => s.forceCallMode)
+  const selectedVersionMap = useAiStore((s) => s.selectedVersionMap)
   // actions 引用稳定（zustand v5），一次取回不会随 state 变化触发重渲染
   const {
     initialize,
@@ -544,7 +553,8 @@ export default function AiChatPanel({
     renameConversation,
     regenerateSuggestions,
     toggleForceCall,
-    clearForceCall
+    clearForceCall,
+    selectVersion
   } = useAiStore.getState()
 
   useEffect(() => {
@@ -701,6 +711,8 @@ export default function AiChatPanel({
         forceMode={forceCallMode}
         onToggleForceCall={toggleForceCall}
         onClearForceCall={clearForceCall}
+        selectedVersionMap={selectedVersionMap}
+        onSelectVersion={selectVersion}
       />
       <ConfirmDialog
         open={deleteConversationOpen}
