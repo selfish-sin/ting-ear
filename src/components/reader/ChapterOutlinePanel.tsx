@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, PanelLeftClose, PanelLeftOpen, RotateCw, Check } from 'lucide-react'
+import { Loader2, PanelLeftClose, PanelLeftOpen, RotateCw, Check, Copy } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { ChapterOutlineRecord } from '../../global'
@@ -87,7 +87,21 @@ export default function ChapterOutlinePanel({
       {/* Header */}
       <div className="flex min-h-9 items-center justify-between border-b border-gray-200 dark:border-dark-border">
         <span className="px-3 text-[11px] font-medium text-gray-500 dark:text-gray-400">本章简述</span>
-        <button type="button" className="icon-btn h-7 w-7 mx-0.5" title="收起本章简述" onClick={() => onCollapsedChange?.(true)}><PanelLeftClose className="h-3 w-3" /></button>
+        <div className="flex items-center">
+          {record?.summary && (
+            <button
+              type="button"
+              className="icon-btn h-7 w-7"
+              title="复制简述原文"
+              onClick={() => {
+                void navigator.clipboard.writeText(record.summary ?? '')
+              }}
+            >
+              <Copy className="h-3 w-3" />
+            </button>
+          )}
+          <button type="button" className="icon-btn h-7 w-7 mx-0.5" title="收起本章简述" onClick={() => onCollapsedChange?.(true)}><PanelLeftClose className="h-3 w-3" /></button>
+        </div>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col">
@@ -151,7 +165,10 @@ export default function ChapterOutlinePanel({
           </div>
         )}
         {record?.summary ? (
-          <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+          <div
+            className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
+            onDragStart={(event) => event.preventDefault()}
+          >
             <div className="ai-markdown text-[13px] leading-relaxed text-gray-700 dark:text-gray-200">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>
                 {record.summary}
