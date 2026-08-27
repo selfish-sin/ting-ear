@@ -1,6 +1,6 @@
 # 听伴 (TingEar) CONTEXT
 
-> 最近核对：2026-08-26 | AI 阅读顶栏新增全文搜索（同听书 Ctrl+F，快速导引文本：移动播放头切章 + 虚拟窗口轮询定位） | 校对稿导入回滚修复：普通打开永远显示当前正文（`usingOriginal` 只认显式 `'__original__'`）+ `versionSentenceCount` 空选=当前正文句数（playPref 校验据此失效旧预选）+ RangeSelector 新增「当前正文」版本项 + `book:reprocess` 重建 structure/contentHash | 校对稿通道三修：导入前预览确认（`file:proofreadPreview` 统计+抽样）+ 导入剥 HTML/锚点标记 + 版本/原始回看按展示句重建伪 structure（修「切版本无效果」） | 工具强制调用（能力单列表 + 每行「强制」按钮，多开集合）+ 追问建议 fallback 链/错误上屏 + 换一批重载/重启可恢复（快照重建）+ 知识库（NMEM）命名统一 + titlePolish 默认开 + 知识库离线横幅可 ✕ 关闭 + 侧栏/书架卡文本放开选中
+> 最近核对：2026-08-27 | AI 对话**全书/本章模式**：新建对话弹确认框（单选全书/本章，默认本章，`NewConversationScopeDialog`）+ 头部超小范围标识键 + 全书会话 `scope:'book'` 首等（不随切章顶掉；`ensureActiveConversation` 不再把 single book 会话迁移成章会话）+ 主进程 `buildPromptMessages` 新增 **bookOutline 大纲层**（读 `outlines/<bookId>.json` 全部 schema=3 summary 按章序拼接，预算 12000 字按章序截断，预算守卫丢弃顺序 全文→大纲层→web→读者上下文；<50% 章有摘要时退化不发层，`ai:chat:done` 带 `bookOutlineDegraded`，侧栏小字提示）+ 整本检索照旧（search_book 不带 chapter_only）；历史列表「旧 ·」前缀删除、book 会话并列展示带「全书」小标 | AI 回答**重新生成保留历史版本**（`AiAnswerVersion`：重新生成/重试把旧回答连 sources/steps 归档进 `versions[]` 落盘，含失败/截断/停止版；回复框上 `<1> 2 3` 数字角标切换回看，`selectedVersionMap` 纯内存；复制/朗读随展示版本） | AI 阅读正文 **hover 静态化**（去句子 hover 背景/手型光标，点击定位保留） | AI 阅读顶栏全文搜索 + 版本下拉/记录删除 + 校对稿导入回滚修复与导出确认页 + 清洗格式页删除
 
 ## 一分钟速览
 
@@ -27,7 +27,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/reader/ChapterOutlinePanel.tsx` | **唯一挂载**的当前章大纲 UI（Brief 渲染/升级/重试/改名）；关系纵览 tab 已删 | 改大纲面板 |
 | `src/components/reader/ChapterOutline.tsx` / `SectionNav.tsx` | **已删除**（曾未挂载） | — |
 | `src/components/reader/ModeSwitch.tsx` / `ReaderHeader.tsx` | AI 阅读/听书切换；阅读页顶栏 | 改模式控件/页头 |
-| `src/components/ai/*` | 侧栏、消息、引用、选区、检索、nmem 横幅、`KnowledgeBaseButton`；`WebCitationPopover` 点开 [W]/[A]；`ChatInput`+`CapabilityMenu` 输入卡（工具收纳/高度钳制）；`TurnNav` 对话内多问跳转导航（已接线，滚动高亮当前问） | 改 AI 对话交互 |
+| `src/components/ai/*` | 侧栏、消息、引用、选区、检索、nmem 横幅、`KnowledgeBaseButton`；`WebCitationPopover` 点开 [W]/[A]；`ChatInput`+`CapabilityMenu` 输入卡（工具收纳/高度钳制）；`TurnNav` 对话内多问跳转导航（已接线，滚动高亮当前问）；`NewConversationScopeDialog`（新建对话全书/本章确认框）；`ConversationHistory`（顶栏历史列表，book 会话并列+「全书」小标；`ConversationNav` 为**未挂载**遗留，勿改） | 改 AI 对话交互 |
 | `src/utils/aiCitations.ts` / `src/utils/aiTurnSteps.ts` | 统一 [N]/[W]/[A] 链接；时间线 hydrate/合并 | 改引用或思考链 |
 | `src/utils/openExternalUrl.ts` | 渲染层统一外链打开（仅放行 http(s)→`window.open`→主进程 `safeOpenExternal`） | 改外链打开行为 |
 | `electron/services/ai/turn-timeline.ts` | 主进程按发生顺序攒思考/工具/正文 | 改 agent 流式时间线 |
@@ -138,7 +138,7 @@ aiStore.sendMessage
  -> agent.mode=prefetch 或无工具：旧预检索路径
       combinedRetrieve（nmem ‖ 本地向量 RRF）→ 注入 prompt → stream
  -> sources 事件 → chunk → done/error
-会话：按章（`bookId + chapterKey`），切走再回来加载该章会话；收起侧栏后再展开带 `force` 重载当前章。无「全书问答」入口；旧 `scope=book` 在该章尚无会话时一次性改挂到当前章
+会话：**两种范围**——本章（`scope:'chapter'`+chapterKey，跟章走）与全书（`scope:'book'`，首等会话：新建确认框选，头部小标识「全书/本章」，**不随切章顶掉**——`syncChapter` 对 book active 直接只更新 currentChapterKey 返回）。切走再回来加载对应会话；收起侧栏后再展开带 `force` 重载（book active 时也豁免）。`ensureActiveConversation` 的「single book 会话迁移成章会话」已移除（book 会话不再被自动迁走）；章无会话时直接新建本章会话。全书会话问全书问题可命中 `book_wide`（不打进 chapter full text 预检索）；整本检索照旧
 webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置）
 正文引用：书内 [N]、网页 [W1]、论文 [A1]，均可点开；回答正文普通 http(s) 链接点开走系统浏览器（`openExternalUrl` → `setWindowOpenHandler` → `safeOpenExternal`）
 对话输入框「强制」/「学术」：仅本轮生效，发送成功后复位；不写回设置。「强制」=第一轮 `toolChoice=required`；「学术」=第一轮 `toolChoice={type:function,function:{name:academic_search}}`（指定函数，需学术开关开）。`forceToolName` 沿 `forceTools` 同链透传（ChatInput→aiStore→payload→ai-service→chatWithAgent toolChoice）
@@ -166,7 +166,7 @@ webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置
   - **坑（已修）**：`NmemBanner`「进行中」分支必须在 `offline`/`none`/`failed` 之前——否则未同步到 nmem 的书做本地向量化时进度条被「none」分支截胡永不显示
   - **坑（已修）**：nmem 远程索引的不确定进度条只在用户**主动**点「同步本书」时显示（`nmemManualSyncing` 标志）；后台 ingest 让 `bookIngestStatus` 变 submitting/indexing，但不显示进度条——否则用户没点向量化按钮也会看到假加载界面。（`kb-manual-sync` 已移除导入自动 `tryIngest` 与 30s 探针 `catchUp`，剩余后台路径需留意）
   - **坑（已修）**：`ai:nmem:ingest` 不再自动连带 `ingestBookLocal`——本地向量化只由 `KnowledgeBaseButton` 的 `ai:vec:ingest` 发起。否则未点按钮也会发 `ai:vec:progress`，`KnowledgeBaseButton` 假显 building、`NmemBanner` 假显进度，无法辨识是否真正向量化过
-- **prompt 9 层组装**（`buildPromptMessages`）：system→webSearch→readerContext→chapterFullText→bookEvidence→webResults→selectedQuotes→history；**总字符预算 60000 守卫**，超限按优先级丢 chapterFullText→webResults→readerContext（证据/历史始终保留）
+- **prompt 层组装**（`buildPromptMessages`）：system→webSearch→readerContext→chapterFullText（全书模式换成 **bookOutline 大纲层**：`outlines/<bookId>.json` 全部 schema=3 summary 按章序拼接、预算 12000 字按章序截断，缺口过半退化不发层）→bookEvidence→webResults→selectedQuotes→history；**总字符预算 60000 守卫**，超限按优先级丢 chapterFullText→bookOutline→webResults→readerContext（证据/历史始终保留）。`bookOutlineDegraded` 走 `ai:chat:done` 事件，侧栏小字提示「全书大纲概要缺失，仅按整本检索作答」
 - **ingest：整本一书一源**（`IngestService` + `IngestScheduler`），状态在 `ingest-status.json`；旧按章状态会触发整本重传。**同步已改为纯手动**（移除导入触发 `tryIngest` 与 30s 探针 `catchUp`/`start/stop/timer`）：入口=书架右键「同步到知识库」+ 批量栏「同步知识库」+ KbSettingsPanel 行内。不阻塞导入。**本地 contentHash 是唯一重传依据**：hash 匹配且状态正常 → 直接信任本地、不查远程、不重传（绝不因 nmem 抖动/重启而每次打开全量重导）。`IngestScheduler` 有 **per-book in-flight 锁** + **status 串行写队列**（防批量并行 tryIngest 覆盖 `ingest-status.json` 丢状态→探针再传升 nmem v2）。`ai:nmem:ingest` 统一走共享 scheduler。**坑：nmem 不按 name 去重，重传会升 version(v1/v2/v3) 或新建 src_***；上传成功后按 bookId 扫远程删兄弟源。`listSources` 必须读 `original_name`+`lifecycle_state` 并用 `offset/limit` 翻页（默认只 50 条）。`dedupeSources`/`ai:nmem:dedupe`（**「全部去重」按钮已迁移到 KbSettingsPanel**）按 `[bookId=]` 分组，保留 ready→高 version，删多余；会修正本地 sourceId 指向保留源。已废弃 `verifyExisting`
 - **知识库手动同步与对账**（`kb-manual-sync` + `kb-dashboard-trust`）：`IngestScheduler` 新增 `reconcile/removeFromRemote/deleteSourcesById/syncBooksById`；`BookSyncState` 增 `fingerprint`（同步时写入书架指纹，对账时与 `library/index.json` 指纹对比检测「内容已变更」，旧记录无指纹不误报）。IPC `kb:*` 见 `kbHandlers.ts`，进度走 `kb:sync-progress` 事件。**KbSettingsPanel 打开即渲染**：先 `kb:reconcile-cached`（落盘快照 `kb-dashboard-cache.json` 秒现，零网络零 loading）→ `kb:overview`（本地即时层，书架+账本+向量元，不打网络 <50ms）→ 后台 `kb:reconcile`（远程补充层，nmem 离线只降黄标不弹错）；命中缓存时角标「刷新中」透明告知后台在更新，无缓存（首次）回退到 overview+reconcile 不回退；行呈三段式（`[nmem]` 远程真实状态 / `[向量库]` 存在+模型兼容性（模型 ≠ 当前 embedding → 黄标需重建）/ `[账本]` 纯灰字历史参考），行内操作不折叠（同步到 nmem / 已是最新 / 建·重建向量库）。**同步语义（A1 修复）**：`syncBooksById` 预判 `bookNeedsSync`——hash 匹配标记 `skipped:true`（「已是最新」）不再假报「同步成功」；force 或内容变更才真上传。`getBookIngestStatus`（对话头部）会 `getSource` 核对远程：远程无此源 → `unknown`（横幅提示可重新同步，AI 面板同步走 force 重传）；nmem 离线 → 信任账本不打网络。孤儿源（远程有 bookId 书架无书）可控列删。删书不动远程源，手动清理。
 - 选区：去空白 >2 字显示 `SelectionPopup`；引用最多 5 条；「问 AI」持久请求展开侧栏并聚焦
@@ -181,7 +181,7 @@ webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置
 | `outline-generator.ts` | 纯 LLM 生成（短章策略、整章一次、字数智能路由）；**不落盘**。产出纯文本 `summary` + `summaryLength` |
 | `outline-queue.ts` | 进程级 FIFO 单飞行 |
 | `outline-batch.ts` | 单章/批量生成编排，`generateChapterOutlineRecord` 写 repository；新写入 `schemaVersion=3` |
-| `outline-repository.ts` | `outlines/<bookId>.json`，写入 `OUTLINE_CACHE_VERSION=4`，**可读 v3～当前**；`schemaVersion` 命中标记 |
+| `outline-repository.ts` | `outlines/<bookId>.json`，写入 `OUTLINE_CACHE_VERSION=4`，**可读 v3～当前**；`schemaVersion` 命中标记；`loadBookSummaries(bookId)` 只收 schema>=3 且 status∈{generated,short_chapter} 且有 summary 的记录按 chapterIndex 升序返回（全书模式 prompt 素材） |
 | IPC | `ai:outline:get/generate/update`（另有 legacy-generate 兼容） |
 
 切章只读缓存，不自动生成。**展开大纲面板时若无缓存则自动触发（懒触发）**。缓存键：`bookId + chapterKey + sentenceContentHash`。  
@@ -247,6 +247,8 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 - **文本可选**：AI 面板全域强制可选中（`data-ai-chat-host` 熔断 `user-select:text !important`）；听书正文/正文/大纲默认可选（正文有选区浮层）；侧栏与书架卡片（网格/列表）标题作者已放开选中（卡片外壳仍 `select-none`，保长按刷选与点击语义）；标题栏拖拽区/截图遮罩/播放控制条保持不可选
 - AI 对话：学术强制按钮（`forceToolName`→第一轮指定函数 toolChoice）；暂停乐观取消（`isStreaming` 即时 false）；流式滚动即时 + `AssistantMarkdown` memo 消除 O(n²) 重渲染；prompt system 合并首位防 400；模型失败写 logs.json 抓原文；助手消息加左侧绿色边框+阴影区分用户消息；`AiChatPanel` 拆 selector 订阅防全量重渲染
 - **问答 Agent 化已完成**（`feat/outline-summary-redesign` 内）：对话头部标题（点击内联改名）+ TurnNav 多问导航（滚动高亮）+ 标题规则精修（`polishTitleText`，可选 aux LLM 精修）+ `taskAssignment.aux` 辅助任务引擎（默认跟随对话引擎，可指免费档）+ 推荐追问成本下调（4×300 字窗口、maxTokens 200）+ 换一批（`ai:chat:suggestions:regenerate`，快照重建，重载/重启后仍可用）+ usedFallback/engineName 透明 + suggestions 落盘
+- **对话全书/本章模式（2026-08-27）**：新建对话弹确认框（`NewConversationScopeDialog` 单选全书/本章默认本章，入口=侧栏「新对话」/历史列表「新对话」/面板头部 ➕ 三处统一）；头部标题旁超小范围标识键；全书会话 `scope:'book'`（标题默认「全书问答」）与章会话并列，历史列表带「全书」小标（「旧 ·」前缀已删）；全书 prompt=无当前章全文（双保险）+`<book-outline>` 大纲层+整本检索；大纲缺口过半 → 退化纯检索 + 侧栏小字提示；`AiChatPayload.scope` 缺省=chapter 兼容旧调用
+- **AI 回答版本回看（2026-08-27）**：`regenerate`/`retryError` 把旧回答归档 `versions[]`（含 error/cancelled 半截版，`AiHistoryMessage.versions` 落盘）；回复框上方 `<1> 2 3…` 数字角标（最新=N+1），点击切换展示（正文/引用/思考链整体切，`selectedVersionMap` 纯内存不落盘，重开回最新）；复制/朗读随展示版本；删除消息连 versions 一起删
 - **工具强制调用已完成**：能力菜单合并为**一张列表**（默认自动调用 + 每行「强制」按钮，可多开），`aiStore.forceCallMode: ForceCallMode[]`（`book|nmem|web|academic`，新建对话复位）→ `payload.forceToolNames`；主进程 `normalizeForcedCaps`/`withForcedToolsEnabled` 强制时临时开启对应能力（不写回设置）、agent 池收窄、toolChoice 唯一=指定函数/多=required；书内检索固定开启；「记忆库」统一改叫「知识库（NMEM）」（设置 KB 页 Nowledge Mem → NMEM）；默认值 `chat.titlePolish=true`（新对话标题自动用 aux 引擎精修，规则标题兜底），`nmem.enabled` 保持默认开（默认能力全开）
 - 正文虚拟化：ContentCards 的 JS 虚拟化（垫片+offsetHeight 测量+切片）独占；**移除 `.reader-block-virtual` 的 `content-visibility:auto`**（与 JS 虚拟化冲突，120px 占位经 :hover 滚动锚定引爆测量循环造成鼠标移动时正文跳动）；class 名保留但不设视觉属性
 - **AI 阅读全文搜索（2026-08-26，同听书）**：顶栏 Search 按钮 + `Ctrl+F` 打开搜索栏（防抖 250ms 扫全句、计数/上一下一/返回/关闭，逻辑照搬 PlayerView）。跳转=`seekOnly(match)` 移动播放头——activeChapter 由 `currentSentenceIndex` 派生自动切章（只定位不朗读）——再轮询 `[data-content-cards] [data-sentence-index]` 精确滚动；正文是虚拟窗口渲染，目标句可能延迟进 DOM，轮询约 2s 兜底顺带滚向最近已渲染段逼出目标段。沉浸/切出自动关闭
