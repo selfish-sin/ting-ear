@@ -87,8 +87,7 @@ function ContentCard({
               onSeekToSentence(sentenceIndex)
             }}
             className={cn(
-              'rounded px-0.5 py-0.5 transition-colors',
-              onSeekToSentence && 'cursor-pointer hover:bg-black/[0.05] dark:hover:bg-white/[0.08]',
+              'rounded px-0.5 py-0.5',
               isRead && 'text-gray-400 dark:text-gray-500',
               isCurrent &&
                 'bg-black/[0.07] dark:bg-white/[0.14] font-semibold text-gray-950 dark:text-white'
