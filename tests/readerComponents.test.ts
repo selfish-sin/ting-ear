@@ -177,6 +177,50 @@ async function run(): Promise<void> {
     assert.match(globalCss, /:focus-visible/)
     assert.match(globalCss, /prefers-reduced-motion:\s*reduce/)
 
+    // 本章简述面板：有 summary 时渲染一键复制按钮；内容区阻止原生拖拽（可拖选复制）
+    const { default: ChapterOutlinePanel } = await import(
+      '../src/components/reader/ChapterOutlinePanel'
+    )
+    const outlineChapter: import('../src/global').StructuredChapter = {
+      title: '第一章 起点',
+      level: 1,
+      blocks: [],
+      sentenceRange: [0, 5]
+    }
+    const outlineRecord: import('../src/global').ChapterOutlineRecord = {
+      bookId: 'book-1',
+      chapterKey: '0:0:5',
+      chapterIndex: 0,
+      contentHash: 'hash-1',
+      status: 'generated',
+      schemaVersion: 3,
+      summary: '主角抵达小镇，发现尘封的信件。'
+    }
+    const outlineWithSummary = renderToStaticMarkup(
+      createElement(ChapterOutlinePanel, {
+        chapter: outlineChapter,
+        record: outlineRecord,
+        onGenerate: () => undefined
+      })
+    )
+    assert.match(outlineWithSummary, /title="复制简述原文"/)
+    assert.match(outlineWithSummary, /主角抵达小镇/)
+    const outlineWithoutSummary = renderToStaticMarkup(
+      createElement(ChapterOutlinePanel, {
+        chapter: outlineChapter,
+        record: { ...outlineRecord, status: 'short_chapter', summary: undefined },
+        onGenerate: () => undefined
+      })
+    )
+    assert.doesNotMatch(outlineWithoutSummary, /title="复制简述原文"/)
+    // 源级契约：内容容器阻止拖拽幽灵；组件为 memo 导出（句子索引变化不重渲染）
+    const outlineSource = readFileSync(
+      join(process.cwd(), 'src/components/reader/ChapterOutlinePanel.tsx'),
+      'utf8'
+    )
+    assert.match(outlineSource, /onDragStart=\{\(event\) => event\.preventDefault\(\)\}/)
+    assert.match(outlineSource, /memo\(ChapterOutlinePanelImpl\)/)
+
     const readerSource = readFileSync(
       join(process.cwd(), 'src/components/reader/AiReaderView.tsx'),
       'utf8'

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { AiChatMessage } from '../src/global'
@@ -84,10 +86,35 @@ async function run(): Promise<void> {
   assert.match(configured, /aria-label="更多"/)
 
   // 历史下拉里不再有「全书问答」按钮文案
-  const history = renderToStaticMarkup(
-    createElement((await import('../src/components/ai/ConversationHistory')).default, {})
-  )
+  const { default: ConversationHistory } = await import('../src/components/ai/ConversationHistory')
+  const history = renderToStaticMarkup(createElement(ConversationHistory, {}))
   assert.doesNotMatch(history, /全书问答/)
+
+  // 「全部 | 本章」分段控件（默认全部）：embedded 列表顶部渲染
+  // 注：zustand v5 SSR 用 getServerSnapshot 渲染初始 state，运行时 setState 不可见，
+  // 会话行/章节名等 store 驱动内容走下方源级契约断言
+  const embeddedAll = renderToStaticMarkup(
+    createElement(ConversationHistory, { embedded: true })
+  )
+  assert.match(embeddedAll, /aria-label="会话范围"/)
+  assert.match(embeddedAll, /全部/)
+  assert.match(embeddedAll, /本章/)
+
+  // 源级契约（行为锁定）：
+  const convHistorySource = await readFile(
+    join(process.cwd(), 'src/components/ai/ConversationHistory.tsx'),
+    'utf8'
+  )
+  // 1) 默认视图为「全部」（平铺全书章会话），「本章」才走过滤
+  assert.match(convHistorySource, /useState<'all' \| 'chapter'>\('all'\)/)
+  // 2) 每行第二行标注所属章节；key 失配（重新分章）显示「章节已变动」
+  assert.match(convHistorySource, /章节已变动/)
+  // 3) 跳章必须发生在 switchConversation await 之后（反序会被 syncChapter 竞态顶掉）
+  assert.match(convHistorySource, /await switchConversation\(conv\.id\)/)
+  assert.match(convHistorySource, /onJumpToChapter\(conv\.chapterKey\)/)
+  // 4) 逐字段 selector 订阅（流式回答期间不再全量重渲染）
+  assert.match(convHistorySource, /useAiStore\(\(state\) => state\.conversations\)/)
+  assert.doesNotMatch(convHistorySource, /const \{[^}]*conversations[^}]*\} = useAiStore\(\)/)
 
   // 工具卡片：成功且已结束默认收起（无「如何调用」正文）；失败卡有展开内容
   const { default: ToolTraceCard } = await import('../src/components/ai/ToolTraceCard')
