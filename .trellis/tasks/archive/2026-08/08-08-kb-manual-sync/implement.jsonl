@@ -1,0 +1,2 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": "CONTEXT.md", "reason": "项目唯一权威上下文：ingest 整本同步链路、已修坑（假进度/串行写/版本升级）、设置 tabs 结构"}

@@ -706,3 +706,11 @@ For the workflow state machine's runtime contract, the locations of all status w
 
 - `.trellis/spec/cli/backend/workflow-state-contract.md` — runtime contract + writer table + test invariants
 - `.trellis/scripts/inject-workflow-state.py` — actual parser (reads workflow.md only, no embedded text)
+
+---
+
+## Project Addendum: AI_AGENT_WORKFLOW v6.4（本项目执行规范）
+
+> 风险分级（S/M0-M2/L 路由）、会话启动协议、COMMIT-DISCIPLINE、PUSH-GATE、质量门禁、时间盒与范围锁的**权威全文**见根目录 `AGENTS.md` 的「AI_AGENT_WORKFLOW v6.4 执行规范」章节。
+> 本文件只管 Trellis phase 机与任务工件生命周期；两文冲突时以 AGENTS.md 的规范章节为准。同一规范只保留 AGENTS.md 一份正文，此处不复制（防双源漂移）。
+
