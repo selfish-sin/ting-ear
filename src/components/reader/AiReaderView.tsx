@@ -250,6 +250,15 @@ export function AiReaderContent({
     onSeekToSentence?.(index)
   }, [onSeekToSentence, setCurrentSentenceIndex])
 
+  // 对话历史「全部」视图跳章：key 与 AiChatPanel 同源（bookStore.chapters 逐章 chapterKey()），
+  // seek 到目标章首句即切章（activeChapter 由句子索引派生），不触发朗读
+  const bookChapters = useBookStore((state) => state.chapters)
+  const jumpToConversationChapter = useCallback((key: string) => {
+    const index = bookChapters.findIndex((ch, i) => chapterKey(ch, i) === key)
+    if (index < 0) return
+    seekOnly(bookChapters[index].startIndex)
+  }, [bookChapters, seekOnly])
+
   const playFrom = onPlayFromSentence || onSeekToChapter
 
   // === 搜索：Ctrl+F 打开 ===
@@ -1155,7 +1164,7 @@ export function AiReaderContent({
             className={aiPanelOpen && !immersive ? 'contents' : 'hidden'}
             aria-hidden={!aiPanelOpen || immersive}
           >
-            <AiChatPanel onSpeakRaw={onSpeakRaw} onStopRaw={onStopRaw} />
+            <AiChatPanel onSpeakRaw={onSpeakRaw} onStopRaw={onStopRaw} onJumpToChapter={jumpToConversationChapter} />
           </div>
         ) : null}
       </div>

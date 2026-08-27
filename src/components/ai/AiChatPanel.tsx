@@ -71,6 +71,8 @@ interface AiChatPanelContentProps {
   conversationTitle?: string
   /** 内联改名当前会话 */
   onRenameConversation?: (title: string) => Promise<boolean> | boolean
+  /** 对话历史「全部」视图点击其他章会话时跳章（阅读器实现：seek 到该章首句，不触发朗读） */
+  onJumpToChapter?: (chapterKey: string) => void
   /** [+] 能力菜单的默认能力开关（持久设置，由外层注入真实 settings 读写） */
   capability?: ChatCapability
   /** 被「强制调用」的能力集合（会话级持久，直到手动解除；可多开） */
@@ -267,6 +269,7 @@ export function AiChatPanelContent({
   activeChapterTitle = '',
   conversationTitle = '',
   onRenameConversation = () => false,
+  onJumpToChapter,
   capability,
   forceMode = [],
   onToggleForceCall = () => undefined,
@@ -440,7 +443,7 @@ export function AiChatPanelContent({
                 </div>
               </div>
               <NewConversationButton onClick={() => setNewConvScopeOpen(true)} />
-              <ConversationHistory />
+              <ConversationHistory onJumpToChapter={onJumpToChapter} />
               <AiPanelMoreMenu
                 messageCount={messages.length}
                 isStreaming={isStreaming}
@@ -541,10 +544,12 @@ export function AiChatPanelContent({
 
 export default function AiChatPanel({
   onSpeakRaw,
-  onStopRaw
+  onStopRaw,
+  onJumpToChapter
 }: {
   onSpeakRaw?: (text: string) => Promise<void>
   onStopRaw?: () => void
+  onJumpToChapter?: (chapterKey: string) => void
 }) {
   const currentBook = useBookStore((state) => state.currentBook)
   const chapters = useBookStore((state) => state.chapters)
@@ -713,6 +718,7 @@ export default function AiChatPanel({
           if (!activeChapterKey) return
           await syncChapter(activeChapterKey, activeChapterTitle, { force: true })
         }}
+        onJumpToChapter={onJumpToChapter}
         nmemStatus={nmemStatus}
         nmemError={nmemError}
         bookIngestStatus={bookIngestStatus}

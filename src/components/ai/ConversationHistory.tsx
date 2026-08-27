@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Check, History, MessageSquarePlus, Pencil, Trash2, X } from 'lucide-react'
 import { useAiStore } from '../../stores/aiStore'
+import { useBookStore } from '../../stores/bookStore'
+import { chapterKey } from '../../utils/bookData'
 import { cn } from '../../utils/cn'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { SegmentedControl } from '../ui/SegmentedControl'
 import NewConversationScopeDialog from './NewConversationScopeDialog'
 
 /**
@@ -10,13 +13,18 @@ import NewConversationScopeDialog from './NewConversationScopeDialog'
  * - 默认：顶栏图标 + 下拉
  * - embedded：嵌入侧栏浮层，只渲染列表（由父级控制开关）
  * 「新对话」弹全书/本章范围确认框；全书会话与章会话并列展示（带「全书」小标识）。
+ * 「全部」视图列出该书全部章会话（每行标注所属章节，点击其他章会话先跳章再切换）；
+ * 「本章」视图保持原有过滤。跳章回调由宿主（阅读器）注入，仅阅读场景可用。
  */
 export default function ConversationHistory({
   embedded = false,
-  onPicked
+  onPicked,
+  onJumpToChapter
 }: {
   embedded?: boolean
   onPicked?: () => void
+  /** 跳转到指定章（阅读器实现：seek 到该章首句，不触发朗读） */
+  onJumpToChapter?: (chapterKey: string) => void
 } = {}) {
   const [open, setOpen] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
@@ -34,13 +42,28 @@ export default function ConversationHistory({
   const renameConversation = useAiStore((state) => state.renameConversation)
   const clearHistory = useAiStore((state) => state.clearHistory)
 
-  // 章会话只显示当前章的；全书会话始终显示（并列在列表，随历史可删可改）
-  const visible = conversations.filter((conv) => {
-    if (conv.scope === 'chapter') {
-      return !currentChapterKey || conv.chapterKey === currentChapterKey
-    }
-    return true
-  })
+  // 「全部 | 本章」视图切换（组件内 state，不落盘）
+  const [viewMode, setViewMode] = useState<'all' | 'chapter'>('all')
+
+  // 章节 key → 标题：会话的 chapterKey 与 AiChatPanel 同源（bookStore.chapters 逐章 chapterKey()），
+  // 查不到 = 分章结构已变（重新分章后 key 失配）
+  const chapters = useBookStore((state) => state.chapters)
+  const chapterTitleByKey = useMemo(() => {
+    const map = new Map<string, string>()
+    chapters.forEach((ch, index) => map.set(chapterKey(ch, index), ch.title))
+    return map
+  }, [chapters])
+
+  // 「本章」视图只显示当前章的章会话；全书会话始终显示（并列在列表，随历史可删可改）
+  const visible =
+    viewMode === 'chapter'
+      ? conversations.filter((conv) => {
+          if (conv.scope === 'chapter') {
+            return !currentChapterKey || conv.chapterKey === currentChapterKey
+          }
+          return true
+        })
+      : conversations
 
   const displayTitle = (conv: (typeof conversations)[number]) =>
     conv.title || (conv.scope === 'chapter' ? '新对话' : '全书问答')
@@ -76,8 +99,35 @@ export default function ConversationHistory({
     onPicked?.()
   }
 
+  /** 点击会话：先切会话（await 完成）再跳章——跳章触发的 syncChapter 经 aiConvEnsure 幂等落回同一会话，反序会竞态顶掉切换 */
+  const pickConversation = async (conv: (typeof conversations)[number]) => {
+    await switchConversation(conv.id)
+    if (
+      conv.scope === 'chapter' &&
+      conv.chapterKey &&
+      conv.chapterKey !== currentChapterKey &&
+      chapterTitleByKey.has(conv.chapterKey) &&
+      onJumpToChapter
+    ) {
+      onJumpToChapter(conv.chapterKey)
+    }
+    close()
+  }
+
   const list = (
     <>
+      <div className="flex justify-center px-3 py-1.5">
+        <SegmentedControl
+          value={viewMode}
+          onChange={setViewMode}
+          ariaLabel="会话范围"
+          options={[
+            { value: 'all', label: '全部' },
+            { value: 'chapter', label: '本章' }
+          ]}
+        />
+      </div>
+
       <button
         type="button"
         onClick={() => setScopeDialogOpen(true)}
@@ -134,10 +184,7 @@ export default function ConversationHistory({
                 <>
                   <button
                     type="button"
-                    onClick={() => {
-                      void switchConversation(conv.id)
-                      close()
-                    }}
+                    onClick={() => void pickConversation(conv)}
                     className="min-w-0 flex-1 px-1 text-left"
                     title={`${displayTitle(conv)}\n${new Date(conv.createdAt).toLocaleString()} · ${conv.messageCount} 条消息`}
                   >
@@ -156,7 +203,15 @@ export default function ConversationHistory({
                         </span>
                       )}
                     </span>
-                    <span className="block text-[10px] text-gray-400">
+                    <span className="block truncate text-[10px] text-gray-400">
+                      {conv.scope === 'chapter' && (
+                        <>
+                          <span className="mr-1">
+                            {chapterTitleByKey.get(conv.chapterKey || '') ?? '章节已变动'}
+                          </span>
+                          ·
+                        </>
+                      )}{' '}
                       {new Date(conv.createdAt).toLocaleDateString()} · {conv.messageCount} 条
                     </span>
                   </button>
