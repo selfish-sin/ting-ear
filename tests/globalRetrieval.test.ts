@@ -3,7 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { encodeVec, saveVectors, type VectorBookData } from '../electron/services/ai/vector-store'
-import { rrfFuse, retrieveGlobal, type GlobalMemory } from '../electron/services/ai/global-retrieval'
+import {
+  focusBooksByRelevance,
+  rrfFuse,
+  retrieveGlobal,
+  type GlobalMemory
+} from '../electron/services/ai/global-retrieval'
 import type { NmemMemory } from '../electron/services/ai/nmem-bridge'
 
 function memory(overrides: Partial<NmemMemory>): NmemMemory {
@@ -232,7 +237,114 @@ async function run(): Promise<void> {
     }
   }
 
-  console.log('Global retrieval result: 6 passed')
+  // 指定书过滤：nmem 按标签后过滤 + 本地只遍历指定库
+  {
+    const root = mkdtempSync(join(tmpdir(), 'ting-ear-global-filter-'))
+    try {
+      const getDir = () => root
+      await saveVectors(
+        getDir,
+        book({
+          bookId: 'book-x',
+          chunks: [{ chapter: 0, index: 0, chapterTitle: '第一章', text: '经济危机的内容', vec: encodeVec([1, 0, 0]) }]
+        })
+      )
+      await saveVectors(
+        getDir,
+        book({
+          bookId: 'book-y',
+          chunks: [{ chapter: 3, index: 0, chapterTitle: '第四章', text: '通货膨胀历史', vec: encodeVec([1, 0, 0]) }]
+        })
+      )
+      const results = await retrieveGlobal('经济危机', 6, new AbortController().signal, {
+        nmemEnabled: true,
+        nmemSearch: async () => [
+          memory({ id: 'n1', content: '经济危机的内容' }), // libA ∈ 指定集合，保留
+          memory({ id: 'n2', content: '凯恩斯理论' }) // libA ∈ 指定集合，保留
+        ],
+        embedReady: true,
+        embedText: async () => [1, 0, 0],
+        getDataDir: getDir,
+        expectedModel: 'embed-test',
+        bookFilter: new Set(['book-x', 'libA'])
+      })
+      // book-y 本地库不遍历（内容不得出现）；nmem 的 libA 保留；
+      // book-x 与 libA 同文本 → RRF 共识合并只留先到的来源标签（预期行为，引用归并）
+      const bookIds = results.map((r) => {
+        const m = /\[bookId=([^\]]+)\]/.exec(r.source)
+        return m ? m[1] : '?'
+      })
+      assert.ok(!bookIds.includes('book-y'), 'unlisted local library must not be traversed')
+      assert.ok(!results.some((r) => r.content === '通货膨胀历史'), 'book-y content absent')
+      assert.ok(results.some((r) => r.content === '凯恩斯理论'), 'nmem hit inside filter survives')
+      assert.ok(results.length >= 1, 'filter set keeps at least the consensus evidence')
+      console.log('  ok bookFilter prunes nmem hits and local libraries outside the set')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  // 自动选书按书聚焦：融合后按首次出现序只保留前 K 本；无 bookId 条目始终保留
+  {
+    const items = [
+      { id: '1', content: '甲', source: '《甲书》 [bookId=bA]', score: 5 },
+      { id: '2', content: '乙', source: '[bookId=bB][ch=0] 章', score: 4 },
+      { id: '3', content: '丙', source: '[bookId=bC][ch=1] 章', score: 3 },
+      { id: '4', content: '丁', source: '[bookId=bB][ch=2] 章', score: 2 },
+      { id: '5', content: '戊', source: '无书源', score: 1 }
+    ] as GlobalMemory[]
+    const focused = focusBooksByRelevance(items, 2)
+    assert.deepEqual(
+      focused.map((i) => i.id),
+      ['1', '2', '4', '5'],
+      'keep first-K distinct books in fused order; tag-less items always kept'
+    )
+    assert.equal(focusBooksByRelevance(items, 0).length, 5, 'invalid maxBooks is a no-op')
+    console.log('  ok focusBooksByRelevance caps distinct books, keeps untagged evidence')
+  }
+
+  // 端到端 maxBooks：三本书参与时只留最相关两本
+  {
+    const root = mkdtempSync(join(tmpdir(), 'ting-ear-global-focus-'))
+    try {
+      const getDir = () => root
+      await saveVectors(
+        getDir,
+        book({
+          bookId: 'book-x',
+          chunks: [{ chapter: 0, index: 0, chapterTitle: '第一章', text: '经济政策分析', vec: encodeVec([1, 0, 0]) }]
+        })
+      )
+      await saveVectors(
+        getDir,
+        book({
+          bookId: 'book-y',
+          chunks: [{ chapter: 3, index: 0, chapterTitle: '第四章', text: '通货膨胀历史', vec: encodeVec([1, 0, 0]) }]
+        })
+      )
+      const results = await retrieveGlobal('经济', 6, new AbortController().signal, {
+        nmemEnabled: true,
+        nmemSearch: async () => [
+          memory({ id: 'n1', content: '经济危机的内容' }),
+          memory({ id: 'n2', content: '凯恩斯理论' })
+        ],
+        embedReady: true,
+        embedText: async () => [1, 0, 0],
+        getDataDir: getDir,
+        expectedModel: 'embed-test',
+        maxBooks: 2
+      })
+      const books = new Set(
+        results.map((r) => /\[bookId=([^\]]+)\]/.exec(r.source)?.[1]).filter(Boolean)
+      )
+      assert.ok(books.size <= 2, `at most 2 distinct books, got ${[...books].join(',')}`)
+      console.log('  ok end-to-end maxBooks caps distinct books in fused evidence')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  console.log('Global retrieval result: 9 passed')
 }
 
 void run()

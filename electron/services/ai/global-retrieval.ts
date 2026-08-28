@@ -48,6 +48,37 @@ export interface GlobalRetrieveEnv {
   minScoreRatio?: number | null
   expectedModel?: string
   onRetrievalError?: (message: string) => void
+  /** 指定书过滤（用户圈定范围）：nmem 结果按标签后过滤，本地只遍历这些库 */
+  bookFilter?: Set<string>
+  /** 自动选书按书聚焦：融合后按书聚合只保留最相关前 K 本（bookFilter 存在时不生效——已手动圈定） */
+  maxBooks?: number
+}
+
+/** 从来源标签（`[bookId=..][ch=N] 章名` / `书名 [bookId=..]`）提取 bookId */
+export function extractSourceBookId(source: string): string | null {
+  const match = /\[bookId=([^\]]+)\]/.exec(source)
+  return match ? match[1] : null
+}
+
+/**
+ * 按书聚焦：融合列表（已按分数降序）里按首次出现顺序收集 bookId，
+ * 只保留最相关前 K 本的条目；无 bookId 的条目（非书源）始终保留。
+ */
+export function focusBooksByRelevance(items: GlobalMemory[], maxBooks: number): GlobalMemory[] {
+  if (!Number.isFinite(maxBooks) || maxBooks < 1) return items
+  const kept = new Set<string>()
+  const out: GlobalMemory[] = []
+  for (const item of items) {
+    const bookId = extractSourceBookId(item.source)
+    if (!bookId || kept.has(bookId)) {
+      out.push(item)
+      continue
+    }
+    if (kept.size >= maxBooks) continue
+    kept.add(bookId)
+    out.push(item)
+  }
+  return out
 }
 
 /**
@@ -64,13 +95,26 @@ export async function retrieveGlobal(
 ): Promise<GlobalMemory[]> {
   const perBookTopK = Math.max(1, Math.min(env.perBookTopK ?? 6, limit))
   const maxChars = env.maxChars ?? 12000
+  const bookFilter = env.bookFilter
+
+  // 指定书时 nmem 是「全局取回后过滤」：不过量取回的话，全局 top-N 可能几乎全来自圈外书，
+  // 过滤后所剩无几（269 本里圈 3 本 ≈ 98% 命中被丢）。放大取回窗口，融合截断仍由 limit 把关。
+  const nmemFetchLimit = bookFilter ? Math.min(limit * 8, 200) : limit
 
   const nmemPromise = env.nmemEnabled
-    ? env.nmemSearch(query, limit, signal).then(
+    ? env.nmemSearch(query, nmemFetchLimit, signal).then(
         (memories) =>
-          memories.map(
-            (m): GlobalMemory => ({ id: m.id, content: m.content, source: m.source, score: m.score })
-          ),
+          memories
+            .map(
+              (m): GlobalMemory => ({
+                id: m.id,
+                content: m.content,
+                source: m.source,
+                score: m.score
+              })
+            )
+            // 指定书：nmem 无 bookId 过滤参数，按来源标签后过滤
+            .filter((m) => !bookFilter || bookFilter.has(extractSourceBookId(m.source) ?? '')),
         (error) => {
           env.onRetrievalError?.(error instanceof Error ? error.message : String(error))
           return [] as GlobalMemory[]
@@ -80,7 +124,8 @@ export async function retrieveGlobal(
 
   const localPromise = (async (): Promise<GlobalMemory[][]> => {
     if (!env.embedReady || signal.aborted) return []
-    const bookIds = listVectorBookIds(env.getDataDir)
+    let bookIds = listVectorBookIds(env.getDataDir)
+    if (bookFilter) bookIds = bookIds.filter((id) => bookFilter.has(id))
     if (bookIds.length === 0) return []
     let queryVec: number[]
     try {
@@ -129,5 +174,7 @@ export async function retrieveGlobal(
   })()
 
   const [nmem, local] = await Promise.all([nmemPromise, localPromise])
-  return rrfFuse([nmem, ...local], limit)
+  const fused = rrfFuse([nmem, ...local], limit)
+  // 指定书 = 用户手动圈定，只过滤不聚焦；未指定时按书自动聚焦到最相关前 K 本
+  return bookFilter ? fused : focusBooksByRelevance(fused, env.maxBooks ?? 6)
 }
