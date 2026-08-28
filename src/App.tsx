@@ -5,6 +5,7 @@ import BookShelf from './components/BookShelf'
 import PlayerView from './components/PlayerView'
 import AppBackground from './components/AppBackground'
 import AiReaderView from './components/reader/AiReaderView'
+import AiGlobalChatView from './components/ai/AiGlobalChatView'
 import { shouldShowFullPlaybackBar } from './components/reader/AiPlaybackCapsule'
 import ControlBar from './components/ControlBar'
 import ProgressBar from './components/ProgressBar'
@@ -1266,6 +1267,20 @@ export default function App() {
 
             </div>
 
+          {currentView === 'chat' && (
+            <AiGlobalChatView
+              onOpenBookAt={async (bookId, chapterIndex) => {
+                const book = await useBookStore.getState().loadFullBook(bookId)
+                if (!book) {
+                  showToast('error', '加载书籍数据失败')
+                  return
+                }
+                const idx = Math.max(0, Math.min(chapterIndex, Math.max(0, book.chapters.length - 1)))
+                const sentenceIndex = book.chapters[idx]?.startIndex ?? 0
+                activateReadingBook(book, null, sentenceIndex)
+              }}
+            />
+          )}
           {currentView === 'bookmarks' && (
             <BookmarksView
               showToast={showToast}

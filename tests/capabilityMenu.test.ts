@@ -35,6 +35,12 @@ async function run(): Promise<void> {
   assert.match(markup, /MCP/)
   assert.match(markup, /自动可用/)
 
+  // 全库变体：第一行换「全库检索」且不含书内检索
+  const globalMarkup = renderToStaticMarkup(createElement(CapabilityMenu, { ...base, variant: 'global' }))
+  assert.match(globalMarkup, /全库检索/)
+  assert.doesNotMatch(globalMarkup, /书内检索/)
+  assert.equal((globalMarkup.match(/aria-pressed="false"/g) ?? []).length, 4, 'global variant keeps 4 force buttons')
+
   // 说明行：默认自动调用 + 强制
   assert.match(markup, /默认自动调用/)
   assert.match(markup, /强制/)

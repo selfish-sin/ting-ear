@@ -79,6 +79,10 @@ interface AiChatPanelContentProps {
   forceMode?: ForceCallMode[]
   onToggleForceCall?: (mode: ForceCallMode) => void
   onClearForceCall?: () => void
+  /** 页面形态变体：global=全库对话页（宽满、无收起/改宽/范围弹窗，新建直接全库会话） */
+  variant?: 'book' | 'global'
+  /** 新建对话（variant=global 时直接建全库会话，不走「本章/全书」弹窗） */
+  onNewConversation?: () => void
 }
 
 const headerIconBtn =
@@ -273,7 +277,9 @@ export function AiChatPanelContent({
   capability,
   forceMode = [],
   onToggleForceCall = () => undefined,
-  onClearForceCall = () => undefined
+  onClearForceCall = () => undefined,
+  variant = 'book',
+  onNewConversation
 }: AiChatPanelContentProps) {
   const [collapsed, setCollapsed] = useState(false)
   const [editingTitle, setEditingTitle] = useState(false)
@@ -283,11 +289,15 @@ export function AiChatPanelContent({
   const resizeOriginRef = useRef<{ x: number; width: number } | null>(null)
   const chatInputRef = useRef<HTMLTextAreaElement>(null)
 
+  // 全库对话页：宽满、禁收起/改宽（复用同一展示层，standalone 语义）
+  const standalone = variant === 'global'
+
   // 当前会话范围（决定标识键与全书提示）；不单独订阅避免全量重渲染
   const activeConvScope = useAiStore((s) =>
     s.conversations.find((c) => c.id === s.activeConvId)?.scope
   )
-  const activeScope: AiConvScope = activeConvScope === 'book' ? 'book' : 'chapter'
+  const activeScope: AiConvScope =
+    activeConvScope === 'book' ? 'book' : activeConvScope === 'global' ? 'global' : 'chapter'
   const bookOutlineDegraded = useAiStore((s) => s.bookOutlineDegraded)
   const newConversation = useAiStore((s) => s.newConversation)
 
@@ -335,21 +345,23 @@ export function AiChatPanelContent({
     <aside
       className={cn(
         'panel-surface relative flex flex-shrink-0 flex-col select-text border-l border-gray-200 bg-white transition-[width] dark:border-dark-border dark:bg-dark-surface',
-        collapsed && 'w-11'
+        standalone ? 'w-full max-w-none border-l-0' : collapsed && 'w-11'
       )}
       style={
-        collapsed
+        standalone
           ? undefined
-          : {
-              width: `${panelWidth}px`,
-              maxWidth: 'clamp(280px, calc(100vw - 744px), 560px)',
-              WebkitUserSelect: 'text',
-              userSelect: 'text'
-            }
+          : collapsed
+            ? undefined
+            : {
+                width: `${panelWidth}px`,
+                maxWidth: 'clamp(280px, calc(100vw - 744px), 560px)',
+                WebkitUserSelect: 'text',
+                userSelect: 'text'
+              }
       }
       onDragStart={(event) => event.preventDefault()}
     >
-      {!collapsed && (
+      {!standalone && !collapsed && (
         <div
           role="separator"
           aria-label="调整 AI 助手宽度"
@@ -421,34 +433,47 @@ export function AiChatPanelContent({
                     }
                   >
                     <span className="truncate">{conversationTitle || activeChapterTitle || 'AI 对话'}</span>
-                    {/* 会话范围小标识：全书/本章（不可交互，仅展示） */}
+                    {/* 会话范围小标识：全库/全书/本章（不可交互，仅展示） */}
                     <span
                       className={cn(
                         'flex-shrink-0 rounded px-1 py-px text-[9px] font-medium leading-tight',
-                        activeScope === 'book'
-                          ? 'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary-300'
-                          : 'bg-gray-100 text-gray-400 dark:bg-white/10 dark:text-gray-400'
+                        activeScope === 'global'
+                          ? 'bg-primary/15 text-primary dark:bg-primary/20 dark:text-primary-300'
+                          : activeScope === 'book'
+                            ? 'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary-300'
+                            : 'bg-gray-100 text-gray-400 dark:bg-white/10 dark:text-gray-400'
                       )}
                     >
-                      {activeScope === 'book' ? '全书' : '本章'}
+                      {activeScope === 'global' ? '全库' : activeScope === 'book' ? '全书' : '本章'}
                     </span>
                   </button>
                 )}
                 <div className="truncate text-[10px] leading-tight text-gray-400 dark:text-gray-400">
-                  {activeScope === 'book'
-                    ? '全书上下文 · 不随切章切换'
-                    : conversationTitle && activeChapterTitle
-                      ? activeChapterTitle
-                      : '本章对话'}
+                  {activeScope === 'global'
+                    ? '全库上下文 · 跨书检索'
+                    : activeScope === 'book'
+                      ? '全书上下文 · 不随切章切换'
+                      : conversationTitle && activeChapterTitle
+                        ? activeChapterTitle
+                        : '本章对话'}
                 </div>
               </div>
-              <NewConversationButton onClick={() => setNewConvScopeOpen(true)} />
-              <ConversationHistory onJumpToChapter={onJumpToChapter} />
+              <NewConversationButton
+                onClick={() => {
+                  if (variant === 'global' || onNewConversation) {
+                    onNewConversation?.()
+                  } else {
+                    setNewConvScopeOpen(true)
+                  }
+                }}
+              />
+              <ConversationHistory onJumpToChapter={onJumpToChapter} variant={variant} />
               <AiPanelMoreMenu
                 messageCount={messages.length}
                 isStreaming={isStreaming}
                 onClear={() => void onClear()}
               />
+              {!standalone && (
               <button
                 type="button"
                 onClick={() => setCollapsed(true)}
@@ -457,6 +482,7 @@ export function AiChatPanelContent({
               >
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
+            )}
             </div>
           </div>
 
@@ -475,6 +501,7 @@ export function AiChatPanelContent({
             onRetry={onRetryNmem}
             onSyncBook={onSyncBookToNmem}
             isConfigured={isConfigured}
+            variant={variant}
           />
 
           {/* 全书会话退化提示：大纲缓存缺口过半，仅检索作答 */}
@@ -524,18 +551,21 @@ export function AiChatPanelContent({
             onRemoveQuote={onRemoveQuote}
             inputRef={chatInputRef}
             capability={capability}
+            capabilityVariant={variant}
             forceMode={forceMode}
             onToggleForceCall={onToggleForceCall}
             onClearForceCall={onClearForceCall}
           />
-          <NewConversationScopeDialog
-            open={newConvScopeOpen}
-            onCancel={() => setNewConvScopeOpen(false)}
-            onConfirm={(scope) => {
-              setNewConvScopeOpen(false)
-              void newConversation(scope)
-            }}
-          />
+          {variant !== 'global' && (
+            <NewConversationScopeDialog
+              open={newConvScopeOpen}
+              onCancel={() => setNewConvScopeOpen(false)}
+              onConfirm={(scope) => {
+                setNewConvScopeOpen(false)
+                void newConversation(scope)
+              }}
+            />
+          )}
         </>
       )}
     </aside>

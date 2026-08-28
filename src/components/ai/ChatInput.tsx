@@ -34,6 +34,8 @@ interface ChatInputProps {
   inputRef?: RefObject<HTMLTextAreaElement>
   /** [+] 能力菜单：默认能力开关回调由上层注入 */
   capability?: ChatCapability
+  /** 能力菜单行名变体（global=全库检索） */
+  capabilityVariant?: 'book' | 'global'
   /** 被「强制调用」的能力集合（会话级持久，直到手动解除；可多开） */
   forceMode?: ForceCallMode[]
   onToggleForceCall?: (mode: ForceCallMode) => void
@@ -60,6 +62,7 @@ export default function ChatInput({
   onRemoveQuote = () => undefined,
   inputRef,
   capability,
+  capabilityVariant = 'book',
   forceMode = [],
   onToggleForceCall = () => undefined,
   onClearForceCall = () => undefined
@@ -225,6 +228,7 @@ export default function ChatInput({
             onToggleAcademic={capability?.onToggleAcademic ?? (() => undefined)}
             onToggleMcp={capability?.onToggleMcp ?? (() => undefined)}
             onToggleForce={onToggleForceCall}
+            variant={capabilityVariant}
           />
         </div>
       </AnchoredDropdown>

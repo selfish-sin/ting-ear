@@ -19,12 +19,15 @@ import NewConversationScopeDialog from './NewConversationScopeDialog'
 export default function ConversationHistory({
   embedded = false,
   onPicked,
-  onJumpToChapter
+  onJumpToChapter,
+  variant = 'book'
 }: {
   embedded?: boolean
   onPicked?: () => void
   /** 跳转到指定章（阅读器实现：seek 到该章首句，不触发朗读） */
   onJumpToChapter?: (chapterKey: string) => void
+  /** global：全库对话页（无章概念，历史即全库会话列表） */
+  variant?: 'book' | 'global'
 } = {}) {
   const [open, setOpen] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
@@ -66,7 +69,8 @@ export default function ConversationHistory({
       : conversations
 
   const displayTitle = (conv: (typeof conversations)[number]) =>
-    conv.title || (conv.scope === 'chapter' ? '新对话' : '全书问答')
+    conv.title ||
+    (conv.scope === 'chapter' ? '新对话' : conv.scope === 'global' ? '全库问答' : '全书问答')
 
   useEffect(() => {
     if (embedded) {
@@ -116,21 +120,27 @@ export default function ConversationHistory({
 
   const list = (
     <>
-      <div className="flex justify-center px-3 py-1.5">
-        <SegmentedControl
-          value={viewMode}
-          onChange={setViewMode}
-          ariaLabel="会话范围"
-          options={[
-            { value: 'all', label: '全部' },
-            { value: 'chapter', label: '本章' }
-          ]}
-        />
-      </div>
+      {variant === 'global' ? (
+        <div className="px-3 pb-1 pt-2 text-[11px] text-gray-400">全库对话（跨书检索）</div>
+      ) : (
+        <div className="flex justify-center px-3 py-1.5">
+          <SegmentedControl
+            value={viewMode}
+            onChange={setViewMode}
+            ariaLabel="会话范围"
+            options={[
+              { value: 'all', label: '全部' },
+              { value: 'chapter', label: '本章' }
+            ]}
+          />
+        </div>
+      )}
 
       <button
         type="button"
-        onClick={() => setScopeDialogOpen(true)}
+        onClick={() =>
+          variant === 'global' ? newConversation('global') : setScopeDialogOpen(true)
+        }
         className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-primary/5"
       >
         <MessageSquarePlus className="h-3.5 w-3.5" />
@@ -197,7 +207,12 @@ export default function ConversationHistory({
                       )}
                     >
                       <span className="truncate">{displayTitle(conv)}</span>
-                      {(conv.scope || 'book') === 'book' && (
+                      {conv.scope === 'global' && (
+                        <span className="flex-shrink-0 rounded bg-primary/10 px-1 py-px text-[8px] font-medium leading-tight text-primary dark:bg-primary/15 dark:text-primary-300">
+                          全库
+                        </span>
+                      )}
+                      {(conv.scope === 'book' || (!conv.scope && variant !== 'global')) && (
                         <span className="flex-shrink-0 rounded bg-primary/10 px-1 py-px text-[8px] font-medium leading-tight text-primary dark:bg-primary/15 dark:text-primary-300">
                           全书
                         </span>

@@ -12,6 +12,8 @@ interface NmemBannerProps {
   nmemManualSyncing?: boolean
   /** AI 未配置时本横幅让位（未配置提示由 AiChatPanel 顶栏下渲染），进行中进度条除外 */
   isConfigured?: boolean
+  /** global：全库对话页字样；且书中同步类状态无意义，一律按「已就绪」抑制 */
+  variant?: 'book' | 'global'
   onRetry: () => Promise<void>
   onSyncBook?: () => Promise<boolean>
 }
@@ -47,9 +49,14 @@ export default function NmemBanner({
   bookIngestError = null,
   nmemManualSyncing = false,
   isConfigured = true,
+  variant = 'book',
   onRetry,
   onSyncBook
 }: NmemBannerProps) {
+  // 全库页无「本书」概念：同步类状态（未同步/失败/远程未知）一律抑制，
+  // 只保留 nmem 在线/离线/检查中的信号
+  const effectiveBookStatus: NmemBannerProps['bookIngestStatus'] =
+    variant === 'global' ? 'searchable' : bookIngestStatus
   const currentBookId = useBookStore((s) => s.currentBook?.id)
   const [vecProgress, setVecProgress] = useState<VecProgress | null>(null)
   const embedStartRef = useRef<number>(0)
@@ -207,7 +214,7 @@ export default function NmemBanner({
   // 未配置 AI：横幅优先级最高，其余提示一律让位（「请先配置 AI」由 AiChatPanel 渲染）
   if (!isConfigured) return null
 
-  if (status === 'checking' || bookIngestStatus === 'checking') {
+  if (status === 'checking' || effectiveBookStatus === 'checking') {
     return (
       <div className="flex items-center gap-2 border-b border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:border-dark-border dark:bg-dark-muted dark:text-gray-400">
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -217,7 +224,7 @@ export default function NmemBanner({
   }
 
   // 同步失败优先级高于离线：同一时刻只显示最高优先级一条
-  if (bookIngestStatus === 'failed') {
+  if (effectiveBookStatus === 'failed') {
     if (dismissed) return null
     return (
       <div className="flex items-center gap-2 border-b border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-900/40 dark:bg-sky-950/20 dark:text-sky-200">
@@ -253,7 +260,9 @@ export default function NmemBanner({
       <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
         <CloudOff className="h-3.5 w-3.5 flex-shrink-0" />
         <span className="min-w-0 flex-1" title={error || undefined}>
-          知识库未连接，当前仅用本章正文 + 对话历史（无全书检索）
+          {variant === 'global'
+            ? '知识库未连接，仅用本地向量库检索（跨书召回降级）'
+            : '知识库未连接，当前仅用本章正文 + 对话历史（无全书检索）'}
         </span>
         <button
           type="button"
@@ -276,7 +285,7 @@ export default function NmemBanner({
   }
 
   // 服务在线，但本书未入库 / 远程核对不上
-  if (bookIngestStatus === 'none' || bookIngestStatus === 'unknown') {
+  if (effectiveBookStatus === 'none' || effectiveBookStatus === 'unknown') {
     // 本地向量库已建成 → 全书检索本地可用，不再催同步
     if (vecExists) return null
     if (dismissed) return null

@@ -8,6 +8,7 @@ import {
   Settings,
   FileText,
   Wrench,
+  MessageSquare,
   ChevronsLeft,
   ChevronsRight
 } from 'lucide-react'
@@ -99,6 +100,7 @@ export function SideNavView({
       {/* Nav */}
       <nav className="flex-1 px-1.5 pt-1 pb-2 flex flex-col gap-0.5 overflow-y-auto">
         <NavItem id="shelf" label="书架" icon={Home} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
+        <NavItem id="chat" label="对话" icon={MessageSquare} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
 
         {/* 正在读：没书不渲染（不 disabled） */}
         {currentBookTitle !== null && (

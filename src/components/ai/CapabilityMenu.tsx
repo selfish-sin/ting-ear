@@ -17,6 +17,8 @@ export function CapabilityMenu(props: {
   forced: ForceCallMode[]
   forceDisabled: boolean
   academicForceDisabled: boolean
+  /** global：全库对话页字样（书内检索 → 全库检索） */
+  variant?: 'book' | 'global'
   onToggleRetrieval: () => void
   onToggleNmem: () => void
   onToggleWeb: () => void
@@ -24,7 +26,7 @@ export function CapabilityMenu(props: {
   onToggleMcp: () => void
   onToggleForce: (mode: ForceCallMode) => void
 }): JSX.Element {
-  const { forced, forceDisabled, academicForceDisabled, onToggleForce } = props
+  const { forced, forceDisabled, academicForceDisabled, onToggleForce, variant = 'book' } = props
 
   const forceBtnClass = (pressed: boolean, disabled: boolean) =>
     cn(
@@ -42,7 +44,7 @@ export function CapabilityMenu(props: {
     disabled?: boolean
     title?: string
   }> = [
-    { name: '书内检索', note: '始终开启', mode: 'book' },
+    { name: variant === 'global' ? '全库检索' : '书内检索', note: '始终开启', mode: 'book' },
     { name: '知识库（NMEM）', mode: 'nmem' },
     { name: '联网', mode: 'web' },
     { name: '学术检索', mode: 'academic', disabled: academicForceDisabled },
