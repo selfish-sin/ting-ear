@@ -123,7 +123,7 @@ function isConversation(value: unknown): value is AiConversation {
     typeof c.createdAt === 'string' &&
     Array.isArray(c.messages) &&
     c.messages.every(isHistoryMessage) &&
-    (c.scope === undefined || c.scope === 'chapter' || c.scope === 'book') &&
+    (c.scope === undefined || c.scope === 'chapter' || c.scope === 'book' || c.scope === 'global') &&
     (c.chapterKey === undefined || typeof c.chapterKey === 'string')
   )
 }
@@ -442,7 +442,7 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
     const scope: AiConvScope = options?.scope || (options?.chapterKey ? 'chapter' : 'book')
     const conv: AiConversation = {
       id: `conv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      title: title || (scope === 'book' ? '全书问答' : '新对话'),
+      title: title || (scope === 'book' ? '全书问答' : scope === 'global' ? '全库问答' : '新对话'),
       createdAt: now,
       updatedAt: now,
       messages: [],
@@ -515,8 +515,23 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
     )
 
     const wantBook = options?.scope === 'book'
+    const wantGlobal = options?.scope === 'global'
     const chapterKey = options?.chapterKey
-    const wantChapter = Boolean(chapterKey) && !wantBook
+    const wantChapter = Boolean(chapterKey) && !wantBook && !wantGlobal
+
+    if (wantGlobal) {
+      // 全库会话（侧栏「对话」页，无书上下文）：找已有 global 会话置 active，无则建「全库问答」
+      const existing = book.conversations.find((conv) => conv.scope === 'global')
+      if (existing) {
+        book.activeId = existing.id
+        if (book.conversations.length !== before || history[bookId]?.activeId !== existing.id) {
+          history[bookId] = book
+          this.writeAll(history)
+        }
+        return existing
+      }
+      return this.createConversation(bookId, '全库问答', { scope: 'global' })
+    }
 
     if (wantChapter) {
       book.conversations = book.conversations.filter((conv) => {

@@ -30,6 +30,9 @@ type ConvSummary = AiConvSummary
 /** 可被「强制调用」的能力（book=书内检索、nmem=知识库、web=联网、academic=学术） */
 export type ForceCallMode = 'book' | 'nmem' | 'web' | 'academic'
 
+/** 全库对话（侧栏「对话」页）的历史桶哨兵 bookId——与真实书 id 不相撞 */
+export const GLOBAL_CHAT_BOOK_ID = '__global__'
+
 const FORCE_CAP_LABELS: Record<ForceCallMode, string> = {
   book: '书内检索',
   nmem: '知识库',

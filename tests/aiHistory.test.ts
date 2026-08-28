@@ -297,7 +297,31 @@ try {
   assert.equal(polishTitleText('请问'), '请问', '全被剥离时回退原文')
   console.log('  ok polishTitleText strips greetings and truncates at sentence/30 chars')
 
-  console.log('AI history result: 15 passed')
+  // 全库对话（scope='global'，侧栏「对话」页）：__global__ 独立桶，ensure 建/复用/删除隔离书桶
+  const globalRepo = new JsonAiHistoryRepository(testDir)
+  const g1 = globalRepo.ensureActiveConversation('__global__', { scope: 'global' })
+  assert.equal(g1.scope, 'global')
+  assert.equal(g1.title, '全库问答')
+  globalRepo.saveConversation('__global__', g1.id, [
+    { id: 'gu1', role: 'user', content: '跨书问题' },
+    { id: 'ga1', role: 'assistant', content: '跨书回答' }
+  ] as never)
+  // ensure 再次调用复用同一会话，不新建
+  const g2 = globalRepo.ensureActiveConversation('__global__', { scope: 'global' })
+  assert.equal(g2.id, g1.id)
+  assert.equal(globalRepo.loadConversation('__global__', g1.id).at(-1)?.content, '跨书回答')
+  // 不污染书桶：书桶 ensure 走书级行为，与会话 id 不同
+  const bookCmp = globalRepo.ensureActiveConversation('book-cmp')
+  assert.notEqual(bookCmp.id, g1.id)
+  assert.equal(globalRepo.load('book-cmp').length, 0, 'global 桶写入不进书桶')
+  // 删除全局会话后 ensure 重建（独立键清理不影响书）
+  globalRepo.deleteConversation('__global__', g1.id)
+  const g3 = globalRepo.ensureActiveConversation('__global__', { scope: 'global' })
+  assert.notEqual(g3.id, g1.id, '删除后 ensure 重建新会话')
+  assert.equal(globalRepo.load('book-cmp').length, 0)
+  console.log('  ok global bucket: __global__ ensure/create/save/load/delete isolated from book buckets')
+
+  console.log('AI history result: 16 passed')
 } finally {
   rmSync(testDir, { recursive: true, force: true })
 }

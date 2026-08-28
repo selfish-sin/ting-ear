@@ -1095,7 +1095,7 @@ export type AiTurnStep =
   | { id: string; type: 'tool'; trace: AiToolTrace }
   | { id: string; type: 'text'; text: string }
 
-export type AiConvScope = 'chapter' | 'book'
+export type AiConvScope = 'chapter' | 'book' | 'global'
 
 export interface AiConvScopeOptions {
   scope?: AiConvScope
