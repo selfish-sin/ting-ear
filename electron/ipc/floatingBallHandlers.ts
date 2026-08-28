@@ -319,38 +319,7 @@ export function registerFloatingBallHandlers(logService: LogService): void {
     logService.info('UI', '悬浮球已隐藏')
   })
 
-  ipcMain.handle('floatingball:setOpacity', async (_e, opacity: number) => {
-    setOpacity(opacity)
-  })
-
-  ipcMain.handle('floatingball:setLocked', async (_e, locked: boolean) => {
-    // 锁定状态由 renderer 管理，这里可以持久化
-    logService.info('UI', `悬浮球位置${locked ? '锁定' : '解锁'}`)
-  })
-
-  ipcMain.handle('floatingball:snapToEdge', async () => {
-    if (floatingBallWindow) {
-      snapToEdge(floatingBallWindow)
-    }
-  })
-
-  // === 窗口几何控制 ===
-  ipcMain.handle('floatingball:getBounds', async () => {
-    if (!floatingBallWindow) return null
-    const bounds = floatingBallWindow.getBounds()
-    return { x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height }
-  })
-
-  ipcMain.handle('floatingball:setPosition', async (_e, x: number, y: number) => {
-    if (!floatingBallWindow) return
-    const display = getDisplayForWindow(floatingBallWindow)
-    const workArea = display.workArea
-    const h = floatingBallWindow.getBounds().height
-    // Y 轴限制
-    const clampedY = Math.max(workArea.y + 40, Math.min(workArea.y + workArea.height - h - 40, y))
-    floatingBallWindow.setPosition(Math.round(x), Math.round(clampedY))
-  })
-
+  // === 窗口尺寸切换 ===
   ipcMain.handle('floatingball:resize', async (_e, mode: string) => {
     if (!floatingBallWindow) return
     const size = MODE_SIZES[mode as keyof typeof MODE_SIZES] ?? MODE_SIZES.ball
@@ -386,9 +355,6 @@ export function registerFloatingBallHandlers(logService: LogService): void {
   ipcMain.handle('floatingball:pause', async () => {
     sendToMainWindow('fb:pause')
   })
-  ipcMain.handle('floatingball:togglePlay', async () => {
-    sendToMainWindow('fb:toggle-play')
-  })
   ipcMain.handle('floatingball:prev', async () => {
     sendToMainWindow('fb:prev')
   })
@@ -419,43 +385,6 @@ export function registerFloatingBallHandlers(logService: LogService): void {
   // === 状态转发（主窗口 → 悬浮球） ===
   ipcMain.on('floatingball:updateState', (_event, state: unknown) => {
     sendToFloatingBall('fb:update-state', state)
-  })
-  ipcMain.handle('floatingball:updateStateSync', async (_event, state: unknown) => {
-    sendToFloatingBall('fb:update-state', state)
-  })
-
-  // === 获取播放器快照 ===
-  ipcMain.handle('player:getSnapshot', async () => {
-    // 主进程不直接持有播放状态，转发给主窗口
-    const main = getMainWindow()
-    if (!main) return null
-    // 通过 webContents.executeJavaScript 获取 snapshot
-    try {
-      return await main.webContents.executeJavaScript(`
-        (() => {
-          // 此函数在主窗口的 renderer context 中执行
-          if (typeof window === 'undefined' || !window.__zingo_getSnapshot) return null;
-          return window.__zingo_getSnapshot();
-        })()
-      `)
-    } catch {
-      return null
-    }
-  })
-
-  // === 窗口显示/隐藏主窗口 ===
-  ipcMain.handle('window:showMain', async () => {
-    showMainWindow()
-  })
-  ipcMain.handle('window:hideMain', async () => {
-    getMainWindow()?.hide()
-  })
-
-  // === 退出应用 ===
-  ipcMain.handle('app:quit', async () => {
-    const { app } = require('electron')
-    ;(app as unknown as { isQuitting?: boolean }).isQuitting = true
-    app.quit()
   })
 }
 

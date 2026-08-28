@@ -44,7 +44,6 @@ export interface Api {
       timeMap?: number[]
     }>
   ) => Promise<{ success: boolean; error?: string }>
-  loadProgress: () => Promise<BookData[] | null>
   /** 轻量书架：仅 index+progress，无全文 */
   loadShelf: () => Promise<ShelfBook[] | null>
   /** 按需加载单书完整数据 */
@@ -68,7 +67,6 @@ export interface Api {
     volume: number,
     engineId?: string
   ) => Promise<TTSResult>
-  ttsGetVoices: (engineId?: string) => Promise<TTSVoice[]>
   ttsGetEngines: () => Promise<TTSEngineConfig[]>
   ttsGetActiveEngine: () => Promise<string>
   ttsSetActiveEngine: (engineId: string) => Promise<{ success: boolean }>
@@ -77,7 +75,6 @@ export interface Api {
   ttsAddEngine: (config: TTSEngineConfig) => Promise<{ success: boolean }>
   ttsUpdateEngine: (config: TTSEngineConfig) => Promise<{ success: boolean }>
   ttsDeleteEngine: (engineId: string) => Promise<{ success: boolean }>
-  ttsDiscoverVoices: (engineId: string) => Promise<{ voices: TTSVoice[]; success: boolean }>
   ttsDiscoverVoicesForConfig: (
     config: Partial<TTSEngineConfig>
   ) => Promise<{ voices: TTSVoice[]; success: boolean; error?: string }>
@@ -124,7 +121,6 @@ export interface Api {
     conversationId: string,
     messages: AiHistoryMessage[]
   ) => Promise<{ ok: boolean }>
-  aiHistoryGet: (bookId: string) => Promise<AiHistoryMessage[]>
   aiHistoryClear: (bookId?: string) => Promise<{ success: boolean; error?: string }>
   aiConvList: (bookId: string) => Promise<{
     activeId: string | null
@@ -175,13 +171,6 @@ export interface Api {
     skipped?: number
     error?: string
   }>
-  aiNmemSyncAll: (force?: boolean) => Promise<{
-    success: boolean
-    synced?: number
-    failed?: number
-    skipped?: number
-    error?: string
-  }>
   aiNmemDedupe: () => Promise<{
     success: boolean
     removed?: number
@@ -227,12 +216,6 @@ export interface Api {
   aiVecIngest: (book: BookData) => Promise<{ success: boolean; error?: string }>
   aiVecDelete: (bookId: string) => Promise<{ success: boolean }>
   aiVecCancel: (bookId: string) => Promise<{ success: boolean; error?: string }>
-  aiVecSearch: (
-    bookId: string,
-    query: string,
-    topK?: number,
-    maxChars?: number
-  ) => Promise<{ results: Array<{ text: string; chapter: number; score: number }> }>
   /** 嵌入连接测试：远程打 /embeddings，本地则加载 GGUF 算一个向量 */
   aiEmbedTest: (settings: AiEmbeddingSettings) => Promise<{
     success: boolean
@@ -267,11 +250,6 @@ export interface Api {
     record?: ChapterOutlineRecord
     error?: string
   }>
-  aiOutlineUpdate: (record: ChapterOutlineRecord) => Promise<{
-    success: boolean
-    record?: ChapterOutlineRecord
-    error?: string
-  }>
   /** 一键为全部书更新大纲（后台运行，通过 onOutlineBatchProgress 推送进度） */
   aiOutlineRegenerateAll: (payload?: { force?: boolean }) => Promise<{
     accepted: boolean
@@ -292,9 +270,6 @@ export interface Api {
   showFloatingBall: () => Promise<void>
   hideFloatingBall: () => Promise<void>
   floatingBallSetMode: (mode: string) => Promise<void>
-  floatingBallSetOpacity: (opacity: number) => Promise<void>
-  floatingBallSetLocked: (locked: boolean) => Promise<void>
-  floatingBallSnapToEdge: () => Promise<void>
   floatingBallResize: (mode: string) => Promise<void>
   floatingBallPlay: () => Promise<void>
   floatingBallPause: () => Promise<void>
@@ -304,19 +279,13 @@ export interface Api {
   floatingBallExpand: () => Promise<void>
   floatingBallShowContextMenu: (state: unknown) => Promise<void>
 
-  // Window control
-  windowShowMain: () => Promise<void>
-  windowHideMain: () => Promise<void>
-
-  // App
-  appQuit: () => Promise<void>
+  // Window operations
   windowMinimize: () => Promise<void>
   windowMaximize: () => Promise<void>
   windowClose: () => Promise<void>
   windowIsMaximized: () => Promise<boolean>
   windowSetOpacity: (opacity: number) => Promise<void>
   windowSetAlwaysOnTop: (flag: boolean) => Promise<void>
-  systemTTSAvailable: () => Promise<boolean>
 
   // Tray events
   onTrayTogglePlay: (callback: () => void) => () => void
@@ -348,14 +317,6 @@ export interface Api {
   // Screenshot OCR
   startScreenshotOcr: () => Promise<void>
   getScreenshotDataUrl: () => Promise<string>
-  getScreenshotMeta: () => Promise<{
-    dataUrl: string
-    cssWidth: number
-    cssHeight: number
-    imgWidth: number
-    imgHeight: number
-    scaleFactor: number
-  } | null>
   submitOcrSelection: (data: {
     dataUrl: string
     x: number
@@ -400,22 +361,6 @@ export interface Api {
     stats?: Record<string, number>
     error?: string
   }>
-  reparseBook: (
-    bookId: string,
-    options?: { mode?: 'original' | 'merged' }
-  ) => Promise<{
-    success: boolean
-    book?: BookData
-    error?: string
-  }>
-  /** 一键迁移：全部旧书按 original 模式重切入库 */
-  migrateAllChapters: () => Promise<{
-    success: boolean
-    done?: number
-    failed?: number
-    total?: number
-    error?: string
-  }>
   exportBookmarks: (bookId: string) => Promise<{ success: boolean; error?: string }>
   /** 导出校对稿（当前文本 → TXT，每句一行），供外部 Agent 整本校对 */
   exportProofread: (bookId: string) => Promise<{ success: boolean; filePath?: string; error?: string }>
@@ -450,7 +395,6 @@ export interface Api {
     dataUrl: string
   ) => Promise<{ success: boolean; coverPath?: string; error?: string }>
   uploadCover: (bookId: string) => Promise<{ success: boolean; coverPath?: string; error?: string }>
-  getCover: (bookId: string) => Promise<string | null>
   getCoverDataUrl: (bookId: string) => Promise<string | null>
 
   // === 桌面字幕 ===
@@ -458,8 +402,6 @@ export interface Api {
   subtitleShow: () => Promise<void>
   /** 隐藏字幕窗口 */
   subtitleHide: () => Promise<void>
-  /** 切换字幕窗口显示/隐藏 */
-  subtitleToggle: () => Promise<void>
   /** 获取字幕样式 */
   subtitleGetStyle: () => Promise<SubtitleStyle>
   /** 设置字幕样式 */
@@ -475,8 +417,6 @@ export interface Api {
   }) => void
   /** 监听字幕隐藏事件 */
   onSubtitleHidden: (callback: () => void) => () => void
-  /** 监听字幕样式变更事件 */
-  onSubtitleStyleChanged: (callback: (style: SubtitleStyle) => void) => () => void
   /** 字幕窗口播放控制 → 主窗口 */
   onSubtitlePlay: (callback: () => void) => () => void
   onSubtitlePause: (callback: () => void) => () => void
@@ -521,8 +461,6 @@ export interface Api {
   /** 迁移数据到新目录 */
   dataDirMigrate: (newDir: string) => Promise<{ success: boolean; migrated?: boolean; oldPath?: string; newPath?: string; error?: string; message?: string }>
   // === 背景图 ===
-  /** 列出内置预设（id+name），文件名不暴露给渲染进程 */
-  backgroundList: () => Promise<Array<{ id: string; name: string }>>
   /** 上传自定义背景图：弹文件选择框，复制到数据目录，返回相对路径 */
   backgroundAdd: () => Promise<{ success: boolean; customPath?: string; error?: string }>
   /** 解析图源为 data URL；文件缺失返回 null */

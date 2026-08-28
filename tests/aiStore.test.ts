@@ -41,19 +41,6 @@ const aiChatSuggestionsRegenerateCalls: Array<string | undefined> = []
 const aiChatSuggestionsRegenerateArgs: unknown[][] = []
 
 const fakeApi: Partial<Api> = {
-  aiHistoryGet: async () => {
-    if (historyLoadError) throw historyLoadError
-    return [
-      { id: 'u-hist', role: 'user', content: '历史问题' },
-      {
-        id: 'a-hist',
-        role: 'assistant',
-        content: '历史回答 [1]',
-        sources: [persistedSource],
-        retrievalStatus: 'done'
-      }
-    ] as never
-  },
   aiConvList: async () => {
     if (historyLoadError) throw historyLoadError
     return {

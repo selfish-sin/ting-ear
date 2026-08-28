@@ -1,5 +1,5 @@
 import { ipcMain, dialog, BrowserWindow, shell } from 'electron'
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, rmSync, unlinkSync, readdirSync, statSync, copyFileSync } from 'fs'
+import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, unlinkSync, readdirSync, statSync, copyFileSync } from 'fs'
 import { writeFile, rename, copyFile, stat as fsStat } from 'fs/promises'
 import { join, resolve, isAbsolute, dirname } from 'path'
 import { app } from 'electron'
@@ -32,8 +32,7 @@ import {
   MAX_STRUCTURE_BLOCKS_IN_MEMORY,
   normalizeBookData,
   normalizeChapters,
-  normalizeSentences,
-  resolveSourceBoundaries
+  normalizeSentences
 } from '../../src/utils/bookData'
 import {
   generatePseudoStructure,
@@ -43,8 +42,7 @@ import {
 import {
   buildChaptersByMode,
   chaptersToBoundaries,
-  type Boundary,
-  type ChapterMode
+  type Boundary
 } from '../services/parsers/chapterBuilder'
 import { hashSentences } from '../../src/utils/contentHash'
 import { mergeAiSettings } from '../services/ai/ai-config'
@@ -325,22 +323,6 @@ export function registerFileHandlers(
 
   // 知识库为纯手动同步：导入不自动上传、无定时探针。
   // 入口：书架右键/批量栏（kb:sync-books）、AI 面板「同步本书」（ai:nmem:ingest）、设置-知识库 tab。
-
-  ipcMain.handle('ai:nmem:sync-all', async (_event, force = false) => {
-    try {
-      // 默认只同步需要更新的书；force=true 才整本强制重传（避免 MDM 重复堆源）
-      const result = await ingestScheduler.syncAll({ force: Boolean(force) })
-      logService.info(
-        'AI',
-        `知识库同步完成: 成功 ${result.synced} 本，失败 ${result.failed} 本，跳过已同步 ${result.skipped} 本`
-      )
-      return { success: true, ...result }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      logService.error('AI', `知识库全量同步失败: ${message}`)
-      return { success: false, error: message }
-    }
-  })
 
   // === 知识库去重：删除同一本书的多余 source，确保每本只有一份 ===
   ipcMain.handle('ai:nmem:dedupe', async () => {
@@ -630,18 +612,6 @@ export function registerFileHandlers(
     } catch (error) {
       logService.error('Storage', `保存进度失败: ${String(error)}`)
       return { success: false, error: '保存进度失败' }
-    }
-  })
-
-  // === Load all books（自动从 books.json 迁移到 library/） ===
-  ipcMain.handle('file:loadProgress', async () => {
-    try {
-      const books = libraryStorage.loadAll()
-      logService.info('Storage', `已加载书架 ${books.length} 本（layout=${libraryStorage.hasLibraryLayout() ? 'library' : 'legacy'}）`)
-      return books
-    } catch (error) {
-      logService.error('Storage', `加载书架失败: ${String(error)}`)
-      return []
     }
   })
 
@@ -1039,143 +1009,6 @@ export function registerFileHandlers(
     }
   })
 
-  // === Reparse / 迁移分章（默认 original）===
-  // 优先从原文件重解析拿书签边界；否则用存库 sourceBoundaries / 旧章节反推。
-  const reparseOneBook = async (
-    bookId: string,
-    mode: ChapterMode = 'original'
-  ): Promise<{ success: boolean; book?: BookData; error?: string }> => {
-    setActiveCleanRules(settingsService.getCleanRules())
-    try {
-      const book = libraryStorage.loadSingleBook(bookId)
-      if (!book) return { success: false, error: '书籍不存在' }
-
-      let sentences: string[]
-      let sourceBoundaries: Boundary[]
-      let chapters: Array<{ title: string; startIndex: number; sentenceCount: number }>
-      let finalStructure = book.structure
-      let finalStructureMeta = book.structureMeta
-      let parsedTitle: string | undefined
-      let parsedAuthor: string | undefined
-
-      const ext = book.filePath?.split('.').pop()?.toLowerCase()
-      const canReparseFromFile =
-        !!book.filePath && !!ext && SUPPORTED_EXTENSIONS.includes(ext) && existsSync(book.filePath)
-
-      if (canReparseFromFile) {
-        const parsed = await parseBookFile(book.filePath!, ext!)
-        sentences = normalizeSentences(parsed.sentences)
-        sourceBoundaries = parsed.sourceBoundaries || chaptersToBoundaries(parsed.chapters)
-        chapters = normalizeChapters(
-          buildChaptersByMode(sentences.length, sourceBoundaries, mode),
-          sentences.length
-        )
-        parsedTitle = parsed.title
-        parsedAuthor = parsed.author
-        if (parsed.structure && mode === 'original') {
-          finalStructure = parsed.structure
-          finalStructureMeta = parsed.structureMeta
-        } else {
-          const pseudo = generatePseudoStructure(sentences, chapters)
-          finalStructure = pseudo.structure
-          finalStructureMeta = pseudo.structureMeta
-        }
-      } else {
-        sentences = book.sentences
-        sourceBoundaries = resolveSourceBoundaries(book)
-        chapters = normalizeChapters(
-          buildChaptersByMode(sentences.length, sourceBoundaries, mode),
-          sentences.length
-        )
-        parsedTitle = book.originalTitle || book.title
-        parsedAuthor = book.author
-        const pseudo = generatePseudoStructure(sentences, chapters)
-        finalStructure = pseudo.structure
-        finalStructureMeta = pseudo.structureMeta
-      }
-
-      if (sentences.length === 0) {
-        return { success: false, error: '无法提取文本内容，已保留原书数据' }
-      }
-
-      const contentChanged = hashSentences(book.sentences) !== hashSentences(sentences)
-      const newSentenceIndex = Math.min(book.currentSentenceIndex ?? 0, Math.max(0, sentences.length - 1))
-      let newChapterIndex = 0
-      for (let i = 0; i < chapters.length; i++) {
-        if (chapters[i].startIndex <= newSentenceIndex) newChapterIndex = i
-        else break
-      }
-
-      const updatedBook = normalizeBookData({
-        ...book,
-        originalTitle: parsedTitle,
-        author: parsedAuthor || book.author,
-        sentences,
-        chapters,
-        sourceBoundaries,
-        chapterMode: mode,
-        structure: finalStructure,
-        structureMeta: finalStructureMeta,
-        currentSentenceIndex: newSentenceIndex,
-        currentChapterIndex: newChapterIndex,
-        originalSentences: contentChanged ? sentences : (book.originalSentences ?? sentences),
-        editHistory: contentChanged ? undefined : book.editHistory,
-        timeMap: contentChanged ? undefined : book.timeMap
-      })
-      if (!updatedBook) {
-        return { success: false, error: '解析结果无效，已保留原书数据' }
-      }
-
-      // reparse 关口：与导入/打开同一把治愈尺子（切开超长 + 巨 structure 骨架化）
-      const bookToSave = healBookLayoutForReading(updatedBook).book
-
-      const sourceLabel = canReparseFromFile ? '原文件' : '存库边界'
-      libraryStorage.saveSingleBook(bookToSave)
-      logService.info(
-        'Parser',
-        `迁移分章：《${book.title}》(${book.chapters.length}章 → ${bookToSave.chapters.length}章, ${mode}, ${sourceLabel})`
-      )
-      return { success: true, book: bookToSave }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error)
-      const stack = error instanceof Error ? error.stack : ''
-      console.error(`[book:reparse] ${msg}`, stack)
-      logService.error('Parser', `迁移分章失败: ${msg}`)
-      return { success: false, error: msg }
-    } finally {
-      setActiveCleanRules(null)
-    }
-  }
-
-  ipcMain.handle(
-    'book:reparse',
-    async (_event, bookId: string, options?: { mode?: ChapterMode; splitOversized?: boolean }) => {
-      // 兼容旧参数 splitOversized：忽略，统一走 mode（默认 original）
-      const mode: ChapterMode = options?.mode === 'merged' ? 'merged' : 'original'
-      return reparseOneBook(bookId, mode)
-    }
-  )
-
-  // 一键迁移全部旧书 → original 重切入库
-  ipcMain.handle('book:migrate-all-chapters', async () => {
-    try {
-      const books = libraryStorage.loadAll()
-      let done = 0
-      let failed = 0
-      for (const b of books) {
-        const result = await reparseOneBook(b.id, 'original')
-        if (result.success) done++
-        else failed++
-      }
-      logService.info('Parser', `全书分章迁移完成：成功 ${done}，失败 ${failed}，共 ${books.length}`)
-      return { success: true, done, failed, total: books.length }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error)
-      logService.error('Parser', `全书分章迁移失败: ${msg}`)
-      return { success: false, error: msg }
-    }
-  })
-
   function getCoversDir(): string {
     const coversDir = join(getDataDir(), 'covers')
     if (!existsSync(coversDir)) {
@@ -1232,16 +1065,6 @@ export function registerFileHandlers(
     }
   })
 
-  // Get cover path for a book
-  ipcMain.handle('cover:get', async (_event, bookId: string) => {
-    if (!isBookId(bookId)) return null
-    const coverPath = join(getCoversDir(), `${bookId}.png`)
-    if (existsSync(coverPath)) {
-      return coverPath
-    }
-    return null
-  })
-
   // Get cover as data URL (for renderer display, bypasses file:// restriction)
   ipcMain.handle('cover:getDataUrl', async (_event, bookId: string) => {
     if (!isBookId(bookId)) return null
@@ -1257,10 +1080,6 @@ export function registerFileHandlers(
   })
 
   // === 背景图 ===
-  ipcMain.handle('background:list', async () => {
-    return PRESET_BACKGROUNDS.map((p) => ({ id: p.id, name: p.name }))
-  })
-
   ipcMain.handle('background:add', async () => {
     try {
       const win = BrowserWindow.getFocusedWindow()

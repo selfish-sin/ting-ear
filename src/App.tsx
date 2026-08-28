@@ -14,7 +14,6 @@ import HistoryView from './components/HistoryView'
 import LogsView from './components/LogsView'
 import SettingsModal from './components/SettingsModal'
 import RangeSelector from './components/RangeSelector'
-import { FloatingBallWindow } from './components/FloatingBall'
 import QuickTextPanel from './components/QuickTextPanel'
 import { generateCoverDataUrl } from './utils/coverGenerator'
 import {
@@ -32,8 +31,6 @@ import {
   splitReadableSentences,
   validatePlayPref
 } from './utils/bookData'
-import ScreenshotOverlay from './components/ScreenshotOverlay'
-import { SubtitleWindow } from './components/SubtitleWindow'
 import ToastContainer from './components/Toast'
 import { useTTS } from './hooks/useTTS'
 import { useKeyboard, useClipboardHotkey } from './hooks/useKeyboard'

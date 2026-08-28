@@ -202,11 +202,6 @@ ipcMain.handle('ocr:getScreenshotDataUrl', () => {
   return meta?.dataUrl || ''
 })
 
-/** 返回截图元数据（含 DPI 缩放，供前端坐标换算） */
-ipcMain.handle('ocr:getScreenshotMeta', () => {
-  return getOcrMeta()
-})
-
 async function runOcr(
   logService: LogService,
   payload: { dataUrl: string; x: number; y: number; w: number; h: number }

@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import type { AiChatPayload, AiEmbeddingSettings, AiHistoryMessage, AiLlmSettings, AiQuestionCategory, BookData, ChapterOutlineGenerateRequest, ChapterOutlineRecord } from '../../src/global'
+import type { AiChatPayload, AiEmbeddingSettings, AiHistoryMessage, AiLlmSettings, AiQuestionCategory, BookData, ChapterOutlineGenerateRequest } from '../../src/global'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import { getDataDir, getIngestScheduler } from './fileHandlers'
@@ -251,8 +251,6 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     }
   )
 
-  ipcMain.handle('ai:history:get', (_event, bookId: string) => history.load(bookId))
-
   // === 多会话管理 ===
   ipcMain.handle('ai:conv:list', (_event, bookId: string) => history.listConversations(bookId))
   ipcMain.handle('ai:conv:load', (_event, bookId: string, convId: string) => history.loadConversation(bookId, convId))
@@ -484,27 +482,6 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     return { success: true, record: getOutlineRepository().load(request.bookId, request.chapterKey, contentHash) || undefined }
   })
 
-  ipcMain.handle('ai:outline:update', (_event, record: ChapterOutlineRecord) => {
-    if (!record || typeof record.bookId !== 'string' || typeof record.chapterKey !== 'string') {
-      return { success: false, error: '大纲记录无效' }
-    }
-    try {
-      const resolved = resolveCanonicalOutlineInput(getDataDir(), {
-        bookId: record.bookId,
-        chapterIndex: record.chapterIndex,
-        chapterKey: record.chapterKey
-      })
-      if (!resolved.input) return { success: false, error: resolved.error }
-      if (hashSentences(resolved.input.sentences) !== record.contentHash) {
-        return { success: false, error: 'outline content is stale' }
-      }
-      getOutlineRepository().save(record)
-      return { success: true, record }
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) }
-    }
-  })
-
   ipcMain.handle('ai:outline:generate', async (_event, rawRequest: unknown) => {
     const request = normalizeOutlineRequest(rawRequest)
     if (!request) return { success: false, error: '大纲请求参数无效' }
@@ -574,24 +551,6 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       return { cancelled: true }
     }
     return { cancelled: false }
-  })
-
-  ipcMain.handle('ai:outline:legacy-generate', async (_event, book: BookData, chapterIndex: number) => {
-    const normalized = normalizeBookData(book)
-    if (!normalized) return { success: false, error: '书籍数据无效' }
-    try {
-      const chapters = normalized.chapters.length
-        ? normalized.chapters
-        : [{ title: normalized.title || '正文', startIndex: 0, sentenceCount: normalized.sentences.length }]
-      const idx = typeof chapterIndex === 'number' ? chapterIndex : 0
-      const outline = await outlineGen.generateChapter(normalized.id, normalized.sentences, chapters, idx)
-      logService.info('AI', `大纲生成完成: ${normalized.title} 第${idx + 1}章，${outline.summary ? outline.summary.length + '字' : 'short'}`)
-      return { success: true, outline }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      logService.error('AI', `大纲生成失败: ${message}`)
-      return { success: false, error: message }
-    }
   })
 
   // === 本地向量知识库 ===
@@ -671,28 +630,5 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     }
     logService.info('AI', `本地知识库索引已取消: ${bookId}`)
     return { success: true }
-  })
-
-  /** 本地向量检索（供 AI 对话内部调用，也可前端直接测试） */
-  ipcMain.handle('ai:vec:search', async (_event, bookId: string, query: string, topK = 6, maxChars = 12000) => {
-    if (!hasVectors(getDataDir, bookId)) return { results: [] }
-
-    const embedding = mergeAiSettings(settingsService.get().ai).embedding
-    const embedReady = embedding.local
-      ? Boolean(embedding.modelPath?.trim())
-      : Boolean(embedding.baseUrl?.trim() && embedding.model?.trim())
-    if (!embedReady) return { results: [] }
-
-    try {
-      const { vectors } = await callEmbedding([query], embedding)
-      if (!vectors.length) return { results: [] }
-      const results = await searchBookVectors(getDataDir, bookId, vectors[0], topK, maxChars, {
-        expectedModel: embedding.model
-      })
-      return { results }
-    } catch (error) {
-      if (error instanceof VectorCompatError) logService.warn('AI', error.message)
-      return { results: [] }
-    }
   })
 }

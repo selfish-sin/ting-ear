@@ -196,7 +196,6 @@ function updateStyle(partial: Partial<SubtitleStyle>): void {
     chapterTitle: lastChapterTitle,
     style: currentStyle
   })
-  sendToMain('subtitle:styleChanged', currentStyle)
 }
 
 export function getSubtitleStyle(): SubtitleStyle {
@@ -253,15 +252,6 @@ export function registerSubtitleHandlers(logService: LogService): void {
   // === 窗口控制 ===
   ipcMain.handle('subtitle:show', async () => { showSubtitleWindow(logService) })
   ipcMain.handle('subtitle:hide', async () => { hideSubtitleWindow() })
-  ipcMain.handle('subtitle:toggle', async () => {
-    if (isSubtitleWindowVisible()) {
-      hideSubtitleWindow()
-      sendToMain('subtitle:hidden')
-    } else {
-      showSubtitleWindow(logService)
-    }
-  })
-
   // === 样式 ===
   ipcMain.handle('subtitle:getStyle', async () => currentStyle)
   ipcMain.handle('subtitle:setStyle', async (_e, style: Partial<SubtitleStyle>) => { updateStyle(style) })

@@ -10,7 +10,6 @@ const api = {
   saveProgress: (data: unknown) => ipcRenderer.invoke('file:saveProgress', data),
   /** 仅写 progress.json（轻量字段），高频进度用此接口，避免整本过 IPC */
   saveProgressOnly: (data: unknown) => ipcRenderer.invoke('file:saveProgressOnly', data),
-  loadProgress: () => ipcRenderer.invoke('file:loadProgress'),
   loadShelf: () => ipcRenderer.invoke('file:loadShelf'),
   loadBookData: (bookId: string) => ipcRenderer.invoke('file:loadBookData', bookId),
   loadAlbums: () => ipcRenderer.invoke('album:load'),
@@ -27,9 +26,6 @@ const api = {
   },
   deleteBook: (bookId: string) => ipcRenderer.invoke('file:deleteBook', bookId),
   reprocessBook: (bookId: string) => ipcRenderer.invoke('book:reprocess', bookId),
-  reparseBook: (bookId: string, options?: { mode?: 'original' | 'merged' }) =>
-    ipcRenderer.invoke('book:reparse', bookId, options),
-  migrateAllChapters: () => ipcRenderer.invoke('book:migrate-all-chapters'),
   exportBookmarks: (bookId: string) => ipcRenderer.invoke('file:exportBookmarks', bookId),
   /** 导出校对稿（当前文本 → TXT，每句一行） */
   exportProofread: (bookId: string) => ipcRenderer.invoke('file:exportProofread', bookId),
@@ -44,14 +40,11 @@ const api = {
   // === Cover operations ===
   saveCover: (bookId: string, dataUrl: string) => ipcRenderer.invoke('cover:save', bookId, dataUrl),
   uploadCover: (bookId: string) => ipcRenderer.invoke('cover:upload', bookId),
-  getCover: (bookId: string) => ipcRenderer.invoke('cover:get', bookId),
   getCoverDataUrl: (bookId: string) => ipcRenderer.invoke('cover:getDataUrl', bookId),
 
   // === TTS operations ===
   ttsSynthesize: (text: string, voice: string, speed: number, volume: number, engineId?: string) =>
     ipcRenderer.invoke('tts:synthesize', text, voice, speed, volume, engineId),
-  systemTTSAvailable: () => ipcRenderer.invoke('tts:systemAvailable'),
-  ttsGetVoices: (engineId?: string) => ipcRenderer.invoke('tts:getVoices', engineId),
   ttsGetEngines: () => ipcRenderer.invoke('tts:getEngines'),
   ttsGetActiveEngine: () => ipcRenderer.invoke('tts:getActiveEngine'),
   ttsSetActiveEngine: (engineId: string) => ipcRenderer.invoke('tts:setActiveEngine', engineId),
@@ -62,8 +55,6 @@ const api = {
   /** 试听：用指定引擎+音色合成一句示例文本，返回 base64 mp3 */
   ttsPreviewVoice: (engineId: string, voiceId: string) =>
     ipcRenderer.invoke('tts:previewVoice', engineId, voiceId),
-  /** 自动发现引擎音色列表 */
-  ttsDiscoverVoices: (engineId: string) => ipcRenderer.invoke('tts:discoverVoices', engineId),
   /** 从未保存的引擎表单配置自动发现音色列表 */
   ttsDiscoverVoicesForConfig: (config: unknown) =>
     ipcRenderer.invoke('tts:discoverVoicesForConfig', config),
@@ -92,7 +83,6 @@ const api = {
   // === AI chat operations ===
   aiChat: (requestId: string, payload: unknown) => ipcRenderer.invoke('ai:chat', requestId, payload),
   aiCancel: (requestId: string) => ipcRenderer.invoke('ai:cancel', requestId),
-  aiHistoryGet: (bookId: string) => ipcRenderer.invoke('ai:history:get', bookId),
   aiHistoryClear: (bookId?: string) => ipcRenderer.invoke('ai:history:clear', bookId),
   aiConvList: (bookId: string) => ipcRenderer.invoke('ai:conv:list', bookId),
   aiChatSuggestionsRegenerate: (
@@ -128,7 +118,6 @@ const api = {
   aiNmemBookStatus: (bookId: string) => ipcRenderer.invoke('ai:nmem:book-status', bookId),
   aiNmemIngest: (book: unknown, options?: { force?: boolean }) =>
     ipcRenderer.invoke('ai:nmem:ingest', book, options),
-  aiNmemSyncAll: (force = false) => ipcRenderer.invoke('ai:nmem:sync-all', force),
   aiNmemDedupe: () => ipcRenderer.invoke('ai:nmem:dedupe'),
   kbReconcile: () => ipcRenderer.invoke('kb:reconcile'),
   kbOverview: () => ipcRenderer.invoke('kb:overview'),
@@ -146,8 +135,6 @@ const api = {
   aiVecIngest: (book: unknown) => ipcRenderer.invoke('ai:vec:ingest', book),
   aiVecDelete: (bookId: string) => ipcRenderer.invoke('ai:vec:delete', bookId),
   aiVecCancel: (bookId: string) => ipcRenderer.invoke('ai:vec:cancel', bookId),
-  aiVecSearch: (bookId: string, query: string, topK?: number, maxChars?: number) =>
-    ipcRenderer.invoke('ai:vec:search', bookId, query, topK, maxChars),
   aiEmbedTest: (settings: unknown) => ipcRenderer.invoke('ai:embed:test', settings),
   onVecProgress: (callback: (progress: unknown) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload)
@@ -158,7 +145,6 @@ const api = {
   aiTestModel: (config: unknown) => ipcRenderer.invoke('ai:model:test', config),
   aiOutlineGenerate: (request: unknown) => ipcRenderer.invoke('ai:outline:generate', request),
   aiOutlineGet: (request: unknown) => ipcRenderer.invoke('ai:outline:get', request),
-  aiOutlineUpdate: (record: unknown) => ipcRenderer.invoke('ai:outline:update', record),
   aiOutlineRegenerateAll: (payload?: { force?: boolean }) => ipcRenderer.invoke('ai:outline:regenerate-all', payload),
   aiOutlineCancelBatch: () => ipcRenderer.invoke('ai:outline:cancel-batch'),
   onOutlineBatchProgress: (callback: (progress: unknown) => void) => {
@@ -209,10 +195,7 @@ const api = {
   showFloatingBall: () => ipcRenderer.invoke('floatingball:show'),
   hideFloatingBall: () => ipcRenderer.invoke('floatingball:hide'),
   floatingBallSetMode: (mode: string) => ipcRenderer.invoke('floatingball:setMode', mode),
-  floatingBallSetOpacity: (opacity: number) =>
-    ipcRenderer.invoke('floatingball:setOpacity', opacity),
-  floatingBallSetLocked: (locked: boolean) => ipcRenderer.invoke('floatingball:setLocked', locked),
-  floatingBallSnapToEdge: () => ipcRenderer.invoke('floatingball:snapToEdge'),
+
   // 悬浮球窗口自身 → 主进程（控制/尺寸/菜单）
   floatingBallResize: (mode: string) => ipcRenderer.invoke('floatingball:resize', mode),
   floatingBallPlay: () => ipcRenderer.invoke('floatingball:play'),
@@ -223,13 +206,6 @@ const api = {
   floatingBallExpand: () => ipcRenderer.invoke('floatingball:expand'),
   floatingBallShowContextMenu: (state: unknown) =>
     ipcRenderer.invoke('floatingball:showContextMenu', state),
-
-  // === Window control ===
-  windowShowMain: () => ipcRenderer.invoke('window:showMain'),
-  windowHideMain: () => ipcRenderer.invoke('window:hideMain'),
-
-  // === App ===
-  appQuit: () => ipcRenderer.invoke('app:quit'),
 
   // === Floating ball state push (renderer → main → floating ball) ===
   updateFloatingBallState: (state: unknown) => ipcRenderer.send('floatingball:updateState', state),
@@ -248,15 +224,6 @@ const api = {
 
   // === Screenshot selection window helpers ===
   getScreenshotDataUrl: () => ipcRenderer.invoke('ocr:getScreenshotDataUrl'),
-  getScreenshotMeta: () =>
-    ipcRenderer.invoke('ocr:getScreenshotMeta') as Promise<{
-      dataUrl: string
-      cssWidth: number
-      cssHeight: number
-      imgWidth: number
-      imgHeight: number
-      scaleFactor: number
-    } | null>,
   submitOcrSelection: (data: { dataUrl: string; x: number; y: number; w: number; h: number }) =>
     ipcRenderer.invoke('ocr:selectionComplete', data),
   cancelOcrSelection: () => ipcRenderer.invoke('ocr:cancel'),
@@ -438,7 +405,6 @@ const api = {
   // === 桌面字幕 ===
   subtitleShow: () => ipcRenderer.invoke('subtitle:show'),
   subtitleHide: () => ipcRenderer.invoke('subtitle:hide'),
-  subtitleToggle: () => ipcRenderer.invoke('subtitle:toggle'),
   subtitleGetStyle: () => ipcRenderer.invoke('subtitle:getStyle'),
   subtitleSetStyle: (style: unknown) => ipcRenderer.invoke('subtitle:setStyle', style),
   subtitleSendUpdate: (data: {
@@ -454,13 +420,6 @@ const api = {
     ipcRenderer.on('subtitle:hidden', handler)
     return () => {
       ipcRenderer.removeListener('subtitle:hidden', handler)
-    }
-  },
-  onSubtitleStyleChanged: (callback: (style: unknown) => void) => {
-    const handler = (_e: Electron.IpcRendererEvent, style: unknown) => callback(style as SubtitleStyle)
-    ipcRenderer.on('subtitle:styleChanged', handler)
-    return () => {
-      ipcRenderer.removeListener('subtitle:styleChanged', handler)
     }
   },
   // 字幕窗口播放控制 → 主窗口
@@ -552,8 +511,6 @@ const api = {
     ipcRenderer.invoke('dataDir:migrate', newDir) as Promise<{ success: boolean; migrated?: boolean; oldPath?: string; newPath?: string; error?: string; message?: string }>,
 
   // === 背景图 ===
-  /** 列出内置预设（id+name），文件名不暴露给渲染进程 */
-  backgroundList: () => ipcRenderer.invoke('background:list'),
   /** 上传自定义背景图：弹文件选择框，复制到数据目录，返回相对路径 */
   backgroundAdd: () => ipcRenderer.invoke('background:add'),
   /** 解析图源为 data URL；文件缺失返回 null */

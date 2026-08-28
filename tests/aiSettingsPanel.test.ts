@@ -83,15 +83,10 @@ async function run(): Promise<void> {
     new URL('../electron/ipc/aiHandlers.ts', import.meta.url),
     'utf8'
   )
-  const fileHandlersSource = readFileSync(
-    new URL('../electron/ipc/fileHandlers.ts', import.meta.url),
-    'utf8'
-  )
   for (const method of [
     'aiListModels',
     'aiTestModel',
     'aiNmemStatus',
-    'aiNmemSyncAll',
     'aiConvEnsure',
     'aiMcpListTools',
     'aiMcpProbe'
@@ -102,7 +97,6 @@ async function run(): Promise<void> {
   assert.match(aiHandlersSource, /ipcMain\.handle\('ai:nmem:status'/)
   assert.match(aiHandlersSource, /ipcMain\.handle\(\s*'ai:conv:ensure'/)
   assert.match(aiHandlersSource, /ipcMain\.handle\('ai:mcp:probe'/)
-  assert.match(fileHandlersSource, /ipcMain\.handle\('ai:nmem:sync-all'/)
   console.log('  ok AI settings actions wired through preload and IPC')
 
   console.log('AI settings panel result: 2 passed')

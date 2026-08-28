@@ -59,11 +59,6 @@ export function registerTtsHandlers(
     }
   })
 
-  // Get available voices for an engine
-  ipcMain.handle('tts:getVoices', async (_event, engineId?: string) => {
-    return engineManager.fetchVoices(engineId)
-  })
-
   // Get all engine configs (for settings UI)
   ipcMain.handle('tts:getEngines', async () => {
     return engineManager.getEngineConfigs()
@@ -104,11 +99,6 @@ export function registerTtsHandlers(
     return { success: true }
   })
 
-  // Discover voices for an engine (auto-fetch from API)
-  ipcMain.handle('tts:discoverVoices', async (_event, engineId: string) => {
-    return engineManager.discoverVoices(engineId)
-  })
-
   // Discover voices from an unsaved engine form without persisting a temporary engine
   ipcMain.handle('tts:discoverVoicesForConfig', async (_event, config: unknown) => {
     return engineManager.discoverVoicesForConfig(config as Parameters<EngineManager['discoverVoicesForConfig']>[0])
@@ -134,6 +124,4 @@ export function registerTtsHandlers(
   ipcMain.handle('tts:exportEngine', async (_event, engineId: string) => {
     return engineManager.exportEngine(engineId)
   })
-
-  ipcMain.handle('tts:systemAvailable', async () => true)
 }
