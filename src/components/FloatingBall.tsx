@@ -14,16 +14,6 @@ interface FBState extends PlayerSnapshot {
 const DOUBLE_CLICK_MS = 300 // 双击间隔
 const SINGLE_CLICK_DELAY_MS = 220 // 单击延迟：等双击判定窗口过了再触发单击动作
 
-/* ====== Electron IPC helper ====== */
-const electron = typeof window !== 'undefined'
-  ? (window.electron as unknown as {
-      ipcRenderer: {
-        invoke: (ch: string, ...args: unknown[]) => Promise<unknown>
-        on: (ch: string, cb: (...args: unknown[]) => void) => void
-      }
-    })
-  : null
-
 /**
  * 独立悬浮球窗口组件。通过 hash=#/floating 加载。
  *
@@ -65,8 +55,8 @@ export function FloatingBallWindow() {
 
   // ====== 窗口尺寸同步 ======
   const syncWindowSize = useCallback((newMode: FBMode) => {
-    electron?.ipcRenderer.invoke('floatingball:resize', newMode).catch(() => {})
-    electron?.ipcRenderer.invoke('floatingball:setMode', newMode).catch(() => {})
+    window.api?.floatingBallResize(newMode).catch(() => {})
+    window.api?.floatingBallSetMode(newMode).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -75,23 +65,28 @@ export function FloatingBallWindow() {
 
   // ====== 监听主进程状态广播 ======
   useEffect(() => {
-    if (!electron) return
-    const handler = (_e: unknown, s: Partial<FBState>) => {
+    const api = window.api
+    if (!api) return
+
+    const offState = api.onFloatingBallUpdateState((s) => {
       setState((prev) => ({ ...prev, ...s }))
-    }
-    electron.ipcRenderer.on('fb:update-state', handler as (...args: unknown[]) => void)
+    })
 
     // 监听命令（右键菜单触发）
-    const cmdHandler = (_e: unknown, cmd: string) => {
+    const offCommand = api.onFloatingBallCommand((cmd) => {
       if (cmd === 'openMiniPlayer') {
         setMode('mini')
       } else if (cmd === 'toggleLock') {
         setState((prev) => ({ ...prev, locked: !prev.locked }))
       }
       // opacityChanged 由主进程直接设置，无需处理
+    })
+
+    return () => {
+      offState()
+      offCommand()
     }
-    electron.ipcRenderer.on('fb:command', cmdHandler as (...args: unknown[]) => void)
-  }, [electron])
+  }, [])
 
   // ====== 播放控制命令 ======
   // 注意：走 floatingball:play / floatingball:pause 而非 togglePlay。
@@ -100,29 +95,29 @@ export function FloatingBallWindow() {
   const togglePlay = useCallback(() => {
     // 无书 → 打开主窗口
     if (!state.hasContent) {
-      electron?.ipcRenderer.invoke('floatingball:expand')
+      window.api?.floatingBallExpand().catch(() => {})
       return
     }
     if (state.isLoading) return // 加载中不响应
     // 不做乐观更新：等主窗口回传 snapshot（fb:update-state）再刷新，
     // 避免 play() 失败（如未导书）时小球卡在"播放中"假状态。
     if (state.isPlaying) {
-      electron?.ipcRenderer.invoke('floatingball:pause')
+      window.api?.floatingBallPause().catch(() => {})
     } else {
-      electron?.ipcRenderer.invoke('floatingball:play')
+      window.api?.floatingBallPlay().catch(() => {})
     }
   }, [state.hasContent, state.isLoading, state.isPlaying])
 
   const prevSentence = useCallback(() => {
-    electron?.ipcRenderer.invoke('floatingball:prev')
+    window.api?.floatingBallPrev().catch(() => {})
   }, [])
 
   const nextSentence = useCallback(() => {
-    electron?.ipcRenderer.invoke('floatingball:next')
+    window.api?.floatingBallNext().catch(() => {})
   }, [])
 
   const expandMainWindow = useCallback(() => {
-    electron?.ipcRenderer.invoke('floatingball:expand')
+    window.api?.floatingBallExpand().catch(() => {})
   }, [])
 
   const collapseToBall = useCallback(() => {
@@ -130,7 +125,7 @@ export function FloatingBallWindow() {
   }, [])
 
   const seekToSentence = useCallback((index: number) => {
-    electron?.ipcRenderer.invoke('floatingball:seekTo', index)
+    window.api?.floatingBallSeekTo(index).catch(() => {})
   }, [])
 
   // ====== 信息区单击/双击 ======
@@ -173,11 +168,11 @@ export function FloatingBallWindow() {
     (e: React.MouseEvent) => {
       e.preventDefault()
       e.stopPropagation()
-      electron?.ipcRenderer.invoke('floatingball:showContextMenu', {
+      window.api?.floatingBallShowContextMenu({
         hasContent: state.hasContent,
         isPlaying: state.isPlaying,
         locked: state.locked
-      })
+      }).catch(() => {})
     },
     [state.hasContent, state.isPlaying, state.locked]
   )

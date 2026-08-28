@@ -295,6 +295,14 @@ export interface Api {
   floatingBallSetOpacity: (opacity: number) => Promise<void>
   floatingBallSetLocked: (locked: boolean) => Promise<void>
   floatingBallSnapToEdge: () => Promise<void>
+  floatingBallResize: (mode: string) => Promise<void>
+  floatingBallPlay: () => Promise<void>
+  floatingBallPause: () => Promise<void>
+  floatingBallPrev: () => Promise<void>
+  floatingBallNext: () => Promise<void>
+  floatingBallSeekTo: (index: number) => Promise<void>
+  floatingBallExpand: () => Promise<void>
+  floatingBallShowContextMenu: (state: unknown) => Promise<void>
 
   // Window control
   windowShowMain: () => Promise<void>
@@ -326,6 +334,8 @@ export interface Api {
   onFloatingBallPrevChapter: (callback: () => void) => () => void
   onFloatingBallNextChapter: (callback: () => void) => () => void
   onFloatingBallSeekTo: (callback: (index: number) => void) => () => void
+  onFloatingBallUpdateState: (callback: (state: Partial<PlayerSnapshot>) => void) => () => void
+  onFloatingBallCommand: (callback: (cmd: string, payload?: number) => void) => () => void
   onOcrResult: (callback: (text: string) => void) => () => void
   onOcrError: (callback: (msg: string) => void) => () => void
 
@@ -472,6 +482,28 @@ export interface Api {
   onSubtitlePause: (callback: () => void) => () => void
   onSubtitlePrev: (callback: () => void) => () => void
   onSubtitleNext: (callback: () => void) => () => void
+  /** 字幕窗口 → 主进程播放控制 */
+  subtitlePlay: () => Promise<void>
+  subtitlePause: () => Promise<void>
+  subtitlePrev: () => Promise<void>
+  subtitleNext: () => Promise<void>
+  /** 字幕窗口 → 打开主窗口 */
+  subtitleOpenMain: () => Promise<void>
+  /** 字幕窗口右键菜单 */
+  subtitleShowContextMenu: () => Promise<void>
+  /** 监听主进程推送的字幕文本/样式 */
+  onSubtitleUpdate: (
+    callback: (data: {
+      text?: string
+      bookTitle?: string
+      chapterTitle?: string
+      style?: SubtitleStyle
+    }) => void
+  ) => () => void
+  /** 监听主进程推送的播放状态 */
+  onSubtitleState: (
+    callback: (data: { isPlaying?: boolean; hasContent?: boolean; progressPercent?: number }) => void
+  ) => () => void
 
   // === 数据目录管理 ===
   /** 获取当前数据目录路径 */

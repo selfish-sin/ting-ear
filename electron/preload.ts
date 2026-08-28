@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { SubtitleStyle } from '../src/global'
+import type { PlayerSnapshot, SubtitleStyle } from '../src/global'
 
 // Custom APIs for renderer
 const api = {
@@ -213,6 +213,16 @@ const api = {
     ipcRenderer.invoke('floatingball:setOpacity', opacity),
   floatingBallSetLocked: (locked: boolean) => ipcRenderer.invoke('floatingball:setLocked', locked),
   floatingBallSnapToEdge: () => ipcRenderer.invoke('floatingball:snapToEdge'),
+  // 悬浮球窗口自身 → 主进程（控制/尺寸/菜单）
+  floatingBallResize: (mode: string) => ipcRenderer.invoke('floatingball:resize', mode),
+  floatingBallPlay: () => ipcRenderer.invoke('floatingball:play'),
+  floatingBallPause: () => ipcRenderer.invoke('floatingball:pause'),
+  floatingBallPrev: () => ipcRenderer.invoke('floatingball:prev'),
+  floatingBallNext: () => ipcRenderer.invoke('floatingball:next'),
+  floatingBallSeekTo: (index: number) => ipcRenderer.invoke('floatingball:seekTo', index),
+  floatingBallExpand: () => ipcRenderer.invoke('floatingball:expand'),
+  floatingBallShowContextMenu: (state: unknown) =>
+    ipcRenderer.invoke('floatingball:showContextMenu', state),
 
   // === Window control ===
   windowShowMain: () => ipcRenderer.invoke('window:showMain'),
@@ -345,6 +355,23 @@ const api = {
       ipcRenderer.removeListener('fb:seekTo', handler)
     }
   },
+  // 主进程 → 悬浮球窗口：播放状态推送 + 右键菜单命令
+  onFloatingBallUpdateState: (callback: (state: Partial<PlayerSnapshot>) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, state: Partial<PlayerSnapshot>) =>
+      callback(state)
+    ipcRenderer.on('fb:update-state', handler)
+    return () => {
+      ipcRenderer.removeListener('fb:update-state', handler)
+    }
+  },
+  onFloatingBallCommand: (callback: (cmd: string, payload?: number) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, cmd: string, payload?: number) =>
+      callback(cmd, payload)
+    ipcRenderer.on('fb:command', handler)
+    return () => {
+      ipcRenderer.removeListener('fb:command', handler)
+    }
+  },
   onOcrResult: (callback: (text: string) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, text: string) => callback(text)
     ipcRenderer.on('ocr:result', handler)
@@ -456,6 +483,43 @@ const api = {
     const handler = () => callback()
     ipcRenderer.on('subtitle:next', handler)
     return () => { ipcRenderer.removeListener('subtitle:next', handler) }
+  },
+  // 字幕窗口自身 → 主进程（控制/打开主窗/菜单）
+  subtitlePlay: () => ipcRenderer.invoke('subtitle:play'),
+  subtitlePause: () => ipcRenderer.invoke('subtitle:pause'),
+  subtitlePrev: () => ipcRenderer.invoke('subtitle:prev'),
+  subtitleNext: () => ipcRenderer.invoke('subtitle:next'),
+  subtitleOpenMain: () => ipcRenderer.invoke('subtitle:openMain'),
+  subtitleShowContextMenu: () => ipcRenderer.invoke('subtitle:showContextMenu'),
+  // 主进程 → 字幕窗口：文本/样式推送 + 播放状态推送
+  onSubtitleUpdate: (
+    callback: (data: {
+      text?: string
+      bookTitle?: string
+      chapterTitle?: string
+      style?: SubtitleStyle
+    }) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      data: { text?: string; bookTitle?: string; chapterTitle?: string; style?: SubtitleStyle }
+    ) => callback(data)
+    ipcRenderer.on('subtitle:update', handler)
+    return () => {
+      ipcRenderer.removeListener('subtitle:update', handler)
+    }
+  },
+  onSubtitleState: (
+    callback: (data: { isPlaying?: boolean; hasContent?: boolean; progressPercent?: number }) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      data: { isPlaying?: boolean; hasContent?: boolean; progressPercent?: number }
+    ) => callback(data)
+    ipcRenderer.on('subtitle:state', handler)
+    return () => {
+      ipcRenderer.removeListener('subtitle:state', handler)
+    }
   },
 
   // === 文本清洗（纯规则） ===

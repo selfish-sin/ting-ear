@@ -25,16 +25,6 @@ export function SubtitleWindow() {
   const [hasContent, setHasContent] = useState(false)
   const [progress, setProgress] = useState(0)
 
-  const electron = typeof window !== 'undefined'
-    ? (window.electron as unknown as {
-        ipcRenderer: {
-          invoke: (ch: string, ...args: unknown[]) => Promise<unknown>
-          on: (ch: string, cb: (...args: unknown[]) => void) => void
-          removeAllListeners: (ch: string) => void
-        }
-      })
-    : null
-
   // 透明背景
   useEffect(() => {
     const prevBody = document.body.style.background
@@ -47,70 +37,59 @@ export function SubtitleWindow() {
     }
   }, [])
 
-  // 监听字幕更新
+  // 监听字幕更新（主进程 → 字幕窗口）
   useEffect(() => {
-    if (!electron) return
+    const api = window.api
+    if (!api) return
 
-    const updateHandler = (_e: unknown, data: {
-      text?: string
-      bookTitle?: string
-      chapterTitle?: string
-      style?: Partial<SubtitleStyle>
-    }) => {
+    const offUpdate = api.onSubtitleUpdate((data) => {
       if (data.style) setSubtitleStyle((prev) => ({ ...prev, ...data.style }))
       if (data.bookTitle !== undefined) setBookTitle(data.bookTitle)
       if (data.chapterTitle !== undefined) setChapterTitle(data.chapterTitle)
       if (data.text !== undefined && data.text !== '') setText(data.text)
-    }
-    electron.ipcRenderer.on('subtitle:update', updateHandler as (...args: unknown[]) => void)
+    })
 
-    // 监听播放状态
-    const stateHandler = (_e: unknown, data: {
-      isPlaying?: boolean
-      hasContent?: boolean
-      progressPercent?: number
-    }) => {
+    const offState = api.onSubtitleState((data) => {
       if (data.isPlaying !== undefined) setIsPlaying(data.isPlaying)
       if (data.hasContent !== undefined) setHasContent(data.hasContent)
       if (data.progressPercent !== undefined) setProgress(data.progressPercent)
-    }
-    electron.ipcRenderer.on('subtitle:state', stateHandler as (...args: unknown[]) => void)
+    })
 
     // 请求初始样式
-    electron.ipcRenderer.invoke('subtitle:getStyle').then((s) => {
-      if (s) setSubtitleStyle((prev) => ({ ...prev, ...(s as SubtitleStyle) }))
+    api.subtitleGetStyle().then((s) => {
+      if (s) setSubtitleStyle((prev) => ({ ...prev, ...s }))
     }).catch(() => {})
 
     return () => {
-      electron.ipcRenderer.removeAllListeners('subtitle:update')
-      electron.ipcRenderer.removeAllListeners('subtitle:state')
+      offUpdate()
+      offState()
     }
-  }, [electron])
+  }, [])
 
   // 播放控制
   const togglePlay = useCallback(() => {
     if (isPlaying) {
-      electron?.ipcRenderer.invoke('subtitle:pause').catch(() => {})
+      window.api?.subtitlePause().catch(() => {})
     } else {
-      electron?.ipcRenderer.invoke('subtitle:play').catch(() => {})
+      window.api?.subtitlePlay().catch(() => {})
     }
-  }, [electron, isPlaying])
+  }, [isPlaying])
 
   const prevSentence = useCallback(() => {
-    electron?.ipcRenderer.invoke('subtitle:prev').catch(() => {})
-  }, [electron])
+    window.api?.subtitlePrev().catch(() => {})
+  }, [])
 
   const nextSentence = useCallback(() => {
-    electron?.ipcRenderer.invoke('subtitle:next').catch(() => {})
-  }, [electron])
+    window.api?.subtitleNext().catch(() => {})
+  }, [])
 
   const openMain = useCallback(() => {
-    electron?.ipcRenderer.invoke('subtitle:openMain').catch(() => {})
-  }, [electron])
+    window.api?.subtitleOpenMain().catch(() => {})
+  }, [])
 
   const closeSubtitle = useCallback(() => {
-    electron?.ipcRenderer.invoke('subtitle:hide').catch(() => {})
-  }, [electron])
+    window.api?.subtitleHide().catch(() => {})
+  }, [])
 
   // 字号缩放
   const fontScale = useCallback((delta: number) => {
@@ -118,17 +97,17 @@ export function SubtitleWindow() {
       const next = Math.max(12, Math.min(48, prev.fontSize + delta))
       const updated = { ...prev, fontSize: next }
       // 同步到主进程
-      electron?.ipcRenderer.invoke('subtitle:setStyle', { fontSize: next }).catch(() => {})
+      window.api?.subtitleSetStyle({ fontSize: next }).catch(() => {})
       return updated
     })
-  }, [electron])
+  }, [])
 
   // 右键菜单
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
-    electron?.ipcRenderer.invoke('subtitle:showContextMenu').catch(() => {})
-  }, [electron])
+    window.api?.subtitleShowContextMenu().catch(() => {})
+  }, [])
 
   const dragRegion = { WebkitAppRegion: 'drag' } as unknown as React.CSSProperties
   const noDrag = { WebkitAppRegion: 'no-drag' } as unknown as React.CSSProperties
