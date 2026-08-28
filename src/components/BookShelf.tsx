@@ -20,9 +20,11 @@ import {
   Minus,
   ListChecks,
   CloudUpload,
-  Copy
+  Copy,
+  MessagesSquare
 } from 'lucide-react'
 import { useBookStore } from '../stores/bookStore'
+import { useAiStore } from '../stores/aiStore'
 import { useAlbumStore } from '../stores/albumStore'
 import { useBookmarkStore } from '../stores/bookmarkStore'
 import {
@@ -439,6 +441,13 @@ export default function BookShelf({
       exitSelection()
     }
   }
+
+  /** 到对话中询问：把书设为全库对话的指定书并跳到对话页（会话就绪后自动应用） */
+  const handleAskInChat = useCallback((ids: string[]) => {
+    if (ids.length === 0) return
+    useAiStore.getState().requestGlobalFocusBooks(ids)
+    useBookStore.getState().setCurrentView('chat')
+  }, [])
 
   const handleBatchExportBookmarks = useCallback(async () => {
     const ids = [...selectedIds]
@@ -1105,6 +1114,12 @@ export default function BookShelf({
                 }]
               : []),
             {
+              id: 'ask-in-chat',
+              label: '到对话中询问',
+              icon: <MessagesSquare className="h-4 w-4" />,
+              onSelect: () => handleAskInChat([contextMenu.book.id])
+            },
+            {
               id: 'favorite',
               label: favoriteIds.has(contextMenu.book.id) ? '取消收藏' : '收藏',
               icon: (
@@ -1488,6 +1503,11 @@ export default function BookShelf({
         onExitSelection={exitSelection}
         onBatchReprocess={handleBatchReprocess}
         onBatchKbSync={handleBatchKbSync}
+        onBatchAskInChat={() => {
+          const ids = [...selectedIds]
+          exitSelection()
+          handleAskInChat(ids)
+        }}
         onBatchExportBookmarks={handleBatchExportBookmarks}
         onBatchExportAudio={handleBatchExportAudio}
         onBatchDelete={handleBatchDelete}

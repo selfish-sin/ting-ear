@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AiSourceRef } from '../../global'
+import type { AiSourceRef, KbOverviewResult } from '../../global'
 import { GLOBAL_CHAT_BOOK_ID, useAiStore } from '../../stores/aiStore'
 import { useBookStore } from '../../stores/bookStore'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -86,7 +86,11 @@ export default function AiGlobalChatView({
 
   // 挂载：进全库桶（ensure 建/恢复全库会话）。卸载：把会话归还正在读的书（书内面板不卸载）
   useEffect(() => {
-    void initialize(GLOBAL_CHAT_BOOK_ID, '全库问答', undefined, 'global')
+    void initialize(GLOBAL_CHAT_BOOK_ID, '全库问答', undefined, 'global').then(() => {
+      // 书架「到对话中询问」交接：会话就绪后应用指定书
+      const pending = useAiStore.getState().consumeGlobalFocusBooks()
+      if (pending) void useAiStore.getState().setFocusedBooks(pending)
+    })
     return () => {
       dispose()
       const book = useBookStore.getState().currentBook
@@ -101,6 +105,27 @@ export default function AiGlobalChatView({
       void initialize(book.id, book.title, key ? { key, title } : undefined)
     }
   }, [initialize, dispose])
+
+  // 覆盖透明（中性，不催同步）：全库检索可达多少本书（nmem 可检索 + 本地向量）
+  const [kbRows, setKbRows] = useState<KbOverviewResult['rows']>([])
+  useEffect(() => {
+    let cancelled = false
+    window.api
+      ?.kbOverview()
+      .then((res) => {
+        if (!cancelled) setKbRows(res.rows)
+      })
+      .catch((error) => {
+        console.warn('[AiGlobalChatView] 知识库总览获取失败', error)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [bookPickerOpen])
+  const coverage = useMemo(() => {
+    const found = kbRows.filter((r) => r.local?.status === 'searchable' || r.vector?.exists).length
+    return { found, total: kbRows.length }
+  }, [kbRows])
 
   useEffect(() => {
     const intervalMs = aiSettings?.nmem.statusCacheMs
@@ -233,10 +258,12 @@ export default function AiGlobalChatView({
         focusedBooks={focusedBooks}
         onOpenBookPicker={() => setBookPickerOpen(true)}
         onRemoveFocusedBook={removeFocusedBook}
+        coverage={coverage}
       />
       <BookPickerDialog
         open={bookPickerOpen}
         selectedIds={focusedBookIds}
+        kbRows={kbRows}
         onConfirm={confirmFocusedBooks}
         onCancel={() => setBookPickerOpen(false)}
       />

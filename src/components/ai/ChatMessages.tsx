@@ -14,6 +14,8 @@ import {
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { AiChatMessage, AiSourceRef, AiTurnStep, AiWebSourceRef } from '../../global'
+import { GLOBAL_CHAT_BOOK_ID } from '../../stores/aiStore'
+import { useBookStore } from '../../stores/bookStore'
 import { cn } from '../../utils/cn'
 import { findWebSource, withCitationLinks } from '../../utils/aiCitations'
 import { hydrateTurnSteps } from '../../utils/aiTurnSteps'
@@ -221,6 +223,9 @@ export default function ChatMessages({
   const [editDraft, setEditDraft] = useState('')
   const [showAllHistory, setShowAllHistory] = useState(false)
   const [showScrollToLatest, setShowScrollToLatest] = useState(false)
+  // 全库变体「本轮涉及 N 本」小字：来源 bookId → 书架书名
+  const shelfBooks = useBookStore((s) => s.books)
+  const shelfTitleById = useMemo(() => new Map(shelfBooks.map((b) => [b.id, b.title])), [shelfBooks])
   const hiddenCount =
     !showAllHistory && messages.length > CHAT_INITIAL_VISIBLE
       ? messages.length - CHAT_INITIAL_VISIBLE
@@ -395,6 +400,20 @@ export default function ChatMessages({
             !isStreaming &&
             message.status !== 'streaming' &&
             (message.status === 'complete' || message.status === 'error')
+          // 全库变体：本轮检索涉及的书（按来源首次出现序去重；无书来源跳过）
+          const involvedBooks =
+            variant === 'global' && !isUser
+              ? (() => {
+                  const seen = new Set<string>()
+                  const out: string[] = []
+                  for (const s of display.sources ?? []) {
+                    if (!s.bookId || s.bookId === GLOBAL_CHAT_BOOK_ID || seen.has(s.bookId)) continue
+                    seen.add(s.bookId)
+                    out.push(shelfTitleById.get(s.bookId) ?? '未知书名')
+                  }
+                  return out
+                })()
+              : []
 
           return (
             <div
@@ -504,6 +523,11 @@ export default function ChatMessages({
                       streaming={display.status === 'streaming'}
                       onNavigateSource={onNavigateSource}
                     />
+                    {involvedBooks.length > 0 && (
+                      <p className="mt-1 text-[10px] leading-4 text-gray-400 dark:text-gray-500">
+                        本轮涉及 {involvedBooks.length} 本：{involvedBooks.join('、')}
+                      </p>
+                    )}
                     <div className="space-y-2">
                       {hydrateTurnSteps(display).map((step) => (
                         <TimelineStep

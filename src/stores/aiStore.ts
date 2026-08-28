@@ -112,6 +112,10 @@ interface AiState {
    * 仅 scope=global 会话有效；写盘走 ai:conv:focus-books，同步更新 conversations 摘要。
    */
   setFocusedBooks: (bookIds: string[] | null) => Promise<boolean>
+  /** 书架「到对话中询问」交接：暂存待指定的书，对话页会话就绪后消费一次 */
+  pendingGlobalFocusBooks: string[] | null
+  requestGlobalFocusBooks: (bookIds: string[]) => void
+  consumeGlobalFocusBooks: () => string[] | null
   /** 复制消息正文到剪贴板；text 提供时复制指定文本（版本回看场景） */
   copyMessage: (messageId: string, text?: string) => Promise<boolean>
   /** 删除单条消息（用户消息会连带删除其后紧跟的助手回复） */
@@ -551,7 +555,7 @@ export const useAiStore = create<AiState>((set, get) => {
     quotes: [],
     quoteRevision: 0,
     pendingChatFocusRequestId: null,
-    conversations: [],
+    pendingGlobalFocusBooks: null,    conversations: [],
     activeConvId: null,
     currentChapterKey: null,
     forceCallMode: [],
@@ -1071,6 +1075,16 @@ export const useAiStore = create<AiState>((set, get) => {
         )
       }))
       return true
+    },
+
+    requestGlobalFocusBooks: (bookIds) => {
+      set({ pendingGlobalFocusBooks: bookIds.length > 0 ? [...new Set(bookIds)] : null })
+    },
+
+    consumeGlobalFocusBooks: () => {
+      const pending = get().pendingGlobalFocusBooks
+      if (pending !== null) set({ pendingGlobalFocusBooks: null })
+      return pending
     },
 
     switchConversation: async (convId) => {

@@ -91,6 +91,8 @@ interface AiChatPanelContentProps {
   onOpenBookPicker?: () => void
   /** 从当前会话移除一个指定书 */
   onRemoveFocusedBook?: (bookId: string) => void
+  /** 全库变体：覆盖透明（可检索/总书数；中性展示，不传不显示） */
+  coverage?: { found: number; total: number } | null
 }
 
 const headerIconBtn =
@@ -297,7 +299,8 @@ export function AiChatPanelContent({
   onNewConversation,
   focusedBooks,
   onOpenBookPicker,
-  onRemoveFocusedBook
+  onRemoveFocusedBook,
+  coverage
 }: AiChatPanelContentProps) {
   const [collapsed, setCollapsed] = useState(false)
   const [editingTitle, setEditingTitle] = useState(false)
@@ -601,6 +604,14 @@ export function AiChatPanelContent({
                   </button>
                 </span>
               ))}
+              {coverage && coverage.total > 0 && (
+                <span
+                  className="ml-auto flex-shrink-0 text-[10px] text-gray-400 dark:text-gray-500"
+                  title="知识库中当前可被全库对话检索到的书数（远程可检索或本地已建向量）；未同步的书保持原样，不影响使用"
+                >
+                  可检索 {coverage.found}/{coverage.total} 本
+                </span>
+              )}
             </div>
           )}
           <ChatInput

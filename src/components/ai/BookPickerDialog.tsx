@@ -1,21 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Search } from 'lucide-react'
+import type { KbOverviewResult } from '../../global'
 import { useBookStore } from '../../stores/bookStore'
 
 /**
  * 全库对话「指定书」选择弹窗：
  * 从书架书目多选，作为当前全库会话的检索范围（会话级持久，随会话保存）。
- * 空选确认 = 清空指定，回到全库检索。中性展示，不做同步状态引导。
+ * 空选确认 = 清空指定，回到全库检索。未入库仅中性标记，不做同步引导。
  */
 export default function BookPickerDialog({
   open,
   selectedIds,
+  kbRows = [],
   onConfirm,
   onCancel
 }: {
   open: boolean
   /** 当前会话已指定的书；null/undefined=未指定（检索全库） */
   selectedIds?: string[] | null
+  /** 知识库总览行（用于未入库中性标记；不传则不标记） */
+  kbRows?: KbOverviewResult['rows']
   onConfirm: (bookIds: string[] | null) => void
   onCancel: () => void
 }) {
@@ -23,6 +27,15 @@ export default function BookPickerDialog({
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState<Set<string>>(() => new Set())
   const searchRef = useRef<HTMLInputElement>(null)
+
+  // bookId → 是否可被全库检索（nmem 可检索或本地已建向量）
+  const retrievableById = useMemo(() => {
+    const map = new Map<string, boolean>()
+    for (const row of kbRows) {
+      map.set(row.bookId, row.local?.status === 'searchable' || Boolean(row.vector?.exists))
+    }
+    return map
+  }, [kbRows])
 
   // 每次打开以当前会话指定为草稿起点
   useEffect(() => {
@@ -111,6 +124,14 @@ export default function BookPickerDialog({
                       {b.author ? (
                         <span className="max-w-28 flex-shrink-0 truncate text-[11px] text-gray-400">
                           {b.author}
+                        </span>
+                      ) : null}
+                      {retrievableById.get(b.id) === false ? (
+                        <span
+                          className="flex-shrink-0 rounded bg-gray-100 px-1 py-px text-[9px] text-gray-400 dark:bg-white/10"
+                          title="这本书未在知识库中，全库检索找不到它；勾选指定不会报错，只是检不到内容"
+                        >
+                          未入库
                         </span>
                       ) : null}
                     </button>
