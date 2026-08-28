@@ -1,5 +1,6 @@
 import type {
   AiChatPayload,
+  AiConvScope,
   AiHistoryMessage,
   AiHistoryRepository,
   AiLlmSettings,
@@ -317,8 +318,9 @@ export function buildRetrievalQuery(
   if (lastUserText.trim()) parts.push(lastUserText.trim())
   const quotes = normalizedQuotes(payload)
   if (quotes.length > 0) parts.push(quotes.join(' '))
-  // 书名只在全书问题里帮忙锁定源；当前句只在「解释这句」时附加
-  if (category === 'book_wide' && payload.bookTitle?.trim()) {
+  // 书名只在全书问题里帮忙锁定源；当前句只在「解释这句」时附加。
+  // 全库对话的 bookTitle 只是历史桶标签（哨兵），不能注入检索词污染 query
+  if (category === 'book_wide' && payload.scope !== 'global' && payload.bookTitle?.trim()) {
     parts.push(payload.bookTitle.trim())
   }
   if (category === 'current_sentence' && payload.autoContext?.trim()) {
@@ -590,6 +592,8 @@ interface SuggestionContextPayload {
   bookTitle: string
   conversationId?: string
   currentChapterIndex?: number
+  /** 全库对话时剔除书名/书籍措辞（bookTitle 是桶标签，不是真实书名） */
+  scope?: AiConvScope
 }
 
 export class AiService {
@@ -1381,6 +1385,16 @@ export class AiService {
             arguments: bookQueryArgs
           })
         )
+      } else if (retrievalStatus === 'skipped') {
+        // 全库扫描超预算（PREFETCH_RETRIEVE_BUDGET_MS）先出字
+        toolTraces.push(
+          makeToolTrace(traceName, {
+            ok: true,
+            durationMs: Date.now() - bookStarted,
+            summary: '超时跳过，先作答',
+            arguments: bookQueryArgs
+          })
+        )
       } else {
         toolTraces.push(
           makeToolTrace(traceName, {
@@ -1733,7 +1747,10 @@ export class AiService {
         return `${role}: ${text.slice(0, 300)}`
       }).join('\n')
 
-      const bookContext = payload.bookTitle ? `当前阅读：《${payload.bookTitle}》` : ''
+      // 全库对话无「当前阅读」的书（bookTitle 是桶标签），措辞回到话题本身
+      const isGlobal = payload.scope === 'global'
+      const bookContext =
+        !isGlobal && payload.bookTitle ? `当前阅读：《${payload.bookTitle}》` : ''
       const chapterContext = payload.currentChapterIndex !== undefined
         ? `第 ${payload.currentChapterIndex + 1} 章`
         : ''
@@ -1748,7 +1765,9 @@ export class AiService {
         '2. 不要重复用户已经问过的问题。',
         '3. 不要泛泛而谈（禁止“还有什么吗”“能再讲讲吗”这类空话）。',
         '4. 不要任何开头语、结束语、解释、编号、符号或引号。',
-        '5. 即使对话信息很少，也要围绕这本书硬编 3 个问题，绝对不能输出空内容。',
+        isGlobal
+          ? '5. 即使对话信息很少，也要围绕这个话题硬编 3 个问题，绝对不能输出空内容。'
+          : '5. 即使对话信息很少，也要围绕这本书硬编 3 个问题，绝对不能输出空内容。',
         '好坏示例（只参考风格，不要照抄）：',
         '  好：卫分证和卫气营血辨证是什么关系？',
         '  坏：还有什么要问的吗？',
@@ -1797,7 +1816,10 @@ export class AiService {
         // 模型输出没能解析出有效问题：记下原始输出便于排查，再用兜底问题顶上
         console.log('[AiService] suggestion raw response:', JSON.stringify(result.slice(0, 300)))
       }
-      const suggestions = withSuggestionFallbacks(parsed, payload.bookTitle)
+      const suggestions = withSuggestionFallbacks(
+        parsed,
+        payload.scope === 'global' ? undefined : payload.bookTitle
+      )
       const usedFallback = suggestions.some((s) => !parsed.includes(s))
 
       await this.persistSuggestions(payload, completedMessages, suggestions)
@@ -1816,7 +1838,9 @@ export class AiService {
     } catch (err) {
       // 推荐问题生成失败不影响主对话；兜底问题照发，保证 UI 永远有内容可点
       if (!signal.aborted) {
-        const fallback = fallbackSuggestions(payload.bookTitle)
+        const fallback = fallbackSuggestions(
+          payload.scope === 'global' ? undefined : payload.bookTitle
+        )
         await this.persistSuggestions(payload, completedMessages, fallback)
         const errorMsg = err instanceof Error ? err.message : String(err)
         sender.send('ai:chat:suggestions', {
