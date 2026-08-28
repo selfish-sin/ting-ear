@@ -34,3 +34,16 @@ RED LINE: scope=global 时，payload.bookId / payload.bookTitle 是历史桶标�
 - `AiChatPanelContent`/`ConversationHistory`/`ChatInput`/`CapabilityMenu`/`NmemBanner` 走 `variant: 'book' | 'global'` 传播：global 时隐藏全书/本章分段控件与新建对话范围确认框、能力菜单第一行「书内检索」→「全库检索」、NmemBanner 抑制同步按钮。
 - `AiGlobalChatView`（侧栏「对话」Tab 独立页）卸载时必须恢复书桶（仅当 `bookStore.getState().currentBook` 存在：用同一派生逻辑算 chapter key/title 再 initialize 回去），否则切走后 book 侧栏会话被 global 状态覆盖。
 - 引用跳书：`navigateSource` 对 `source.bookId !== GLOBAL_CHAT_BOOK_ID` 走 `onOpenBookAt` → `loadFullBook` → clamp chapterIndex → `activateReadingBook`（currentView 切到 player）。
+
+## 4. 指定书（会话级）与覆盖透明
+
+> 落地于任务 08-28-global-chat-book-scope（2026-08-28）。
+
+- **指定书只对 scope=global 会话生效**：`AiChatPayload.bookIds?: string[]` 仅在 `isGlobalScope` 时携带；会话字段 `AiHistoryConversation.focusedBookIds?: string[]`（可选，向后兼容），写盘走 IPC `ai:conv:focus-books(bookId, convId, bookIds|null)`——**不要**在 sendMessage 里顺带落盘（重载会被覆盖）。
+- `aiStore`：`focusedBooks` 派生自当前会话，`setFocusedBooks` 乐观更新 conversations 摘要再发 IPC；书架「到对话中询问」用 `pendingGlobalFocusBooks` 交接（切页时会话尚未就绪，就绪后消费一次即清）。
+- **检索层语义**（`retrieveGlobal` env）：
+  - `bookFilter: Set<string>` = 用户手动圈定 → **只过滤，不聚焦**（`focusBooksByRelevance` 不跑）。
+  - `maxBooks`（默认 6）= 自动选书 → 融合后 `focusBooksByRelevance` 按首次出现顺序保留前 K 本，**无 bookId 的条目（非书源）始终保留**。
+  - **坑（已修）**：nmem 无 bookId 过滤参数，指定书时若只取 `limit` 条再后过滤，269 本里圈 3 本 ≈ 98% 命中被丢 → 取回窗口放大到 `min(limit*8, 200)`，截断仍由 `limit` 把关。
+- **覆盖显示必须中性**：「可检索 N/M 本」来自 `kb:overview`，打开页面取一次不轮询；**不做一键全量同步/补齐引导**（用户有意保留部分书不同步）。chips 上未入库书显示「未入库」小字，**不弹同步引导**。
+- 「本轮涉及 N 本」小字从消息 `sources` 派生（零 IPC）。
