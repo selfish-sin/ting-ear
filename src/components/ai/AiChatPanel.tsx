@@ -50,6 +50,8 @@ interface AiChatPanelContentProps {
   onRetryNmem?: () => Promise<void>
   onSyncBookToNmem?: () => Promise<boolean>
   onNavigateSource?: (source: AiSourceRef) => void
+  /** AI 未配置横幅上的「去设置」入口；缺省时只显示提示文案 */
+  onOpenSettings?: () => void
   quotes?: string[]
   onRemoveQuote?: (index: number) => void
   onSpeakRaw?: (text: string) => Promise<void>
@@ -300,7 +302,8 @@ export function AiChatPanelContent({
   focusedBooks,
   onOpenBookPicker,
   onRemoveFocusedBook,
-  coverage
+  coverage,
+  onOpenSettings
 }: AiChatPanelContentProps) {
   const [collapsed, setCollapsed] = useState(false)
   const [editingTitle, setEditingTitle] = useState(false)
@@ -524,7 +527,16 @@ export function AiChatPanelContent({
           {!isConfigured && (
             <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300">
               <Settings2 className="h-3.5 w-3.5 flex-shrink-0" />
-              请先在设置中配置 AI
+              <span className="min-w-0 flex-1">请先在设置中配置 AI</span>
+              {onOpenSettings ? (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="flex-shrink-0 rounded-md border border-amber-300 bg-white/70 px-2 py-0.5 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                >
+                  去设置
+                </button>
+              ) : null}
             </div>
           )}
           <NmemBanner
@@ -649,11 +661,13 @@ export function AiChatPanelContent({
 export default function AiChatPanel({
   onSpeakRaw,
   onStopRaw,
-  onJumpToChapter
+  onJumpToChapter,
+  onOpenSettings
 }: {
   onSpeakRaw?: (text: string) => Promise<void>
   onStopRaw?: () => void
   onJumpToChapter?: (chapterKey: string) => void
+  onOpenSettings?: () => void
 }) {
   const currentBook = useBookStore((state) => state.currentBook)
   const chapters = useBookStore((state) => state.chapters)
@@ -862,6 +876,7 @@ export default function AiChatPanel({
         onClearForceCall={clearForceCall}
         selectedVersionMap={selectedVersionMap}
         onSelectVersion={selectVersion}
+        onOpenSettings={onOpenSettings}
       />
       <ConfirmDialog
         open={deleteConversationOpen}

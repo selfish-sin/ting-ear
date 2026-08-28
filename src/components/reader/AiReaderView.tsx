@@ -23,7 +23,8 @@ import type {
   Chapter,
   ChapterOutlineRecord,
   EditRecord,
-  StructuredChapter
+  StructuredChapter,
+  ToastItem
 } from '../../global'
 import { chapterDisplayTitle, chapterKey } from '../../utils/bookData'
 import ReaderHeader from './ReaderHeader'
@@ -63,6 +64,10 @@ interface AiReaderViewProps {
   onNextSentence?: () => void
   onReselectRange?: (initialPage?: number) => void
   onSelectVersion?: (recordId?: string) => void
+  /** 轻提示（App 级 Toast）；全书大纲等异步任务用它代替阻塞式 alert */
+  showToast?: (type: ToastItem['type'], message: string, duration?: number) => void
+  /** AI 未配置时，跳到设置 → AI */
+  onOpenSettings?: () => void
 }
 
 interface AiReaderContentProps extends AiReaderViewProps {
@@ -162,7 +167,9 @@ export function AiReaderContent({
   onNextSentence,
   onReselectRange,
   onSelectVersion,
-  sentenceRange = null
+  sentenceRange = null,
+  showToast,
+  onOpenSettings
 }: AiReaderContentProps) {
   const fullStructure = useMemo(
     () =>
@@ -501,7 +508,7 @@ export function AiReaderContent({
   const generateOutline = useCallback((force?: boolean, summaryLength?: number) => {
     if (!request || !window.api?.aiOutlineGenerate) return
     if (bookOutlineRunningRef.current) {
-      window.alert('全书大纲正在生成中，请稍候或先取消。')
+      showToast?.('warning', '全书大纲正在生成中，请稍候或先取消。')
       return
     }
     const key = request.chapterKey
@@ -549,7 +556,7 @@ export function AiReaderContent({
         }
       }))
     })
-  }, [request])
+  }, [request, showToast])
 
   // 展开懒触发：面板展开（collapsed→false）时，若该章无缓存且未在生成，自动生成简述
   useEffect(() => {
@@ -581,7 +588,7 @@ export function AiReaderContent({
     (force: boolean) => {
       if (!currentBook || !window.api?.aiOutlineGenerate || !window.api?.aiOutlineGet) return
       if (bookOutlineRunningRef.current) {
-        window.alert('全书大纲已在生成中。可点进度条右侧「取消」停止后续章节。')
+        showToast?.('warning', '全书大纲已在生成中。可点进度条右侧「取消」停止后续章节。')
         return
       }
       const chapters: Chapter[] = currentBook.chapters.length
@@ -596,7 +603,7 @@ export function AiReaderContent({
       if (chapters.length === 0) return
       setBookOutlineConfirm({ force, total: chapters.length })
     },
-    [currentBook]
+    [currentBook, showToast]
   )
 
   const generateBookOutlines = useCallback(
@@ -748,9 +755,12 @@ export function AiReaderContent({
         failed > 0 ? `失败 ${failed} 章` : '',
         cancelled ? '（已取消后续）' : ''
       ].filter(Boolean)
-      window.alert(`全书大纲任务结束：${parts.join('，')}`)
+      showToast?.(
+        failed > 0 ? 'warning' : 'success',
+        `全书大纲任务结束：${parts.join('，')}`
+      )
     },
-    [currentBook]
+    [currentBook, showToast]
   )
 
   // 版本下拉删除历史记录：整条移除（含句子快照）并落盘；当前正文不受影响
@@ -1164,7 +1174,12 @@ export function AiReaderContent({
             className={aiPanelOpen && !immersive ? 'contents' : 'hidden'}
             aria-hidden={!aiPanelOpen || immersive}
           >
-            <AiChatPanel onSpeakRaw={onSpeakRaw} onStopRaw={onStopRaw} onJumpToChapter={jumpToConversationChapter} />
+            <AiChatPanel
+              onSpeakRaw={onSpeakRaw}
+              onStopRaw={onStopRaw}
+              onJumpToChapter={jumpToConversationChapter}
+              onOpenSettings={onOpenSettings}
+            />
           </div>
         ) : null}
       </div>

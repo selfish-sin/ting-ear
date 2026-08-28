@@ -18,10 +18,13 @@ import BookPickerDialog from './BookPickerDialog'
  * 引用跳转：跨书命中直接打开目标书（宿主 App 实现 onOpenBookAt）。
  */
 export default function AiGlobalChatView({
-  onOpenBookAt
+  onOpenBookAt,
+  onOpenSettings
 }: {
   /** 打开指定书到指定章（找不到书时宿主自行提示） */
   onOpenBookAt?: (bookId: string, chapterIndex: number) => void
+  /** AI 未配置时跳到设置 → AI */
+  onOpenSettings?: () => void
 }) {
   const aiSettings = useSettingsStore((state) => state.settings.ai)
   const setSettings = useSettingsStore((state) => state.setSettings)
@@ -259,6 +262,7 @@ export default function AiGlobalChatView({
         onOpenBookPicker={() => setBookPickerOpen(true)}
         onRemoveFocusedBook={removeFocusedBook}
         coverage={coverage}
+        onOpenSettings={onOpenSettings}
       />
       <BookPickerDialog
         open={bookPickerOpen}

@@ -1215,6 +1215,8 @@ export default function App() {
                     const base = useBookStore.getState().books.find((book) => book.id === active.id)
                     if (base) void handleChapterConfirm(base, null, undefined, recordId)
                   }}
+                  showToast={showToast}
+                  onOpenSettings={() => setSettingsOpen(true)}
                 />
               </div>
               {listeningViewMounted ? (
@@ -1279,6 +1281,7 @@ export default function App() {
                 const sentenceIndex = book.chapters[idx]?.startIndex ?? 0
                 activateReadingBook(book, null, sentenceIndex)
               }}
+              onOpenSettings={() => setSettingsOpen(true)}
             />
           )}
           {currentView === 'bookmarks' && (
