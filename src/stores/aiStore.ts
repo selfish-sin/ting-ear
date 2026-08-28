@@ -1103,7 +1103,9 @@ export const useAiStore = create<AiState>((set, get) => {
               id: ensured.id,
               title: ensured.title,
               createdAt: ensured.createdAt,
-              messageCount: 'messages' in ensured ? (ensured.messages?.length ?? 0) : 0
+              messageCount: 'messages' in ensured ? (ensured.messages?.length ?? 0) : 0,
+              scope: ensured.scope,
+              chapterKey: ensured.chapterKey
             }
           ]
         }
