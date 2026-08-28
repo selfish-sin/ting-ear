@@ -124,7 +124,9 @@ function isConversation(value: unknown): value is AiConversation {
     Array.isArray(c.messages) &&
     c.messages.every(isHistoryMessage) &&
     (c.scope === undefined || c.scope === 'chapter' || c.scope === 'book' || c.scope === 'global') &&
-    (c.chapterKey === undefined || typeof c.chapterKey === 'string')
+    (c.chapterKey === undefined || typeof c.chapterKey === 'string') &&
+    (c.focusedBookIds === undefined ||
+      (Array.isArray(c.focusedBookIds) && c.focusedBookIds.every((id) => typeof id === 'string')))
   )
 }
 
@@ -417,7 +419,8 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
         createdAt: c.createdAt,
         messageCount: c.messages.length,
         scope: c.scope || 'book',
-        chapterKey: c.chapterKey
+        chapterKey: c.chapterKey,
+        focusedBookIds: c.focusedBookIds
       }))
     }
   }
@@ -426,6 +429,29 @@ export class JsonAiHistoryRepository implements AiHistoryRepository {
     const book = this.getBook(this.readAll(), bookId)
     const conv = book.conversations.find((c) => c.id === conversationId)
     return conv?.messages || []
+  }
+
+  /** 设置全库会话指定的书（bookIds=null/[] 清除）；仅 scope=global 会话生效 */
+  focusBooks(
+    bookId: string,
+    conversationId: string,
+    bookIds: string[] | null
+  ): { success: boolean; error?: string } {
+    const history = this.readAll()
+    const book = this.getBook(history, bookId)
+    const conv = book.conversations.find((c) => c.id === conversationId)
+    if (!conv) return { success: false, error: '会话不存在' }
+    if (conv.scope !== 'global') return { success: false, error: '仅全库会话可指定书' }
+    const next = bookIds && bookIds.length > 0 ? [...new Set(bookIds)] : undefined
+    if (next) {
+      conv.focusedBookIds = next
+    } else {
+      delete conv.focusedBookIds
+    }
+    conv.updatedAt = new Date().toISOString()
+    history[bookId] = book
+    this.writeAll(history)
+    return { success: true }
   }
 
   createConversation(

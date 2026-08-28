@@ -62,12 +62,13 @@ interface AiServiceDependencies {
     /** nmem 检索失败但对话继续（本地向量兜底）时通知上层记录降级原因 */
     onRetrievalError?: (message: string) => void
   ) => Promise<NmemMemory[]>
-  /** 全库检索（scope='global'，无书上下文）：nmem 全局 + 全部本地向量库 RRF */
+  /** 全库检索（scope='global'，无书上下文）：nmem 全局 + 全部本地向量库 RRF；bookIds 限定检索的书 */
   retrieveGlobal?: (
     query: string,
     limit: number,
     signal: AbortSignal,
-    onRetrievalError?: (message: string) => void
+    onRetrievalError?: (message: string) => void,
+    bookIds?: string[]
   ) => Promise<NmemMemory[]>
   onRetrievalError?: (error: unknown) => void
   /** 联网/学术搜索调用日志 */
@@ -1275,7 +1276,8 @@ export class AiService {
               rawQuery,
               settings.retrieval.topK,
               controller.signal,
-              (message) => this.dependencies.onRetrievalError?.(message)
+              (message) => this.dependencies.onRetrievalError?.(message),
+              payload.bookIds
             )
         const memories = await retrieveWithBudget(retrieveWork, PREFETCH_RETRIEVE_BUDGET_MS)
         if (memories) {

@@ -133,7 +133,8 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     query: string,
     limit: number,
     signal: AbortSignal,
-    onRetrievalError?: (message: string) => void
+    onRetrievalError?: (message: string) => void,
+    bookIds?: string[]
   ): Promise<NmemMemory[]> => {
     const aiSettings = mergeAiSettings(settingsService.get().ai)
     const embedding = aiSettings.embedding
@@ -151,7 +152,8 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       },
       getDataDir,
       expectedModel: embedding.model,
-      onRetrievalError
+      onRetrievalError,
+      ...(bookIds && bookIds.length > 0 ? { bookFilter: new Set(bookIds) } : {})
     })
   }
 
@@ -352,6 +354,15 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     const ok = history.setActiveConversation(bookId, convId)
     return { success: ok }
   })
+  ipcMain.handle(
+    'ai:conv:focus-books',
+    (_event, bookId: string, convId: string, bookIds: string[] | null) => {
+      if (!bookId || !convId || (bookIds !== null && !Array.isArray(bookIds))) {
+        return { success: false, error: '参数不完整' }
+      }
+      return history.focusBooks(bookId, convId, bookIds)
+    }
+  )
 
   ipcMain.handle('ai:nmem:status', async (_event, force = false) => {
     try {

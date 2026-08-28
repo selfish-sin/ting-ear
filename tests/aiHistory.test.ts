@@ -321,7 +321,31 @@ try {
   assert.equal(globalRepo.load('book-cmp').length, 0)
   console.log('  ok global bucket: __global__ ensure/create/save/load/delete isolated from book buckets')
 
-  console.log('AI history result: 16 passed')
+  // 指定书（focusedBookIds）：仅 global 会话可设；去重；null/[] 清除；列表摘要带出
+  {
+    const fr = new JsonAiHistoryRepository(testDir)
+    const conv = fr.ensureActiveConversation('__global__', { scope: 'global' })
+    const set1 = fr.focusBooks('__global__', conv.id, ['b1', 'b2', 'b1'])
+    assert.equal(set1.success, true)
+    assert.deepEqual(fr.listConversations('__global__').conversations[0].focusedBookIds, [
+      'b1',
+      'b2'
+    ], 'dedup on set')
+    const cleared = fr.focusBooks('__global__', conv.id, null)
+    assert.equal(cleared.success, true)
+    assert.equal(
+      fr.listConversations('__global__').conversations[0].focusedBookIds,
+      undefined,
+      'null clears'
+    )
+    // 书内会话拒绝
+    const bookConv = fr.ensureActiveConversation('book-fb', { scope: 'book' })
+    const rejected = fr.focusBooks('book-fb', bookConv.id, ['b1'])
+    assert.equal(rejected.success, false)
+    console.log('  ok focusBooks: global-only, dedup, clear; book conversation rejected')
+  }
+
+  console.log('AI history result: 17 passed')
 } finally {
   rmSync(testDir, { recursive: true, force: true })
 }

@@ -159,6 +159,12 @@ export interface Api {
   aiConvDelete: (bookId: string, convId: string) => Promise<{ success: boolean }>
   aiConvRename: (bookId: string, convId: string, title: string) => Promise<{ success: boolean; error?: string }>
   aiConvSetActive: (bookId: string, convId: string) => Promise<{ success: boolean }>
+  /** 设置全库会话指定的书（bookIds=null 清除）；返回更新后的列表（或错误） */
+  aiConvFocusBooks: (
+    bookId: string,
+    convId: string,
+    bookIds: string[] | null
+  ) => Promise<{ success: boolean; error?: string }>
   aiNmemStatus: (force?: boolean) => Promise<AiNmemStatus>
   /** 本书知识库同步状态（本地记录） */
   aiNmemBookStatus: (bookId: string) => Promise<AiBookIngestStatus>
@@ -865,6 +871,8 @@ export interface AiConversation {
   /** 缺省视为全书会话（旧数据迁移） */
   scope?: AiConvScope
   chapterKey?: string
+  /** 全库会话（scope=global）指定的书：检索只在这几本内进行；null/缺省=全库 */
+  focusedBookIds?: string[]
 }
 
 export interface AiLlmSettings {
@@ -1034,6 +1042,8 @@ export interface AiChatPayload {
   /** 本轮强制调用的能力集合（'book'|'nmem'|'web'|'academic'，可多开）。
    *  多开时第一轮 toolChoice=required 且工具池收窄为被强制的工具 + 书内检索。 */
   forceToolNames?: string[]
+  /** 全库会话（scope=global）本轮检索限定的书：主进程据此构造 bookFilter；缺省=全库 */
+  bookIds?: string[]
 }
 
 export type AiQuestionCategory =
@@ -1113,6 +1123,8 @@ export interface AiConvSummary {
   messageCount: number
   scope?: AiConvScope
   chapterKey?: string
+  /** 全库会话指定的书（与 AiConversation.focusedBookIds 同源） */
+  focusedBookIds?: string[]
 }
 
 export interface AiTextPart {

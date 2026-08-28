@@ -122,6 +122,8 @@ const api = {
     ipcRenderer.invoke('ai:conv:rename', bookId, convId, title),
   aiConvSetActive: (bookId: string, convId: string) =>
     ipcRenderer.invoke('ai:conv:set-active', bookId, convId),
+  aiConvFocusBooks: (bookId: string, convId: string, bookIds: string[] | null) =>
+    ipcRenderer.invoke('ai:conv:focus-books', bookId, convId, bookIds),
   aiNmemStatus: (force = false) => ipcRenderer.invoke('ai:nmem:status', force),
   aiNmemBookStatus: (bookId: string) => ipcRenderer.invoke('ai:nmem:book-status', bookId),
   aiNmemIngest: (book: unknown, options?: { force?: boolean }) =>
