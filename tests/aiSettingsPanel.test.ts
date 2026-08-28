@@ -66,16 +66,23 @@ async function run(): Promise<void> {
   assert.doesNotMatch(kbMarkup, /向量维度/)
   assert.match(kbMarkup, /嵌入模型在「模型」页/)
 
-  const panelSource = readFileSync(
-    new URL('../src/components/settings/AiSettingsPanel.tsx', import.meta.url),
-    'utf8'
-  )
-  assert.match(panelSource, /MCP/)
-  assert.match(panelSource, /Zotero/)
-  assert.match(panelSource, /toolChoice|工具调用|Agent|agent/)
-  assert.match(panelSource, /API Key/)
-  assert.match(panelSource, /获取模型/)
-  assert.match(panelSource, /测试连接/)
+  // 设置分节已拆到 settings/ai/ 各 section 文件，字符串断言读合并源码
+  const sectionSources = [
+    'ModelsSection.tsx',
+    'ChatSection.tsx',
+    'ToolsSection.tsx',
+    'KbSection.tsx'
+  ]
+    .map((f) =>
+      readFileSync(new URL(`../src/components/settings/ai/${f}`, import.meta.url), 'utf8')
+    )
+    .join('\n')
+  assert.match(sectionSources, /MCP/)
+  assert.match(sectionSources, /Zotero/)
+  assert.match(sectionSources, /toolChoice|工具调用|Agent|agent/)
+  assert.match(sectionSources, /API Key/)
+  assert.match(sectionSources, /获取模型/)
+  assert.match(sectionSources, /测试连接/)
   console.log('  ok panel markup + MCP/agent source present')
 
   const preloadSource = readFileSync(new URL('../electron/preload.ts', import.meta.url), 'utf8')
