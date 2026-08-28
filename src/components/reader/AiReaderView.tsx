@@ -503,6 +503,7 @@ export function AiReaderContent({
       if (timeoutId) clearTimeout(timeoutId)
     }
     // outlineStates / chapterRecords 故意不进依赖，避免自触发循环
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestBookId, requestChapterIndex, requestChapterKey])
 
   const generateOutline = useCallback((force?: boolean, summaryLength?: number) => {
@@ -556,7 +557,7 @@ export function AiReaderContent({
         }
       }))
     })
-  }, [request, showToast])
+  }, [request, chapterRecords, showToast])
 
   // 展开懒触发：面板展开（collapsed→false）时，若该章无缓存且未在生成，自动生成简述
   useEffect(() => {

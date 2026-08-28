@@ -12,7 +12,6 @@ import {
 } from 'lucide-react'
 import type { AiSourceRef, AiToolTrace, AiWebSourceRef } from '../../global'
 import { cn } from '../../utils/cn'
-import CitationPopover from './CitationPopover'
 
 export function toolLabel(name: string): string {
   if (name === 'search_book') return '书内检索'

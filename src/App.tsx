@@ -78,7 +78,6 @@ export default function App() {
   // books 进度字段会高频更新，App 只订阅长度用于 auto-resume，完整列表用 getState()
   const booksLength = useBookStore((s) => s.books.length)
   const currentBook = useBookStore((s) => s.currentBook)
-  const currentBookId = currentBook?.id
   const currentView = useBookStore((s) => s.currentView)
   const readerMode = useBookStore((s) => s.readerMode)
   const setCurrentView = useBookStore((s) => s.setCurrentView)
@@ -98,7 +97,6 @@ export default function App() {
 
   const settings = useSettingsStore((s) => s.settings)
   const loadSettings = useSettingsStore((s) => s.loadSettings)
-  const loadLogs = useLogStore((s) => s.loadLogs)
   const loadHistory = useHistoryStore((s) => s.loadHistory)
 
   // === 播放器沉浸模式（正文区右上 fixed 悬浮开关；开启后隐藏顶/底栏） ===
@@ -240,16 +238,7 @@ export default function App() {
       mq.removeEventListener('change', onChange)
       clear()
     }
-  }, [
-    settings.background?.enabled,
-    settings.background?.baseColor,
-    settings.background?.panelOpacity,
-    settings.background?.contentOpacity,
-    settings.background?.darkContentOpacity,
-    settings.background?.glass,
-    settings.background?.panelEffect,
-    settings.theme
-  ])
+  }, [settings.background, settings.theme])
 
   // === TTS hook ===
   const tts = useTTS({ showToast })
@@ -466,7 +455,7 @@ export default function App() {
     return () => {
       cleanups.forEach((fn) => fn())
     }
-  }, [tts, startReadingText, showToast])
+  }, [tts, startReadingText, showToast, setCurrentView])
 
   // === Subtitle window playback control events ===
   useEffect(() => {

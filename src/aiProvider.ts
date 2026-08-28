@@ -1,4 +1,4 @@
-import type { AiLlmSettings, AiProvider } from './global'
+import type { AiProvider } from './global'
 
 /** 根据 baseUrl 自动推断提供商 */
 export function detectProvider(baseUrl: string): AiProvider {

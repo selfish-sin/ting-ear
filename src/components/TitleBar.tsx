@@ -20,7 +20,7 @@ export default function TitleBar({ immersive = false, onToggleImmersive }: Title
   useEffect(() => {
     window.api?.windowSetAlwaysOnTop(settings.windowAlwaysOnTop)
     window.api?.windowSetOpacity(settings.windowOpacity)
-  }, [])
+  }, [settings.windowAlwaysOnTop, settings.windowOpacity])
 
   useEffect(() => {
     const syncState = async () => {

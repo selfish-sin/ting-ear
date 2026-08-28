@@ -93,7 +93,7 @@ export default function ContentCards({
   const measuredHeightsRef = useRef<Map<string, number>>(new Map())
   const [measureTick, setMeasureTick] = useState(0)
 
-  const blocks = chapter?.blocks || []
+  const blocks = useMemo(() => chapter?.blocks || [], [chapter])
 
   const getBlockHeight = useCallback((blockId: string) => {
     return measuredHeightsRef.current.get(blockId) ?? ESTIMATED_BLOCK_HEIGHT
@@ -244,6 +244,7 @@ export default function ContentCards({
   }, [currentSentenceIndex, chapter, offsets.tops, getBlockHeight, findBlockIndexForSentence])
 
   // 切换章节时滚回顶部并清测量缓存
+  const chapterStartSentence = chapter?.sentenceRange[0]
   useEffect(() => {
     containerRef.current?.scrollTo({ top: 0 })
     setScrollTop(0)
@@ -251,7 +252,7 @@ export default function ContentCards({
     autoFollowRef.current = true
     measuredHeightsRef.current = new Map()
     setMeasureTick((n) => n + 1)
-  }, [chapter?.title, chapter?.sentenceRange[0]])
+  }, [chapter?.title, chapterStartSentence])
 
   const openContextMenu = (
     event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>,

@@ -170,7 +170,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
       setDirValid(null)
       showToast('success', '数据目录已更新，重启应用后完全生效')
     },
-    [dataDir, setSettings, showToast]
+    [dataDir, settings.dataDirHistory, setSettings, showToast]
   )
 
   const handleDirMigrateConfirmed = async () => {

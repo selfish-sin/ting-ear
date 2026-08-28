@@ -727,12 +727,15 @@ export default function AiChatPanel({
       activeChapterKey ? { key: activeChapterKey, title: activeChapterTitle } : undefined
     )
     return dispose
+    // 只按书初始化：切章由下方 syncChapter 负责，把章 key 加入依赖会与它竞争 generation 破坏切章
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentBook?.id, currentBook?.title, initialize, dispose])
 
+  const activeBookId = currentBook?.id
   useEffect(() => {
-    if (!currentBook || !activeChapterKey) return
+    if (!activeBookId || !activeChapterKey) return
     void syncChapter(activeChapterKey, activeChapterTitle)
-  }, [currentBook?.id, activeChapterKey, activeChapterTitle, syncChapter])
+  }, [activeBookId, activeChapterKey, activeChapterTitle, syncChapter])
 
   useEffect(() => {
     const intervalMs = aiSettings?.nmem.statusCacheMs

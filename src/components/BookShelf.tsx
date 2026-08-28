@@ -292,19 +292,19 @@ export default function BookShelf({
 
   const activeAlbum = albums.find((album) => album.id === activeAlbumId) || null
 
-  const albumBookIds = activeAlbum
-    ? new Set(
-        activeAlbum.items
-          .filter((item) => item.resourceType === 'book')
-          .map((item) => item.resourceId)
-      )
-    : null
-  const albumBookItems = activeAlbum
-    ? activeAlbum.items.filter((item) => item.resourceType === 'book')
-    : []
-
   // Filtered and sorted books
   const displayBooks = useMemo(() => {
+    // 计算放 memo 内：外层每次渲染重建 Set/数组会让依赖每次变化，白废 memo
+    const albumBookIds = activeAlbum
+      ? new Set(
+          activeAlbum.items
+            .filter((item) => item.resourceType === 'book')
+            .map((item) => item.resourceId)
+        )
+      : null
+    const albumBookItems = activeAlbum
+      ? activeAlbum.items.filter((item) => item.resourceType === 'book')
+      : []
     let filtered = albumBookIds ? books.filter((book) => albumBookIds.has(book.id)) : books
     if (searchKeyword.trim()) {
       const kw = searchKeyword.trim().toLowerCase()
@@ -328,7 +328,7 @@ export default function BookShelf({
       sorted.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))
     }
     return sorted
-  }, [books, searchKeyword, sortBy, albumBookIds, activeAlbum, albumBookItems])
+  }, [books, searchKeyword, sortBy, activeAlbum])
 
   // 空态三分支：library / album / search（displayCount > 0 时为 null）
   const shelfEmptyKind = resolveShelfEmptyKind({

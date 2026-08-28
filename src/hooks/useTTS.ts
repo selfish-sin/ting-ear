@@ -473,7 +473,10 @@ export function useTTS({ showToast }: UseTTSOptions) {
         playWithSystemTTS(text, sentIndex, myGen)
       }
     },
-    [setCurrentIndex, setPlayState, setUseSystemTTS, setCurrentAudio, showToast, stopPlayback, setPrefetchCacheEntry]
+    // playWithSystemTTS 定义在 playSentence 之后（TDZ，不能进依赖数组），
+    // 且它内部通过 playSentenceRef 解循环——见下方 Ref 注释
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [setCurrentIndex, setPlayState, setUseSystemTTS, setCurrentAudio, showToast, stopPlayback, setPrefetchCacheEntry, drainPrefetchQueue]
   )
 
   // Ref to break circular dependency: playSentence → playWithSystemTTS → playSentence

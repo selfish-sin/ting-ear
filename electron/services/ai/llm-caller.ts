@@ -461,12 +461,6 @@ export function streamPartFromData(data: string): StreamPart | null {
   }
 }
 
-/** @deprecated 兼容旧测试/调用，仅取 content 正文 */
-function contentFromData(data: string): string | null {
-  const part = streamPartFromData(data)
-  return part?.text ?? null
-}
-
 export interface StreamChatOptions {
   tools?: unknown[]
   /** 限制输出长度；大纲等结构化任务建议显式设置，避免默认过短被截断 */

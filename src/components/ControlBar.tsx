@@ -65,7 +65,6 @@ export default function ControlBar({
   const setSpeed = usePlayerStore((s) => s.setSpeed)
   const setVolume = usePlayerStore((s) => s.setVolume)
   const toggleMute = usePlayerStore((s) => s.toggleMute)
-  const ttsEngine = usePlayerStore((s) => s.ttsEngine)
   const useSystemTTS = usePlayerStore((s) => s.useSystemTTS)
   const setUseSystemTTS = usePlayerStore((s) => s.setUseSystemTTS)
   const currentBook = useBookStore((s) => s.currentBook)

@@ -1,4 +1,3 @@
-import { v4 as uuidv4 } from 'uuid'
 import type {
   Block,
   BookData,
@@ -233,7 +232,7 @@ export function chapterKey(chapter: Chapter, index: number): string {
   return `${index}:${chapter.startIndex}:${chapter.sentenceCount}`
 }
 
-export function buildPseudoChapters(sentences: string[], chunkSize = 400): Chapter[] {
+export function buildPseudoChapters(sentences: string[]): Chapter[] {
   // 编辑记录版本无书签：与统一算法 original/伪分章一致
   return buildChaptersByMode(
     normalizeSentences(sentences).length,

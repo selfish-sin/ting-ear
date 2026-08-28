@@ -149,7 +149,7 @@ export default function VoiceSelector({
       void saveSettings()
       setOpenSafe(false)
     },
-    [voiceId, activeEngine, useSystemTTS, setVoiceId, setUseSystemTTS, setSettings, saveSettings, setOpenSafe]
+    [activeEngine, useSystemTTS, setVoiceId, setUseSystemTTS, setSettings, saveSettings, setOpenSafe]
   )
 
   // 试听：调用 ttsPreviewVoice 合成一句示例，用 <audio> 播放

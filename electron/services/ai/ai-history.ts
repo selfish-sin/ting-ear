@@ -22,8 +22,6 @@ type BookHistoryState = {
 }
 
 type HistoryFileV3 = Record<string, BookHistoryState>
-/** 旧 V2：每本书一个会话数组 */
-type HistoryFileV2 = Record<string, AiConversation[]>
 /** 旧 V1：每本书一个扁平消息数组 */
 type HistoryFileV1 = Record<string, AiHistoryMessage[]>
 
