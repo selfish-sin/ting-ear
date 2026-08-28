@@ -112,7 +112,7 @@ export function listVectorBookIds(getDataDir: () => string): string[] {
   return readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
     .map((entry) => {
-      let mtimeMs = 0
+      let mtimeMs: number
       try {
         mtimeMs = statSync(join(dir, entry.name)).mtimeMs
       } catch {
