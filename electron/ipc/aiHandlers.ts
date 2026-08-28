@@ -7,6 +7,7 @@ import { mergeAiSettings, resolveEngine } from '../services/ai/ai-config'
 import { JsonAiHistoryRepository } from '../services/ai/ai-history'
 import { AiService } from '../services/ai/ai-service'
 import { NmemBridge } from '../services/ai/nmem-bridge'
+import type { NmemMemory } from '../services/ai/nmem-bridge'
 import { OutlineGenerator } from '../services/ai/outline-generator'
 import { ChapterOutlineRepository } from '../services/ai/outline-repository'
 import { normalizeBookData } from '../../src/utils/bookData'
@@ -23,6 +24,7 @@ import { LibraryStorage } from '../services/library-storage'
 import { ingestBookLocal } from '../services/ai/local-ingest'
 import { hasVectors, deleteVectors, searchBookVectors, readVectorMeta, VectorCompatError } from '../services/ai/vector-store'
 import { callEmbedding } from '../services/ai/embedding-caller'
+import { retrieveGlobal } from '../services/ai/global-retrieval'
 import { McpHost } from '../services/ai/mcp-host'
 import type { AiMcpServerConfig } from '../../src/global'
 
@@ -126,11 +128,40 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     return [...fused.values()].sort((a, b) => b.score - a.score).slice(0, limit)
   }
 
+  /** 全库检索（侧栏「对话」页，无书上下文）：nmem 全局 + 全部本地向量库，RRF 融合 */
+  const globalRetrieve = async (
+    query: string,
+    limit: number,
+    signal: AbortSignal,
+    onRetrievalError?: (message: string) => void
+  ): Promise<NmemMemory[]> => {
+    const aiSettings = mergeAiSettings(settingsService.get().ai)
+    const embedding = aiSettings.embedding
+    const embedReady = embedding.local
+      ? Boolean(embedding.modelPath?.trim())
+      : Boolean(embedding.baseUrl?.trim() && embedding.model?.trim())
+    return retrieveGlobal(query, limit, signal, {
+      nmemEnabled: aiSettings.nmem.enabled,
+      nmemSearch: (q, n, s) => nmem.search(q, n, s),
+      embedReady,
+      embedText: async (q, s) => {
+        const { vectors } = await callEmbedding([q], embedding, s)
+        if (!vectors.length) throw new Error('嵌入服务未返回向量')
+        return vectors[0]
+      },
+      getDataDir,
+      expectedModel: embedding.model,
+      onRetrievalError
+    })
+  }
+
   const service = new AiService({
     getSettings: () => mergeAiSettings(settingsService.get().ai),
     history,
     retrieve: (query, limit, signal, options, onRetrievalError) =>
       combinedRetrieve(query, limit, signal, options, onRetrievalError),
+    retrieveGlobal: (query, limit, signal, onRetrievalError) =>
+      globalRetrieve(query, limit, signal, onRetrievalError),
     mcpHost,
     onRetrievalError: (error) => {
       logService.warn('AI', `知识库检索降级为普通对话: ${error instanceof Error ? error.message : String(error)}`)

@@ -1,5 +1,5 @@
 import { readFile, writeFile, mkdir, unlink } from 'fs/promises'
-import { existsSync, statSync } from 'fs'
+import { existsSync, readdirSync, statSync } from 'fs'
 import { join } from 'path'
 
 export interface VectorChunk {
@@ -100,6 +100,28 @@ export async function deleteVectors(
 
 export function hasVectors(getDataDir: () => string, bookId: string): boolean {
   return existsSync(bookPath(getDataDir, bookId))
+}
+
+/**
+ * 列出全部本地向量库 bookId（按文件 mtime 倒序，较新的库优先参与全库检索召回）。
+ * 供全库对话（无书上下文）遍历所有本地向量库做补充召回。
+ */
+export function listVectorBookIds(getDataDir: () => string): string[] {
+  const dir = vectorsDir(getDataDir)
+  if (!existsSync(dir)) return []
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+    .map((entry) => {
+      let mtimeMs = 0
+      try {
+        mtimeMs = statSync(join(dir, entry.name)).mtimeMs
+      } catch {
+        mtimeMs = 0
+      }
+      return { bookId: entry.name.slice(0, -'.json'.length), mtimeMs }
+    })
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .map((entry) => entry.bookId)
 }
 
 /** Float32Array → base64 */

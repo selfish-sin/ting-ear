@@ -61,6 +61,13 @@ interface AiServiceDependencies {
     /** nmem 检索失败但对话继续（本地向量兜底）时通知上层记录降级原因 */
     onRetrievalError?: (message: string) => void
   ) => Promise<NmemMemory[]>
+  /** 全库检索（scope='global'，无书上下文）：nmem 全局 + 全部本地向量库 RRF */
+  retrieveGlobal?: (
+    query: string,
+    limit: number,
+    signal: AbortSignal,
+    onRetrievalError?: (message: string) => void
+  ) => Promise<NmemMemory[]>
   onRetrievalError?: (error: unknown) => void
   /** 联网/学术搜索调用日志 */
   onWebSearch?: (info: {
@@ -632,12 +639,16 @@ export class AiService {
       const forcing = forcedCaps.length > 0
       // 强制调用时自动临时开启对应能力（仅本轮），让默认关闭的联网/论文/知识库也能被强制使用
       const roundSettings = withForcedToolsEnabled(settings, forcedCaps)
+      const isGlobal = payload.scope === 'global'
       // 问候默认跳过工具；但用户点了「强制调用」时仍收集并下发工具
       // （用户明确要搜，不要因为「你好」被跳过）
       const tools =
         category === 'greeting' && !forceTools && !forcing
           ? []
-          : await this.collectTools(roundSettings, controller.signal)
+          : (await this.collectTools(roundSettings, controller.signal)).filter(
+              // 全库对话无「当前书」：不提供 search_book（书内检索）
+              (tool) => !(isGlobal && tool.function.name === BUILTIN_TOOL_NAMES.searchBook)
+            )
       const agentMode = roundSettings.agent?.mode || 'auto'
       const useAgent =
         (category !== 'greeting' || forceTools || forcing) &&
@@ -1135,8 +1146,12 @@ export class AiService {
     const agentMode = settings.agent?.mode || 'auto'
     const retrievalEnabled =
       Boolean(settings.retrieval?.enabled) && Boolean(this.dependencies.retrieve)
+    const isGlobal = payload.scope === 'global'
     const retrievalOn =
-      retrievalEnabled && shouldPrefetchBookRetrieve(category, hasFullText)
+      retrievalEnabled && shouldPrefetchBookRetrieve(category, hasFullText) && !isGlobal
+    // 全库对话（无书上下文）：走 nmem 全局 + 本地全库 RRF（retrieveGlobal 接线）
+    const globalRetrievalOn =
+      isGlobal && retrievalEnabled && Boolean(this.dependencies.retrieveGlobal)
     const allowExternal = shouldPrefetchExternalEvidence(category, agentMode)
     const webOn = allowExternal && Boolean(settings.webSearch?.enabled)
     const academicOn = allowExternal && Boolean(settings.webSearch?.academicEnabled)
@@ -1144,7 +1159,7 @@ export class AiService {
       allowExternal &&
       Boolean(settings.webSearch?.sciverseEnabled && settings.webSearch?.sciverseApiKey?.trim())
     const externalOn = webOn || academicOn || sciverseOn
-    if (!retrievalOn && !externalOn) {
+    if (!retrievalOn && !globalRetrievalOn && !externalOn) {
       sender.send('ai:chat:sources', {
         requestId,
         status: 'skipped',
@@ -1238,28 +1253,40 @@ export class AiService {
     const toolTraces: AiToolTrace[] = []
     const bookStarted = Date.now()
 
-    if (retrievalOn) {
+    if (retrievalOn || globalRetrievalOn) {
       try {
-        const memories = await retrieveWithBudget(
-          this.dependencies.retrieve!(
-            rawQuery,
-            settings.retrieval.topK,
-            controller.signal,
-            {
-              bookId: payload.bookId,
-              chapterIndex: payload.currentChapterIndex,
-              category
-            },
-            (message) => this.dependencies.onRetrievalError?.(message)
-          ),
-          PREFETCH_RETRIEVE_BUDGET_MS
-        )
+        const retrieveWork = retrievalOn
+          ? this.dependencies.retrieve!(
+              rawQuery,
+              settings.retrieval.topK,
+              controller.signal,
+              {
+                bookId: payload.bookId,
+                chapterIndex: payload.currentChapterIndex,
+                category
+              },
+              (message) => this.dependencies.onRetrievalError?.(message)
+            )
+          : this.dependencies.retrieveGlobal!(
+              rawQuery,
+              settings.retrieval.topK,
+              controller.signal,
+              (message) => this.dependencies.onRetrievalError?.(message)
+            )
+        const memories = await retrieveWithBudget(retrieveWork, PREFETCH_RETRIEVE_BUDGET_MS)
         if (memories) {
-          sources = buildSourceRefs(memories, {
-            bookId: payload.bookId,
-            currentChapterIndex: Math.max(0, payload.currentChapterIndex ?? 0),
-            category
-          })
+          // 全库模式不传 bookId（不过滤来源书）、category 用 book_wide（不做章级过滤）：
+          // 跨书命中的引用以「书名」为来源标签展示
+          sources = retrievalOn
+            ? buildSourceRefs(memories, {
+                bookId: payload.bookId,
+                currentChapterIndex: Math.max(0, payload.currentChapterIndex ?? 0),
+                category
+              })
+            : buildSourceRefs(memories, {
+                currentChapterIndex: 0,
+                category: 'book_wide'
+              })
           retrievalStatus = 'done'
         } else {
           retrievalStatus = 'skipped'
@@ -1322,6 +1349,41 @@ export class AiService {
       } else {
         toolTraces.push(
           makeToolTrace('search_book', {
+            ok: true,
+            durationMs: Date.now() - bookStarted,
+            summary: '未命中片段',
+            arguments: bookQueryArgs
+          })
+        )
+      }
+    }
+
+    // 全库痕迹（无书语境，工具名「全库检索」区分；命中书目数按 AiSourceRef.bookId 去重）
+    if (globalRetrievalOn) {
+      const traceName = '全库检索'
+      if (sources.length > 0) {
+        const bookCount = new Set(sources.map((s) => s.bookId)).size
+        toolTraces.push(
+          makeToolTrace(traceName, {
+            ok: true,
+            durationMs: Date.now() - bookStarted,
+            summary: `命中 ${sources.length} 条 · ${bookCount} 本书`,
+            arguments: bookQueryArgs,
+            result: sources.map((s, i) => `[${i + 1}] ${s.chapterTitle}\n${s.content}`).join('\n\n')
+          })
+        )
+      } else if (retrievalStatus === 'offline' || retrievalStatus === 'error') {
+        toolTraces.push(
+          makeToolTrace(traceName, {
+            ok: false,
+            durationMs: Date.now() - bookStarted,
+            summary: retrievalStatus === 'offline' ? '知识库离线' : '检索失败',
+            arguments: bookQueryArgs
+          })
+        )
+      } else {
+        toolTraces.push(
+          makeToolTrace(traceName, {
             ok: true,
             durationMs: Date.now() - bookStarted,
             summary: '未命中片段',
