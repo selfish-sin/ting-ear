@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { AiSourceRef } from '../../global'
 import { GLOBAL_CHAT_BOOK_ID, useAiStore } from '../../stores/aiStore'
 import { useBookStore } from '../../stores/bookStore'
@@ -8,6 +8,7 @@ import { mergeAiSettings } from '../../aiSettings'
 import { chapterDisplayTitle, chapterKey, findChapterIndex } from '../../utils/bookData'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { AiChatPanelContent } from './AiChatPanel'
+import BookPickerDialog from './BookPickerDialog'
 
 /**
  * 全库对话页（侧边栏「对话」Tab）：
@@ -54,10 +55,34 @@ export default function AiGlobalChatView({
     newConversation,
     toggleForceCall,
     clearForceCall,
-    selectVersion
+    selectVersion,
+    setFocusedBooks
   } = useAiStore.getState()
 
+  const books = useBookStore((s) => s.books)
   const [deleteConversationOpen, setDeleteConversationOpen] = useState(false)
+  const [bookPickerOpen, setBookPickerOpen] = useState(false)
+
+  // 当前会话指定的书（会话级持久）：chips 展示用 id→标题，书架里已删的显示占位
+  const activeConv = activeConvId ? conversations.find((c) => c.id === activeConvId) : undefined
+  const focusedBookIds = activeConv?.scope === 'global' ? activeConv.focusedBookIds : undefined
+  const focusedBooks = useMemo(
+    () =>
+      (focusedBookIds ?? []).map((id) => ({
+        id,
+        title: books.find((b) => b.id === id)?.title ?? '（书已不在书架）'
+      })),
+    [focusedBookIds, books]
+  )
+
+  const confirmFocusedBooks = (bookIds: string[] | null) => {
+    setBookPickerOpen(false)
+    void setFocusedBooks(bookIds)
+  }
+  const removeFocusedBook = (bookId: string) => {
+    const next = (focusedBookIds ?? []).filter((id) => id !== bookId)
+    void setFocusedBooks(next.length ? next : null)
+  }
 
   // 挂载：进全库桶（ensure 建/恢复全库会话）。卸载：把会话归还正在读的书（书内面板不卸载）
   useEffect(() => {
@@ -205,6 +230,15 @@ export default function AiGlobalChatView({
         onSelectVersion={selectVersion}
         variant="global"
         onNewConversation={() => void newConversation('global')}
+        focusedBooks={focusedBooks}
+        onOpenBookPicker={() => setBookPickerOpen(true)}
+        onRemoveFocusedBook={removeFocusedBook}
+      />
+      <BookPickerDialog
+        open={bookPickerOpen}
+        selectedIds={focusedBookIds}
+        onConfirm={confirmFocusedBooks}
+        onCancel={() => setBookPickerOpen(false)}
       />
       <ConfirmDialog
         open={deleteConversationOpen}

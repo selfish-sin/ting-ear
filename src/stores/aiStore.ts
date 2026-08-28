@@ -107,6 +107,11 @@ interface AiState {
   switchConversation: (convId: string) => Promise<void>
   deleteConversation: (convId: string) => Promise<void>
   renameConversation: (convId: string, title: string) => Promise<boolean>
+  /**
+   * 全库会话指定检索书（会话级持久）：null=清空（回到全库检索）。
+   * 仅 scope=global 会话有效；写盘走 ai:conv:focus-books，同步更新 conversations 摘要。
+   */
+  setFocusedBooks: (bookIds: string[] | null) => Promise<boolean>
   /** 复制消息正文到剪贴板；text 提供时复制指定文本（版本回看场景） */
   copyMessage: (messageId: string, text?: string) => Promise<boolean>
   /** 删除单条消息（用户消息会连带删除其后紧跟的助手回复） */
@@ -494,6 +499,8 @@ export const useAiStore = create<AiState>((set, get) => {
         messages: promptMessages,
         quotes,
         scope,
+        // 全库会话：把会话级指定书带给主进程，检索只在这几本里找（空=全库）
+        bookIds: isGlobalScope ? activeConv?.focusedBookIds : undefined,
         injectFullText,
         fullText: injectFullText ? fullText : undefined,
         forceTools: forcing || Boolean(options?.forceTools),
@@ -1050,6 +1057,20 @@ export const useAiStore = create<AiState>((set, get) => {
           ]
         }))
       }
+    },
+
+    setFocusedBooks: async (bookIds) => {
+      const { bookId, activeConvId } = get()
+      if (!bookId || !activeConvId) return false
+      const res = await window.api?.aiConvFocusBooks(bookId, activeConvId, bookIds)
+      if (!res?.success) return false
+      const next = bookIds?.length ? [...new Set(bookIds)] : undefined
+      set((state) => ({
+        conversations: state.conversations.map((c) =>
+          c.id === activeConvId ? { ...c, focusedBookIds: next } : c
+        )
+      }))
+      return true
     },
 
     switchConversation: async (convId) => {

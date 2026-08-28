@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
+  Library,
   MessageSquarePlus,
   MoreHorizontal,
   Settings2,
   Sparkles,
-  Trash2
+  Trash2,
+  X
 } from 'lucide-react'
 import type { AiChatMessage, AiConvScope, AiSourceRef, BookData } from '../../global'
 import { useAiStore, type ForceCallMode } from '../../stores/aiStore'
@@ -83,6 +85,12 @@ interface AiChatPanelContentProps {
   variant?: 'book' | 'global'
   /** 新建对话（variant=global 时直接建全库会话，不走「本章/全书」弹窗） */
   onNewConversation?: () => void
+  /** 全库变体：当前会话指定的书（空/缺省=未指定，检索全库） */
+  focusedBooks?: { id: string; title: string }[]
+  /** 打开「指定书」选择弹窗（global 变体注入；不传则不渲染指定书行） */
+  onOpenBookPicker?: () => void
+  /** 从当前会话移除一个指定书 */
+  onRemoveFocusedBook?: (bookId: string) => void
 }
 
 const headerIconBtn =
@@ -286,7 +294,10 @@ export function AiChatPanelContent({
   onToggleForceCall = () => undefined,
   onClearForceCall = () => undefined,
   variant = 'book',
-  onNewConversation
+  onNewConversation,
+  focusedBooks,
+  onOpenBookPicker,
+  onRemoveFocusedBook
 }: AiChatPanelContentProps) {
   const [collapsed, setCollapsed] = useState(false)
   const [editingTitle, setEditingTitle] = useState(false)
@@ -357,7 +368,7 @@ export function AiChatPanelContent({
     <aside
       className={cn(
         'panel-surface relative flex flex-shrink-0 flex-col select-text border-l border-gray-200 bg-white transition-[width] dark:border-dark-border dark:bg-dark-surface',
-        standalone ? 'w-full max-w-none border-l-0' : collapsed && 'w-11'
+        standalone ? 'w-full max-w-none min-h-0 flex-1 border-l-0' : collapsed && 'w-11'
       )}
       style={
         standalone
@@ -468,7 +479,9 @@ export function AiChatPanelContent({
                 )}
                 <div className="truncate text-[10px] leading-tight text-gray-400 dark:text-gray-400">
                   {activeScope === 'global'
-                    ? '全库上下文 · 跨书检索'
+                    ? focusedBooks?.length
+                      ? `已指定 ${focusedBooks.length} 本 · 仅在这些书内检索`
+                      : '全库上下文 · 跨书检索'
                     : activeScope === 'book'
                       ? '全书上下文 · 不随切章切换'
                       : conversationTitle && activeChapterTitle
@@ -560,6 +573,36 @@ export function AiChatPanelContent({
               }
             }}
           />
+          {/* 全库页：指定书行——chips 会话级持久；点「指定书」开选择弹窗，chip 上 × 移除单本 */}
+          {variant === 'global' && onOpenBookPicker && (
+            <div className="flex flex-shrink-0 flex-wrap items-center gap-1.5 pb-1.5">
+              <button
+                type="button"
+                onClick={onOpenBookPicker}
+                className="flex h-6 flex-shrink-0 items-center gap-1 rounded-full border border-gray-200 px-2 text-[11px] text-gray-500 transition-colors hover:border-primary/40 hover:text-primary dark:border-dark-border dark:text-gray-400 dark:hover:text-primary-300"
+                title="指定检索的书"
+              >
+                <Library className="h-3 w-3" />
+                {focusedBooks?.length ? `指定 ${focusedBooks.length} 本` : '指定书'}
+              </button>
+              {(focusedBooks ?? []).map((b) => (
+                <span
+                  key={b.id}
+                  className="flex h-6 max-w-40 items-center gap-1 rounded-full bg-primary/10 px-2 text-[11px] text-primary dark:bg-primary/15 dark:text-primary-300"
+                >
+                  <span className="truncate">{b.title}</span>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveFocusedBook?.(b.id)}
+                    className="flex-shrink-0 rounded-full p-px transition-colors hover:bg-primary/20"
+                    title={`移除「${b.title}」`}
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
           <ChatInput
             isStreaming={isStreaming}
             isConfigured={isConfigured}
