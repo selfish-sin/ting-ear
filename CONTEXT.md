@@ -1,6 +1,6 @@
 # 听伴 (TingEar) CONTEXT
 
-> 最近核对：2026-08-28 | 体验优化：全书大纲任务的 3 处 `window.alert` 改为非阻塞 Toast（`AiReaderView` 新增可选 `showToast` 属性，App 传入）；AI 未配置横幅（`AiChatPanelContent` 的 `!isConfigured` 分支）新增「去设置」按钮（`onOpenSettings` 由 App → `AiReaderView`/`AiGlobalChatView` 透传） | AI 对话**全库模式**（侧栏「对话」Tab 独立页 `AiGlobalChatView`：无书上下文 scope=global、历史桶哨兵 `__global__`、nmem 全局‖本地全库 RRF 检索、引用可跳书；全库措辞去书化——桶标签 `bookTitle` 不冒充书名；UI 已优化：限宽居中列 + 全库空态/示例问题 + 挂载聚焦 + ⋯菜单去书内知识库行） | AI 对话**全书/本章模式**：新建对话弹确认框（单选全书/本章，默认本章，`NewConversationScopeDialog`）+ 头部超小范围标识键 + 全书会话 `scope:'book'` 首等（不随切章顶掉；`ensureActiveConversation` 不再把 single book 会话迁移成章会话）+ 主进程 `buildPromptMessages` 新增 **bookOutline 大纲层**（读 `outlines/<bookId>.json` 全部 schema=3 summary 按章序拼接，预算 12000 字按章序截断，预算守卫丢弃顺序 全文→大纲层→web→读者上下文；<50% 章有摘要时退化不发层，`ai:chat:done` 带 `bookOutlineDegraded`，侧栏小字提示）+ 整本检索照旧（search_book 不带 chapter_only）；历史列表「旧 ·」前缀删除、book 会话并列展示带「全书」小标 | AI 回答**重新生成保留历史版本**（`AiAnswerVersion`：重新生成/重试把旧回答连 sources/steps 归档进 `versions[]` 落盘，含失败/截断/停止版；回复框上 `<1> 2 3` 数字角标切换回看，`selectedVersionMap` 纯内存；复制/朗读随展示版本） | AI 阅读正文 **hover 静态化**（去句子 hover 背景/手型光标，点击定位保留） | AI 阅读顶栏全文搜索 + 版本下拉/记录删除 + 校对稿导入回滚修复与导出确认页 + 清洗格式页删除
+> 最近核对：2026-08-28 | **死代码清理（2026-08-28）**：零引用组件 `RetrievalCard`/`WebSourceTags` 删除；preload 收敛 22 个无消费 API 及对应 handler（`reparseBook`/`migrateAllChapters`/`bookmark:add|update|delete`/`ai:vec:search`/`ai:outline:update`/`ai:outline:legacy-generate`/`tts:getVoices`/`subtitle:toggle`/`ocr:getScreenshotMeta`/`background:list` 等，契约三方 preload↔global.d.ts↔handler 同步删；`subtitle:styleChanged` 死事件一并移除） | 体验优化：全书大纲任务的 3 处 `window.alert` 改为非阻塞 Toast（`AiReaderView` 新增可选 `showToast` 属性，App 传入）；AI 未配置横幅（`AiChatPanelContent` 的 `!isConfigured` 分支）新增「去设置」按钮（`onOpenSettings` 由 App → `AiReaderView`/`AiGlobalChatView` 透传） | AI 对话**全库模式**（侧栏「对话」Tab 独立页 `AiGlobalChatView`：无书上下文 scope=global、历史桶哨兵 `__global__`、nmem 全局‖本地全库 RRF 检索、引用可跳书；全库措辞去书化——桶标签 `bookTitle` 不冒充书名；UI 已优化：限宽居中列 + 全库空态/示例问题 + 挂载聚焦 + ⋯菜单去书内知识库行） | AI 对话**全书/本章模式**：新建对话弹确认框（单选全书/本章，默认本章，`NewConversationScopeDialog`）+ 头部超小范围标识键 + 全书会话 `scope:'book'` 首等（不随切章顶掉；`ensureActiveConversation` 不再把 single book 会话迁移成章会话）+ 主进程 `buildPromptMessages` 新增 **bookOutline 大纲层**（读 `outlines/<bookId>.json` 全部 schema=3 summary 按章序拼接，预算 12000 字按章序截断，预算守卫丢弃顺序 全文→大纲层→web→读者上下文；<50% 章有摘要时退化不发层，`ai:chat:done` 带 `bookOutlineDegraded`，侧栏小字提示）+ 整本检索照旧（search_book 不带 chapter_only）；历史列表「旧 ·」前缀删除、book 会话并列展示带「全书」小标 | AI 回答**重新生成保留历史版本**（`AiAnswerVersion`：重新生成/重试把旧回答连 sources/steps 归档进 `versions[]` 落盘，含失败/截断/停止版；回复框上 `<1> 2 3` 数字角标切换回看，`selectedVersionMap` 纯内存；复制/朗读随展示版本） | AI 阅读正文 **hover 静态化**（去句子 hover 背景/手型光标，点击定位保留） | AI 阅读顶栏全文搜索 + 版本下拉/记录删除 + 校对稿导入回滚修复与导出确认页 + 清洗格式页删除
 
 ## 一分钟速览
 
@@ -117,7 +117,7 @@ useTTS.playSentence
 - 打开书时 `readerMode` 默认 `ai-reading`；模式切换**不**重置播放索引
 - 三栏：`ChapterOutlinePanel` + `ContentCards` + `AiChatPanel`；沉浸时隐藏 chrome，AI 面板稳定挂载以免取消流式回答
 - **打开缓冲**：`isLoading` 时全局 `LoadingOverlay` 盖住；**禁止**卸载 `ContentCards`。就绪用 `waitForReaderReady`（等 `[data-content-cards]` 有高度，`minMs=0`）。进书只挂 AI 阅读；听书首次切入才挂 `PlayerView`（hidden 仍画 500 行是「未响应」主因）
-- **布局关口（防「修完又盖回去」）**：`isUnhealthyBookLayout` / `healBookLayoutForReading` / `normalizeAndHealBook`。读盘(`loadBookFile`)、导入、reparse、`loadFullBook`、进入阅读**同一把尺子**；导入时病态旧 structure **不得**因 contentHash 未变而沿用
+- **布局关口（防「修完又盖回去」）**：`isUnhealthyBookLayout` / `healBookLayoutForReading` / `normalizeAndHealBook`。读盘(`loadBookFile`)、导入、`loadFullBook`、进入阅读**同一把尺子**；导入时病态旧 structure **不得**因 contentHash 未变而沿用
 - **打开热路径**：heal → `startTransition(enterPlayerSession + prepareForBook)`；主文本治愈后后台 persist 瘦身
 - 无 `structure` / 巨书：章骨架（`blocks:[]`）+ 当前章 `ensureChapterBlocks` 懒建；`generatePseudoStructure` 对超大书也改骨架
 - 接受 structure：trusted 打开只做章级轻量检查；完整 block 校验留给非 trusted。structure 若单章超长**不得**覆盖已切开的 `chapters`
@@ -184,7 +184,7 @@ webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置
 | `outline-queue.ts` | 进程级 FIFO 单飞行 |
 | `outline-batch.ts` | 单章/批量生成编排，`generateChapterOutlineRecord` 写 repository；新写入 `schemaVersion=3` |
 | `outline-repository.ts` | `outlines/<bookId>.json`，写入 `OUTLINE_CACHE_VERSION=4`，**可读 v3～当前**；`schemaVersion` 命中标记；`loadBookSummaries(bookId)` 只收 schema>=3 且 status∈{generated,short_chapter} 且有 summary 的记录按 chapterIndex 升序返回（全书模式 prompt 素材） |
-| IPC | `ai:outline:get/generate/update`（另有 legacy-generate 兼容） |
+| IPC | `ai:outline:get/generate/regenerate-all/cancel-batch`（update/legacy-generate 已随死代码清理删除） |
 
 切章只读缓存，不自动生成。**展开大纲面板时若无缓存则自动触发（懒触发）**。缓存键：`bookId + chapterKey + sentenceContentHash`。  
 **命中规则**：hash 匹配 + `schemaVersion >= 3` + status∈{generated, short_chapter} → 跳过 LLM。旧 schema（1/2）**有意作废**（形态完全不同）→ 视为 miss，触发重生。日志：`[outline-cache] hit|miss|force|write`。  
