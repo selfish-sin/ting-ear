@@ -23,6 +23,8 @@ export interface KbBookRow {
   title: string
   /** 远程真实状态：以 nmem listSources 为准 */
   remoteStatus: 'ready' | 'indexing' | 'failed' | 'missing' | 'unknown'
+  /** 远程保留源（pickPreferredSource 选出）的 sourceId；missing/unknown 时无 */
+  remoteSourceId?: string
   /** nmem 源版本号 */
   remoteVersion?: number
   /** failed 时的原因 */
@@ -125,6 +127,7 @@ export function buildReconcileModel(input: ReconcileInput): KbReconcileResult {
 
     // 远程状态判断
     let remoteStatus: KbBookRow['remoteStatus'] = 'missing'
+    let remoteSourceId: string | undefined
     let remoteVersion: number | undefined
     let remoteError: string | undefined
     let duplicateCount = 0
@@ -132,6 +135,7 @@ export function buildReconcileModel(input: ReconcileInput): KbReconcileResult {
     if (group && group.length > 0) {
       duplicateCount = group.length - 1
       const preferred = pickPreferredSource(group, local?.sourceId)
+      remoteSourceId = preferred.id
       switch (preferred.status) {
         case 'ready':
           remoteStatus = 'ready'
@@ -159,6 +163,7 @@ export function buildReconcileModel(input: ReconcileInput): KbReconcileResult {
       bookId,
       title: bookTitles.get(bookId) || entry.title || '未命名书籍',
       remoteStatus,
+      remoteSourceId,
       remoteVersion,
       remoteError,
       duplicateCount,
@@ -175,4 +180,35 @@ export function buildReconcileModel(input: ReconcileInput): KbReconcileResult {
     orphans: orphanSources,
     unrecognized: unrecognizedSources
   }
+}
+
+/**
+ * 账本自愈（reconcile 回写）：
+ * 上传后 `ingestWholeBook` 只做一次性getSource核对——大书在 nmem 侧尚未索引完时，
+ * 账本被写成 indexing 且再无机制更新（无轮询）；doSyncBook 又把 indexing 视为有效直接跳过，
+ * 状态永久卡死。reconcile 拿到远程真相后在此计算修正项：
+ *
+ * - 远程 ready + 账本 indexing/submitting → 升级 searchable（sourceId 对齐远程保留源）；
+ * - 远程 indexing/failed/missing → **不动**（missing 交 UI 提示 force 重传，不自动判死）；
+ * - 账本无记录 → 不动（bookNeedsSync 已会判需同步）。
+ */
+export function computeLedgerCorrections(
+  rows: KbBookRow[],
+  now = new Date().toISOString()
+): Record<string, BookSyncState> {
+  const corrections: Record<string, BookSyncState> = {}
+  for (const row of rows) {
+    const local = row.local
+    if (!local) continue
+    if (local.status !== 'indexing' && local.status !== 'submitting') continue
+    if (row.remoteStatus !== 'ready' || !row.remoteSourceId) continue
+    corrections[row.bookId] = {
+      ...local,
+      sourceId: row.remoteSourceId,
+      status: 'searchable',
+      error: undefined,
+      updatedAt: now
+    }
+  }
+  return corrections
 }

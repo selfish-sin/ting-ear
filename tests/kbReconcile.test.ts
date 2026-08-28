@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildReconcileModel, type ReconcileInput } from '../electron/services/ai/kb-reconcile'
+import {
+  buildReconcileModel,
+  computeLedgerCorrections,
+  type ReconcileInput
+} from '../electron/services/ai/kb-reconcile'
 import { IngestScheduler } from '../electron/services/ai/ingest-scheduler'
 import { IngestService } from '../electron/services/ai/ingest-service'
 import type { NmemBridge, NmemSourceInfo, NmemIngestResult } from '../electron/services/ai/nmem-bridge'
@@ -540,7 +544,43 @@ async function main(): Promise<void> {
     }
   }
 
-  console.log('KB Reconcile result: 18 passed')
+  // 账本自愈修正规则：仅「远程 ready + 账本卡 indexing/submitting」升级；其余不动
+  {
+    const rows = buildReconcileModel(
+      makeInput({
+        sources: [
+          makeSource({ id: 'src-A', name: '甲书 [bookId=book-1]', status: 'ready' }),
+          makeSource({ id: 'src-B', name: '乙书 [bookId=book-2]', status: 'ready' }),
+          makeSource({ id: 'src-C', name: '丙书 [bookId=book-3]', status: 'processing' })
+        ],
+        status: {
+          'book-1': makeLocalState({ sourceId: 'src-A', status: 'indexing' }),
+          'book-2': makeLocalState({ sourceId: 'src-B', status: 'searchable' }),
+          'book-3': makeLocalState({ sourceId: 'src-C', status: 'indexing' })
+        },
+        bookIndex: [
+          { id: 'book-1', fingerprint: 'fp-1', sentenceCount: 10, title: '甲书' },
+          { id: 'book-2', fingerprint: 'fp-2', sentenceCount: 10, title: '乙书' },
+          { id: 'book-3', fingerprint: 'fp-3', sentenceCount: 10, title: '丙书' }
+        ]
+      })
+    ).rows
+
+    const corrections = computeLedgerCorrections(rows, '2026-08-28T00:00:00.000Z')
+    assert.deepEqual(
+      Object.keys(corrections),
+      ['book-1'],
+      'only ledger-stuck indexing rows with remote ready are corrected'
+    )
+    assert.equal(corrections['book-1'].status, 'searchable')
+    assert.equal(corrections['book-1'].sourceId, 'src-A')
+    assert.equal(corrections['book-1'].error, undefined)
+    assert.equal(corrections['book-1'].updatedAt, '2026-08-28T00:00:00.000Z')
+    assert.equal(corrections['book-1'].contentHash, 'abc123', 'contentHash carried over')
+    console.log('  ok computeLedgerCorrections heals stuck indexing only when remote is ready')
+  }
+
+  console.log('KB Reconcile result: 19 passed')
 }
 
 void main()

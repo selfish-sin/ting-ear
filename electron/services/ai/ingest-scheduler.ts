@@ -13,7 +13,7 @@ import {
   type SyncStatusV2
 } from './ingest-service'
 import type { NmemBridge, NmemSourceInfo } from './nmem-bridge'
-import { buildReconcileModel, type KbReconcileResult } from './kb-reconcile'
+import { buildReconcileModel, computeLedgerCorrections, type KbReconcileResult } from './kb-reconcile'
 import { readVectorMeta, type VectorMeta } from './vector-store'
 
 /** 旧格式：{ bookId: { ingestedAt } } → 视为待核验 */
@@ -613,6 +613,27 @@ export class IngestScheduler {
       vectors,
       error
     })
+
+    // 账本自愈：远程已 ready 但账本卡在 indexing/submitting（上传时一次性核对太早）→ 回写 searchable。
+    // 走串行队列防与在途状态更新互相覆盖；离线（unknown）不产生修正项。
+    if (online) {
+      const corrections = computeLedgerCorrections(result.rows)
+      const count = Object.keys(corrections).length
+      if (count > 0) {
+        await this.mutateStatus((current) => {
+          for (const [bookId, state] of Object.entries(corrections)) {
+            current[bookId] = state
+          }
+        })
+        // 回写后行内 local 同步刷新，看板/缓存读到的即是修正后的账本
+        for (const row of result.rows) {
+          const fixed = corrections[row.bookId]
+          if (fixed) row.local = fixed
+        }
+        this.log('info', `知识库对账回写: ${count} 本 indexing→searchable`)
+      }
+    }
+
     // 落盘缓存，下次重启打开看板时先秒现再后台刷新（SWR）
     await this.saveReconcileCache(result)
     return result
