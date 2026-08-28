@@ -143,7 +143,13 @@ export default function ChatInput({
             }
           }}
           disabled={!isConfigured}
-          placeholder={isConfigured ? '问问这本书…' : '请先配置 AI'}
+          placeholder={
+            isConfigured
+              ? capabilityVariant === 'global'
+                ? '问问全部藏书…'
+                : '问问这本书…'
+              : '请先配置 AI'
+          }
           style={{ height: COMPOSER_MIN_PX }}
           className="min-h-[72px] w-full resize-none overflow-y-auto bg-transparent text-sm leading-6 text-gray-800 outline-none placeholder:text-gray-400 disabled:cursor-not-allowed dark:text-gray-100"
         />

@@ -213,6 +213,58 @@ async function run(): Promise<void> {
   assert.match(multiTurn, /本轮导航 · 2 问/)
   assert.doesNotMatch(multiTurn, /Q1/, '导航默认折叠，Q 列表展开后才渲染')
   console.log('  ok TurnNav hidden below two turns and shows turn count header when multi-turn')
+
+  // 书内面板空态回归：文案与启动芯片保持书内语境
+  const bookEmpty = renderToStaticMarkup(
+    createElement(ChatMessages, { messages: [], onStarter: () => undefined })
+  )
+  assert.match(bookEmpty, /开始对话/)
+  assert.match(bookEmpty, /这一章在讲什么？/)
+
+  // 全库对话页（standalone 变体）：空态去书化 + 限宽居中列 + 无侧栏拖宽
+  const globalEmpty = renderToStaticMarkup(
+    createElement(AiChatPanelContent, {
+      messages: [],
+      isStreaming: false,
+      isConfigured: true,
+      onSend: async () => true,
+      onCancel: async () => undefined,
+      onClear: async () => undefined,
+      variant: 'global',
+      onNewConversation: () => undefined
+    })
+  )
+  assert.match(globalEmpty, /全库问答/)
+  assert.match(globalEmpty, /跨书检索作答/)
+  assert.match(globalEmpty, /总结一下我全部藏书各自的主题/, '空态芯片用全库向示例问题')
+  assert.doesNotMatch(
+    globalEmpty,
+    /这一章在讲什么/,
+    '全库页不得出现书内示例问题（无书上下文，发出即垃圾问题）'
+  )
+  assert.doesNotMatch(globalEmpty, /可提问当前章节/)
+  assert.doesNotMatch(globalEmpty, /问问这本书/, '全库页输入占位去书化')
+  assert.doesNotMatch(
+    globalEmpty,
+    /aria-label="调整 AI 助手宽度"/,
+    '全库页是独立页，不提供侧栏拖宽'
+  )
+  assert.match(globalEmpty, /max-w-3xl/, '全库页主内容限宽居中')
+
+  // 源级契约（⋯菜单为闭合下拉，SSR 不可见）：
+  const panelSource = await readFile(join(process.cwd(), 'src/components/ai/AiChatPanel.tsx'), 'utf8')
+  assert.match(
+    panelSource,
+    /variant !== 'global' && \(\s*<>\s*<div className="flex items-center justify-between gap-2 px-2 py-1">/,
+    '书内「知识库」行只在 book 变体渲染（全库页无「当前在读的书」语境）'
+  )
+  assert.match(
+    panelSource,
+    /if \(standalone\) chatInputRef\.current\?\.focus\(\)/,
+    '全库页挂载即聚焦输入框'
+  )
+
+  console.log('  ok global chat page: de-booked empty state, centered column, no book KB row')
   console.log('AI components result: 1 passed')
 }
 

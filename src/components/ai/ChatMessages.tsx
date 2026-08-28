@@ -4,6 +4,7 @@ import {
   Bot,
   Check,
   Copy,
+  Library,
   Pencil,
   RefreshCw,
   Square,
@@ -30,6 +31,13 @@ export const CHAT_INITIAL_VISIBLE = 40
 /** 空状态里的启动提问芯片 */
 const STARTER_PROMPTS = ['这一章在讲什么？', '有哪些关键概念或人物？', '用更简单的话解释这一章']
 
+/** 全库对话页的启动提问芯片：不带「这一章」类书内指代，直接发送也能得到有意义的全库检索回答 */
+const GLOBAL_STARTER_PROMPTS = [
+  '总结一下我全部藏书各自的主题',
+  '我的书里有哪些互相冲突的观点？',
+  '在所有书里找一找反复出现的概念或母题'
+]
+
 interface ChatMessagesProps {
   messages: AiChatMessage[]
   isStreaming: boolean
@@ -51,6 +59,8 @@ interface ChatMessagesProps {
   selectedVersionMap?: Record<string, number>
   /** 切换某条助手消息的展示版本 */
   onSelectVersion?: (messageId: string, versionIndex: number) => void
+  /** 页面形态变体：global=全库对话页（空态用全库文案与全库向示例问题） */
+  variant?: 'book' | 'global'
 }
 
 const AssistantMarkdown = memo(function AssistantMarkdown({
@@ -200,7 +210,8 @@ export default function ChatMessages({
   onSuggestion,
   onRegenerateSuggestions,
   selectedVersionMap = {},
-  onSelectVersion
+  onSelectVersion,
+  variant = 'book'
 }: ChatMessagesProps) {
   const endRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -296,16 +307,27 @@ export default function ChatMessages({
   }, [messages, isStreaming, showAllHistory])
 
   if (messages.length === 0) {
+    const isGlobal = variant === 'global'
     return (
       <div className="flex flex-1 items-center justify-center overflow-y-auto px-6">
         <EmptyState
-          icon={<Bot className="h-5 w-5" />}
-          title="开始对话"
-          description="可提问当前章节、全书内容，或引用选中文字"
+          icon={
+            isGlobal ? (
+              <Library className="h-5 w-5" />
+            ) : (
+              <Bot className="h-5 w-5" />
+            )
+          }
+          title={isGlobal ? '全库问答' : '开始对话'}
+          description={
+            isGlobal
+              ? '向全部藏书提问，跨书检索作答；回答中的引用可点击跳回原书位置'
+              : '可提问当前章节、全书内容，或引用选中文字'
+          }
           action={
             onStarter ? (
               <div className="flex flex-wrap justify-center gap-2">
-                {STARTER_PROMPTS.map((text) => (
+                {(isGlobal ? GLOBAL_STARTER_PROMPTS : STARTER_PROMPTS).map((text) => (
                   <button
                     key={text}
                     type="button"

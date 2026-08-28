@@ -92,11 +92,14 @@ const headerIconBtn =
 function AiPanelMoreMenu({
   messageCount,
   isStreaming,
-  onClear
+  onClear,
+  variant = 'book'
 }: {
   messageCount: number
   isStreaming: boolean
   onClear: () => void
+  /** global=全库对话页：不渲染书内「知识库」行（操作对象是当前在读的书，无书语境不可理解） */
+  variant?: 'book' | 'global'
 }) {
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState<DropdownAnchor | null>(null)
@@ -139,13 +142,17 @@ function AiPanelMoreMenu({
         overflowVisible
       >
         <div className="py-0.5">
-          <div className="flex items-center justify-between gap-2 px-2 py-1">
-            <span className="min-w-0 flex-1 truncate text-xs text-gray-600 dark:text-gray-300">
-              知识库
-            </span>
-            <KnowledgeBaseButton />
-          </div>
-          <div className="my-1 border-t border-gray-100 dark:border-dark-border" />
+          {variant !== 'global' && (
+            <>
+              <div className="flex items-center justify-between gap-2 px-2 py-1">
+                <span className="min-w-0 flex-1 truncate text-xs text-gray-600 dark:text-gray-300">
+                  知识库
+                </span>
+                <KnowledgeBaseButton />
+              </div>
+              <div className="my-1 border-t border-gray-100 dark:border-dark-border" />
+            </>
+          )}
           <button
             type="button"
             onClick={onClear}
@@ -329,6 +336,11 @@ export function AiChatPanelContent({
     return () => window.removeEventListener('resize', keepPanelInViewport)
   }, [])
 
+  // 全库页挂载即聚焦输入框（书内面板不抢焦点：焦点由「问 AI」focusRequest 链驱动）
+  useEffect(() => {
+    if (standalone) chatInputRef.current?.focus()
+  }, [standalone])
+
   useEffect(() => {
     const action = resolveChatFocusRequest(focusRequestId, collapsed, Boolean(chatInputRef.current))
     if (action === 'expand') {
@@ -392,7 +404,13 @@ export function AiChatPanelContent({
           <Sparkles className="h-4 w-4 text-primary dark:text-primary-300" />
         </div>
       ) : (
-        <>
+        /* 全库页：内容收进限宽居中列（顶栏/横幅/消息/输入框统一 768px），书内侧栏铺满面板宽度 */
+        <div
+          className={cn(
+            'flex min-h-0 min-w-0 flex-1 flex-col',
+            standalone && 'mx-auto w-full max-w-3xl px-4'
+          )}
+        >
           {/* 顶栏：当前章名 + 会话工具（新建 / 历史 / ⋯更多 / 收起） */}
           <div className="flex flex-shrink-0 flex-col gap-1.5 border-b border-gray-200 px-2 py-1.5 dark:border-dark-border">
             <div className="flex items-center gap-1">
@@ -472,6 +490,7 @@ export function AiChatPanelContent({
                 messageCount={messages.length}
                 isStreaming={isStreaming}
                 onClear={() => void onClear()}
+                variant={variant}
               />
               {!standalone && (
               <button
@@ -528,6 +547,7 @@ export function AiChatPanelContent({
             onRegenerateSuggestions={onRegenerateSuggestions}
             selectedVersionMap={selectedVersionMap}
             onSelectVersion={onSelectVersion}
+            variant={variant}
             onSuggestion={(text) => {
               // 填入输入框并聚焦，不直接发送
               const ta = chatInputRef.current
@@ -566,7 +586,7 @@ export function AiChatPanelContent({
               }}
             />
           )}
-        </>
+        </div>
       )}
     </aside>
   )
