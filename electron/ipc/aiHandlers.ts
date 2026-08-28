@@ -162,8 +162,8 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     history,
     retrieve: (query, limit, signal, options, onRetrievalError) =>
       combinedRetrieve(query, limit, signal, options, onRetrievalError),
-    retrieveGlobal: (query, limit, signal, onRetrievalError) =>
-      globalRetrieve(query, limit, signal, onRetrievalError),
+    retrieveGlobal: (query, limit, signal, onRetrievalError, bookIds) =>
+      globalRetrieve(query, limit, signal, onRetrievalError, bookIds),
     mcpHost,
     onRetrievalError: (error) => {
       logService.warn('AI', `知识库检索降级为普通对话: ${error instanceof Error ? error.message : String(error)}`)
