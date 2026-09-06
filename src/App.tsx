@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import TitleBar from './components/TitleBar'
 import SideNav from './components/SideNav'
 import BookShelf from './components/BookShelf'
@@ -12,9 +12,12 @@ import ProgressBar from './components/ProgressBar'
 import BookmarksView from './components/BookmarksView'
 import HistoryView from './components/HistoryView'
 import LogsView from './components/LogsView'
-import SettingsModal from './components/SettingsModal'
-import RangeSelector from './components/RangeSelector'
 import QuickTextPanel from './components/QuickTextPanel'
+
+// 按需加载的浮层：设置（7 页设置面板整棵子树）与章节预选页平时不打开，
+// 懒加载拆出首屏 chunk；本地磁盘加载毫秒级，fallback 空即可
+const SettingsModal = lazy(() => import('./components/SettingsModal'))
+const RangeSelector = lazy(() => import('./components/RangeSelector'))
 import { generateCoverDataUrl } from './utils/coverGenerator'
 import {
   buildPseudoChapters,
@@ -1293,11 +1296,14 @@ export default function App() {
 
       {/* Settings modal */}
       {settingsOpen && (
-        <SettingsModal onClose={() => setSettingsOpen(false)} showToast={showToast} />
+        <Suspense fallback={null}>
+          <SettingsModal onClose={() => setSettingsOpen(false)} showToast={showToast} />
+        </Suspense>
       )}
 
       {/* Chapter selector (for chaptered books) */}
       {rangeSelectorData && (
+        <Suspense fallback={null}>
         <RangeSelector
           bookId={rangeSelectorData.book.id}
           chapters={rangeSelectorData.book.chapters}
@@ -1316,6 +1322,7 @@ export default function App() {
             void handleChapterConfirm(book, range, activeChapters, recordId, chapterMode)
           }}
         />
+        </Suspense>
       )}
 
       {/* Toast container */}
