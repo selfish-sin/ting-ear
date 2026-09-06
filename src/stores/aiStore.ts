@@ -13,12 +13,16 @@ import type {
   AiHistoryMessage,
   AiSourceRef,
 } from '../global'
+import { applyToolTracesToSteps } from '../utils/aiTurnSteps'
 import {
-  applyChunkToSteps,
-  applyToolTracesToSteps,
-  hydrateTurnSteps,
-  textFromSteps
-} from '../utils/aiTurnSteps'
+  appendChunkPart,
+  historyLoadFailure,
+  newId,
+  textOf,
+  toChatMessage,
+  toHistoryMessages,
+  updateAssistant
+} from './aiMessageMapping'
 import { buildChapterFullText, shouldInjectFullText } from '../aiSettings'
 import { findChapterIndex } from '../utils/bookData'
 import { useBookStore } from './bookStore'
@@ -140,109 +144,9 @@ let nextChatFocusRequestId = 0
 /** 会话切换代际：每次 switch/delete/new/换书都递增，加载完成的旧结果据此丢弃 */
 let conversationSwitchGeneration = 0
 
-function newId(prefix: string): string {
-  const id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`
-  return `${prefix}-${id}`
-}
-
-function textOf(message: AiChatMessage): string {
-  return textFromSteps(message.steps) || message.parts.map((part) => part.text).join('')
-}
-
-function toHistoryMessages(messages: AiChatMessage[]): AiHistoryMessage[] {
-  return messages
-    .filter((message) => message.status !== 'error' && textOf(message))
-    .map((message) => ({
-      id: message.id,
-      role: message.role,
-      content: textOf(message),
-      requestId: message.requestId,
-      sources: message.sources,
-      webSources: message.webSources,
-      webSearchUsed: message.webSearchUsed,
-      toolTraces: message.toolTraces,
-      steps: message.steps,
-      reasoning: message.reasoning,
-      retrievalStatus:
-        message.retrievalStatus === 'searching' ? 'skipped' : message.retrievalStatus,
-      retrievalError: message.retrievalError,
-      suggestions: message.suggestions,
-      versions: message.versions,
-      cancelled: message.cancelled
-    }))
-}
-
-function toChatMessage(message: AiHistoryMessage): AiChatMessage | null {
-  if (message.role === 'system') return null
-  return {
-    id: message.id || newId(message.role),
-    role: message.role,
-    parts: [{ type: 'text', text: message.content }],
-    createdAt: new Date().toISOString(),
-    status: 'complete',
-    requestId: message.requestId,
-    sources: message.sources,
-    webSources: message.webSources,
-    webSearchUsed: message.webSearchUsed,
-    toolTraces: message.toolTraces,
-    steps: hydrateTurnSteps(message),
-    reasoning: message.reasoning,
-    retrievalStatus: message.retrievalStatus,
-    retrievalError: message.retrievalError,
-    suggestions: message.suggestions,
-    versions: message.versions,
-    cancelled: message.cancelled
-  }
-}
-
-function historyLoadFailure(error: unknown): AiChatMessage {
-  const detail = error instanceof Error ? error.message : String(error)
-  return {
-    id: newId('assistant'),
-    role: 'assistant',
-    parts: [{ type: 'text', text: '' }],
-    createdAt: new Date().toISOString(),
-    status: 'error',
-    error: `对话历史加载失败，请重新打开本书重试：${detail}`
-  }
-}
-
 function disposeListeners(): void {
   for (const cleanup of listenerCleanups) cleanup()
   listenerCleanups = []
-}
-
-function updateAssistant(
-  messages: AiChatMessage[],
-  requestId: string,
-  update: (message: AiChatMessage) => AiChatMessage
-): AiChatMessage[] {
-  return messages.map((message) =>
-    message.role === 'assistant' && message.requestId === requestId ? update(message) : message
-  )
-}
-
-function appendChunkPart(
-  messages: AiChatMessage[],
-  requestId: string,
-  part: { text?: string; reasoning?: string }
-): AiChatMessage[] {
-  const msgs = messages
-  const last = msgs[msgs.length - 1]
-  const apply = (m: AiChatMessage): AiChatMessage => ({
-    ...m,
-    parts: part.text
-      ? [{ type: 'text', text: `${textOf(m)}${part.text}` }]
-      : m.parts,
-    reasoning: part.reasoning ? `${m.reasoning || ''}${part.reasoning}` : m.reasoning,
-    steps: applyChunkToSteps(m.steps || [], part)
-  })
-  if (!last || last.requestId !== requestId) {
-    return updateAssistant(msgs, requestId, apply)
-  }
-  const updated = [...msgs]
-  updated[msgs.length - 1] = apply(last)
-  return updated
 }
 
 function snapshotReadingContext(): {
