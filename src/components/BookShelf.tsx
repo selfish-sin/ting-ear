@@ -23,33 +23,20 @@ import {
   MessagesSquare
 } from 'lucide-react'
 import { useBookStore } from '../stores/bookStore'
-import { useAiStore } from '../stores/aiStore'
 import { useAlbumStore } from '../stores/albumStore'
 import { useBookmarkStore } from '../stores/bookmarkStore'
-import {
-  generateCoverDataUrl,
-  computeCoverHash,
-  getStoredCoverHash,
-  setStoredCoverHash,
-  coverProtocolUrl
-} from '../utils/coverGenerator'
 import {
   FAVORITES_ALBUM_ID,
   isFavoritesAlbum,
   sortAlbumsForDisplay
 } from '../utils/albumUtils'
-import { BOOK_TITLE_MAX_LENGTH, normalizeBookTitle } from '../utils/bookData'
-import { buildProofreadPrompt } from '../utils/proofreadPrompt'
 import { resolveShelfEmptyKind } from '../utils/shelfCopy'
-import type { AlbumItem, BookData, CustomAlbum } from '../global'
+import type { BookData } from '../global'
 import { type ContextMenuGroup } from './ui/ContextMenu'
 import { EmptyState } from './ui/EmptyState'
 import { AppSelect } from './ui/AppSelect'
 import { SegmentedControl } from './ui/SegmentedControl'
 import AnchoredDropdown, { type DropdownAnchor } from './ui/AnchoredDropdown'
-
-// 与 electron/ipc/fileHandlers.ts 中的 SUPPORTED_EXTENSIONS 保持一致
-const SUPPORTED_EXTENSIONS = new Set(['epub', 'txt', 'pdf', 'docx', 'md', 'html', 'htm', 'mobi', 'azw', 'azw3', 'prc'])
 
 interface BookShelfProps {
   /** 导入单文件；成功返回书籍，失败返回 null */
@@ -82,7 +69,13 @@ import {
   VirtualBookGrid,
   VirtualBookList
 } from './bookshelf/VirtualBookShelf'
-import BookShelfDialogs, { type AlbumEditor } from './bookshelf/BookShelfDialogs'
+import BookShelfDialogs from './bookshelf/BookShelfDialogs'
+import { useShelfCovers } from './bookshelf/useShelfCovers'
+import { useShelfImport } from './bookshelf/useShelfImport'
+import { useShelfAlbumOps } from './bookshelf/useShelfAlbumOps'
+import { useShelfBookOps } from './bookshelf/useShelfBookOps'
+import { useShelfBatchOps } from './bookshelf/useShelfBatchOps'
+import { useShelfProofread } from './bookshelf/useShelfProofread'
 
 export default function BookShelf({
   onImportFile,
@@ -108,9 +101,6 @@ export default function BookShelf({
     toggleFavorite: toggleFavoriteInStore
   } = useAlbumStore()
   const { loadBookmarks } = useBookmarkStore()
-  const [isDragOver, setIsDragOver] = useState(false)
-  const [isFileDrag, setIsFileDrag] = useState(false)
-  const dragCounter = useRef(0)
   const [searchKeyword, setSearchKeyword] = useState('')
   const [sortBy, setSortBy] = useState<SortBy | 'custom'>('recent')
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
@@ -135,42 +125,7 @@ export default function BookShelf({
     y: number
     triggerElement: HTMLElement | null
   } | null>(null)
-  const [coverUrls, setCoverUrls] = useState<Record<string, string>>({})
   const [isAddContentOpen, setIsAddContentOpen] = useState(false)
-  const [albumEditor, setAlbumEditor] = useState<AlbumEditor | null>(null)
-  const [albumTitleDraft, setAlbumTitleDraft] = useState('')
-  const [bookTitleEditor, setBookTitleEditor] = useState<BookData | null>(null)
-  const [bookTitleDraft, setBookTitleDraft] = useState('')
-
-  const [reprocessProgress, setReprocessProgress] = useState<{ done: number; total: number } | null>(null)
-  const [kbSyncProgress, setKbSyncProgress] = useState<{ done: number; total: number } | null>(null)
-
-  /** 校对稿导入前预览（统计 + 抽样，确认后才真正导入）；null 表示未打开 */
-  const [proofreadPreview, setProofreadPreview] = useState<{
-    book: BookData
-    filePath: string
-    stats: { oldCount: number; newCount: number; unchanged: number; added: number; removed: number }
-    preview: string[]
-  } | null>(null)
-
-  /** 校对稿导出前确认（句数/字符数/抽样 + 推荐提示词）；null 表示未打开 */
-  const [exportProofreadConfirm, setExportProofreadConfirm] = useState<{
-    book: BookData
-    sentenceCount: number
-    charCount: number
-    preview: string[]
-  } | null>(null)
-
-  /** 删除确认弹窗目标：单书或批量；null 表示未打开 */
-  const [deleteTarget, setDeleteTarget] = useState<
-    | { mode: 'single'; book: BookData }
-    | { mode: 'batch'; ids: string[] }
-    | null
-  >(null)
-  const [deleteRemoteChecked, setDeleteRemoteChecked] = useState(false)
-
-  /** 删除专辑确认目标；null 表示未打开 */
-  const [albumDeleteTarget, setAlbumDeleteTarget] = useState<CustomAlbum | null>(null)
 
   /** 收藏专辑书 id 集合（唯一数据源，替代 localStorage 星标） */
   const favoriteIds = useMemo(() => {
@@ -183,99 +138,6 @@ export default function BookShelf({
 
   /** 顶栏展示：收藏固定最前 + 全部专辑扁平（不嵌套） */
   const shelfAlbums = useMemo(() => sortAlbumsForDisplay(albums), [albums])
-
-  /**
-   * 封面加载（启动加速）：
-   * 1) 默认用 ting-cover 协议直读磁盘 PNG（零 base64 IPC）
-   * 2) 仅对「标题/作者变了」或「协议 404」的书才生成
-   * 3) 依赖 coverKey 而非整个 books，进度刷新不会重跑
-   */
-  const coverKey = useMemo(
-    () =>
-      books
-        .map((b) => `${b.id}\t${b.title}\t${b.author}\t${b.coverPath || ''}\t${b.coverSource || ''}`)
-        .join('\n'),
-    [books]
-  )
-
-  // 协议 URL 立即可用；生成结果覆盖到 coverUrls
-  const resolveCoverSrc = useCallback(
-    (book: BookData): string => {
-      return coverUrls[book.id] || coverProtocolUrl(book.id)
-    },
-    [coverUrls]
-  )
-
-  // 缺失封面：懒生成（img onError 或空闲批处理）
-  const missingCoverIdsRef = useRef<Set<string>>(new Set())
-  const ensureCover = useCallback(async (book: BookData) => {
-    if (missingCoverIdsRef.current.has(book.id)) return
-    // custom 且已有 path：协议应能加载，失败再生成
-    const currentHash = computeCoverHash(book.title, book.author)
-    const storedHash = getStoredCoverHash(book.id)
-    // 哈希一致且非强制缺失时不重生成（协议 404 仍会走这里）
-    if (storedHash === currentHash && book.coverPath) {
-      // 已有匹配哈希，但协议失败 → 仍尝试读一次 dataUrl 兜底
-      try {
-        const dataUrl = await window.api?.getCoverDataUrl(book.id)
-        if (dataUrl) {
-          setCoverUrls((prev) => (prev[book.id] === dataUrl ? prev : { ...prev, [book.id]: dataUrl }))
-          return
-        }
-      } catch {
-        /* fall through */
-      }
-    }
-    missingCoverIdsRef.current.add(book.id)
-    try {
-      const dataUrl = generateCoverDataUrl(book.title, book.author)
-      await window.api?.saveCover?.(book.id, dataUrl)
-      setStoredCoverHash(book.id, currentHash)
-      setCoverUrls((prev) => ({ ...prev, [book.id]: dataUrl }))
-    } catch {
-      missingCoverIdsRef.current.delete(book.id)
-    }
-  }, [])
-
-  // 空闲时检查「标题变了」的 auto 封面，批量重生（不阻塞首屏）
-  useEffect(() => {
-    let cancelled = false
-    const run = () => {
-      if (cancelled) return
-      const needRegen = books.filter((book) => {
-        if (book.coverSource === 'custom') return false
-        const currentHash = computeCoverHash(book.title, book.author)
-        const stored = getStoredCoverHash(book.id)
-        // 无历史哈希：沿用磁盘协议图，只记哈希
-        if (stored === null) {
-          setStoredCoverHash(book.id, currentHash)
-          return false
-        }
-        return stored !== currentHash
-      })
-      if (needRegen.length === 0) return
-      // 串行少量并发，避免启动抢 CPU
-      void (async () => {
-        for (const book of needRegen) {
-          if (cancelled) return
-          await ensureCover(book)
-          await new Promise((r) => setTimeout(r, 0))
-        }
-      })()
-    }
-    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
-      .requestIdleCallback
-    const id = ric ? ric(run, { timeout: 2500 }) : window.setTimeout(run, 400)
-    return () => {
-      cancelled = true
-      if (ric && typeof id === 'number') {
-        const cancel = (window as unknown as { cancelIdleCallback?: (n: number) => void }).cancelIdleCallback
-        cancel?.(id)
-      } else {
-        clearTimeout(id as number)
-      }
-    }
-  }, [coverKey, books, ensureCover])
 
   useEffect(() => {
     loadAlbums()
@@ -364,16 +226,109 @@ export default function BookShelf({
     [openBookSafeInner, onOpenBook]
   )
 
-  // handleUploadCover 在下方定义；用 ref 避免顺序问题
-  const uploadCoverRef = useRef<(book: BookData) => void | Promise<void>>(() => {})
-  const handleCoverClick = useCallback(
-    (book: BookData) => {
-      coverClickSafe(book, (b) => {
-        void uploadCoverRef.current(b)
-      })
-    },
-    [coverClickSafe]
-  )
+  // ---- 操作 hooks（封面/导入/专辑/单书/批量/校对稿；状态与 handler 各归其位）----
+  const {
+    resolveCoverSrc,
+    ensureCover,
+    handleCoverClick,
+    handleUploadCover,
+    handleRegenerateCover
+  } = useShelfCovers({ books, coverClickSafe, showToast })
+
+  const {
+    isDragOver,
+    isFileDrag,
+    handleSelectFile,
+    handleDragEnter,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop
+  } = useShelfImport({ onImportFile, activeAlbumId, addItem, showToast })
+
+  const {
+    albumEditor,
+    setAlbumEditor,
+    albumTitleDraft,
+    setAlbumTitleDraft,
+    albumDeleteTarget,
+    setAlbumDeleteTarget,
+    handleCreateAlbum,
+    handleRenameAlbum,
+    handleSubmitAlbum,
+    handleDeleteAlbum,
+    handleToggleAlbumBook,
+    handleRemoveFromAlbum,
+    openAlbum
+  } = useShelfAlbumOps({
+    activeAlbum,
+    createAlbum,
+    renameAlbum,
+    deleteAlbum,
+    addItem,
+    removeItem,
+    setActiveAlbumId,
+    exitSelection,
+    setSortBy,
+    showToast
+  })
+
+  const {
+    bookTitleEditor,
+    setBookTitleEditor,
+    bookTitleDraft,
+    setBookTitleDraft,
+    deleteTarget,
+    setDeleteTarget,
+    deleteRemoteChecked,
+    setDeleteRemoteChecked,
+    requestDelete,
+    handleEditBookTitle,
+    handleSubmitBookTitle,
+    handleDeleteBook,
+    handleDeleteConfirm,
+    handleExportBookmarks,
+    handleReprocessBook,
+    handleShowInFolder,
+    handleExportAudio,
+    handleAskInChat
+  } = useShelfBookOps({ removeBook, renameBook, loadBooks, exitSelection, showToast })
+
+  const {
+    reprocessProgress,
+    kbSyncProgress,
+    handleBatchDelete,
+    handleBatchReprocess,
+    handleBatchKbSync,
+    handleBatchExportBookmarks,
+    handleBatchAddToAlbum,
+    handleCreateAlbumWithSelected,
+    handleBatchRemoveFromAlbum,
+    handleBatchExportAudio
+  } = useShelfBatchOps({
+    books,
+    albums,
+    activeAlbum,
+    selectedIds,
+    exitSelection,
+    loadBooks,
+    addItem,
+    removeItem,
+    createAlbum,
+    requestDelete,
+    showToast
+  })
+
+  const {
+    proofreadPreview,
+    setProofreadPreview,
+    exportProofreadConfirm,
+    setExportProofreadConfirm,
+    handleExportProofread,
+    handleConfirmExportProofread,
+    handleCopyProofreadPrompt,
+    handleImportProofread,
+    handleConfirmImportProofread
+  } = useShelfProofread({ loadBooks, showToast })
 
   const toggleFavorite = useCallback(
     (id: string, e?: React.MouseEvent) => {
@@ -382,349 +337,6 @@ export default function BookShelf({
       void toggleFavoriteInStore(id)
     },
     [toggleFavoriteInStore]
-  )
-
-  // ---- Batch operations ----
-  const handleBatchDelete = useCallback(() => {
-    const ids = [...selectedIds]
-    if (ids.length === 0) return
-    setDeleteRemoteChecked(false)
-    setDeleteTarget({ mode: 'batch', ids })
-  }, [selectedIds])
-
-  const handleBatchReprocess = useCallback(async () => {
-    const ids = [...selectedIds]
-    if (ids.length === 0) return
-    setReprocessProgress({ done: 0, total: ids.length })
-    let done = 0
-    for (const id of ids) {
-      try {
-        const result = await window.api?.reprocessBook(id)
-        if (result?.success) done++
-      } catch {
-        // skip
-      }
-      setReprocessProgress({ done: done + 1, total: ids.length })
-      await new Promise(r => setTimeout(r, 0))
-    }
-    setReprocessProgress(null)
-    exitSelection()
-    await loadBooks()
-    showToast('success', `已清理 ${done}/${ids.length} 本书`)
-  }, [selectedIds, loadBooks, showToast, exitSelection])
-
-  const handleBatchKbSync = async () => {
-    const ids = [...selectedIds]
-    if (ids.length === 0) return
-    setKbSyncProgress({ done: 0, total: ids.length })
-    const unsub = window.api.onKbSyncProgress((p) => {
-      setKbSyncProgress({ done: p.done, total: p.total })
-    })
-    try {
-      const result = await window.api.kbSyncBooks({ bookIds: ids, force: false })
-      const ok = result.synced
-      const fail = result.failed
-      const skip = result.skipped
-      if (fail > 0) showToast('warning', `已同步 ${ok} 本，${fail} 本失败${skip ? `，${skip} 本已最新` : ''}`)
-      else if (skip > 0) showToast('success', `已同步 ${ok} 本${skip ? `，${skip} 本无需同步` : ''}`)
-      else showToast('success', `已同步 ${ok} 本`)
-    } catch {
-      showToast('error', '同步知识库失败')
-    } finally {
-      unsub()
-      setKbSyncProgress(null)
-      exitSelection()
-    }
-  }
-
-  /** 到对话中询问：把书设为全库对话的指定书并跳到对话页（会话就绪后自动应用） */
-  const handleAskInChat = useCallback((ids: string[]) => {
-    if (ids.length === 0) return
-    useAiStore.getState().requestGlobalFocusBooks(ids)
-    useBookStore.getState().setCurrentView('chat')
-  }, [])
-
-  const handleBatchExportBookmarks = useCallback(async () => {
-    const ids = [...selectedIds]
-    if (ids.length === 0) return
-    let done = 0
-    for (const id of ids) {
-      try {
-        const result = await window.api?.exportBookmarks(id)
-        if (result?.success) done++
-      } catch {
-        // skip
-      }
-    }
-    exitSelection()
-    if (done > 0) showToast('success', `已导出 ${done} 本书的书签`)
-    else showToast('warning', '所选书籍无书签可导出')
-  }, [selectedIds, showToast, exitSelection])
-
-  /** 批量加入已有专辑 */
-  const handleBatchAddToAlbum = useCallback(
-    async (albumId: string) => {
-      const ids = [...selectedIds]
-      if (ids.length === 0) return
-      const album = albums.find((a) => a.id === albumId)
-      if (!album) {
-        showToast('error', '专辑不存在')
-        return
-      }
-      let added = 0
-      for (const id of ids) {
-        const ok = await addItem(albumId, { resourceType: 'book', resourceId: id })
-        if (ok) added++
-      }
-      exitSelection()
-      if (added > 0) showToast('success', `已将 ${added} 本加入「${album.title}」`)
-      else showToast('info', '所选书籍已在该专辑中')
-    },
-    [selectedIds, albums, addItem, exitSelection, showToast]
-  )
-
-  /** 新建专辑并把选中书放进去（扁平顶层，不嵌套） */
-  const handleCreateAlbumWithSelected = useCallback(
-    async (title: string) => {
-      const ids = [...selectedIds]
-      if (ids.length === 0) return
-      const album = await createAlbum(title, null)
-      if (!album) {
-        showToast('warning', `创建失败：标题无效或写盘失败`)
-        return
-      }
-      let added = 0
-      for (const id of ids) {
-        const ok = await addItem(album.id, { resourceType: 'book', resourceId: id })
-        if (ok) added++
-      }
-      exitSelection()
-      showToast('success', `已创建「${album.title}」并放入 ${added} 本书`)
-    },
-    [selectedIds, createAlbum, addItem, exitSelection, showToast]
-  )
-
-  /** 批量移出当前专辑 */
-  const handleBatchRemoveFromAlbum = useCallback(async () => {
-    if (!activeAlbum) return
-    const ids = [...selectedIds]
-    if (ids.length === 0) return
-    let removed = 0
-    for (const id of ids) {
-      const ok = await removeItem(activeAlbum.id, { resourceType: 'book', resourceId: id })
-      if (ok) removed++
-    }
-    exitSelection()
-    if (removed > 0) showToast('success', `已从当前专辑移出 ${removed} 本`)
-  }, [activeAlbum, selectedIds, removeItem, exitSelection, showToast])
-
-  // ---- Single-book audio export ----
-  const handleExportAudio = useCallback(
-    async (book: BookData) => {
-      setContextMenu(null)
-      // stub（轻量书架）：按需加载完整数据
-      let fullBook: BookData | null = book.sentences.length > 0 || (book.sentenceCount ?? 0) === 0 ? book : null
-      if (!fullBook) {
-        fullBook = await useBookStore.getState().loadFullBook(book.id)
-      }
-      if (!fullBook || !fullBook.sentences || fullBook.sentences.length === 0) {
-        showToast('warning', '该书无文本内容')
-        return
-      }
-      showToast('info', `开始导出《${book.title}》音频...`)
-
-      const settings = (await window.api?.loadSettings()) as { voiceId?: string; ttsEngine?: string } | null
-      const result = await window.api?.exportAudio({
-        sentences: fullBook.sentences,
-        voiceId: settings?.voiceId || 'zh-CN-XiaoxiaoNeural',
-        speed: 1.0,
-        startIndex: 0,
-        endIndex: fullBook.sentences.length,
-        defaultName: fullBook.title,
-        engineId: settings?.ttsEngine && settings.ttsEngine !== 'system' ? settings.ttsEngine : 'edge'
-      })
-
-      if (result?.success) {
-        showToast('success', `《${fullBook.title}》音频导出完成`)
-      } else if (result?.error !== '取消导出') {
-        showToast('error', result?.error || '导出失败')
-      }
-    },
-    [showToast]
-  )
-
-  // ---- Batch audio export ----
-  const handleBatchExportAudio = useCallback(async () => {
-    const ids = [...selectedIds]
-    if (ids.length === 0) return
-    // 用 sentenceCount 判断（兼容 stub），先选候选
-    const candidates = books.filter(
-      (b) => ids.includes(b.id) && (b.sentenceCount || b.sentences.length) > 0
-    )
-    if (candidates.length === 0) {
-      showToast('warning', '所选书籍无文本内容')
-      return
-    }
-    let done = 0
-    for (const book of candidates) {
-      // stub: 按需加载完整数据
-      let fullBook = book.sentences.length > 0 ? book : null
-      if (!fullBook) {
-        fullBook = await useBookStore.getState().loadFullBook(book.id)
-      }
-      if (!fullBook || !fullBook.sentences || fullBook.sentences.length === 0) continue
-      showToast('info', `正在导出《${fullBook.title}》(${done + 1}/${candidates.length})...`)
-      const settings = (await window.api?.loadSettings()) as { voiceId?: string; ttsEngine?: string } | null
-      const result = await window.api?.exportAudio({
-        sentences: fullBook.sentences,
-        voiceId: settings?.voiceId || 'zh-CN-XiaoxiaoNeural',
-        speed: 1.0,
-        startIndex: 0,
-        endIndex: fullBook.sentences.length,
-        defaultName: fullBook.title,
-        engineId: settings?.ttsEngine && settings.ttsEngine !== 'system' ? settings.ttsEngine : 'edge'
-      })
-      if (result?.success) done++
-    }
-    exitSelection()
-    if (done > 0) showToast('success', `已导出 ${done}/${candidates.length} 本书的音频`)
-    else showToast('warning', '所有导出均被取消或失败')
-  }, [selectedIds, books, showToast, exitSelection])
-
-  // ---- Single-book operations ----
-  /** 串行导入一组文件；在专辑内则自动加入当前专辑 */
-  const importPaths = useCallback(
-    async (filePaths: string[]) => {
-      if (filePaths.length === 0) return
-      const batch = filePaths.length > 1
-      if (batch) showToast('info', `正在导入 ${filePaths.length} 个文件…`)
-
-      let ok = 0
-      for (let i = 0; i < filePaths.length; i++) {
-        if (batch) {
-          useBookStore.getState().setLoading(true, `正在导入 ${i + 1}/${filePaths.length}…`)
-        }
-        const book = await onImportFile(filePaths[i], {
-          quiet: batch,
-          // 批量时中间几本保持遮罩，最后一本再由 handleImportFile 关闭
-          holdLoading: batch && i < filePaths.length - 1
-        })
-        if (book) {
-          ok++
-          if (activeAlbumId) {
-            await addItem(activeAlbumId, { resourceType: 'book', resourceId: book.id })
-          }
-        }
-      }
-
-      if (batch) {
-        showToast(
-          ok === filePaths.length ? 'success' : ok > 0 ? 'warning' : 'error',
-          `批量导入完成：成功 ${ok}/${filePaths.length}` +
-            (activeAlbumId && ok > 0 ? '（已加入当前专辑）' : '')
-        )
-      }
-    },
-    [onImportFile, activeAlbumId, addItem, showToast]
-  )
-
-  const handleSelectFile = useCallback(async () => {
-    const filePaths = await window.api?.selectFile()
-    if (!filePaths || filePaths.length === 0) return
-    await importPaths(filePaths)
-  }, [importPaths])
-
-  const handleCreateAlbum = useCallback(() => {
-    setAlbumTitleDraft('')
-    // 扁平：新建始终顶层
-    setAlbumEditor({ mode: 'create', parentId: null })
-  }, [])
-
-  const handleRenameAlbum = useCallback(
-    (album: CustomAlbum) => {
-      if (isFavoritesAlbum(album)) {
-        showToast('info', '「收藏」为常驻专辑，不可改名')
-        return
-      }
-      setAlbumTitleDraft(album.title)
-      setAlbumEditor({ mode: 'rename', album })
-    },
-    [showToast]
-  )
-
-  const handleSubmitAlbum = useCallback(
-    async (event: React.FormEvent) => {
-      event.preventDefault()
-      if (!albumEditor) return
-
-      if (albumEditor.mode === 'create') {
-        const album = await createAlbum(albumTitleDraft, null)
-        if (!album) {
-          showToast('warning', `创建失败：标题无效或写盘失败`)
-          return
-        }
-        showToast('success', `已创建专辑“${album.title}”`)
-      } else {
-        if (isFavoritesAlbum(albumEditor.album)) {
-          showToast('info', '「收藏」为常驻专辑，不可改名')
-          setAlbumEditor(null)
-          return
-        }
-        if (!(await renameAlbum(albumEditor.album.id, albumTitleDraft))) {
-          showToast('warning', `改名失败：标题无效或写盘失败`)
-          return
-        }
-        showToast('success', '专辑标题已更新')
-      }
-      setAlbumEditor(null)
-    },
-    [albumEditor, albumTitleDraft, createAlbum, renameAlbum, showToast]
-  )
-
-  const handleDeleteAlbum = useCallback(
-    async (album: CustomAlbum) => {
-      if (isFavoritesAlbum(album)) {
-        showToast('info', '「收藏」为常驻专辑，不可删除')
-        return
-      }
-      if (await deleteAlbum(album.id)) {
-        showToast('success', `已删除专辑「${album.title}」`)
-      } else {
-        showToast('error', '删除专辑失败')
-      }
-    },
-    [deleteAlbum, showToast]
-  )
-
-  const handleToggleAlbumBook = useCallback(
-    async (bookId: string) => {
-      if (!activeAlbum) return
-      const item: AlbumItem = { resourceType: 'book', resourceId: bookId }
-      const exists = activeAlbum.items.some(
-        (entry) => entry.resourceType === 'book' && entry.resourceId === bookId
-      )
-      await (exists ? removeItem(activeAlbum.id, item) : addItem(activeAlbum.id, item))
-    },
-    [activeAlbum, addItem, removeItem]
-  )
-
-  const handleRemoveFromAlbum = useCallback(
-    async (book: BookData) => {
-      if (!activeAlbum) return
-      await removeItem(activeAlbum.id, { resourceType: 'book', resourceId: book.id })
-      showToast('success', `已将《${book.title}》移出当前专辑`)
-    },
-    [activeAlbum, removeItem, showToast]
-  )
-
-  const openAlbum = useCallback(
-    (id: string | null) => {
-      setActiveAlbumId(id)
-      exitSelection()
-      if (id) setSortBy('custom')
-      else setSortBy('recent')
-    },
-    [setActiveAlbumId, exitSelection]
   )
 
   /** 工具条菜单：打开时用按钮 rect 锚定面板 */
@@ -736,69 +348,6 @@ export default function BookShelf({
     }
     setToolbarMenuOpen((prev) => !prev)
   }, [toolbarMenuOpen])
-
-  const hasFiles = (dt: DataTransfer | null) => !!dt && Array.from(dt.types || []).includes('Files')
-
-  const handleDragEnter = useCallback((e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (!hasFiles(e.dataTransfer)) return
-    dragCounter.current += 1
-    setIsFileDrag(true)
-    setIsDragOver(true)
-  }, [])
-
-  const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (hasFiles(e.dataTransfer)) {
-      e.dataTransfer.dropEffect = 'copy'
-    }
-  }, [])
-
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    dragCounter.current = Math.max(0, dragCounter.current - 1)
-    if (dragCounter.current === 0) {
-      setIsDragOver(false)
-      setIsFileDrag(false)
-    }
-  }, [])
-
-  const handleDrop = useCallback(
-    async (e: React.DragEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-      dragCounter.current = 0
-      setIsDragOver(false)
-      setIsFileDrag(false)
-
-      const dt = e.dataTransfer
-      if (!dt) return
-      const items = Array.from(dt.files)
-      if (items.length === 0) return
-
-      const supported: string[] = []
-      const unsupported: string[] = []
-      for (const f of items) {
-        const path = (f as unknown as { path?: string }).path
-        if (!path) continue
-        const ext = path.split('.').pop()?.toLowerCase()
-        if (ext && SUPPORTED_EXTENSIONS.has(ext)) supported.push(path)
-        else unsupported.push(path.split(/[\\/]/).pop() || path)
-      }
-
-      if (unsupported.length > 0) {
-        showToast(
-          'warning',
-          `已跳过 ${unsupported.length} 个不支持的文件（仅支持 EPUB / TXT / PDF / DOCX / MD / HTML / MOBI）`
-        )
-      }
-      await importPaths(supported)
-    },
-    [importPaths, showToast]
-  )
 
   const handleContextMenu = (e: React.MouseEvent<HTMLElement>, book: BookData) => {
     e.preventDefault()
@@ -844,249 +393,6 @@ export default function BookShelf({
       y: rect.top + Math.min(rect.height, 48),
       triggerElement: e.currentTarget
     })
-  }
-
-  const handleUploadCover = async (book: BookData) => {
-    try {
-      const res = await window.api?.uploadCover(book.id)
-      if (res?.success && res.coverPath) {
-        const dataUrl = await window.api?.getCoverDataUrl(book.id)
-        if (dataUrl) {
-          setCoverUrls((prev) => ({ ...prev, [book.id]: dataUrl }))
-        }
-        // custom 封面也更新哈希，以备切换回 auto 时保持一致
-        setStoredCoverHash(book.id, computeCoverHash(book.title, book.author))
-        useBookStore.getState().updateBook({ ...book, coverPath: res.coverPath, coverSource: 'custom' })
-        showToast('success', '封面已更换')
-      }
-    } catch (error) {
-      showToast('error', `更换封面失败: ${String(error)}`)
-    }
-  }
-  uploadCoverRef.current = handleUploadCover
-
-  const handleRegenerateCover = async (book: BookData) => {
-    setContextMenu(null)
-    const dataUrl = generateCoverDataUrl(book.title, book.author)
-    const res = await window.api?.saveCover?.(book.id, dataUrl)
-    setCoverUrls((prev) => ({ ...prev, [book.id]: dataUrl }))
-    // 同步更新哈希缓存
-    setStoredCoverHash(book.id, computeCoverHash(book.title, book.author))
-    if (res?.success && res.coverPath) {
-      useBookStore.getState().updateBook({ ...book, coverPath: res.coverPath, coverSource: 'auto' })
-    }
-    showToast('success', '封面已按最新样式重新生成')
-  }
-
-  const handleEditBookTitle = (book: BookData) => {
-    setContextMenu(null)
-    setBookTitleEditor(book)
-    setBookTitleDraft(book.title)
-  }
-
-  const handleSubmitBookTitle = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (!bookTitleEditor) return
-    const title = normalizeBookTitle(bookTitleDraft)
-    if (!title) {
-      showToast('warning', `标题不能为空且不能超过 ${BOOK_TITLE_MAX_LENGTH} 个字符`)
-      return
-    }
-    if (!(await renameBook(bookTitleEditor.id, title))) {
-      showToast('error', '标题保存失败，已恢复原标题')
-      return
-    }
-    setBookTitleEditor(null)
-    showToast('success', '文章标题已更新')
-  }
-
-  const handleDeleteBook = (book: BookData) => {
-    setDeleteRemoteChecked(false)
-    setDeleteTarget({ mode: 'single', book })
-  }
-
-  /** 确认删除：按 checkbox 决定是否先清理远程知识库源；远程失败只 warn，不阻断本地 */
-  const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return
-    const target = deleteTarget
-    const removeRemote = deleteRemoteChecked
-    setDeleteTarget(null)
-    setDeleteRemoteChecked(false)
-    if (target.mode === 'single') {
-      const book = target.book
-      try {
-        if (removeRemote) {
-          try {
-            await window.api?.kbRemoveBook(book.id)
-          } catch (remoteErr) {
-            // 远程删除失败不阻断本地删除 (本地已成定局)，只通知后续去 KB tab 处理孤儿
-            console.warn('kbRemoveBook failed during deleteBook', remoteErr)
-          }
-        }
-        await window.api?.deleteBook(book.id)
-        removeBook(book.id)
-        showToast('success', `已删除《${book.title}》${removeRemote ? '（远程源已清理）' : ''}`)
-      } catch (error) {
-        showToast('error', `删除失败: ${String(error)}`)
-      }
-      return
-    }
-    let deleted = 0
-    for (const id of target.ids) {
-      try {
-        if (removeRemote) {
-          try { await window.api?.kbRemoveBook(id) } catch { /* 远程失败不阻断本地 */ }
-        }
-        await window.api?.deleteBook(id)
-        removeBook(id)
-        deleted++
-      } catch {
-        // skip failures
-      }
-    }
-    exitSelection()
-    if (deleted > 0) showToast('success', `已删除 ${deleted} 本书${removeRemote ? '（远程源已清理）' : ''}`)
-  }
-
-  const handleExportBookmarks = async (book: BookData) => {
-    try {
-      const result = await window.api?.exportBookmarks(book.id)
-      if (result?.success) {
-        showToast('success', '书签已导出')
-      } else {
-        showToast('warning', result?.error || '无书签可导出')
-      }
-    } catch (error) {
-      showToast('error', `导出失败: ${String(error)}`)
-    }
-  }
-
-  const handleReprocessBook = async (book: BookData) => {
-    try {
-      const result = await window.api?.reprocessBook(book.id)
-      if (result?.success) {
-        showToast(
-          'success',
-          `已切除多余空格${result.stats?.spacesRemoved ? `（消除 ${result.stats.spacesRemoved} 个）` : ''}`
-        )
-        await loadBooks()
-      } else {
-        showToast('error', result?.error || '处理失败')
-      }
-    } catch (error) {
-      showToast('error', `处理失败: ${String(error)}`)
-    }
-  }
-
-  const handleShowInFolder = async (book: BookData) => {
-    try {
-      if (!book.filePath) {
-        showToast('error', '未记录源文件路径（旧版本导入的书）')
-        return
-      }
-      const result = await window.api?.showItemInFolder(book.filePath)
-      if (result && !result.success) {
-        showToast('error', result.error || '无法打开文件位置')
-      } else if (result?.fallback === 'folder') {
-        showToast('info', '源文件已不在原位置，已打开所在文件夹')
-      }
-    } catch (error) {
-      showToast('error', `打开文件位置失败: ${(error as Error)?.message || '未知'}`)
-    }
-  }
-
-  const handleExportProofread = async (book: BookData) => {
-    try {
-      const result = await window.api?.exportProofreadPreview(book.id)
-      if (!result?.success) {
-        showToast('error', result?.error || '无法读取书籍文本')
-        return
-      }
-      setExportProofreadConfirm({
-        book,
-        sentenceCount: result.sentenceCount || 0,
-        charCount: result.charCount || 0,
-        preview: result.preview || []
-      })
-    } catch (error) {
-      showToast('error', `导出校对稿失败: ${(error as Error)?.message || '未知'}`)
-    }
-  }
-
-  const handleConfirmExportProofread = async () => {
-    if (!exportProofreadConfirm) return
-    const book = exportProofreadConfirm.book
-    setExportProofreadConfirm(null)
-    try {
-      const result = await window.api?.exportProofread(book.id)
-      if (result?.success) {
-        showToast('success', result.filePath ? `已导出校对稿：${result.filePath}` : '已导出校对稿')
-      } else {
-        showToast('error', result?.error || '导出失败')
-      }
-    } catch (error) {
-      showToast('error', `导出校对稿失败: ${(error as Error)?.message || '未知'}`)
-    }
-  }
-
-  /** 一键复制推荐提示词到剪贴板 */
-  const handleCopyProofreadPrompt = async () => {
-    const text = buildProofreadPrompt(exportProofreadConfirm?.book.title || '')
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text)
-      } else {
-        const ta = document.createElement('textarea')
-        ta.value = text
-        ta.style.position = 'fixed'
-        ta.style.opacity = '0'
-        document.body.appendChild(ta)
-        ta.select()
-        document.execCommand('copy')
-        document.body.removeChild(ta)
-      }
-      showToast('success', '提示词已复制，连同校对稿一起发给 AI 即可')
-    } catch {
-      showToast('error', '复制失败，请手动复制提示词')
-    }
-  }
-
-  const handleImportProofread = async (book: BookData) => {
-    try {
-      const preview = await window.api?.proofreadPreview(book.id)
-      if (!preview?.success) {
-        if (!preview?.canceled) showToast('error', preview?.error || '无法读取校对稿')
-        return
-      }
-      if (!preview.filePath || !preview.stats) return
-      setProofreadPreview({
-        book,
-        filePath: preview.filePath,
-        stats: preview.stats,
-        preview: preview.preview || []
-      })
-    } catch (error) {
-      showToast('error', `读取校对稿失败: ${(error as Error)?.message || '未知'}`)
-    }
-  }
-
-  const handleConfirmImportProofread = async () => {
-    if (!proofreadPreview) return
-    const { book, filePath } = proofreadPreview
-    setProofreadPreview(null)
-    try {
-      const result = await window.api?.importProofread(book.id, filePath)
-      if (result?.success) {
-        const stats = result.stats
-        const countNote = stats ? `（${stats.oldCount} 句 → ${stats.newCount} 句）` : ''
-        showToast('success', `已导入校对稿${countNote}，导入前文本已备份为版本`)
-        await loadBooks()
-      } else {
-        showToast('error', result?.error || '导入失败')
-      }
-    } catch (error) {
-      showToast('error', `导入校对稿失败: ${(error as Error)?.message || '未知'}`)
-    }
   }
 
   const bookMenuGroups: ContextMenuGroup[] = contextMenu

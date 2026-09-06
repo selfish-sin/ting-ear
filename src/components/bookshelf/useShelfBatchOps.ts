@@ -1,0 +1,212 @@
+import { useCallback, useState } from 'react'
+import { useBookStore } from '../../stores/bookStore'
+import type { BookData, CustomAlbum } from '../../global'
+import type { ShelfDeleteTarget } from './useShelfBookOps'
+
+interface UseShelfBatchOpsParams {
+  books: BookData[]
+  albums: CustomAlbum[]
+  activeAlbum: CustomAlbum | null
+  selectedIds: Set<string>
+  exitSelection: () => void
+  loadBooks: () => Promise<void>
+  addItem: (albumId: string, item: { resourceType: 'book'; resourceId: string }) => Promise<boolean>
+  removeItem: (albumId: string, item: { resourceType: 'book'; resourceId: string }) => Promise<boolean>
+  createAlbum: (title: string, parentId: string | null) => Promise<CustomAlbum | null>
+  /** 打开删除确认（与单书共用弹窗） */
+  requestDelete: (target: NonNullable<ShelfDeleteTarget>) => void
+  showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
+}
+
+/** 批量操作：删除/切除空格/同步知识库/导出书签/导出音频/加入·新建·移出专辑 */
+export function useShelfBatchOps({
+  books,
+  albums,
+  activeAlbum,
+  selectedIds,
+  exitSelection,
+  loadBooks,
+  addItem,
+  removeItem,
+  createAlbum,
+  requestDelete,
+  showToast
+}: UseShelfBatchOpsParams) {
+  const [reprocessProgress, setReprocessProgress] = useState<{ done: number; total: number } | null>(null)
+  const [kbSyncProgress, setKbSyncProgress] = useState<{ done: number; total: number } | null>(null)
+
+  const handleBatchDelete = useCallback(() => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return
+    requestDelete({ mode: 'batch', ids })
+  }, [selectedIds, requestDelete])
+
+  const handleBatchReprocess = useCallback(async () => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return
+    setReprocessProgress({ done: 0, total: ids.length })
+    let done = 0
+    for (const id of ids) {
+      try {
+        const result = await window.api?.reprocessBook(id)
+        if (result?.success) done++
+      } catch {
+        // skip
+      }
+      setReprocessProgress({ done: done + 1, total: ids.length })
+      await new Promise(r => setTimeout(r, 0))
+    }
+    setReprocessProgress(null)
+    exitSelection()
+    await loadBooks()
+    showToast('success', `已清理 ${done}/${ids.length} 本书`)
+  }, [selectedIds, loadBooks, showToast, exitSelection])
+
+  const handleBatchKbSync = useCallback(async () => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return
+    setKbSyncProgress({ done: 0, total: ids.length })
+    const unsub = window.api.onKbSyncProgress((p) => {
+      setKbSyncProgress({ done: p.done, total: p.total })
+    })
+    try {
+      const result = await window.api.kbSyncBooks({ bookIds: ids, force: false })
+      const ok = result.synced
+      const fail = result.failed
+      const skip = result.skipped
+      if (fail > 0) showToast('warning', `已同步 ${ok} 本，${fail} 本失败${skip ? `，${skip} 本已最新` : ''}`)
+      else if (skip > 0) showToast('success', `已同步 ${ok} 本${skip ? `，${skip} 本无需同步` : ''}`)
+      else showToast('success', `已同步 ${ok} 本`)
+    } catch {
+      showToast('error', '同步知识库失败')
+    } finally {
+      unsub()
+      setKbSyncProgress(null)
+      exitSelection()
+    }
+  }, [selectedIds, exitSelection, showToast])
+
+  const handleBatchExportBookmarks = useCallback(async () => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return
+    let done = 0
+    for (const id of ids) {
+      try {
+        const result = await window.api?.exportBookmarks(id)
+        if (result?.success) done++
+      } catch {
+        // skip
+      }
+    }
+    exitSelection()
+    if (done > 0) showToast('success', `已导出 ${done} 本书的书签`)
+    else showToast('warning', '所选书籍无书签可导出')
+  }, [selectedIds, showToast, exitSelection])
+
+  /** 批量加入已有专辑 */
+  const handleBatchAddToAlbum = useCallback(
+    async (albumId: string) => {
+      const ids = [...selectedIds]
+      if (ids.length === 0) return
+      const album = albums.find((a) => a.id === albumId)
+      if (!album) {
+        showToast('error', '专辑不存在')
+        return
+      }
+      let added = 0
+      for (const id of ids) {
+        const ok = await addItem(albumId, { resourceType: 'book', resourceId: id })
+        if (ok) added++
+      }
+      exitSelection()
+      if (added > 0) showToast('success', `已将 ${added} 本加入「${album.title}」`)
+      else showToast('info', '所选书籍已在该专辑中')
+    },
+    [selectedIds, albums, addItem, exitSelection, showToast]
+  )
+
+  /** 新建专辑并把选中书放进去（扁平顶层，不嵌套） */
+  const handleCreateAlbumWithSelected = useCallback(
+    async (title: string) => {
+      const ids = [...selectedIds]
+      if (ids.length === 0) return
+      const album = await createAlbum(title, null)
+      if (!album) {
+        showToast('warning', `创建失败：标题无效或写盘失败`)
+        return
+      }
+      let added = 0
+      for (const id of ids) {
+        const ok = await addItem(album.id, { resourceType: 'book', resourceId: id })
+        if (ok) added++
+      }
+      exitSelection()
+      showToast('success', `已创建「${album.title}」并放入 ${added} 本书`)
+    },
+    [selectedIds, createAlbum, addItem, exitSelection, showToast]
+  )
+
+  /** 批量移出当前专辑 */
+  const handleBatchRemoveFromAlbum = useCallback(async () => {
+    if (!activeAlbum) return
+    const ids = [...selectedIds]
+    if (ids.length === 0) return
+    let removed = 0
+    for (const id of ids) {
+      const ok = await removeItem(activeAlbum.id, { resourceType: 'book', resourceId: id })
+      if (ok) removed++
+    }
+    exitSelection()
+    if (removed > 0) showToast('success', `已从当前专辑移出 ${removed} 本`)
+  }, [activeAlbum, selectedIds, removeItem, exitSelection, showToast])
+
+  const handleBatchExportAudio = useCallback(async () => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return
+    // 用 sentenceCount 判断（兼容 stub），先选候选
+    const candidates = books.filter(
+      (b) => ids.includes(b.id) && (b.sentenceCount || b.sentences.length) > 0
+    )
+    if (candidates.length === 0) {
+      showToast('warning', '所选书籍无文本内容')
+      return
+    }
+    let done = 0
+    for (const book of candidates) {
+      // stub: 按需加载完整数据
+      let fullBook = book.sentences.length > 0 ? book : null
+      if (!fullBook) {
+        fullBook = await useBookStore.getState().loadFullBook(book.id)
+      }
+      if (!fullBook || !fullBook.sentences || fullBook.sentences.length === 0) continue
+      showToast('info', `正在导出《${fullBook.title}》(${done + 1}/${candidates.length})...`)
+      const settings = (await window.api?.loadSettings()) as { voiceId?: string; ttsEngine?: string } | null
+      const result = await window.api?.exportAudio({
+        sentences: fullBook.sentences,
+        voiceId: settings?.voiceId || 'zh-CN-XiaoxiaoNeural',
+        speed: 1.0,
+        startIndex: 0,
+        endIndex: fullBook.sentences.length,
+        defaultName: fullBook.title,
+        engineId: settings?.ttsEngine && settings.ttsEngine !== 'system' ? settings.ttsEngine : 'edge'
+      })
+      if (result?.success) done++
+    }
+    exitSelection()
+    if (done > 0) showToast('success', `已导出 ${done}/${candidates.length} 本书的音频`)
+    else showToast('warning', '所有导出均被取消或失败')
+  }, [selectedIds, books, showToast, exitSelection])
+
+  return {
+    reprocessProgress,
+    kbSyncProgress,
+    handleBatchDelete,
+    handleBatchReprocess,
+    handleBatchKbSync,
+    handleBatchExportBookmarks,
+    handleBatchAddToAlbum,
+    handleCreateAlbumWithSelected,
+    handleBatchRemoveFromAlbum,
+    handleBatchExportAudio
+  }
+}
