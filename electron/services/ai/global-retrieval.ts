@@ -138,28 +138,35 @@ export async function retrieveGlobal(
   const nmemPromise = env.nmemEnabled
     ? env.nmemSearch(query, nmemFetchLimit, signal).then(
         (memories) =>
-          memories
-            .map(
-              (m): GlobalMemory => ({
-                id: m.id,
-                content: m.content,
-                source: m.source,
-                score: m.score
-              })
-            )
-            .filter((memory) => {
-              // 「仅书」白名单：索引在场时按分类剔除非书源（计数可见）；缺席降级为标签文本过滤（aiHandlers 会提示）
-              if (bookSourceIndex) {
-                const cls = classifyNmemSource(memory.source, bookSourceIndex)
-                if (!cls) {
-                  excluded.count += 1
-                  if (!excluded.sampleSource) excluded.sampleSource = memory.source.slice(0, 80)
-                  return false
-                }
-                return !bookFilter || bookFilter.has(cls.bookId)
+          memories.flatMap((m): GlobalMemory[] => {
+            const base: GlobalMemory = {
+              id: m.id,
+              content: m.content,
+              source: m.source,
+              score: m.score
+            }
+            // 「仅书」白名单：索引在场时按分类剔除非书源（计数可见）；缺席降级为标签文本过滤（aiHandlers 会提示）
+            if (bookSourceIndex) {
+              const cls = classifyNmemSource(base.source, bookSourceIndex)
+              if (!cls) {
+                excluded.count += 1
+                if (!excluded.sampleSource) excluded.sampleSource = base.source.slice(0, 80)
+                return []
               }
-              return !bookFilter || bookFilter.has(extractSourceBookId(memory.source) ?? '')
-            }),
+              // 白名单判定为书源但 source 仍是 src_id（resolve 未命中）：用索引 original_name 改写，
+              // 否则下游 buildSourceRefs 的 parseSourceMetadata 解析不出 [bookId= 又会整条丢弃——
+              // 正是「trace 说命中 N 条、模型实际 0 证据」的最后一环。
+              if (!base.source.includes('[bookId=')) {
+                const sourceId = extractNmemSourceId(base.source)
+                const label = sourceId ? bookSourceIndex.get(sourceId) : undefined
+                if (label) base.source = label.trim()
+              }
+              return !bookFilter || bookFilter.has(cls.bookId) ? [base] : []
+            }
+            return !bookFilter || bookFilter.has(extractSourceBookId(base.source) ?? '')
+              ? [base]
+              : []
+          }),
         (error) => {
           env.onRetrievalError?.(error instanceof Error ? error.message : String(error))
           return [] as GlobalMemory[]

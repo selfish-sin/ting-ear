@@ -383,6 +383,8 @@ async function run(): Promise<void> {
       assert.equal(excluded.length, 1, 'onExcluded fired once')
       assert.equal(excluded[0].count, 2, 'two non-book chunks counted')
       assert.ok(excluded[0].sampleSource, 'sample source recorded for visibility')
+      const srcHit = results.find((r) => r.content === '凯恩斯理论')!
+      assert.equal(srcHit.source, '《宏观经济学》 [bookId=libA]', 'src_id hit rewritten to original_name so downstream parses it')
       console.log('  ok whitelist keeps book sources, counts excluded non-book with sample')
     } finally {
       rmSync(root, { recursive: true, force: true })
