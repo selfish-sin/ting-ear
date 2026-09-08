@@ -246,6 +246,8 @@ export class NmemBridge {
 
   /** sourceId → original_name（含 [bookId=…]）；空串表示已查过但无名称 */
   private sourceLabelCache = new Map<string, string>()
+  /** 全量书源索引缓存：once-per-TTL listSources 扫描构建，供「仅书」白名单 */
+  private bookSourceIndexCache: { at: number; index: Map<string, string> } | null = null
 
   async search(query: string, limit: number, signal?: AbortSignal): Promise<NmemMemory[]> {
     const settings = this.getSettings()
@@ -329,6 +331,24 @@ export class NmemBridge {
       }
       return memory
     })
+  }
+
+  /**
+   * 全量书源索引：listSources 翻页扫一遍，只收名称含 `[bookId=` 的书源，
+   * 构建 srcId → original_name。全库检索「仅书」白名单用——一次扫描替代逐源 /sources/{id}。
+   * TTL 缓存：新入库/重命名的书源最多延迟一次检索生效（默认 5 分钟）。
+   * 失败抛 NmemBridgeError（调用方捕获后降级：不启用白名单，避免整条检索被拖垮）。
+   */
+  async loadBookSourceIndex(signal?: AbortSignal, ttlMs = 5 * 60_000): Promise<Map<string, string>> {
+    const cached = this.bookSourceIndexCache
+    if (cached && Date.now() - cached.at < ttlMs) return cached.index
+    const sources = await this.listSources(signal)
+    const index = new Map<string, string>()
+    for (const source of sources) {
+      if (source.name.includes('[bookId=')) index.set(source.id, source.name)
+    }
+    this.bookSourceIndexCache = { at: Date.now(), index }
+    return index
   }
 
   async ingestContent(input: NmemIngestInput, signal?: AbortSignal): Promise<NmemIngestResult> {
