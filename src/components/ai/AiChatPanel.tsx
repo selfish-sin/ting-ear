@@ -95,6 +95,10 @@ interface AiChatPanelContentProps {
   onRemoveFocusedBook?: (bookId: string) => void
   /** 全库变体：覆盖透明（可检索/总书数；中性展示，不传不显示） */
   coverage?: { found: number; total: number } | null
+  /** 头栏引擎切换（前台快捷入口注入；缺省不渲染下拉）。切换写 taskAssignment.chat，落盘持久。 */
+  chatEngines?: import('../../global').AiEngine[]
+  activeChatEngineId?: string
+  onSelectChatEngine?: (engineId: string) => void
 }
 
 const headerIconBtn =
@@ -303,7 +307,10 @@ export function AiChatPanelContent({
   onOpenBookPicker,
   onRemoveFocusedBook,
   coverage,
-  onOpenSettings
+  onOpenSettings,
+  chatEngines,
+  activeChatEngineId,
+  onSelectChatEngine
 }: AiChatPanelContentProps) {
   const [collapsed, setCollapsed] = useState(false)
   const [editingTitle, setEditingTitle] = useState(false)
@@ -495,6 +502,25 @@ export function AiChatPanelContent({
                         : '本章对话'}
                 </div>
               </div>
+              {onSelectChatEngine && chatEngines && chatEngines.length > 1 && (
+                <select
+                  value={
+                    chatEngines.some((e) => e.id === activeChatEngineId)
+                      ? activeChatEngineId
+                      : chatEngines[0].id
+                  }
+                  onChange={(e) => e.target.value && onSelectChatEngine(e.target.value)}
+                  title="切换对话引擎（写入设置 · 重启保持）"
+                  aria-label="切换对话引擎"
+                  className="h-7 max-w-[8.5rem] flex-shrink-0 cursor-pointer rounded-md border border-gray-200 bg-white px-1.5 text-xs text-gray-600 outline-none focus:border-primary/50 dark:border-dark-border dark:bg-gray-900 dark:text-gray-300"
+                >
+                  {chatEngines.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {(e.name || e.model || e.id).slice(0, 12)}
+                    </option>
+                  ))}
+                </select>
+              )}
               <NewConversationButton
                 onClick={() => {
                   if (variant === 'global' || onNewConversation) {
@@ -879,6 +905,16 @@ export default function AiChatPanel({
         onClearForceCall={clearForceCall}
         selectedVersionMap={selectedVersionMap}
         onSelectVersion={selectVersion}
+        chatEngines={aiSettings?.engines}
+        activeChatEngineId={assigned?.id}
+        onSelectChatEngine={(engineId) =>
+          setSettings({
+            ai: {
+              ...mergedAi,
+              taskAssignment: { ...(mergedAi.taskAssignment || {}), chat: engineId }
+            }
+          })
+        }
         onOpenSettings={onOpenSettings}
       />
       <ConfirmDialog

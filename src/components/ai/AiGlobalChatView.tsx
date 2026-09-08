@@ -256,6 +256,16 @@ export default function AiGlobalChatView({
         onClearForceCall={clearForceCall}
         selectedVersionMap={selectedVersionMap}
         onSelectVersion={selectVersion}
+        chatEngines={aiSettings?.engines}
+        activeChatEngineId={assigned?.id}
+        onSelectChatEngine={(engineId) =>
+          setSettings({
+            ai: {
+              ...mergedAi,
+              taskAssignment: { ...(mergedAi.taskAssignment || {}), chat: engineId }
+            }
+          })
+        }
         variant="global"
         onNewConversation={() => void newConversation('global')}
         focusedBooks={focusedBooks}
