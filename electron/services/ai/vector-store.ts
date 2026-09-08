@@ -47,6 +47,11 @@ export interface SearchOptions {
    * 设为 0 关闭阈值，仅按 topK/maxChars 截断（旧行为）。
    */
   minScoreRatio?: number
+  /**
+   * 绝对分数地板（cosine 原始值）：低于此值一律不收，与相对阈值取更严者。
+   * 默认 0.3；全库检索传 0.45 收紧（书内检索不传，保持旧行为）。
+   */
+  minAbsoluteScore?: number
 }
 
 /** 向量与索引不兼容（模型/维度变更后未重建知识库）——避免静默算错 cosine */
@@ -198,6 +203,7 @@ export function searchVectors(
   assertVectorCompat(data, queryVec, options.expectedModel)
   const q = new Float32Array(queryVec)
   const minRatio = options.minScoreRatio ?? 0.5
+  const minAbsoluteScore = options.minAbsoluteScore ?? 0.3
   const decoded = options.decoded
   const scored: SearchResult[] = []
 
@@ -213,7 +219,7 @@ export function searchVectors(
 
   // 相对分数阈值 + 绝对地板：动态条数，不再硬塞 topK 个噪声
   const topScore = scored.length > 0 ? scored[0].score : 0
-  const cutoff = minRatio > 0 ? Math.max(0.3, topScore * minRatio) : -Infinity
+  const cutoff = minRatio > 0 ? Math.max(minAbsoluteScore, topScore * minRatio) : -Infinity
 
   const results: SearchResult[] = []
   let total = 0
