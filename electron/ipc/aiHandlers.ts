@@ -133,14 +133,25 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     query: string,
     limit: number,
     signal: AbortSignal,
-    onRetrievalError?: (message: string) => void,
-    bookIds?: string[]
+    options: {
+      onError?: (message: string) => void
+      bookIds?: string[]
+      onExcluded?: (info: { count: number; sampleSource?: string }) => void
+    } = {}
   ): Promise<NmemMemory[]> => {
     const aiSettings = mergeAiSettings(settingsService.get().ai)
     const embedding = aiSettings.embedding
     const embedReady = embedding.local
       ? Boolean(embedding.modelPath?.trim())
       : Boolean(embedding.baseUrl?.trim() && embedding.model?.trim())
+    // 「仅书」白名单：书源索引（TTL 缓存在 bridge 内）；加载失败降级为标签过滤并提示，绝不空结果
+    const bookSourceIndex = await nmem.loadBookSourceIndex(signal).catch((error) => {
+      logService.warn(
+        'AI',
+        `书源索引加载失败，全库检索未做仅书过滤: ${error instanceof Error ? error.message : String(error)}`
+      )
+      return null
+    })
     return retrieveGlobal(query, limit, signal, {
       nmemEnabled: aiSettings.nmem.enabled,
       nmemSearch: (q, n, s) => nmem.search(q, n, s),
@@ -152,8 +163,20 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       },
       getDataDir,
       expectedModel: embedding.model,
-      onRetrievalError,
-      ...(bookIds && bookIds.length > 0 ? { bookFilter: new Set(bookIds) } : {})
+      onRetrievalError: options.onError,
+      bookSourceIndex,
+      onExcluded: (info) => {
+        options.onExcluded?.(info)
+        if (info.count > 0) {
+          logService.info(
+            'AI',
+            `全库检索：跳过非书源 ${info.count} 条${
+              info.sampleSource ? `（例：${info.sampleSource}）` : ''
+            }`
+          )
+        }
+      },
+      ...(options.bookIds && options.bookIds.length > 0 ? { bookFilter: new Set(options.bookIds) } : {})
     })
   }
 
@@ -162,8 +185,8 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     history,
     retrieve: (query, limit, signal, options, onRetrievalError) =>
       combinedRetrieve(query, limit, signal, options, onRetrievalError),
-    retrieveGlobal: (query, limit, signal, onRetrievalError, bookIds) =>
-      globalRetrieve(query, limit, signal, onRetrievalError, bookIds),
+    retrieveGlobal: (query, limit, signal, options) =>
+      globalRetrieve(query, limit, signal, options),
     mcpHost,
     onRetrievalError: (error) => {
       logService.warn('AI', `知识库检索降级为普通对话: ${error instanceof Error ? error.message : String(error)}`)

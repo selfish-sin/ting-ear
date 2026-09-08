@@ -67,8 +67,13 @@ interface AiServiceDependencies {
     query: string,
     limit: number,
     signal: AbortSignal,
-    onRetrievalError?: (message: string) => void,
-    bookIds?: string[]
+    options?: {
+      /** nmem/本地检索失败但不阻断对话时记录降级原因 */
+      onError?: (message: string) => void
+      bookIds?: string[]
+      /** 非书源被排除后回调（「仅书」白名单透明化，trace summary 展示计数） */
+      onExcluded?: (info: { count: number; sampleSource?: string }) => void
+    }
   ) => Promise<NmemMemory[]>
   onRetrievalError?: (error: unknown) => void
   /** 联网/学术搜索调用日志 */
@@ -827,6 +832,8 @@ export class AiService {
     let retrievalStatus: AiHistoryMessage['retrievalStatus'] = 'skipped'
     const toolTraces: AiToolTrace[] = []
     const bookStarted = Date.now()
+    // 「仅书」白名单透明化：全库检索排除的非书源条数（经由 onExcluded 从 retrieveGlobal 传回）
+    let excludedNonBook = 0
 
     if (retrievalOn || globalRetrievalOn) {
       try {
@@ -842,13 +849,18 @@ export class AiService {
               },
               (message) => this.dependencies.onRetrievalError?.(message)
             )
-          : this.dependencies.retrieveGlobal!(
-              rawQuery,
-              settings.retrieval.topK,
-              controller.signal,
-              (message) => this.dependencies.onRetrievalError?.(message),
-              payload.bookIds
-            )
+: this.dependencies.retrieveGlobal!(
+            rawQuery,
+            settings.retrieval.topK,
+            controller.signal,
+            {
+              onError: (message) => this.dependencies.onRetrievalError?.(message),
+              bookIds: payload.bookIds,
+              onExcluded: (info) => {
+                excludedNonBook = info.count
+              }
+            }
+          )
         const memories = await retrieveWithBudget(retrieveWork, PREFETCH_RETRIEVE_BUDGET_MS)
         if (memories) {
           // 全库模式不传 bookId（不过滤来源书）、category 用 book_wide（不做章级过滤）：
@@ -934,16 +946,18 @@ export class AiService {
       }
     }
 
-    // 全库痕迹（无书语境，工具名「全库检索」区分；命中书目数按 AiSourceRef.bookId 去重）
+    // 全库痕迹（无书语境；「预检」前缀如实标注 prefetch 预检索，区别于模型主动调用的工具）
     if (globalRetrievalOn) {
-      const traceName = '全库检索'
+      const traceName = '预检·全库检索'
       if (sources.length > 0) {
         const bookCount = new Set(sources.map((s) => s.bookId)).size
         toolTraces.push(
           makeToolTrace(traceName, {
             ok: true,
             durationMs: Date.now() - bookStarted,
-            summary: `命中 ${sources.length} 条 · ${bookCount} 本书`,
+            summary: `命中 ${sources.length} 条 · ${bookCount} 本书${
+              excludedNonBook > 0 ? ` · 排除非书 ${excludedNonBook} 条` : ''
+            }`,
             arguments: bookQueryArgs,
             result: sources.map((s, i) => `[${i + 1}] ${s.chapterTitle}\n${s.content}`).join('\n\n')
           })
