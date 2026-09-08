@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { encodeVec, saveVectors, type VectorBookData } from '../electron/services/ai/vector-store'
 import {
+  classifyNmemSource,
   focusBooksByRelevance,
   rrfFuse,
   retrieveGlobal,
@@ -344,7 +345,115 @@ async function run(): Promise<void> {
     }
   }
 
-  console.log('Global retrieval result: 9 passed')
+  // 「仅书」白名单：classifyNmemSource 纯函数（标签直出 / srcId 经索引 / 非书排除）
+  {
+    const index = new Map([
+      ['src_bookA', '《宏观经济学》 [bookId=libA].md'],
+      ['src_bookB', '《微观经济学》 [bookId=libB]']
+    ])
+    assert.deepEqual(classifyNmemSource('《宏观经济学》 [bookId=libA]', index), { bookId: 'libA' }, 'label direct')
+    assert.deepEqual(classifyNmemSource('library:src_bookA', index), { bookId: 'libA' }, 'srcId resolved via index')
+    assert.equal(classifyNmemSource('library:src_notBook', index), null, 'srcId not in index → non-book')
+    assert.equal(classifyNmemSource('AI 读书笔记.md', index), null, 'plain non-book name → non-book')
+    assert.equal(classifyNmemSource('library:src_bookA', undefined), null, 'no index → cannot classify srcId')
+    console.log('  ok classifyNmemSource labels, index resolution, non-book rejection')
+  }
+
+  // 白名单过滤 + 排除计数（onExcluded）：非书源剔除，书源（标签直出 + srcId 经索引）保留
+  {
+    const root = mkdtempSync(join(tmpdir(), 'ting-ear-global-whitelist-'))
+    try {
+      const getDir = () => root
+      const excluded: Array<{ count: number; sampleSource?: string }> = []
+      const results = await retrieveGlobal('经济', 6, new AbortController().signal, {
+        nmemEnabled: true,
+        nmemSearch: async () => [
+          memory({ id: 'n1', content: '经济危机的内容' }),
+          { id: 'n2', content: '凯恩斯理论', source: 'library:src_bookA', score: 2 },
+          { id: 'n3', content: 'AI 读书笔记摘录', source: 'AI 读书笔记.md', score: 1 },
+          { id: 'n4', content: '知识卡片', source: 'library:src_notBook', score: 1.5 }
+        ],
+        embedReady: false,
+        embedText: async () => [],
+        getDataDir: getDir,
+        bookSourceIndex: new Map([['src_bookA', '《宏观经济学》 [bookId=libA]']]),
+        onExcluded: (info) => excluded.push(info)
+      })
+      assert.deepEqual(results.map((r) => r.content).sort(), ['凯恩斯理论', '经济危机的内容'], 'only book sources survive')
+      assert.equal(excluded.length, 1, 'onExcluded fired once')
+      assert.equal(excluded[0].count, 2, 'two non-book chunks counted')
+      assert.ok(excluded[0].sampleSource, 'sample source recorded for visibility')
+      console.log('  ok whitelist keeps book sources, counts excluded non-book with sample')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  // srcId 经索引解析出 bookId：指定书过滤对「未解析 src_id」也一样可靠
+  {
+    const results = await retrieveGlobal('经济', 6, new AbortController().signal, {
+      nmemEnabled: true,
+      nmemSearch: async () => [
+        { id: 'n1', content: '书A内容', source: 'library:src_bookA', score: 2 },
+        { id: 'n2', content: '书B内容', source: 'library:src_bookB', score: 2 }
+      ],
+      embedReady: false,
+      embedText: async () => [],
+      getDataDir: () => '',
+      bookSourceIndex: new Map([
+        ['src_bookA', '《宏观经济学》 [bookId=libA]'],
+        ['src_bookB', '《微观经济学》 [bookId=libB]']
+      ]),
+      bookFilter: new Set(['libA'])
+    })
+    assert.deepEqual(results.map((r) => r.content), ['书A内容'], 'src_id resolved to bookId then filtered correctly')
+    console.log('  ok bookFilter applies to src_id hits via bookSourceIndex')
+  }
+
+  // 本地绝对地板（minAbsoluteScore 0.45）：弱相关库整库踢出融合池，nmem 照常
+  {
+    const root = mkdtempSync(join(tmpdir(), 'ting-ear-global-floor-'))
+    try {
+      const getDir = () => root
+      await saveVectors(
+        getDir,
+        book({
+          bookId: 'book-weak',
+          chunks: [{ chapter: 0, index: 0, chapterTitle: '第一章', text: '微弱相关噪声', vec: encodeVec([0.3, 0.9, 0.1]) }]
+        })
+      )
+      const results = await retrieveGlobal('经济', 6, new AbortController().signal, {
+        nmemEnabled: true,
+        nmemSearch: async () => [memory({ id: 'n1', content: '凯恩斯理论' })],
+        embedReady: true,
+        embedText: async () => [1, 0, 0],
+        getDataDir: getDir,
+        expectedModel: 'embed-test'
+      })
+      assert.deepEqual(results.map((r) => r.content), ['凯恩斯理论'], 'weak local library dropped by absolute floor')
+      console.log('  ok minAbsoluteScore removes weakly-related local libraries')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  // 结果截回 limit：融合/聚焦候选池大于 limit 时仍按 limit 返回（多候选公平竞争，条数受控）
+  {
+    const results = await retrieveGlobal('经济', 3, new AbortController().signal, {
+      nmemEnabled: true,
+      nmemSearch: async () =>
+        [1, 2, 3, 4, 5, 6, 7, 8].map((n) =>
+          memory({ id: `n${n}`, content: `高分候选内容 ${n}`, score: 10 - n })
+        ),
+      embedReady: false,
+      embedText: async () => [],
+      getDataDir: () => ''
+    })
+    assert.equal(results.length, 3, 'fused candidates sliced back to limit')
+    console.log('  ok oversized candidate pool sliced back to limit')
+  }
+
+  console.log('Global retrieval result: 14 passed')
 }
 
 void run()

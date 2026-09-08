@@ -4,7 +4,7 @@
  * ‖ 全部本地向量库（每库一个 rank list；与当前嵌入模型不兼容的库由 vector-store 报 VectorCompatError，跳过）
  * → RRF 倒数排名融合（跨源分数不可比，只用排名；同内容前 100 字跨源叠加）。
  */
-import type { NmemMemory } from './nmem-bridge'
+import { extractNmemSourceId, type NmemMemory } from './nmem-bridge'
 import { listVectorBookIds, searchBookVectors, VectorCompatError } from './vector-store'
 
 export interface GlobalMemory {
@@ -52,12 +52,42 @@ export interface GlobalRetrieveEnv {
   bookFilter?: Set<string>
   /** 自动选书按书聚焦：融合后按书聚合只保留最相关前 K 本（bookFilter 存在时不生效——已手动圈定） */
   maxBooks?: number
+  /**
+   * 书源索引 srcId → original_name（含 `[bookId=`），由 nmem.loadBookSourceIndex 提供。
+   * 非空 = 启用「仅书」白名单（用户拍板）：非书源排除并计数；null/缺省 = 不启用，降级为标签文本过滤。
+   */
+  bookSourceIndex?: ReadonlyMap<string, string> | null
+  /** 非书源被排除后回调（透明：计数 + 示例来源），供 trace/日志展示 */
+  onExcluded?: (info: { count: number; sampleSource?: string }) => void
+  /** 本地向量绝对 cosine 地板（列表级硬过滤 + 透传 searchVectors），全库缺省 0.45 */
+  minAbsoluteScore?: number
 }
 
 /** 从来源标签（`[bookId=..][ch=N] 章名` / `书名 [bookId=..]`）提取 bookId */
 export function extractSourceBookId(source: string): string | null {
   const match = /\[bookId=([^\]]+)\]/.exec(source)
   return match ? match[1] : null
+}
+
+/**
+ * 「仅书」分类：来源是否属于书源（含 `[bookId=` 标签，或经 bookSourceIndex 由 srcId 解析）。
+ * 非书源（AI 笔记/知识卡片等，占 nmem 源约 70%）返回 null——全库检索时排除并计数（用户拍板「仅书」）。
+ */
+export function classifyNmemSource(
+  source: string,
+  index: ReadonlyMap<string, string> | null | undefined
+): { bookId: string } | null {
+  const viaLabel = extractSourceBookId(source)
+  if (viaLabel) return { bookId: viaLabel }
+  const sourceId = extractNmemSourceId(source)
+  if (sourceId && index) {
+    const label = index.get(sourceId)
+    if (!label) return null
+    const bookId = extractSourceBookId(label)
+    // 索引只收含 [bookId= 的源；label 解析不出 bookId 属异常，宁排除不混入
+    return bookId ? { bookId } : null
+  }
+  return null
 }
 
 /**
@@ -93,13 +123,17 @@ export async function retrieveGlobal(
   signal: AbortSignal,
   env: GlobalRetrieveEnv
 ): Promise<GlobalMemory[]> {
-  const perBookTopK = Math.max(1, Math.min(env.perBookTopK ?? 6, limit))
+  const perBookTopK = Math.max(1, Math.min(env.perBookTopK ?? 3, limit))
   const maxChars = env.maxChars ?? 12000
   const bookFilter = env.bookFilter
+  const bookSourceIndex = env.bookSourceIndex
+  const minAbsoluteScore = env.minAbsoluteScore ?? 0.45
 
-  // 指定书时 nmem 是「全局取回后过滤」：不过量取回的话，全局 top-N 可能几乎全来自圈外书，
-  // 过滤后所剩无几（269 本里圈 3 本 ≈ 98% 命中被丢）。放大取回窗口，融合截断仍由 limit 把关。
-  const nmemFetchLimit = bookFilter ? Math.min(limit * 8, 200) : limit
+  // 无书语境默认 limit=topK(6)：nmem「全局 top-N」几乎全来自最先被索引的书，本地每书又只有 3 槽——
+  // 窗口太窄是「第一步选的书与问题不相关」的根因之一。取回与融合都用更大候选池，最终按 limit 截回，
+  // 让多本书公平竞争。指定书时保留 8 倍窗口（全局 top-N 可能全来自圈外书，过滤后所剩无几）。
+  const nmemFetchLimit = Math.min(Math.max(limit * 6, 40), bookFilter ? 200 : 120)
+  const excluded: { count: number; sampleSource?: string } = { count: 0 }
 
   const nmemPromise = env.nmemEnabled
     ? env.nmemSearch(query, nmemFetchLimit, signal).then(
@@ -113,8 +147,19 @@ export async function retrieveGlobal(
                 score: m.score
               })
             )
-            // 指定书：nmem 无 bookId 过滤参数，按来源标签后过滤
-            .filter((m) => !bookFilter || bookFilter.has(extractSourceBookId(m.source) ?? '')),
+            .filter((memory) => {
+              // 「仅书」白名单：索引在场时按分类剔除非书源（计数可见）；缺席降级为标签文本过滤（aiHandlers 会提示）
+              if (bookSourceIndex) {
+                const cls = classifyNmemSource(memory.source, bookSourceIndex)
+                if (!cls) {
+                  excluded.count += 1
+                  if (!excluded.sampleSource) excluded.sampleSource = memory.source.slice(0, 80)
+                  return false
+                }
+                return !bookFilter || bookFilter.has(cls.bookId)
+              }
+              return !bookFilter || bookFilter.has(extractSourceBookId(memory.source) ?? '')
+            }),
         (error) => {
           env.onRetrievalError?.(error instanceof Error ? error.message : String(error))
           return [] as GlobalMemory[]
@@ -146,6 +191,7 @@ export async function retrieveGlobal(
         maxChars,
         {
           minScoreRatio: env.minScoreRatio ?? undefined,
+          minAbsoluteScore,
           expectedModel: env.expectedModel
         }
       ).catch((error) => {
@@ -159,9 +205,11 @@ export async function retrieveGlobal(
         )
         return []
       })
-      if (results.length > 0) {
+      // 列表级绝对地板：弱相关书直接踢出融合池（searchVectors 的地板只能滤 top-1 之后的条数）
+      const kept = results.filter((r) => r.score >= minAbsoluteScore)
+      if (kept.length > 0) {
         lists.push(
-          results.map((r, i) => ({
+          kept.map((r, i) => ({
             id: `vec-${bookId}-${i}`,
             content: r.text,
             source: `[bookId=${bookId}][ch=${r.chapter}] ${r.chapterTitle}`,
@@ -174,7 +222,15 @@ export async function retrieveGlobal(
   })()
 
   const [nmem, local] = await Promise.all([nmemPromise, localPromise])
-  const fused = rrfFuse([nmem, ...local], limit)
-  // 指定书 = 用户手动圈定，只过滤不聚焦；未指定时按书自动聚焦到最相关前 K 本
-  return bookFilter ? fused : focusBooksByRelevance(fused, env.maxBooks ?? 6)
+  // 融合窗口 ≥ max(limit*2,12)：候选池大于最终条数，按书聚焦时多本书才都有机会
+  const fused = rrfFuse([nmem, ...local], Math.max(limit * 2, 12))
+  if (excluded.count > 0) {
+    env.onExcluded?.({
+      count: excluded.count,
+      ...(excluded.sampleSource ? { sampleSource: excluded.sampleSource } : {})
+    })
+  }
+  // 指定书 = 用户手动圈定，只过滤不聚焦；未指定时按书自动聚焦到最相关前 K 本，再按 limit 截回
+  const focused = bookFilter ? fused : focusBooksByRelevance(fused, env.maxBooks ?? 6)
+  return focused.slice(0, limit)
 }
