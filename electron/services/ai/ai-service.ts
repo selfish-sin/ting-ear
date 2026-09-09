@@ -58,10 +58,18 @@ interface AiServiceDependencies {
     query: string,
     limit: number,
     signal: AbortSignal,
-    options: { bookId?: string; chapterIndex?: number; category?: AiQuestionCategory },
+    options: {
+      bookId?: string
+      chapterIndex?: number
+      category?: AiQuestionCategory
+      /** 融合检索两源原始命中数（nmem / 本地向量），供 trace 透明化展示 */
+      onFusionStats?: (nmemHits: number, localHits: number) => void
+    },
     /** nmem 检索失败但对话继续（本地向量兜底）时通知上层记录降级原因 */
     onRetrievalError?: (message: string) => void
   ) => Promise<NmemMemory[]>
+  /** 纯 nmem 知识库检索（跨书全局），供 search_nmem 工具 */
+  retrieveNmem?: (query: string, limit: number, signal: AbortSignal) => Promise<NmemMemory[]>
   /** 全库检索（scope='global'，无书上下文）：nmem 全局 + 全部本地向量库 RRF；bookIds 限定检索的书 */
   retrieveGlobal?: (
     query: string,
@@ -520,7 +528,8 @@ export class AiService {
               bookId: payload.bookId,
               bookTitle: payload.bookTitle,
               currentChapterIndex: payload.currentChapterIndex,
-              retrieve: this.dependencies.retrieve
+              retrieve: this.dependencies.retrieve,
+              retrieveNmem: this.dependencies.retrieveNmem
             })
             resultContent = result.content
             if (result.sources?.length) {
@@ -834,6 +843,8 @@ export class AiService {
     const bookStarted = Date.now()
     // 「仅书」白名单透明化：全库检索排除的非书源条数（经由 onExcluded 从 retrieveGlobal 传回）
     let excludedNonBook = 0
+    /** 融合检索两源原始命中数（trace 透明化：nmem / 本地向量）；回调闭包写入，用 holder 避免 TS 收窄 */
+    const fusionHolder: { stats?: { nmem: number; local: number } } = {}
 
     if (retrievalOn || globalRetrievalOn) {
       try {
@@ -845,7 +856,10 @@ export class AiService {
               {
                 bookId: payload.bookId,
                 chapterIndex: payload.currentChapterIndex,
-                category
+                category,
+                onFusionStats: (nmemHits, localHits) => {
+                  fusionHolder.stats = { nmem: nmemHits, local: localHits }
+                }
               },
               (message) => this.dependencies.onRetrievalError?.(message)
             )
@@ -904,14 +918,16 @@ export class AiService {
     }
 
     const bookQueryArgs = JSON.stringify({ query: rawQuery, via: 'prefetch' })
-    // 书内痕迹（真实耗时）
+    // 书内痕迹（真实耗时）；融合命中拆 nmem / 本地两源计数（透明化）
     if (retrievalOn) {
+      const fs = fusionHolder.stats
+      const fusionNote = fs ? ` · nmem ${fs.nmem} / 本地 ${fs.local}` : ''
       if (sources.length > 0) {
         toolTraces.push(
           makeToolTrace('search_book', {
             ok: true,
             durationMs: Date.now() - bookStarted,
-            summary: `命中 ${sources.length} 条`,
+            summary: `命中 ${sources.length} 条${fusionNote}`,
             arguments: bookQueryArgs,
             result: sources.map((s, i) => `[${i + 1}] ${s.chapterTitle}\n${s.content}`).join('\n\n')
           })

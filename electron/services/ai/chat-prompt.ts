@@ -27,7 +27,8 @@ export const FORCE_CAP_TO_TOOL: Record<string, string> = {
   web: BUILTIN_TOOL_NAMES.webSearch,
   academic: BUILTIN_TOOL_NAMES.academicSearch,
   book: BUILTIN_TOOL_NAMES.searchBook,
-  nmem: BUILTIN_TOOL_NAMES.searchBook
+  /** nmem 强制映射到独立的跨书知识库工具（原映射 search_book 在全库模式被过滤会产生空工具池） */
+  nmem: BUILTIN_TOOL_NAMES.searchNmem
 }
 const VALID_FORCE_CAPS = new Set(Object.keys(FORCE_CAP_TO_TOOL))
 

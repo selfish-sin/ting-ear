@@ -264,7 +264,7 @@ export default function EvidencePanel({
                   index={i + 1}
                   trace={t}
                   renderHits={
-                    t.name === 'search_book' && sources.length > 0
+                      (t.name === 'search_book' || t.name === 'search_nmem') && sources.length > 0
                       ? () => (
                           <ul className="space-y-1">
                             {sources.map((source) => (

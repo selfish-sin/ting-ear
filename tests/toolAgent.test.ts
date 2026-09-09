@@ -8,8 +8,10 @@ import {
   executeBuiltinTool,
   excludePrefetchedBookTool,
   isBuiltinTool,
-  toolsSystemPrompt
+  toolsSystemPrompt,
+  fitToolPayload
 } from '../electron/services/ai/tool-registry'
+import { FORCE_CAP_TO_TOOL } from '../electron/services/ai/chat-prompt'
 import { extractStreamMeta, streamPartFromData } from '../electron/services/ai/llm-caller'
 import { exposeMcpToolName } from '../electron/services/ai/mcp-host'
 import { healMcpServerConfig, isMcpServerConfigured } from '../src/aiSettings'
@@ -24,12 +26,14 @@ console.log('\nTool agent + MCP host + conv ensure')
 {
   const allOff = mergeAiSettings({
     retrieval: { enabled: false },
+    nmem: { enabled: false },
     webSearch: { enabled: false, academicEnabled: false, sciverseEnabled: false }
   })
   assert.equal(listBuiltinToolDefs(allOff).length, 0)
 
   const allOn = mergeAiSettings({
     retrieval: { enabled: true },
+    nmem: { enabled: true },
     webSearch: {
       enabled: true,
       academicEnabled: true,
@@ -40,14 +44,24 @@ console.log('\nTool agent + MCP host + conv ensure')
   const names = listBuiltinToolDefs(allOn).map((t) => t.function.name)
   assert.deepEqual(
     names.sort(),
-    ['search_book', 'academic_search', 'web_search'].sort()
+    ['search_book', 'search_nmem', 'academic_search', 'web_search'].sort()
+  )
+  // nmem 默认开：缺省设置下 search_nmem 也应注册
+  assert.equal(
+    mergeAiSettings({}).nmem.enabled && listBuiltinToolDefs(mergeAiSettings({})).some(
+      (t) => t.function.name === 'search_nmem'
+    ),
+    true
   )
   assert.equal(isBuiltinTool('search_book'), true)
+  assert.equal(isBuiltinTool('search_nmem'), true)
   assert.equal(isBuiltinTool('mcp_zotero_x'), false)
   const withoutBook = excludePrefetchedBookTool(listBuiltinToolDefs(allOn), true).map(
     (t) => t.function.name
   )
   assert.equal(withoutBook.includes('search_book'), false)
+  // 预检索命中书内只挡 search_book，不挡 search_nmem（跨书知识库仍可调）
+  assert.equal(withoutBook.includes('search_nmem'), true)
   const hint = toolsSystemPrompt(['web_search'], { bookEvidenceAlreadyInjected: true })
   assert.match(hint?.content || '', /不要再调用 search_book/)
   // 学术引导：学术工具在列时含触发词；强制学术时含「必须先」
@@ -55,7 +69,10 @@ console.log('\nTool agent + MCP host + conv ensure')
   assert.match(acadHint?.content || '', /论文.*academic_search/)
   const forceAcadHint = toolsSystemPrompt(['academic_search'], { forceToolNames: ['academic_search'] })
   assert.match(forceAcadHint?.content || '', /必须先调用 academic_search/)
-  console.log('  ok builtin tool defs respect switches + academic guidance')
+  // nmem 引导：工具在列时含跨书提示
+  const nmemHint = toolsSystemPrompt(['search_book', 'search_nmem'])
+  assert.match(nmemHint?.content || '', /search_nmem/)
+  console.log('  ok builtin tool defs respect switches + academic/nmem guidance')
 }
 
 // --- stream tool_calls meta ---
@@ -409,6 +426,149 @@ async function runBuiltinValidate(): Promise<void> {
   console.log('  ok executeBuiltinTool validates query')
 }
 
+/** search_nmem：一等工具执行 + 错误路径 + 强制映射 */
+async function runSearchNmemTest(): Promise<void> {
+  const settings = mergeAiSettings({ nmem: { enabled: true } })
+  const signal = new AbortController().signal
+
+  // 正常路径：跨书命中，payload 可解析、sources 挂引用
+  {
+    const result = await executeBuiltinTool('search_nmem', JSON.stringify({ query: '跨书查' }), {
+      settings,
+      signal,
+      retrieveNmem: async () => [
+        { id: 'm1', content: '书甲的关键段落', source: '书甲 [bookId=b1]', score: 0.9 },
+        { id: 'm2', content: '书乙的关键段落', source: '[bookId=b2][ch=3] 书乙·第三章', score: 0.8 }
+      ]
+    })
+    const parsed = JSON.parse(result.content) as { count: number; results: Array<{ book: string }> }
+    assert.equal(parsed.count, 2)
+    assert.equal(result.sources?.length, 2)
+    assert.equal(parsed.results[0].book, '书甲')
+    console.log('  ok search_nmem returns cross-book sources with parseable payload')
+  }
+
+  // 未接线 / 已关闭：可行动错误
+  {
+    const notWired = await executeBuiltinTool('search_nmem', '{"query":"q"}', { settings, signal })
+    assert.match(notWired.content, /未接线/)
+    const disabled = await executeBuiltinTool('search_nmem', '{"query":"q"}', {
+      settings: mergeAiSettings({ nmem: { enabled: false } }),
+      signal,
+      retrieveNmem: async () => []
+    })
+    assert.match(disabled.content, /已关闭/)
+    console.log('  ok search_nmem reports actionable errors when off/unwired')
+  }
+
+  // 检索抛错（如离线）：错误消息 + hint，JSON 合法
+  {
+    const failed = await executeBuiltinTool('search_nmem', '{"query":"q"}', {
+      settings,
+      signal,
+      retrieveNmem: async () => {
+        throw new Error('connect ECONNREFUSED')
+      }
+    })
+    const parsed = JSON.parse(failed.content) as { error: string; hint: string }
+    assert.match(parsed.error, /ECONNREFUSED/)
+    assert.match(parsed.hint, /nmem/)
+    console.log('  ok search_nmem surfaces nmem failure with hint')
+  }
+
+  // 强制映射：nmem → search_nmem（不再映射 search_book，全库模式强制不再空池）
+  assert.equal(FORCE_CAP_TO_TOOL.nmem, 'search_nmem')
+  assert.equal(FORCE_CAP_TO_TOOL.book, 'search_book')
+  console.log('  ok force-cap mapping: nmem → search_nmem (no empty pool in global scope)')
+}
+
+/** 工具结果预算装配：JSON 永不破损、超限丢尾部如实报 dropped */
+async function runFitPayloadTest(): Promise<void> {
+  // 纯函数：紧预算下丢尾部条目并如实报 dropped（per 条均摊下限 300，20 条装不进 3000）
+  {
+    const items = Array.from({ length: 20 }, (_, i) => ({
+      title: `条目${i + 1}`,
+      body: '长'.repeat(800)
+    }))
+    const json = fitToolPayload(
+      items,
+      {
+        textOf: (it) => it.body,
+        withText: (it, body) => ({ ...it, body })
+      },
+      (kept, dropped) => ({
+        count: kept.length,
+        ...(dropped > 0 ? { dropped } : {}),
+        results: kept.map((it) => ({ title: it.title, body: it.body }))
+      }),
+      3000
+    )
+    assert.equal(json.length <= 3000, true, 'fitted json within budget')
+    const parsed = JSON.parse(json) as { count: number; dropped?: number; results: unknown[] }
+    assert.equal(typeof parsed.count, 'number')
+    assert.equal(typeof parsed.dropped, 'number', 'dropped reported honestly')
+    assert.equal(parsed.count >= 1, true, 'at least one item kept')
+    assert.equal(parsed.count + (parsed.dropped || 0), 20)
+    assert.equal(parsed.results.length, parsed.count)
+    console.log('  ok fitToolPayload keeps JSON parseable and reports dropped')
+  }
+
+  // 纯函数：宽预算下全部保留（正文按均摊截断，不丢条）
+  {
+    const items = Array.from({ length: 6 }, (_, i) => ({
+      title: `条目${i + 1}`,
+      body: '长'.repeat(3000)
+    }))
+    const json = fitToolPayload(
+      items,
+      {
+        textOf: (it) => it.body,
+        withText: (it, body) => ({ ...it, body })
+      },
+      (kept, dropped) => ({
+        count: kept.length,
+        ...(dropped > 0 ? { dropped } : {}),
+        results: kept.map((it) => ({ title: it.title, body: it.body }))
+      }),
+      12000
+    )
+    const parsed = JSON.parse(json) as { count: number; dropped?: number; results: Array<{ body: string }> }
+    assert.equal(parsed.count, 6)
+    assert.equal(parsed.dropped, undefined, 'wide budget keeps all items, no dropped field')
+    assert.ok(parsed.results.every((r) => r.body.length <= 4000 + 1), 'per-item cap respected')
+    console.log('  ok fitToolPayload keeps all items under wide budget')
+  }
+
+  // 全链路：search_book topK 大 + 长内容 → executeBuiltinTool 返回的 content 必可 parse
+  {
+    const settings = mergeAiSettings({ retrieval: { enabled: true, topK: 20 } })
+    const memories = Array.from({ length: 20 }, (_, i) => ({
+      id: `m${i}`,
+      content: `第${i + 1}段内容。` + '细'.repeat(800),
+      source: `[bookId=bk][ch=${i}] 第${i + 1}章`,
+      score: 0.9 - i * 0.01
+    }))
+    const result = await executeBuiltinTool('search_book', '{"query":"长内容"}', {
+      settings,
+      signal: new AbortController().signal,
+      bookId: 'bk',
+      retrieve: async () => memories
+    })
+    const parsed = JSON.parse(result.content) as {
+      count: number
+      dropped?: number
+      results: Array<{ content: string }>
+    }
+    assert.equal(result.content.length <= 12000, true)
+    assert.equal(parsed.count + (parsed.dropped || 0), 20)
+    assert.equal(result.sources?.length, 20, 'sources for UI keep all hits')
+    for (const r of parsed.results) {
+      assert.equal(r.content.length > 0, true)
+    }
+    console.log('  ok search_book payload stays parseable under budget pressure')
+  }
+}
+
 async function runForceToolsTest(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'ting-ear-force-'))
   try {
@@ -520,6 +680,7 @@ async function runForceToolsNoToolsTest(): Promise<void> {
           ...AI_DEFAULTS,
           agent: { mode: 'auto', maxToolRounds: 4 },
           retrieval: { enabled: false },
+          nmem: { enabled: false },
           webSearch: { enabled: false, academicEnabled: false, sciverseEnabled: false },
           engines: [
             {
@@ -659,6 +820,8 @@ async function runForceAcademicTest(): Promise<void> {
 
 void (async () => {
   await runBuiltinValidate()
+  await runSearchNmemTest()
+  await runFitPayloadTest()
   await runAgentLoopTest()
   await runDirectAnswerStreams()
   await runForceToolsTest()

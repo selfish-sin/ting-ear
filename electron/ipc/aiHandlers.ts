@@ -43,7 +43,13 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     query: string,
     limit: number,
     signal: AbortSignal,
-    options: { bookId?: string; chapterIndex?: number; category?: AiQuestionCategory } = {},
+    options: {
+      bookId?: string
+      chapterIndex?: number
+      category?: AiQuestionCategory
+      /** 融合前两源原始命中数（trace 透明化：nmem / 本地） */
+      onFusionStats?: (nmemHits: number, localHits: number) => void
+    } = {},
     onRetrievalError?: (message: string) => void
   ) => {
     const aiSettings = mergeAiSettings(settingsService.get().ai)
@@ -91,6 +97,8 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     }
 
     const [nmemResultsRaw, vecResults] = await Promise.all([nmemPromise, vecPromise])
+    // 融合前两源原始命中数（供 trace 拆 nmem / 本地展示）
+    options.onFusionStats?.(nmemResultsRaw.length, vecResults.length)
 
     // P0 修复：nmem 新版返回 `library:src_xxx` 格式 source，resolveMemorySourceLabels
     // 反查 original_name 后仍可能不含 [bookId=]（如源名是纯书名.md），导致 buildSourceRefs
@@ -185,6 +193,8 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     history,
     retrieve: (query, limit, signal, options, onRetrievalError) =>
       combinedRetrieve(query, limit, signal, options, onRetrievalError),
+    /** 纯 nmem 知识库检索（跨书全局）：search_nmem 工具专用；nmem.search 自带 src→书名标签解析 */
+    retrieveNmem: (query, limit, signal) => nmem.search(query, limit, signal),
     retrieveGlobal: (query, limit, signal, options) =>
       globalRetrieve(query, limit, signal, options),
     mcpHost,

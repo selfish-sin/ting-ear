@@ -41,6 +41,8 @@ export interface ToolExecutionContext {
       category?: 'chapter' | 'book_wide' | 'general' | 'selection' | 'current_sentence' | 'greeting'
     }
   ) => Promise<NmemMemory[]>
+  /** 纯 nmem 知识库检索（跨书全局，无 bookId 过滤），供 search_nmem 工具 */
+  retrieveNmem?: (query: string, limit: number, signal: AbortSignal) => Promise<NmemMemory[]>
 }
 
 export interface ToolExecutionResult {
@@ -53,20 +55,82 @@ export interface ToolExecutionResult {
 
 export const BUILTIN_TOOL_NAMES = {
   searchBook: 'search_book',
+  searchNmem: 'search_nmem',
   webSearch: 'web_search',
   academicSearch: 'academic_search'
 } as const
 
-const RESULT_CHAR_LIMIT = 8000
+/** 工具结果字符总预算（8000→12000）：JSON 永不破损的前提下尽量多装，现代模型工具消息完全吃得下 */
+const RESULT_CHAR_LIMIT = 12000
+/** 均摊后单条正文至少保留这么多字符 */
+const PER_ITEM_MIN_CHARS = 300
+/** 单条正文硬顶（fetch 层 provider 亦各有每条上限） */
+const PER_ITEM_CAP_CHARS = 4000
 
 /** P2 修复：Agent 模式下 executeBuiltinTool 直接调 ctx.retrieve() 无超时保护。
  *  预检索路径有 4s 预算（PREFETCH_RETRIEVE_BUDGET_MS），但 agent tool 路径没有。
  *  这里套 15s 超时，超时返回空结果让模型继续回答，而非整轮卡死。 */
 const TOOL_RETRIEVE_TIMEOUT_MS = 15000
 
-function clip(text: string, max = RESULT_CHAR_LIMIT): string {
+function clipText(text: string, max: number): string {
+  if (!text) return ''
   if (text.length <= max) return text
-  return `${text.slice(0, max)}\n…(已截断，共 ${text.length} 字)`
+  return `${text.slice(0, max)}…`
+}
+
+/** 检索类工具超时保护：超时/取消都以 reject 结束（供 Promise.race 用） */
+function rejectAfter(ms: number, signal: AbortSignal, label: string): Promise<never> {
+  return new Promise((_, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`${label}超时（${Math.round(ms / 1000)}s），请稍后重试或检查知识库服务`)),
+      ms
+    )
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer)
+        reject(new Error('请求已取消'))
+      },
+      { once: true }
+    )
+  })
+}
+
+export interface FitItemPlan<T> {
+  textOf: (item: T) => string
+  withText: (item: T, text: string) => T
+}
+
+/**
+ * 工具结果预算装配：把条目列表序列化进字符预算（默认 RESULT_CHAR_LIMIT）。
+ * 策略（JSON 永不破损——绝不截断序列化后的字符串）：
+ * 1) 按条数均摊每条正文预算（clamp 到 [PER_ITEM_MIN_CHARS, PER_ITEM_CAP_CHARS]）；
+ * 2) 仍超限 → 从尾部丢条目重试（至少保 1 条），dropped 如实报告（模型知道有截缺，可换个词再查）；
+ * 3) 单条仍放不下 → 兜底返回合法 error JSON。
+ */
+export function fitToolPayload<T>(
+  items: T[],
+  plan: FitItemPlan<T>,
+  build: (kept: T[], dropped: number) => Record<string, unknown>,
+  limit = RESULT_CHAR_LIMIT
+): string {
+  if (items.length === 0) return JSON.stringify(build([], 0))
+  const shape = (count: number): string => {
+    const kept = items.slice(0, count)
+    const per = Math.min(
+      PER_ITEM_CAP_CHARS,
+      Math.max(PER_ITEM_MIN_CHARS, Math.floor((limit - 800) / count))
+    )
+    const shaped = kept.map((item) => plan.withText(item, clipText(plan.textOf(item), per)))
+    return JSON.stringify(build(shaped, items.length - kept.length))
+  }
+  let json = shape(items.length)
+  if (json.length <= limit) return json
+  for (let count = items.length - 1; count >= 1; count--) {
+    json = shape(count)
+    if (json.length <= limit) return json
+  }
+  return JSON.stringify({ error: '结果超长无法注入', dropped: items.length })
 }
 
 function parseArgs(raw: string): Record<string, unknown> {
@@ -108,6 +172,24 @@ export function listBuiltinToolDefs(settings: AiSettings): OpenAiToolDef[] {
               type: 'boolean',
               description: '为 true 时只在当前章节内检索'
             }
+          },
+          required: ['query']
+        }
+      }
+    })
+  }
+
+  if (settings.nmem?.enabled) {
+    tools.push({
+      type: 'function',
+      function: {
+        name: BUILTIN_TOOL_NAMES.searchNmem,
+        description:
+          '检索 NMEM 知识库（用户同步的全部书籍，跨书全局）。需要跨书查找、比较多本书内容，或问题涉及读过/同步过的其他书时调用；只查当前书优先 search_book。',
+        parameters: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: '检索查询（中文关键词或问题改写）' }
           },
           required: ['query']
         }
@@ -187,16 +269,14 @@ export async function executeBuiltinTool(
     const chapterOnly = Boolean(args.chapter_only)
     try {
       // P2 修复：Agent 模式检索套超时，避免 nmem 卡死整轮
-      const retrievePromise = ctx.retrieve(query, topK, ctx.signal, {
-        bookId: ctx.bookId,
-        chapterIndex: ctx.currentChapterIndex,
-        category: chapterOnly ? 'chapter' : 'book_wide'
-      })
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        const timer = setTimeout(() => reject(new Error('书内检索超时（15s），请稍后重试或检查知识库服务')), TOOL_RETRIEVE_TIMEOUT_MS)
-        ctx.signal.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('请求已取消')) }, { once: true })
-      })
-      const memories = await Promise.race([retrievePromise, timeoutPromise])
+      const memories = await Promise.race([
+        ctx.retrieve(query, topK, ctx.signal, {
+          bookId: ctx.bookId,
+          chapterIndex: ctx.currentChapterIndex,
+          category: chapterOnly ? 'chapter' : 'book_wide'
+        }),
+        rejectAfter(TOOL_RETRIEVE_TIMEOUT_MS, ctx.signal, '书内检索')
+      ])
       const sources = buildSourceRefs(memories, {
         bookId: ctx.bookId,
         currentChapterIndex: Math.max(0, ctx.currentChapterIndex ?? 0),
@@ -218,24 +298,91 @@ export async function executeBuiltinTool(
           sources: []
         }
       }
-      const payload = {
-        count: sources.length,
-        results: sources.map((s) => ({
-          cite: `[${s.index}]`,
-          index: s.index,
-          chapter: s.chapterTitle,
-          score: s.score,
-          content: s.content.slice(0, 1200)
-        }))
-      }
-      return {
-        content: clip(JSON.stringify(payload, null, 0)),
-        sources
-      }
+      const content = fitToolPayload(
+        sources,
+        {
+          textOf: (s) => s.content,
+          withText: (s, text) => ({ ...s, content: text })
+        },
+        (kept, dropped) => ({
+          count: kept.length,
+          ...(dropped > 0 ? { dropped } : {}),
+          results: kept.map((s) => ({
+            cite: `[${s.index}]`,
+            index: s.index,
+            chapter: s.chapterTitle,
+            score: s.score,
+            content: s.content
+          }))
+        })
+      )
+      return { content, sources }
     } catch (error) {
       return {
         content: JSON.stringify({
           error: error instanceof Error ? error.message : String(error)
+        })
+      }
+    }
+  }
+
+  if (name === BUILTIN_TOOL_NAMES.searchNmem) {
+    if (!ctx.settings.nmem?.enabled) {
+      return { content: JSON.stringify({ error: '知识库（NMEM）已关闭' }) }
+    }
+    if (!ctx.retrieveNmem) {
+      return { content: JSON.stringify({ error: '知识库（NMEM）未接线' }) }
+    }
+    try {
+      // 超时保护同 search_book（15s），nmem 卡死不拖垮整轮
+      const memories = await Promise.race([
+        ctx.retrieveNmem(query, topK, ctx.signal),
+        rejectAfter(TOOL_RETRIEVE_TIMEOUT_MS, ctx.signal, '知识库检索')
+      ])
+      // 跨书全局：不传 bookId（不过滤来源书）；整本源（ch=-1）与章源都保留
+      const sources = buildSourceRefs(memories, {
+        currentChapterIndex: 0,
+        category: 'book_wide'
+      })
+      if (sources.length === 0) {
+        const hasRawHits = memories.length > 0
+        const hint = hasRawHits
+          ? `知识库返回了 ${memories.length} 条片段，但来源标签均无法解析（bookId 缺失）。请检查 nmem 源名是否含 [bookId=…]，或在知识库页对账。`
+          : '知识库未检索到相关片段。可尝试：1) 确认 nmem 在线且已同步书（书架右键「同步到知识库」）；2) 换更具体的关键词。'
+        return {
+          content: JSON.stringify(
+            hasRawHits
+              ? { error: hint, count: 0, results: [], raw_hits: memories.length }
+              : { count: 0, results: [], hint }
+          ),
+          sources: []
+        }
+      }
+      const content = fitToolPayload(
+        sources,
+        {
+          textOf: (s) => s.content,
+          withText: (s, text) => ({ ...s, content: text })
+        },
+        (kept, dropped) => ({
+          count: kept.length,
+          ...(dropped > 0 ? { dropped } : {}),
+          results: kept.map((s) => ({
+            cite: `[${s.index}]`,
+            index: s.index,
+            book: s.chapterTitle,
+            bookId: s.bookId,
+            score: s.score,
+            content: s.content
+          }))
+        })
+      )
+      return { content, sources }
+    } catch (error) {
+      return {
+        content: JSON.stringify({
+          error: error instanceof Error ? error.message : String(error),
+          hint: '知识库检索失败。请确认 nmem 服务在线（默认 127.0.0.1:14242），可在设置 → AI → 知识库检查。'
         })
       }
     }
@@ -341,19 +488,27 @@ function formatWebToolResult(
       webSearchUsed: true
     }
   }
-  const payload = {
-    count: results.length,
-    results: webSources.map((source) => ({
-      cite: source.citeKey || `W${source.index}`,
-      title: source.title,
-      url: source.url,
-      snippet: source.snippet,
-      provider: source.provider,
-      sourceType: source.sourceType
-    }))
-  }
+  const content = fitToolPayload(
+    webSources,
+    {
+      textOf: (s) => s.snippet,
+      withText: (s, text) => ({ ...s, snippet: text })
+    },
+    (kept, dropped) => ({
+      count: kept.length,
+      ...(dropped > 0 ? { dropped } : {}),
+      results: kept.map((source) => ({
+        cite: source.citeKey || `W${source.index}`,
+        title: source.title,
+        url: source.url,
+        snippet: source.snippet,
+        provider: source.provider,
+        sourceType: source.sourceType
+      }))
+    })
+  )
   return {
-    content: clip(JSON.stringify(payload, null, 0)),
+    content,
     webSources,
     webSearchUsed: true
   }
@@ -381,6 +536,10 @@ export function toolsSystemPrompt(
   const academicHint = hasAcademic
     ? '需要学术论文、文献、研究、学者、综述或学术定义时调用 academic_search（不要用 web_search 替代学术检索）；'
     : ''
+  const hasNmem = toolNames.includes(BUILTIN_TOOL_NAMES.searchNmem)
+  const nmemHint = hasNmem
+    ? '需要跨书查用户知识库（全部已同步的书）时调用 search_nmem（只查当前书用 search_book）；'
+    : ''
   const forceHint = options?.forceToolNames?.length
     ? `本轮必须先调用 ${options.forceToolNames.join('、')} 再回答，不得跳过。`
     : ''
@@ -391,6 +550,7 @@ export function toolsSystemPrompt(
       bookHint +
       '需要网络事实时调用 web_search；' +
       academicHint +
+      nmemHint +
       '外部 MCP 工具名称以 mcp_ 开头。' +
       '先判断是否需要工具，再回答。引用书内证据用 [N]，网页用 [W1]，论文用 [A1]，必须在用过的句子旁标出。' +
       (forceHint ? forceHint + ' ' : '') +

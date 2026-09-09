@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Database,
   Globe,
   GraduationCap,
   Loader2,
@@ -15,6 +16,7 @@ import { cn } from '../../utils/cn'
 
 export function toolLabel(name: string): string {
   if (name === 'search_book') return '书内检索'
+  if (name === 'search_nmem') return '知识库检索'
   if (name === 'web_search') return '联网搜索'
   if (name === 'academic_search') return '学术检索'
   if (name.startsWith('mcp_')) {
@@ -26,8 +28,9 @@ export function toolLabel(name: string): string {
   return name
 }
 
-export function toolKind(name: string): 'book' | 'web' | 'academic' | 'mcp' | 'other' {
+export function toolKind(name: string): 'book' | 'nmem' | 'web' | 'academic' | 'mcp' | 'other' {
   if (name === 'search_book') return 'book'
+  if (name === 'search_nmem') return 'nmem'
   if (name === 'web_search') return 'web'
   if (name === 'academic_search') return 'academic'
   if (name.startsWith('mcp_')) return 'mcp'
@@ -39,6 +42,7 @@ function ToolIcon({ name }: { name: string }) {
   if (kind === 'mcp') return <Plug className="h-3.5 w-3.5 text-violet-600" />
   if (kind === 'web') return <Globe className="h-3.5 w-3.5 text-sky-600" />
   if (kind === 'academic') return <GraduationCap className="h-3.5 w-3.5 text-amber-600" />
+  if (kind === 'nmem') return <Database className="h-3.5 w-3.5 text-indigo-500" />
   return <BookOpen className="h-3.5 w-3.5 text-emerald-600" />
 }
 
