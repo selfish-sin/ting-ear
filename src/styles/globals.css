@@ -42,10 +42,10 @@
     background: #1c1f28;
   }
 
-  /* 选中文本：统一蓝底（拖拽选中各处一致，alpha 取可见但不遮字） */
+  /* 选中文本：统一蓝底（拖拽选中各处一致；!important 压过 Chromium 合成层与组件内覆盖） */
   ::selection {
-    background: rgb(var(--primary-rgb) / 0.38);
-    color: inherit;
+    background: rgb(var(--primary-rgb) / 0.38) !important;
+    color: inherit !important;
   }
 
   :focus-visible {
@@ -485,11 +485,9 @@ html.dark[data-panel-on] .panel-readable {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 
-/* 修复：backdrop-filter 合成层吞掉 ::selection 高亮 — reader-stage 同样需要 isolation */
-html[data-panel-on] .reader-stage {
-  isolation: isolate;
-}
-html[data-panel-on] .reader-stage ::selection {
+/* 修复：backdrop-filter 合成层会吞掉 ::selection 高亮 — 见下方基础规则内的 isolation。
+   data-panel-on 仅在开了底图时光顾；默认也必须隔离，否则拖拽选中的蓝底根本渲染不出来。 */
+.reader-stage ::selection {
   background: rgba(79, 110, 247, 0.38) !important;
   color: inherit !important;
 }
@@ -499,6 +497,7 @@ html[data-panel-on] .reader-stage ::selection {
  * --reader-a：设置 → 背景 → 阅读正文浓度（默认 0.9）
  */
 .reader-stage {
+  isolation: isolate;
   --reader-a: 0.9;
   background-color: rgba(255, 255, 255, var(--reader-a));
   backdrop-filter: blur(22px) saturate(1.15);
