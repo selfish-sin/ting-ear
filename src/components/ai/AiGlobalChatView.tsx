@@ -133,10 +133,26 @@ export default function AiGlobalChatView({
   useEffect(() => {
     const intervalMs = aiSettings?.nmem.statusCacheMs
     if (!intervalMs) return
-    const interval = window.setInterval(() => {
-      void refreshNmemStatus()
-    }, intervalMs)
-    return () => window.clearInterval(interval)
+    let interval: number | undefined
+    const stop = () => {
+      if (interval != null) {
+        window.clearInterval(interval)
+        interval = undefined
+      }
+    }
+    const start = () => {
+      if (interval != null || document.hidden) return
+      interval = window.setInterval(() => {
+        void refreshNmemStatus()
+      }, intervalMs)
+    }
+    const onVisibility = () => (document.hidden ? stop() : start())
+    start()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [aiSettings?.nmem.baseUrl, aiSettings?.nmem.statusCacheMs, refreshNmemStatus])
 
   const assigned =

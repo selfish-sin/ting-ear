@@ -561,8 +561,9 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       return { accepted: false, reason: 'already-running' }
     }
     const force = Boolean(rawPayload && typeof rawPayload === 'object' && (rawPayload as { force?: unknown }).force)
+    // 只读轻量索引统计总数，不加载全书（loadAll 会同步读全部书文件阻塞主进程）
     const storage = new LibraryStorage(getDataDir)
-    const bookTotal = storage.loadAll().filter((b) => Array.isArray(b.chapters) && b.chapters.length > 0).length
+    const bookTotal = storage.loadShelf().filter((e) => (e.chapterCount ?? 0) > 0).length
 
     void runOutlineBatch({
       getDataDir,

@@ -1107,7 +1107,6 @@ export function AiReaderContent({
             <ContentCards
               chapter={chapter}
               sentences={sentences}
-              currentSentenceIndex={currentSentenceIndex}
               onSpeakRaw={onSpeakRaw}
               onStopRaw={onStopRaw}
               onSeekToSentence={seekOnly}

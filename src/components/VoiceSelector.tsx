@@ -37,7 +37,10 @@ export default function VoiceSelector({
   showToast,
   onOpenChange
 }: VoiceSelectorProps) {
-  const { voiceId, setVoiceId, useSystemTTS, setUseSystemTTS } = usePlayerStore()
+  const voiceId = usePlayerStore((s) => s.voiceId)
+  const setVoiceId = usePlayerStore((s) => s.setVoiceId)
+  const useSystemTTS = usePlayerStore((s) => s.useSystemTTS)
+  const setUseSystemTTS = usePlayerStore((s) => s.setUseSystemTTS)
   const { setSettings, saveSettings } = useSettingsStore()
 
   const [engines, setEngines] = useState<TTSEngineConfig[]>([])

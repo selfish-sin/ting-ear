@@ -16,8 +16,9 @@ export function resolveCanonicalOutlineInput(
 ): { input?: CanonicalOutlineInput; error?: string } {
   let book
   try {
+    // 只按需读单本书，避免 loadAll() 同步加载全部书架（394MB JSON.parse + heal）阻塞主进程
     const storage = new LibraryStorage(() => dataDir)
-    book = storage.loadAll().find((item) => item.id === request.bookId)
+    book = storage.loadSingleBook(request.bookId)
   } catch {
     return { error: 'book data is invalid' }
   }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
@@ -261,7 +261,7 @@ export function findSourceBlockId(book: BookData, source: AiSourceRef): string {
   return blocks[0]?.blockId || ''
 }
 
-export function AiChatPanelContent({
+export const AiChatPanelContent = memo(function AiChatPanelContent({
   messages,
   isStreaming,
   isConfigured,
@@ -682,9 +682,9 @@ export function AiChatPanelContent({
       )}
     </aside>
   )
-}
+})
 
-export default function AiChatPanel({
+function AiChatPanel({
   onSpeakRaw,
   onStopRaw,
   onJumpToChapter,
@@ -766,10 +766,26 @@ export default function AiChatPanel({
   useEffect(() => {
     const intervalMs = aiSettings?.nmem.statusCacheMs
     if (!intervalMs) return
-    const interval = window.setInterval(() => {
-      void refreshNmemStatus()
-    }, intervalMs)
-    return () => window.clearInterval(interval)
+    let interval: number | undefined
+    const stop = () => {
+      if (interval != null) {
+        window.clearInterval(interval)
+        interval = undefined
+      }
+    }
+    const start = () => {
+      if (interval != null || document.hidden) return
+      interval = window.setInterval(() => {
+        void refreshNmemStatus()
+      }, intervalMs)
+    }
+    const onVisibility = () => (document.hidden ? stop() : start())
+    start()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [aiSettings?.nmem.baseUrl, aiSettings?.nmem.statusCacheMs, refreshNmemStatus])
 
   const assigned =
@@ -841,7 +857,7 @@ export default function AiChatPanel({
       })
   }
 
-  const navigateSource = (source: AiSourceRef) => {
+  const navigateSource = useCallback((source: AiSourceRef) => {
     if (!currentBook) return
     const blockId = findSourceBlockId(currentBook, source)
     if (!blockId) return
@@ -849,7 +865,42 @@ export default function AiChatPanel({
       behavior: 'smooth',
       block: 'center'
     })
-  }
+  }, [currentBook])
+
+  // 以下回调传给 AiChatPanelContent，全部 useCallback 稳定引用，让子树 memo 在逐句推进时保持命中。
+  const handleExpandReload = useCallback(async () => {
+    if (!activeChapterKey) return
+    await syncChapter(activeChapterKey, activeChapterTitle, { force: true })
+  }, [activeChapterKey, activeChapterTitle, syncChapter])
+
+  const handleRetryNmem = useCallback(async () => {
+    await refreshNmemStatus(true)
+  }, [refreshNmemStatus])
+
+  const handleClear = useCallback(async () => {
+    const convId = useAiStore.getState().activeConvId
+    if (!convId) return
+    setDeleteConversationOpen(true)
+  }, [])
+
+  const handleRegenerateSuggestions = useCallback((id: string) => {
+    void regenerateSuggestions(id)
+  }, [regenerateSuggestions])
+
+  const handleRenameConversation = useCallback((title: string) => {
+    const convId = useAiStore.getState().activeConvId
+    return convId ? renameConversation(convId, title) : false
+  }, [renameConversation])
+
+  const handleSelectChatEngine = useCallback((engineId: string) => {
+    const merged = mergeAiSettings(useSettingsStore.getState().settings.ai)
+    setSettings({
+      ai: {
+        ...merged,
+        taskAssignment: { ...(merged.taskAssignment || {}), chat: engineId }
+      }
+    })
+  }, [setSettings])
 
   return (
     <>
@@ -861,24 +912,17 @@ export default function AiChatPanel({
         academicForceDisabled={academicForceDisabled}
         onSend={sendMessage}
         onCancel={cancelStream}
-        onExpandReload={async () => {
-          if (!activeChapterKey) return
-          await syncChapter(activeChapterKey, activeChapterTitle, { force: true })
-        }}
+        onExpandReload={handleExpandReload}
         onJumpToChapter={onJumpToChapter}
         nmemStatus={nmemStatus}
         nmemError={nmemError}
         bookIngestStatus={bookIngestStatus}
         bookIngestError={bookIngestError}
         nmemManualSyncing={nmemManualSyncing}
-        onRetryNmem={() => refreshNmemStatus(true)}
+        onRetryNmem={handleRetryNmem}
         onSyncBookToNmem={syncCurrentBookToNmem}
         onNavigateSource={navigateSource}
-        onClear={async () => {
-          const convId = useAiStore.getState().activeConvId
-          if (!convId) return
-          setDeleteConversationOpen(true)
-        }}
+        onClear={handleClear}
         quotes={quotes}
         onRemoveQuote={removeQuote}
         onSpeakRaw={onSpeakRaw}
@@ -888,17 +932,14 @@ export default function AiChatPanel({
         onEditMessage={editAndResend}
         onRegenerate={regenerate}
         onRetryMessage={retryError}
-        onRegenerateSuggestions={(id) => void regenerateSuggestions(id)}
+        onRegenerateSuggestions={handleRegenerateSuggestions}
         focusRequestId={pendingChatFocusRequestId}
         onFocusRequestConsumed={consumeChatFocusRequest}
         activeChapterTitle={activeChapterTitle}
         conversationTitle={activeConvId
           ? conversations.find((c) => c.id === activeConvId)?.title || ''
           : ''}
-        onRenameConversation={(title) => {
-          const convId = useAiStore.getState().activeConvId
-          return convId ? renameConversation(convId, title) : false
-        }}
+        onRenameConversation={handleRenameConversation}
         capability={capability}
         forceMode={forceCallMode}
         onToggleForceCall={toggleForceCall}
@@ -907,14 +948,7 @@ export default function AiChatPanel({
         onSelectVersion={selectVersion}
         chatEngines={aiSettings?.engines}
         activeChatEngineId={assigned?.id}
-        onSelectChatEngine={(engineId) =>
-          setSettings({
-            ai: {
-              ...mergedAi,
-              taskAssignment: { ...(mergedAi.taskAssignment || {}), chat: engineId }
-            }
-          })
-        }
+        onSelectChatEngine={handleSelectChatEngine}
         onOpenSettings={onOpenSettings}
       />
       <ConfirmDialog
@@ -931,3 +965,7 @@ export default function AiChatPanel({
     </>
   )
 }
+
+// memo：AiReaderContent 每句推进都会重渲染，AiChatPanel 的 props（活跃章 key 低频、来自 App 的稳定回调）
+// 不随句子变化，包 memo 隔离掉父级逐句重渲染对聊天面板的连带。
+export default memo(AiChatPanel)

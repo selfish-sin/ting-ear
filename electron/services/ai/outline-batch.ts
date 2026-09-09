@@ -9,7 +9,6 @@ import { OutlineGenerator, isShortChapter, type ChapterOutline } from './outline
 import { outlineGenerationQueue } from './outline-queue'
 import { chapterKey, chapterDisplayTitle } from '../../../src/utils/bookData'
 import { hashSentences } from '../../../src/utils/contentHash'
-import type { BookData } from '../../../src/global'
 
 /**
  * 单章大纲生成 + 落盘。同时被 `ai:outline:generate` 与批量任务复用，
@@ -131,12 +130,18 @@ export async function runOutlineBatch(options: RunOutlineBatchOptions): Promise<
 
   try {
     const storage = new LibraryStorage(getDataDir)
-    const books = storage.loadAll().filter((book: BookData) => Array.isArray(book.chapters) && book.chapters.length > 0)
-    const bookTotal = books.length
+    // 只读轻量索引（index+progress，毫秒级）取有章节的书 id，逐本按需加载，
+    // 避免 loadAll 一次性把全部书（394MB JSON.parse + heal）塞进后台任务内存。
+    const shelf = storage.loadShelf().filter((e) => (e.chapterCount ?? 0) > 0)
+    const bookTotal = shelf.length
 
-    for (let bi = 0; bi < books.length; bi++) {
+    for (let bi = 0; bi < bookTotal; bi++) {
       if (controller.signal.aborted) break
-      const book = books[bi]
+      const book = storage.loadSingleBook(shelf[bi].id)
+      if (!book || !Array.isArray(book.chapters) || book.chapters.length === 0) {
+        failed++
+        continue
+      }
       const chapterTotal = book.chapters.length
 
       onProgress({

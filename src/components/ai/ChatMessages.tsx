@@ -223,9 +223,10 @@ export default function ChatMessages({
   const [editDraft, setEditDraft] = useState('')
   const [showAllHistory, setShowAllHistory] = useState(false)
   const [showScrollToLatest, setShowScrollToLatest] = useState(false)
-  // 全库变体「本轮涉及 N 本」小字：来源 bookId → 书架书名
-  const shelfBooks = useBookStore((s) => s.books)
-  const shelfTitleById = useMemo(() => new Map(shelfBooks.map((b) => [b.id, b.title])), [shelfBooks])
+  // 全库变体「本轮涉及 N 本」小字：来源 bookId → 书架书名。
+  // 非订阅读取（getState）：书名低频变更，避免播放进度 1.2s 换引用的 books[] 让聊天列表白白重渲染。
+  const shelfBooks = useBookStore.getState().books
+  const shelfTitleById = new Map(shelfBooks.map((b) => [b.id, b.title]))
   const hiddenCount =
     !showAllHistory && messages.length > CHAT_INITIAL_VISIBLE
       ? messages.length - CHAT_INITIAL_VISIBLE

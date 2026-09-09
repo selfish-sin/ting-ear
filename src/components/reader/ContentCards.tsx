@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -12,6 +13,7 @@ import { Copy, FileText, ListTree, MessageCircle, Play, Quote, Volume2 } from 'l
 import type { Block, StructuredChapter } from '../../global'
 import { useAiStore } from '../../stores/aiStore'
 import { useBookStore } from '../../stores/bookStore'
+import { usePlayerStore } from '../../stores/playerStore'
 import ContentCard from './ContentCard'
 import SelectionPopup from '../ai/SelectionPopup'
 import { queueSelectionForAi } from '../ai/SelectionPopup'
@@ -20,7 +22,6 @@ import ContextMenu, { type ContextMenuGroup } from '../ui/ContextMenu'
 interface ContentCardsProps {
   chapter: StructuredChapter | undefined
   sentences: string[]
-  currentSentenceIndex: number
   onSpeakRaw?: (
     text: string,
     onSentence?: (sentenceIndex: number, total: number) => void
@@ -63,10 +64,9 @@ export function hasEquivalentChapterHeading(chapter: StructuredChapter): boolean
   )
 }
 
-export default function ContentCards({
+function ContentCards({
   chapter,
   sentences,
-  currentSentenceIndex,
   onSpeakRaw,
   onStopRaw,
   onSeekToSentence,
@@ -76,6 +76,9 @@ export default function ContentCards({
   onForceGenerateBookOutlines,
   bookOutlineRunning = false
 }: ContentCardsProps) {
+  // 句子索引自订阅：逐句推进只让正文高亮/滚动自己重渲染，
+  // 不再经 props 把高频 currentSentenceIndex 传导给父级整树。
+  const currentSentenceIndex = usePlayerStore((state) => state.currentSentenceIndex)
   const containerRef = useRef<HTMLDivElement>(null)
   const [contextMenu, setContextMenu] = useState<ReaderContextMenuState | null>(null)
   const addQuote = useAiStore((state) => state.addQuote)
@@ -436,3 +439,5 @@ export default function ContentCards({
     </div>
   )
 }
+
+export default memo(ContentCards)

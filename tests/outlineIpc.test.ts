@@ -1,17 +1,29 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { resolveCanonicalOutlineInput } from '../electron/services/ai/outline-input'
 
 const dataDir = mkdtempSync(join(tmpdir(), 'ting-ear-outline-ipc-'))
 try {
-  writeFileSync(join(dataDir, 'books.json'), JSON.stringify([{
+  // 分片布局：library/index.json + library/<id>.json + progress.json（loadSingleBook 按需读单本）
+  const book = {
     id: 'book-1',
     title: 'Canonical book',
     sentences: ['one', 'two', 'three', 'four'],
     chapters: [{ title: 'Chapter 1', startIndex: 0, sentenceCount: 2 }, { title: 'Chapter 2', startIndex: 2, sentenceCount: 2 }]
+  }
+  mkdirSync(join(dataDir, 'library', 'books'), { recursive: true })
+  writeFileSync(join(dataDir, 'library', 'index.json'), JSON.stringify([{
+    id: book.id,
+    title: book.title,
+    author: '',
+    format: 'md',
+    sentenceCount: 4,
+    chapterCount: 2
   }]))
+  writeFileSync(join(dataDir, 'library', 'books', 'book-1.json'), JSON.stringify(book))
+  writeFileSync(join(dataDir, 'progress.json'), '{}')
 
   const resolved = resolveCanonicalOutlineInput(dataDir, {
     bookId: 'book-1',
