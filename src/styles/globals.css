@@ -42,9 +42,9 @@
     background: #1c1f28;
   }
 
-  /* 选中文本 */
+  /* 选中文本：统一蓝底（拖拽选中各处一致，alpha 取可见但不遮字） */
   ::selection {
-    background: rgb(var(--primary-rgb) / 0.22);
+    background: rgb(var(--primary-rgb) / 0.38);
     color: inherit;
   }
 
@@ -490,7 +490,7 @@ html[data-panel-on] .reader-stage {
   isolation: isolate;
 }
 html[data-panel-on] .reader-stage ::selection {
-  background: rgba(79, 110, 247, 0.28) !important;
+  background: rgba(79, 110, 247, 0.38) !important;
   color: inherit !important;
 }
 
