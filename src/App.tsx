@@ -325,6 +325,8 @@ export default function App() {
         author: '临时朗读',
         filePath: '',
         format: 'txt',
+        // 纯内存临时书：不进书架/不落盘/不进知识库；大纲等需要正文的 IPC 走 ephemeralText 随包通道
+        ephemeral: true,
         sentences,
         chapters: [{ title: '临时文本', startIndex: 0, sentenceCount: sentences.length }],
         currentChapterIndex: 0,

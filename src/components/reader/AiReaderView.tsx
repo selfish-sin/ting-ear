@@ -417,11 +417,23 @@ export function AiReaderContent({
   const stableIndex = globalChapterIndex >= 0 ? globalChapterIndex : activeChapter
   const activeChapterKey = chapterKey(chapterIdentity, stableIndex)
   const chapterTitle = chapterDisplayTitle(chapterIdentity)
-  const request = useMemo(() => currentBook ? ({
-    bookId: currentBook.id,
-    chapterIndex: stableIndex,
-    chapterKey: activeChapterKey
-  }) : null, [currentBook, stableIndex, activeChapterKey])
+  const request = useMemo(() => {
+    if (!currentBook) return null
+    // 纯内存临时书（剪贴板/OCR/悬浮球/快速文本）：主进程书架查无此书，
+    // 需随请求携带当前展示章正文（与伪结构/正文同源），书架书不带该字段。
+    const ephemeralText = currentBook.ephemeral
+      ? {
+          chapterTitle,
+          sentences: sentences.slice(rangeStart, rangeEnd)
+        }
+      : undefined
+    return {
+      bookId: currentBook.id,
+      chapterIndex: stableIndex,
+      chapterKey: activeChapterKey,
+      ...(ephemeralText ? { ephemeralText } : {})
+    }
+  }, [currentBook, stableIndex, activeChapterKey, chapterTitle, sentences, rangeStart, rangeEnd])
 
   const requestBookId = request?.bookId ?? ''
   const requestChapterIndex = request?.chapterIndex ?? -1
@@ -451,7 +463,8 @@ export function AiReaderContent({
         ?.aiOutlineGet({
           bookId: requestBookId,
           chapterIndex: requestChapterIndex,
-          chapterKey: requestChapterKey
+          chapterKey: requestChapterKey,
+          ...(request?.ephemeralText ? { ephemeralText: request.ephemeralText } : {})
         })
         .then((result) => {
           if (cancelled) return
@@ -648,6 +661,16 @@ export function AiReaderContent({
         const chapterMeta = chapters[index]
         const key = chapterKey(chapterMeta, index)
         const title = chapterDisplayTitle(chapterMeta)
+        // 临时书（剪贴板/OCR 等内存书）：随请求带本章正文，主进程书架查无此书时回退使用
+        const ephemeralText = currentBook.ephemeral
+          ? {
+              chapterTitle: title,
+              sentences: currentBook.sentences.slice(
+                chapterMeta.startIndex,
+                chapterMeta.startIndex + chapterMeta.sentenceCount
+              )
+            }
+          : undefined
 
         setBookOutlineJob({
           running: true,
@@ -665,7 +688,8 @@ export function AiReaderContent({
             const cached = await window.api.aiOutlineGet({
               bookId: currentBook.id,
               chapterIndex: index,
-              chapterKey: key
+              chapterKey: key,
+              ...(ephemeralText ? { ephemeralText } : {})
             })
             if (
               cached.record &&
@@ -707,7 +731,8 @@ export function AiReaderContent({
             bookId: currentBook.id,
             chapterIndex: index,
             chapterKey: key,
-            force
+            force,
+            ...(ephemeralText ? { ephemeralText } : {})
           })
           window.clearInterval(tick)
           if (result.success && result.record) {
