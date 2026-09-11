@@ -54,7 +54,7 @@
   }
 }
 
-/* ── Scrollbar：悬停浮现 ── */
+/* ── Scrollbar：悬停浮现（宽度恒定 8px，悬停只淡入滑块；改宽度会收缩内容宽度 → 正文回流跳字） ── */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -73,10 +73,6 @@
 .dark ::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0);
 }
-:hover::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
 :hover::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0.4);
 }
@@ -88,6 +84,11 @@
 }
 .dark ::-webkit-scrollbar-thumb:hover {
   background: rgba(203, 213, 225, 0.55);
+}
+
+/* 阅读正文滚动容器恒定留槽：滚动条出现/消失（切章、虚拟垫片变化）不引起正文回流跳字 */
+[data-content-cards] {
+  scrollbar-gutter: stable;
 }
 
 /* ── 当前句高亮 ── */
