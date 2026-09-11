@@ -16,6 +16,7 @@ import { listModels } from '../services/ai/llm-caller'
 import { resolveCanonicalOutlineInput } from '../services/ai/outline-input'
 import {
   generateChapterOutlineRecord,
+  getEphemeralOutline,
   runOutlineBatch,
   cancelOutlineBatch,
   isOutlineBatchRunning
@@ -493,7 +494,7 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
   })
 
   const getOutlineRepository = () => new ChapterOutlineRepository(getDataDir())
-  const normalizeOutlineRequest = (value: unknown): Pick<ChapterOutlineGenerateRequest, 'bookId' | 'chapterIndex' | 'chapterKey'> | null => {
+  const normalizeOutlineRequest = (value: unknown): Pick<ChapterOutlineGenerateRequest, 'bookId' | 'chapterIndex' | 'chapterKey' | 'ephemeralText'> | null => {
     if (!value || typeof value !== 'object') return null
     const request = value as Partial<ChapterOutlineGenerateRequest>
     if (
@@ -503,7 +504,19 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       !Number.isInteger(request.chapterIndex) ||
       request.chapterIndex < 0
     ) return null
-    return request as Pick<ChapterOutlineGenerateRequest, 'bookId' | 'chapterIndex' | 'chapterKey'>
+    // ephemeralText 只做形状放行；逐元素严格校验统一在 resolveCanonicalOutlineInput
+    const ephemeralSource = (request as { ephemeralText?: unknown }).ephemeralText
+    const ephemeralText =
+      ephemeralSource && typeof ephemeralSource === 'object' &&
+      Array.isArray((ephemeralSource as { sentences?: unknown }).sentences)
+        ? (ephemeralSource as ChapterOutlineGenerateRequest['ephemeralText'])
+        : undefined
+    return {
+      bookId: request.bookId,
+      chapterIndex: request.chapterIndex,
+      chapterKey: request.chapterKey,
+      ...(ephemeralText ? { ephemeralText } : {})
+    }
   }
 
   ipcMain.handle('ai:outline:get', (_event, rawRequest: unknown) => {
@@ -512,7 +525,11 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     const resolved = resolveCanonicalOutlineInput(getDataDir(), request)
     if (!resolved.input) return { success: false, error: resolved.error }
     const contentHash = hashSentences(resolved.input.sentences)
-    return { success: true, record: getOutlineRepository().load(request.bookId, request.chapterKey, contentHash) || undefined }
+    // 临时文本走进程内内存缓存；书架书走 outlines/<bookId>.json
+    const record = resolved.input.ephemeral
+      ? getEphemeralOutline(request.bookId, request.chapterKey, contentHash)
+      : getOutlineRepository().load(request.bookId, request.chapterKey, contentHash)
+    return { success: true, record: record || undefined }
   })
 
   ipcMain.handle('ai:outline:generate', async (_event, rawRequest: unknown) => {
@@ -530,7 +547,7 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     if (!resolved.input) return { success: false, error: resolved.error }
     const input = resolved.input
     try {
-      const result = await generateChapterOutlineRecord(getDataDir, outlineGen, input, force, summaryLength)
+      const result = await generateChapterOutlineRecord(getDataDir, outlineGen, input, force, summaryLength, { ephemeral: input.ephemeral })
       if (result.status === 'failed') {
         logService.error('AI', `大纲生成失败: ${result.error ?? 'unknown'}`)
         return { success: false, error: result.error }

@@ -541,6 +541,15 @@ export interface ChapterOutlineGenerateRequest {
   force?: boolean
   /** 覆盖智能路由的目标字数；不传则按章节字符数自动选择 */
   summaryLength?: number
+  /**
+   * 仅内存临时书（剪贴板/OCR/悬浮球/快速文本朗读，BookData.ephemeral=true）携带：
+   * 渲染端随包带当前章正文。主进程仅在书架库查无此书时使用；
+   * 书架命中时一律以库内 canonical 正文为准（包内文本被忽略，防伪造）。
+   */
+  ephemeralText?: {
+    chapterTitle: string
+    sentences: string[]
+  }
 }
 
 /** 批量大纲生成进度事件（与 electron/services/ai/outline-batch.ts 保持一致） */
@@ -665,6 +674,11 @@ export interface BookData {
   /** 结构化内容（MD/EPUB 解析产出，旧书 fallback 为 pseudo） */
   structure?: StructuredChapter[]
   structureMeta?: StructureMeta
+  /**
+   * 纯内存临时书（剪贴板/OCR/悬浮球/快速文本朗读）：不入库、不落盘、不进知识库。
+   * 仅 startReadingText 构造时置 true；大纲等需要正文的 IPC 改走 ephemeralText 随包通道。
+   */
+  ephemeral?: boolean
 }
 
 export interface AlbumItem {

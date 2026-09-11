@@ -37,20 +37,60 @@ function logOutlineCache(
   console.info(detail ? `${base} ${detail}` : base)
 }
 
+/**
+ * 临时文本（内存书）大纲缓存：进程内有界 Map，绝不落盘。
+ * 临时书 id 每次粘贴都是新 uuid，写 outlines/<id>.json 永不复用只会制造孤儿文件。
+ * 应用重启即清空——临时文本本就一次性。
+ */
+const EPHEMERAL_CACHE_LIMIT = 64
+const ephemeralOutlineCache = new Map<string, ChapterOutlineRecord>()
+
+function ephemeralCacheKey(bookId: string, chapterKey: string, contentHash: string): string {
+  return `${bookId}|${chapterKey}|${contentHash}`
+}
+
+export function getEphemeralOutline(
+  bookId: string,
+  chapterKey: string,
+  contentHash: string
+): ChapterOutlineRecord | undefined {
+  return ephemeralOutlineCache.get(ephemeralCacheKey(bookId, chapterKey, contentHash))
+}
+
+/** 测试隔离用：清空临时文本大纲内存缓存 */
+export function clearEphemeralOutlineCacheForTests(): void {
+  ephemeralOutlineCache.clear()
+}
+
+function putEphemeralOutline(record: ChapterOutlineRecord): void {
+  const key = ephemeralCacheKey(record.bookId, record.chapterKey, record.contentHash)
+  // 有界 FIFO：满了（且不是更新同键）淘汰最旧
+  if (ephemeralOutlineCache.size >= EPHEMERAL_CACHE_LIMIT && !ephemeralOutlineCache.has(key)) {
+    const oldest = ephemeralOutlineCache.keys().next().value
+    if (oldest !== undefined) ephemeralOutlineCache.delete(oldest)
+  }
+  ephemeralOutlineCache.set(key, record)
+}
+
 export async function generateChapterOutlineRecord(
   getDataDir: () => string,
   generator: OutlineGenerator,
   input: { bookId: string; chapterIndex: number; chapterKey: string; chapterTitle: string; sentences: string[] },
   force: boolean,
-  overrideLength?: number
+  overrideLength?: number,
+  options: { ephemeral?: boolean } = {}
 ): Promise<ChapterOutlineResult> {
+  const ephemeral = options.ephemeral === true
   const contentHash = hashSentences(input.sentences)
-  const repo = new ChapterOutlineRepository(getDataDir())
+  // ephemeral 路径全程不实例化 repository，确保不产生任何 outlines/ 磁盘写
+  const repo = ephemeral ? null : new ChapterOutlineRepository(getDataDir())
 
   if (!force) {
-    const previous = repo.load(input.bookId, input.chapterKey, contentHash)
+    const previous = ephemeral
+      ? getEphemeralOutline(input.bookId, input.chapterKey, contentHash)
+      : repo!.load(input.bookId, input.chapterKey, contentHash)
     if (previous && (previous.status === 'generated' || previous.status === 'short_chapter')) {
-      logOutlineCache('hit', input, `schema=${previous.schemaVersion ?? 1} summary=${previous.summary ? previous.summary.length + '字' : 'short'}`)
+      logOutlineCache('hit', input, `${ephemeral ? 'ephemeral ' : ''}schema=${previous.schemaVersion ?? 1} summary=${previous.summary ? previous.summary.length + '字' : 'short'}`)
       return { status: 'skipped', record: previous, cache: 'hit' }
     }
     logOutlineCache('miss', input, previous ? `stale_schema=${previous.schemaVersion ?? 1}` : 'no_record')
@@ -79,8 +119,12 @@ export async function generateChapterOutlineRecord(
     summaryLength: outline.summaryLength,
     generatedAt: new Date().toISOString()
   }
-  repo.save(record)
-  logOutlineCache('write', input, `status=${status} schema=${OUTLINE_SCHEMA_SUMMARY} summary=${record.summary ? record.summary.length + '字' : 'short'}`)
+  if (ephemeral) {
+    putEphemeralOutline(record)
+  } else {
+    repo!.save(record)
+  }
+  logOutlineCache('write', input, `${ephemeral ? 'ephemeral ' : ''}status=${status} schema=${OUTLINE_SCHEMA_SUMMARY} summary=${record.summary ? record.summary.length + '字' : 'short'}`)
   return { status, record, cache: force ? 'force' : 'write' }
 }
 
