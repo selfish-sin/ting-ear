@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { classifyUrlType } from '../electron/services/ai/web-search-service'
+import { classifyUrlType, parseDdgLite } from '../electron/services/ai/web-search-service'
 import { toWebSourceRefs } from '../electron/services/ai/ai-service'
 import { mergeAiSettings, AI_DEFAULTS } from '../src/aiSettings'
 import { resolveWebSearchHttpBackend } from '../src/webSearch'
@@ -74,5 +74,33 @@ assert.equal(
   'semantic-scholar'
 )
 console.log('  ok semantic-scholar web source mapping')
+
+// parseDdgLite：兼容 DDG 新旧标记（双/单引号、class 与 href 顺序任意）
+const ddgHtml = `<html>
+  <tr>
+    <td><a href="https://example.com/a" class="result-link">Title A</a></td>
+    <td class="result-snippet">Snippet A text</td>
+  </tr>
+  <tr>
+    <td><a class='result-link' href="https://example.com/b">Title B</a></td>
+    <td class='result-snippet'>Snippet B text</td>
+  </tr>
+  <tr>
+    <td><a href="/l/?uddg=https%3A%2F%2Fexample.com%2Fc" class="result-link">Title C</a></td>
+    <td class="result-snippet">Snippet C</td>
+  </tr>
+</html>`
+const parsed = parseDdgLite(ddgHtml, 5)
+assert.equal(parsed.length, 3)
+assert.equal(parsed[0].title, 'Title A')
+assert.equal(parsed[0].url, 'https://example.com/a')
+assert.equal(parsed[0].snippet, 'Snippet A text')
+assert.equal(parsed[1].title, 'Title B')
+assert.equal(parsed[1].url, 'https://example.com/b')
+assert.equal(parsed[1].snippet, 'Snippet B text')
+assert.equal(parsed[2].url, 'https://example.com/c', 'uddg 跳转应解码出真实 URL')
+assert.equal(parseDdgLite(ddgHtml, 2).length, 2, 'max 截断')
+assert.equal(parseDdgLite('<html><title>DuckDuckGo</title></html>', 5).length, 0, '无结果页返回空')
+console.log('  ok parseDdgLite 新旧标记解析')
 
 console.log('webSearchService result: ok')

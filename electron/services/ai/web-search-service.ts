@@ -320,21 +320,31 @@ async function ddgSearch(
   }))
 }
 
-/** 解析 DDG lite HTML */
-function parseDdgLite(html: string, max: number): WebSearchResult[] {
+/**
+ * 解析 DDG lite HTML。
+ * 注意：DDG 的属性引号与顺序不稳定（双引号/单引号、class 可能位于 href 之后），
+ * 所以按标签级提取：先抓全部 <a>/<td> 再按 class 过滤，href 从任意位置取。
+ */
+export function parseDdgLite(html: string, max: number): WebSearchResult[] {
   const results: WebSearchResult[] = []
-  const linkRegex = /<a[^>]+class="result-link"[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi
-  const snippetRegex = /<td[^>]+class="result-snippet"[^>]*>([\s\S]*?)<\/td>/gi
-
   const links: Array<{ url: string; title: string }> = []
+  const linkTagRegex = /<a\b[^>]*>[\s\S]*?<\/a>/gi
   let m: RegExpExecArray | null
-  while ((m = linkRegex.exec(html)) !== null) {
-    links.push({ url: cleanHtml(m[1]), title: cleanHtml(m[2]) })
+  while ((m = linkTagRegex.exec(html)) !== null) {
+    const tag = m[0]
+    if (!/class\s*=\s*["']?result-link/i.test(tag)) continue
+    const hrefM = /\bhref\s*=\s*["']([^"']*)["']/i.exec(tag)
+    const url = hrefM?.[1] ? cleanHtml(hrefM[1]) : ''
+    const title = cleanHtml(tag.replace(/^<a\b[^>]*>/, '').replace(/<\/a>$/i, ''))
+    links.push({ url, title })
   }
 
   const snippets: string[] = []
-  while ((m = snippetRegex.exec(html)) !== null) {
-    snippets.push(cleanHtml(m[1]))
+  const snippetTagRegex = /<td\b[^>]*>[\s\S]*?<\/td>/gi
+  while ((m = snippetTagRegex.exec(html)) !== null) {
+    const tag = m[0]
+    if (!/class\s*=\s*["']?result-snippet/i.test(tag)) continue
+    snippets.push(cleanHtml(tag))
   }
 
   for (let i = 0; i < links.length && results.length < max; i++) {
