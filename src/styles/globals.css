@@ -493,6 +493,15 @@ html.dark[data-panel-on] .panel-readable {
   color: inherit !important;
 }
 
+/* 本章简述面板：底图开启时 panel-surface 吃 backdrop-filter，合成层吞选区蓝底 — 同 reader-stage 修法 */
+.outline-panel {
+  isolation: isolate;
+}
+.outline-panel ::selection {
+  background: rgba(79, 110, 247, 0.38) !important;
+  color: inherit !important;
+}
+
 /*
  * 阅读正文舞台（AI 阅读 + 听书共用 .reader-stage）
  * --reader-a：设置 → 背景 → 阅读正文浓度（默认 0.9）

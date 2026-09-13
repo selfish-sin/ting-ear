@@ -83,7 +83,7 @@ function ChapterOutlinePanelImpl({
   const busy = generating
 
   return (
-    <aside className="panel-surface flex h-full w-56 flex-shrink-0 flex-col border-r border-gray-200 bg-white/80 dark:border-dark-border dark:bg-dark-surface/80 sm:w-60">
+    <aside className="outline-panel panel-surface flex h-full w-56 flex-shrink-0 flex-col border-r border-gray-200 bg-white/80 dark:border-dark-border dark:bg-dark-surface/80 sm:w-60">
       {/* Header */}
       <div className="flex min-h-9 items-center justify-between border-b border-gray-200 dark:border-dark-border">
         <span className="px-3 text-[11px] font-medium text-gray-500 dark:text-gray-400">本章简述</span>
@@ -166,7 +166,7 @@ function ChapterOutlinePanelImpl({
         )}
         {record?.summary ? (
           <div
-            className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
+            className="min-h-0 flex-1 select-text overflow-y-auto px-3 py-2"
             onDragStart={(event) => event.preventDefault()}
           >
             <div className="ai-markdown text-[13px] leading-relaxed text-gray-700 dark:text-gray-200">
