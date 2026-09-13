@@ -169,7 +169,7 @@ export default function BookGridCard({
               style={{ width: `${book.progressPercent}%` }}
             />
           </div>
-          <p className={`${SCALE_TO_META[shelfScale]} text-gray-400 dark:text-gray-500 mt-0.5`}>
+          <p className={`${SCALE_TO_META[shelfScale]} text-gray-400 dark:text-gray-500 mt-0.5 truncate`}>
             {formatBookProgress(chapterTitle, book.progressPercent)}
           </p>
         </div>
