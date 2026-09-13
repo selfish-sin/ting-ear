@@ -22,7 +22,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/settings/*` | Appearance/Models（对话引擎+可多台嵌入〔远程 API / 本地 GGUF 模式〕+朗读卡片）/Chat/Tools/Kb/System + Background/TTS/Ai/Kb 分面板 | 改各设置页 |
 | `src/components/ui/ContextMenu.tsx` | Portal 右键菜单（视口钳制、键盘、焦点恢复） | 改任何右键/溢出菜单 |
 | `src/components/ui/*` | 共享零件：`ConfirmDialog`（遮罩+Esc+Tab 焦点锁+危险/勾选）、`EmptyState`、`PageToolbar`、`SegmentedControl`（选中实心主色白字）、`AppSelect`（上下键+Enter）、`Switch`、`AnchoredDropdown`；键盘循环在 `utils/uiKeyboard.ts` | 改任何共享 UI 零件 |
-| `src/components/reader/AiReaderView.tsx` | AI 阅读三栏；大纲面板、连续正文、AI 侧栏、顶栏搜索（Ctrl+F）；旧书伪结构 | 改 AI 阅读布局/生命周期/搜索跳转 |
+| `src/components/reader/AiReaderView.tsx` | AI 阅读三栏；大纲面板、连续正文、AI 侧栏、顶栏搜索（Ctrl+F）；顶栏 Sparkles=AI 章节名（一键全书，形态过滤见 `chapter-title-kinds` spec）；旧书伪结构 | 改 AI 阅读布局/生命周期/搜索跳转 |
 | `src/components/reader/ContentCards.tsx` / `ContentCard.tsx` | 章节标题去重、正文右键、连续排版、当前句/raw 高亮 | 改正文/高亮/滚动 |
 | `src/components/reader/ChapterOutlinePanel.tsx` | **唯一挂载**的当前章大纲 UI（Brief 渲染/升级/重试/改名）；关系纵览 tab 已删 | 改大纲面板 |
 | `src/components/reader/ChapterOutline.tsx` / `SectionNav.tsx` | **已删除**（曾未挂载） | — |
@@ -35,14 +35,14 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/hooks/useTTS.ts` | 书籍播放、ttsSkip、唯一 Audio、`speakRaw`/`stopRaw`、系统兜底 | 改 TTS 生命周期 |
 | `src/utils/audioOutput.ts` / `ttsSkip.ts` / `ttsSession.ts` / `contentHash.ts` / `uiReady.ts` | GainNode、跳过导航、raw 互斥、SHA-256 前 16 位、`waitForReaderReady` | 改音量/跳过/哈希/打开就绪 |
 | `src/utils/bookData.ts` | 分句/章节/structure 校验/pseudo 重建/PlayPref/`healBookLayoutForReading`/`normalizeAndHealBook`/`mapChaptersToNewSentences`（文本替换后按首句 20 字前缀匹配重建章节，比例兜底，供切除空格/导入校对稿复用） | 改文本数据或结构一致性 |
-| `src/stores/playerStore.ts` / `bookStore.ts` / `settingsStore.ts` / `aiStore.ts` / `aiMessageMapping.ts` | 播放（`prepareForBook`）、书籍（`enterPlayerSession`）、`readerMode`、AI 流状态；`aiStore` 含 `GLOBAL_CHAT_BOOK_ID='__global__'` 全库历史桶与 `initialize(bookId,bookTitle,chapter?,scope?)` 三态 scope；`aiMessageMapping`=消息↔历史纯映射（`toHistoryMessages`/`toChatMessage`/`appendChunkPart` 等） | 改状态默认值 |
+| `src/stores/playerStore.ts` / `bookStore.ts` / `settingsStore.ts` / `aiStore.ts` / `aiMessageMapping.ts` | 播放（`prepareForBook`）、书籍（`enterPlayerSession`）、`readerMode`、AI 流状态；`bookStore` 含 `renameChaptersBatch`（AI 章节名批量落库：customTitle 语义+structure 同步，一次 persist）；`aiStore` 含 `GLOBAL_CHAT_BOOK_ID='__global__'` 全库历史桶与 `initialize(bookId,bookTitle,chapter?,scope?)` 三态 scope；`aiMessageMapping`=消息↔历史纯映射（`toHistoryMessages`/`toChatMessage`/`appendChunkPart` 等） | 改状态默认值 |
 | `src/cleanRules.ts` / `src/shortcuts.ts` | 默认清洗规则；快捷键定义 | 改规则或键位 |
 | `src/backgroundPresets.ts` / `src/panelSurface.ts` / `src/components/AppBackground.tsx` | 底图预设；组件不透明度+毛玻璃；根层=纯色+图（`useIsDark` 在 `src/hooks/useIsDark.ts`） | 改背景三层 |
 | `src/utils/extractImageColor.ts` | 从底图取样；底层色 resolve | 改底层纯色 |
 | `src/components/settings/BackgroundSettingsPanel.tsx` | 背景 Tab 4 段：①底图（无背景/预设/上传+模糊+压暗）②底层色 ③组件浓度+毛玻璃 ④正文浓度 | 改背景设置 UI |
 | `src/styles/globals.css` | 全局样式 + `data-panel-on` 统一半透明面板（fx 仅 `plain|frost`）；主题色固定太古蓝（静态变量，无 `--on-primary-rgb` 引用） | 改背景叠层样式/主色 |
 | `electron/main.ts` / `preload.ts` | 启动、托盘、`window.api` | 改主进程或桥接 |
-| `electron/ipc/aiHandlers.ts` | `ai:chat/*`（含 `ai:chat:suggestions:regenerate` 换一批）、`ai:nmem:*`、`ai:outline:*`、`ai:embed:test`；`localIngestRunning` 模块级导出供 kbHandlers 共享；全库检索依赖 `retrieveGlobal`（`globalRetrieve` closure：nmemEnabled/embedReady/embedText/getDataDir/expectedModel 装配）在此接线 | 改 AI/大纲 IPC |
+| `electron/ipc/aiHandlers.ts` | `ai:chat/*`（含 `ai:chat:suggestions:regenerate` 换一批）、`ai:nmem:*`、`ai:outline:*`、`ai:chapter-title:generate`（AI 章节名，服务在 `chapter-title.ts`）、`ai:embed:test`；`localIngestRunning` 模块级导出供 kbHandlers 共享；全库检索依赖 `retrieveGlobal`（`globalRetrieve` closure：nmemEnabled/embedReady/embedText/getDataDir/expectedModel 装配）在此接线 | 改 AI/大纲 IPC |
 | `electron/ipc/fileHandlers.ts` / `proofreadHandlers.ts` | 导入/导出、JSON 读写、`getDataDir`（自动 ingest 已移除，同步走手动入口）、`file:show-in-folder`（书架右键「在文件夹中打开」，文件缺失回退打开所在文件夹）、`book:reprocess`（「切除空格」：用户规则重洗 + 重建 structure/contentHash，`structureMeta.sourceFormat='reprocessed'`）、`text:enhancedClean`（快速文本「工整化」与应用清洗规则共用入口）；**校对通道已拆 `proofreadHandlers.ts`**（`registerProofreadHandlers(libraryStorage, logService)`）：`file:exportProofreadPreview`/`file:exportProofread`/`file:proofreadPreview`/`file:importProofread`（**外部 Agent 校对通道**：导出前确认页=`exportProofreadPreview` 读句数/字符数/抽样（不落盘）；导出=当前文本为每句一行 TXT；预览=选文件→剥标记+分句→统计/抽样不落盘；导入=剥标记（外部 MD 的 `<a id>` 锚点等）→同一套分句重切、首句匹配重建章节、导入前文本备份为 `external` 版本记录、重建伪 structure，进度按 clamp 保留；import 可带预览确认的 filePath） | 改导入/持久化 |
 | `electron/utils/proofreadText.ts` | `stripProofreadMarkup`（HTML 注释/全部标签/pandoc `{#id}`）、`diffSentenceStats`（句子多重集求交统计）——主进程纯函数 | 改校对稿剥标记或预览统计 |
 | `electron/ipc/kbHandlers.ts` | **知识库手动同步**：`kb:reconcile`（远程对账）/`kb:overview`（本地即时总览，不打网络）/`kb:sync-books`（含 skipped 语义）/`remove-book/delete-sources/vec-ingest` + `kb:sync-progress` 事件 | 改知识库同步/对账入口 |
@@ -225,7 +225,7 @@ npm run build / typecheck / lint / test
 解析/结构：`parserCompatibility`、`epubParserStructure`、`mdParserStructure`、`structureBuilder`、`structureVersionMismatch`、`chapterBuilderModes`  
 布局/分章：`healBookLayout`、`regroupSingleChapter`  
 阅读 UI：`readerComponents`、`contextMenuComponents`、`modeSwitchPlayback`、`chapterTitleEditing`  
-AI/RAG：`llmCaller`、`ipcStreaming`、`settingsDeepMerge`、`aiHistory`、`aiStore`、`aiComponents`、`aiSettingsPanel`、`nmemBridge`、`nmemContract`、`spoilerFilter`、`ragOrchestration`、`ragComponents`、`selectionQuoteComponents`、`fullTextInject`、`vectorStore`、`globalRetrieval`（全库 RRF 融合/降级/兼容跳过）、`capabilityMenu`（全球变体 SSR）  
+AI/RAG：`llmCaller`、`ipcStreaming`、`settingsDeepMerge`、`aiHistory`、`aiStore`、`aiComponents`、`aiSettingsPanel`、`nmemBridge`、`nmemContract`、`spoilerFilter`、`ragOrchestration`、`ragComponents`、`selectionQuoteComponents`、`fullTextInject`、`vectorStore`、`globalRetrieval`（全库 RRF 融合/降级/兼容跳过）、`capabilityMenu`（全球变体 SSR）、`chapterTitleService`（形态防护/并发编排/批量落库）  
 大纲：`outlineGenerator`、`outlineRepository`、`outlineQueue`、`outlineIntegration`、`outlineIpc`  
 知识库对账：`kbReconcile`（含 `overview`/`syncBooksById` skipped/`getBookIngestStatus` 远程核对用例）、`ingestWholeBook`、`vectorStore`  
 TTS：`ttsSkip`、`ttsSession`、`engineImport`  
@@ -256,6 +256,7 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 - 正文虚拟化：ContentCards 的 JS 虚拟化（垫片+offsetHeight 测量+切片）独占；**移除 `.reader-block-virtual` 的 `content-visibility:auto`**（与 JS 虚拟化冲突，120px 占位经 :hover 滚动锚定引爆测量循环造成鼠标移动时正文跳动）；class 名保留但不设视觉属性
 - **AI 阅读全文搜索（2026-08-26，同听书）**：顶栏 Search 按钮 + `Ctrl+F` 打开搜索栏（防抖 250ms 扫全句、计数/上一下一/返回/关闭，逻辑照搬 PlayerView）。跳转=`seekOnly(match)` 移动播放头——activeChapter 由 `currentSentenceIndex` 派生自动切章（只定位不朗读）——再轮询 `[data-content-cards] [data-sentence-index]` 精确滚动；正文是虚拟窗口渲染，目标句可能延迟进 DOM，轮询约 2s 兜底顺带滚向最近已渲染段逼出目标段。沉浸/切出自动关闭
 - 大纲按当前章按需生成，缓存 **v4**（可读 v3～当前），产物 schema=3 纯文本内容简述（summary/summaryLength）；`ChapterOutlinePanel` 为唯一大纲 UI（默认收起，展开懒触发；旧 `ChapterOutline`/`SectionNav`/关系纵览 tab 已删）
+- **AI 章节名（2026-09-13）**：阅读页顶栏 Sparkles 手动触发（**唯一入口，无任何自动触发**）；`classifyChapterTitle` 五形态单点判定（chapterBuilder.ts，spec `.trellis/spec/chapter-title-kinds.md`）——AI 只处理 placeholder（未命名/全文/正文/全书）/part-suffix（原名（第N部分））/merged-join（A · B · C）三类，original 原章与 pseudo 纯编号第N部分**永不改**；主进程 `chapter-title.ts` 走 aux 引擎并发 2 生成 2-16 字标题（每章样本=开头 ~400 字），解析层**双形态防护**（整体+净标题都必须 classify=original）→ 幂等免费获得；落库走 `renameChaptersBatch`（一次 persist）；`chapterKey` 不含标题 → 大纲缓存/进度/书签零影响；契约 `AiChapterTitleGenerateRequest/Result`（preload↔global.d.ts↔handler 三方一致）
 - TTS 内存预取缓存 LRU 上限 50 句；听书大章仅渲染当前句附近窗口
 - 知识库 **整本**同步（非按章）；**纯手动**（导入/探针自动同步已移除）：入口=书架右键「同步到知识库」+ 批量栏「同步知识库」+ 设置「知识库」页行内。源名 `书名 [bookId=id]`（`parseSourceMetadata` 同时兼容旧前缀格式）；nmem 默认 `127.0.0.1:14242`。`IngestScheduler` 提供 `reconcile/removeFromRemote/deleteSourcesById/syncBooksById`，「知识库」页 **打开即看板**（本地 `kb:overview` 即时渲染 + 自动 `kb:reconcile` 补远程真实状态；`fingerprint` 内容变更检测 + 向量元数据兼容性 + 孤儿源），离线降级「nmem 离线」黄标。`syncBooksById` 带 skipped 语义（已最新不假报成功）；`getBookIngestStatus` 核对远程可出 `unknown`（横幅可 force 重传）。**nmem 在线状态只由健康检查决定**——检索 `done` 事件不再把 nmemStatus 置 online（防本地向量兜底成功造成假在线）。删书不动远程，手动清理
 - 本地向量检索：双源 nmem‖local 并行 → **RRF 融合**（不比绝对分数，只比排名）；本地有进程内缓存、章节过滤、相对分数阈值；embedding 模型/维度变更须重建知识库（`VectorCompatError`）。嵌入引擎可选**本地 GGUF 进程内推理**（node-llama-cpp，见上「本地 GGUF 嵌入模式」）；当前激活嵌入引擎未切换，旧向量库仍以原远程模型为身份
