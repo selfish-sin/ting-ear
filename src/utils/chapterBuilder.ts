@@ -720,6 +720,42 @@ export function detectHeadingBoundaries(sentences: string[]): Boundary[] {
   return boundaries
 }
 
+// ── 章节标题形态分类（AI 章节名生成用） ─────────────────────
+
+export type ChapterTitleKind =
+  | 'original' // 原章：原文自带标题（永不 AI 改名）
+  | 'pseudo' // 纯编号伪分章：第一部分/第二部分…（永不 AI 改名）
+  | 'part-suffix' // 硬切后缀：原名（第N部分）
+  | 'merged-join' // 合并拼接：首章 · 次章 · …
+  | 'placeholder' // 占位名：未命名/全文/正文/全书
+
+const PLACEHOLDER_TITLES = new Set(['未命名', '全文', '正文', '全书'])
+const PSEUDO_TITLE_RE = /^第[0-9一二三四五六七八九十百千零两]+部分$/
+const PART_SUFFIX_RE = /（第[0-9一二三四五六七八九十百千零两]+部分）$/
+
+/**
+ * 判定章节标题形态。判定顺序：占位 → 纯编号 → 硬切后缀 → 合并拼接 → 原章。
+ * 注意「 · 」（空格+间隔号+空格）是 mergeGroup 的拼接分隔符；
+ * 原文人名/书名间隔号（U+00B7）两侧无空格，不会误判。
+ */
+export function classifyChapterTitle(rawTitle: string): ChapterTitleKind {
+  const t = (rawTitle || '').trim()
+  if (!t || PLACEHOLDER_TITLES.has(t)) return 'placeholder'
+  if (PSEUDO_TITLE_RE.test(t)) return 'pseudo'
+  if (PART_SUFFIX_RE.test(t)) return 'part-suffix'
+  if (t.split(' · ').filter((seg) => seg.trim().length > 0).length >= 2) return 'merged-join'
+  return 'original'
+}
+
+/**
+ * AI 章节名生成的目标形态：程序拼出来/占位的标题。
+ * 原章（original）与纯编号伪分章（pseudo）一律不动。
+ */
+export function isAiRenamableTitle(rawTitle: string): boolean {
+  const kind = classifyChapterTitle(rawTitle)
+  return kind === 'part-suffix' || kind === 'merged-join' || kind === 'placeholder'
+}
+
 // ── 自定义合并方案 ─────────────────────────────────────────
 
 /** 自定义合并方案：用户在预选页手动勾选合并相邻章节后保存的方案 */
