@@ -1,10 +1,16 @@
 // Polyfill Web Crypto for msedge-tts (which expects globalThis.crypto).
 // Electron 28 bundles Node 18 where globalThis.crypto may not be available.
 import { webcrypto, createHash } from 'node:crypto'
+import { setDefaultResultOrder } from 'node:dns'
 if (!globalThis.crypto?.subtle) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ;(globalThis as any).crypto = webcrypto
 }
+
+// 本机 IPv6 到 speech.platform.bing.com 的 TLS 握手会被中间盒 RST（TCP 可通），
+// 而 Node 17+ DNS 默认 verbatim（v6在前）、Electron 28/Node 18 无 Happy-Eyeballs 回退，
+// msedge-tts 只连首个地址 → 每次 ECONNRESET。ipv4first 仅重排序不丢弃 v6，纯 v6 主机不受影响。
+setDefaultResultOrder('ipv4first')
 
 import { join } from 'path'
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'fs'
