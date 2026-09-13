@@ -144,6 +144,7 @@ const api = {
   aiListModels: (config: unknown) => ipcRenderer.invoke('ai:models:list', config),
   aiTestModel: (config: unknown) => ipcRenderer.invoke('ai:model:test', config),
   aiOutlineGenerate: (request: unknown) => ipcRenderer.invoke('ai:outline:generate', request),
+  aiChapterTitleGenerate: (request: unknown) => ipcRenderer.invoke('ai:chapter-title:generate', request),
   aiOutlineGet: (request: unknown) => ipcRenderer.invoke('ai:outline:get', request),
   aiOutlineRegenerateAll: (payload?: { force?: boolean }) => ipcRenderer.invoke('ai:outline:regenerate-all', payload),
   aiOutlineCancelBatch: () => ipcRenderer.invoke('ai:outline:cancel-batch'),

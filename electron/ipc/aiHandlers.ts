@@ -13,6 +13,7 @@ import { ChapterOutlineRepository } from '../services/ai/outline-repository'
 import { normalizeBookData } from '../../src/utils/bookData'
 import { hashSentences } from '../../src/utils/contentHash'
 import { listModels } from '../services/ai/llm-caller'
+import { generateChapterTitles, normalizeChapterTitleItems } from '../services/ai/chapter-title'
 import { resolveCanonicalOutlineInput } from '../services/ai/outline-input'
 import {
   generateChapterOutlineRecord,
@@ -530,6 +531,44 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       ? getEphemeralOutline(request.bookId, request.chapterKey, contentHash)
       : getOutlineRepository().load(request.bookId, request.chapterKey, contentHash)
     return { success: true, record: record || undefined }
+  })
+
+  // AI 章节名生成（阅读页手动触发；aux 引擎；渲染层已按 isAiRenamableTitle 过滤目标章节）
+  ipcMain.handle('ai:chapter-title:generate', async (_event, rawRequest: unknown) => {
+    try {
+      const request =
+        rawRequest && typeof rawRequest === 'object' ? (rawRequest as Record<string, unknown>) : null
+      if (!request) return { success: false, error: '章节命名请求参数无效' }
+      const bookId = typeof request.bookId === 'string' ? request.bookId : ''
+      if (!bookId) return { success: false, error: '章节命名缺少 bookId' }
+      const bookTitle =
+        typeof request.bookTitle === 'string' && request.bookTitle.trim()
+          ? request.bookTitle.trim()
+          : '未命名书'
+      const items = normalizeChapterTitleItems(request.items)
+      if (!items) {
+        return {
+          success: false,
+          error: '章节命名条目无效（需 1~500 条含合法 index/sentenceCount 的章节）'
+        }
+      }
+      const engine = resolveEngine(mergeAiSettings(settingsService.get().ai), 'aux')
+      if (!engine.baseUrl || !engine.model) {
+        return { success: false, error: '辅助任务引擎未配置，请先在设置 → AI → 模型中配置引擎' }
+      }
+      const started = Date.now()
+      const results = await generateChapterTitles(engine, bookTitle, items, new AbortController().signal)
+      const ok = results.filter((r) => r.title).length
+      logService.info(
+        'AI',
+        `AI 章节名: 《${bookTitle}》 成功 ${ok}/${items.length}，耗时 ${Date.now() - started}ms`
+      )
+      return { success: true, results }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      logService.error('AI', `AI 章节名生成失败: ${message}`)
+      return { success: false, error: message }
+    }
   })
 
   ipcMain.handle('ai:outline:generate', async (_event, rawRequest: unknown) => {

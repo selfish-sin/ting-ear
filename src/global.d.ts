@@ -256,6 +256,8 @@ export interface Api {
     bookTotal?: number
     reason?: string
   }>
+  /** AI 根据章节内容生成章节名（阅读页手动触发；aux 引擎；仅程序拼接/占位名章节） */
+  aiChapterTitleGenerate: (request: AiChapterTitleGenerateRequest) => Promise<AiChapterTitleGenerateResult>
   /** 取消正在进行的批量大纲任务 */
   aiOutlineCancelBatch: () => Promise<{ cancelled: boolean }>
   /** 订阅批量大纲进度；返回取消订阅函数 */
@@ -564,6 +566,31 @@ export interface OutlineBatchProgress {
   succeeded: number
   failed: number
   skipped: number
+}
+
+/** AI 章节名生成：单章请求条目（渲染层按 isAiRenamableTitle 过滤后携带） */
+export interface AiChapterTitleItem {
+  /** chapters 下标 */
+  index: number
+  /** 当前标题（诊断用） */
+  title: string
+  /** 章节开头内容样本（约 400 字） */
+  sampleText: string
+  sentenceCount: number
+}
+
+/** AI 章节名生成请求 */
+export interface AiChapterTitleGenerateRequest {
+  bookId: string
+  bookTitle: string
+  items: AiChapterTitleItem[]
+}
+
+/** AI 章节名生成结果：title=成功（写 customTitle），error=失败（保留原标题） */
+export interface AiChapterTitleGenerateResult {
+  success: boolean
+  results?: Array<{ index: number; title?: string; error?: string }>
+  error?: string
 }
 
 export interface Sentence {
