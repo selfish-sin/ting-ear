@@ -80,6 +80,24 @@ async function main(): Promise<void> {
       assert.ok(markdown.sentences.every((sentence) => !sentence.includes('\x82')))
     })
 
+    await test('names TXT by file name and caps run-on chapter titles', () => {
+      const txtPath = join(root, '中药学（第6版）.txt')
+      // 整段超长无断句的前言（常见于教材 TXT），旧逻辑会整句当章题糊满书架卡片
+      const runOn = `前言${'普通高等教育规划教材说明'.repeat(20)}。`
+      writeFileSync(
+        txtPath,
+        `${runOn}\n第二章 中药的发展。第一句。第二句！\n第三章 中药的采制。第三句。第四句！`,
+        'utf8'
+      )
+      const parsed = parseTxt(txtPath)
+      // 书名=文件名（与 MD 一致），不被正文首行顶掉
+      assert.equal(parsed.title, '中药学（第6版）')
+      // 连跑句整句当章题时截断到 60 字+…
+      assert.ok(parsed.chapters.length >= 2)
+      assert.ok(parsed.chapters[0].title.startsWith('前言'))
+      assert.ok(parsed.chapters[0].title.length <= 61)
+    })
+
     await test('ignores HTML script/style text and decodes numeric entities', () => {
       const htmlPath = join(root, 'book.html')
       writeFileSync(

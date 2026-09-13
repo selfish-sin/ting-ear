@@ -65,8 +65,17 @@ export function decodeBufferSafe(buffer: Buffer): string {
   return iconv.decode(buffer, 'latin1')
 }
 
+/** 章题上限：TXT 常见整段无句号的连跑句，整句当章题会糊满书架卡片/目录 */
+const MAX_CHAPTER_TITLE = 60
+
+function clampChapterTitle(raw: string): string {
+  const t = raw.trim()
+  return t.length > MAX_CHAPTER_TITLE ? `${t.slice(0, MAX_CHAPTER_TITLE)}…` : t
+}
+
 export function parseTxt(filePath: string): ParseResult {
-  const fileName = basename(filePath, '.txt')
+  // 书名以文件名为准（与 MD 一致）：文件名通常就是书名，正文首行经常是前言/广告而非标题
+  const fileName = basename(filePath).replace(/\.[^.]+$/, '').trim()
   const buffer = readFileSync(filePath)
 
   // 智能解码：回退链 + errors:'ignore' ，从源头杜绝 0x80-0x9F 乱码
@@ -88,13 +97,14 @@ export function parseTxt(filePath: string): ParseResult {
   let title = fileName
   let author = '未知作者'
 
-  // First line is often the title
-  if (lines.length > 0) {
+  // 文件名缺失（如 ".txt"）才回退正文首行
+  if (!title && lines.length > 0) {
     const firstLine = lines[0]
     if (firstLine.length <= 50 && !firstLine.includes('作者') && !firstLine.includes('第')) {
       title = firstLine
     }
   }
+  if (!title) title = '未命名'
 
   // Try to find author line
   for (const line of lines.slice(0, 10)) {
@@ -138,12 +148,12 @@ export function parseTxt(filePath: string): ParseResult {
         sentenceCount: i - currentChapterStart
       })
       currentChapterStart = i
-      currentChapterTitle = chapterMatch[1].trim()
+      currentChapterTitle = clampChapterTitle(chapterMatch[1])
     } else if (
       i === 0 &&
       (chapterRegex.test(s) || chapterRegex2.test(s) || chapterAuxRegex.test(s))
     ) {
-      currentChapterTitle = s.trim()
+      currentChapterTitle = clampChapterTitle(s)
     }
   }
 
