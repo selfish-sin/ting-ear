@@ -28,8 +28,8 @@ import type {
   StructuredChapter,
   ToastItem
 } from '../../global'
-import { chapterDisplayTitle, chapterKey } from '../../utils/bookData'
-import { isAiRenamableTitle } from '../../utils/chapterBuilder'
+import { chapterDisplayTitle, chapterKey, collectAiChapterTitleTargets } from '../../utils/bookData'
+import { generateAndApplyChapterTitles } from '../../utils/aiChapterTitleRun'
 import ReaderHeader from './ReaderHeader'
 import ChapterOutlinePanel from './ChapterOutlinePanel'
 import ContentCards from './ContentCards'
@@ -799,34 +799,7 @@ export function AiReaderContent({
   )
 
   // ── AI 章节名（阅读页手动触发；仅「未命名/合并拼接/硬切分段」章节，原章与纯编号第N部分永不动）──
-
-  /** 收集全书命中章节：形态过滤 + 每章开头 ~400 字样本（与 currentBook.sentences 同源自洽） */
-  const collectAiTitleTargets = useCallback((): AiChapterTitleItem[] | null => {
-    if (!currentBook || currentBook.ephemeral) return null
-    const bookSentences = currentBook.sentences ?? []
-    if (bookSentences.length === 0) return null
-    const items: AiChapterTitleItem[] = []
-    currentBook.chapters.forEach((ch, index) => {
-      const display = chapterDisplayTitle(ch, '')
-      if (!isAiRenamableTitle(display)) return
-      const parts: string[] = []
-      let len = 0
-      const end = Math.min(ch.startIndex + ch.sentenceCount, bookSentences.length)
-      for (let i = ch.startIndex; i < end && len < 400; i++) {
-        const s = bookSentences[i]
-        if (!s) continue
-        parts.push(s)
-        len += s.length
-      }
-      items.push({
-        index,
-        title: display,
-        sampleText: parts.join(''),
-        sentenceCount: ch.sentenceCount
-      })
-    })
-    return items
-  }, [currentBook])
+  // 收集/执行链路为共享实现（utils/aiChapterTitleRun.ts + bookData.collectAiChapterTitleTargets），与书架右键同源
 
   const requestChapterTitles = useCallback(() => {
     if (chapterTitleBusy) return
@@ -835,60 +808,23 @@ export function AiReaderContent({
       showToast?.('info', '临时文本不入书架，章节名无法保存。')
       return
     }
-    const items = collectAiTitleTargets()
-    if (!items || items.length === 0) {
+    const items = collectAiChapterTitleTargets(currentBook)
+    if (items.length === 0) {
       showToast?.('info', '没有需要 AI 命名的章节：原章标题与纯编号（第N部分）章节保持不变。')
       return
     }
     setChapterTitleConfirm({ count: items.length, items })
-  }, [chapterTitleBusy, currentBook, collectAiTitleTargets, showToast])
+  }, [chapterTitleBusy, currentBook, showToast])
 
   const generateChapterTitlesNow = useCallback(
-    async (items: AiChapterTitleItem[]) => {
-      if (!currentBook || !window.api?.aiChapterTitleGenerate || chapterTitleBusy) return
+    (items: AiChapterTitleItem[]) => {
+      if (!currentBook || chapterTitleBusy) return
       setChapterTitleConfirm(null)
-      setChapterTitleBusy(true)
-      try {
-        const result = await window.api.aiChapterTitleGenerate({
-          bookId: currentBook.id,
-          bookTitle: currentBook.title,
-          items
-        })
-        if (!result.success) {
-          showToast?.('error', `AI 章节名失败：${result.error ?? '未知错误'}`)
-          return
-        }
-        const results = result.results ?? []
-        const titles = new Map<number, string>()
-        let failed = 0
-        let firstError = ''
-        for (const r of results) {
-          if (r.title) titles.set(r.index, r.title)
-          else {
-            failed += 1
-            if (!firstError) firstError = r.error ?? ''
-          }
-        }
-        if (titles.size === 0) {
-          showToast?.('error', `AI 章节名失败：${firstError || '未能生成有效标题'}`)
-          return
-        }
-        const ok = await useBookStore.getState().renameChaptersBatch(currentBook.id, titles)
-        if (!ok) {
-          showToast?.('error', 'AI 章节名已生成但落库失败，请重试。')
-          return
-        }
-        showToast?.(
-          failed > 0 ? 'warning' : 'success',
-          failed > 0
-            ? `AI 章节名完成：成功 ${titles.size} 章、失败 ${failed} 章（首因：${firstError.slice(0, 60)}）`
-            : `AI 章节名完成：已为 ${titles.size} 章按内容命名`
-        )
-      } catch (error) {
-        showToast?.('error', `AI 章节名失败：${error instanceof Error ? error.message : String(error)}`)
-      } finally {
-        setChapterTitleBusy(false)
-      }
+      void generateAndApplyChapterTitles(currentBook, items, (type, message) =>
+        showToast?.(type, message), {
+        onStart: () => setChapterTitleBusy(true),
+        onEnd: () => setChapterTitleBusy(false)
+      })
     },
     [chapterTitleBusy, currentBook, showToast]
   )

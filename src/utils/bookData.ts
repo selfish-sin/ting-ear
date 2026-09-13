@@ -1,4 +1,5 @@
 import type {
+  AiChapterTitleItem,
   Block,
   BookData,
   Chapter,
@@ -13,6 +14,7 @@ import {
   CHAPTER_MAX_SENTENCES,
   buildChaptersByMode,
   chaptersToBoundaries,
+  isAiRenamableTitle,
   rebuildChaptersForSentences,
   type CustomMergePlan
 } from './chapterBuilder'
@@ -230,6 +232,41 @@ export function chapterDisplayTitle(chapter: Chapter, fallback = '正文'): stri
 
 export function chapterKey(chapter: Chapter, index: number): string {
   return `${index}:${chapter.startIndex}:${chapter.sentenceCount}`
+}
+
+/** AI 章节名样本预算：每章开头拼到约 400 字（主进程侧还有一次硬截） */
+const AI_TITLE_SAMPLE_BUDGET = 400
+
+/**
+ * 收集全书需要 AI 命名的章节（`isAiRenamableTitle` 形态过滤 + 每章开头样本）。
+ * 单点实现：阅读页顶栏与书架右键两个入口共用，禁止各写一套收集逻辑。
+ * 临时书（ephemeral）不入书架也无落库意义，返回空。
+ */
+export function collectAiChapterTitleTargets(book: BookData): AiChapterTitleItem[] {
+  if (!book || book.ephemeral) return []
+  const bookSentences = book.sentences ?? []
+  if (bookSentences.length === 0) return []
+  const items: AiChapterTitleItem[] = []
+  book.chapters.forEach((ch, index) => {
+    const display = chapterDisplayTitle(ch, '')
+    if (!isAiRenamableTitle(display)) return
+    const parts: string[] = []
+    let len = 0
+    const end = Math.min(ch.startIndex + ch.sentenceCount, bookSentences.length)
+    for (let i = ch.startIndex; i < end && len < AI_TITLE_SAMPLE_BUDGET; i++) {
+      const s = bookSentences[i]
+      if (!s) continue
+      parts.push(s)
+      len += s.length
+    }
+    items.push({
+      index,
+      title: display,
+      sampleText: parts.join(''),
+      sentenceCount: ch.sentenceCount
+    })
+  })
+  return items
 }
 
 export function buildPseudoChapters(sentences: string[]): Chapter[] {

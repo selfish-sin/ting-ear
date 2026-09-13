@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { useBookStore } from '../../stores/bookStore'
 import { useAiStore } from '../../stores/aiStore'
 import { BOOK_TITLE_MAX_LENGTH, normalizeBookTitle } from '../../utils/bookData'
+import { generateChapterTitlesForShelf } from '../../utils/aiChapterTitleRun'
 import type { BookData } from '../../global'
 
 /** 删除确认弹窗目标：单书或批量；null 表示未打开 */
@@ -207,6 +208,14 @@ export function useShelfBookOps({
     useBookStore.getState().setCurrentView('chat')
   }, [])
 
+  /** AI 章节名（书架右键）：loadFullBook → 形态过滤 → aux 引擎生成 → 批量落库（与阅读页顶栏同链路） */
+  const handleGenerateChapterTitles = useCallback(
+    (book: BookData) => {
+      void generateChapterTitlesForShelf(book, showToast)
+    },
+    [showToast]
+  )
+
   return {
     bookTitleEditor,
     setBookTitleEditor,
@@ -225,6 +234,7 @@ export function useShelfBookOps({
     handleReprocessBook,
     handleShowInFolder,
     handleExportAudio,
-    handleAskInChat
+    handleAskInChat,
+    handleGenerateChapterTitles
   }
 }

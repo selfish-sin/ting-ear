@@ -9,6 +9,7 @@ import {
   Image,
   Search,
   FileText,
+  Sparkles,
   Star,
   X,
   Download,
@@ -290,7 +291,8 @@ export default function BookShelf({
     handleReprocessBook,
     handleShowInFolder,
     handleExportAudio,
-    handleAskInChat
+    handleAskInChat,
+    handleGenerateChapterTitles
   } = useShelfBookOps({ removeBook, renameBook, loadBooks, exitSelection, showToast })
 
   const {
@@ -541,6 +543,12 @@ export default function BookShelf({
                   label: '切除空格',
                   icon: <Scissors className="h-4 w-4" />,
                   onSelect: () => handleReprocessBook(contextMenu.book)
+                },
+                {
+                  id: 'ai-chapter-titles',
+                  label: 'AI 生成章节名',
+                  icon: <Sparkles className="h-4 w-4" />,
+                  onSelect: () => handleGenerateChapterTitles(contextMenu.book)
                 },
                 {
                   id: 'cover-regenerate',

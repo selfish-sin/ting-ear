@@ -3,6 +3,7 @@ import {
   BOOK_TITLE_MAX_LENGTH,
   MIN_READABLE_SENTENCE_LENGTH,
   clampSentenceIndex,
+  collectAiChapterTitleTargets,
   mapChaptersToNewSentences,
   normalizeBookData,
   normalizeBookTitle,
@@ -306,6 +307,45 @@ test('versionSentenceCount 空选对 RangeSelector 的 {length} 假对象也返�
 test('导入校对稿后旧预选（null+原句数）失效，重开不会退回原文', () => {
   const stalePref = { recordId: null, ver: 5, range: { start: 0, end: 2 } }
   assert.equal(validatePlayPref(stalePref, proofreadBook), null)
+})
+
+// ── collectAiChapterTitleTargets（AI 章节名收集，阅读页/书架共用）──
+
+test('collectAiChapterTitleTargets: 只收形态命中章节并切开头样本', () => {
+  const book = {
+    id: 'collect-test',
+    title: '收集测试',
+    sentences: Array.from({ length: 10 }, (_, i) => `句子${i}`.padEnd(30, '字')),
+    chapters: [
+      { title: '第一章 原章', startIndex: 0, sentenceCount: 2 },
+      { title: '未命名', startIndex: 2, sentenceCount: 2 },
+      { title: '巨章（第二部分）', startIndex: 4, sentenceCount: 3 },
+      { title: '第一部分', startIndex: 7, sentenceCount: 1 },
+      { title: 'A · B · C', startIndex: 8, sentenceCount: 2 }
+    ],
+    currentChapterIndex: 0,
+    currentSentenceIndex: 0,
+    progressPercent: 0,
+    isCompleted: false,
+    addedAt: '2026-09-13T00:00:00.000Z'
+  } as never
+  const items = collectAiChapterTitleTargets(book)
+  assert.deepEqual(
+    items.map((i) => i.title),
+    ['未命名', '巨章（第二部分）', 'A · B · C'],
+    'original/pseudo 必须被排除'
+  )
+  assert.deepEqual(items.map((i) => i.index), [1, 2, 4])
+  const first = items[0]
+  assert.ok(first.sampleText.length > 0)
+  assert.ok(first.sampleText.length <= 400, '样本不超过 400 字')
+  assert.equal(first.sampleText, book.sentences.slice(2, 4).join(''))
+})
+
+test('collectAiChapterTitleTargets: ephemeral/空句返回空', () => {
+  const base = { id: 'x', title: 'x', chapters: [{ title: '未命名', startIndex: 0, sentenceCount: 1 }] }
+  assert.deepEqual(collectAiChapterTitleTargets({ ...base, ephemeral: true, sentences: ['一'] } as never), [])
+  assert.deepEqual(collectAiChapterTitleTargets({ ...base, sentences: [] } as never), [])
 })
 
 test('重开后新预选（__current__/__original__/记录）按各自句数校验', () => {
