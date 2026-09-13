@@ -46,6 +46,12 @@ interface BookState {
   ) => void
   renameBook: (bookId: string, title: string) => Promise<boolean>
   renameChapter: (bookId: string, chapterIndex: number, title: string) => Promise<boolean>
+  /**
+   * 批量改章节名（AI 章节名生成用）：chapterIndex → 新标题。
+   * 与 renameChapter 同语义（写 customTitle + 同步 structure.title），
+   * 但合并为一次落盘。非法标题/越界 index 跳过；全部无效返回 false。
+   */
+  renameChaptersBatch: (bookId: string, titles: Map<number, string>) => Promise<boolean>
   restoreChapterTitle: (bookId: string, chapterIndex: number) => Promise<boolean>
   removeBook: (bookId: string) => void
   setCurrentBook: (book: BookData | null) => void
@@ -265,6 +271,39 @@ export const useBookStore = create<BookState>((set, get) => ({
     const structure = previous.structure?.map((item, index) =>
       index === chapterIndex ? { ...item, title } : item
     )
+    return get().updateBookAndPersist({ ...previous, chapters, structure })
+  },
+
+  renameChaptersBatch: async (bookId, titles) => {
+    if (!titles || titles.size === 0) return false
+    const previous = get().books.find((book) => book.id === bookId)
+    if (!previous) return false
+    // 规整标题并过滤越界 index；无效项跳过（该章节保持原样）
+    const applied = new Map<number, string>()
+    for (const [chapterIndex, raw] of titles) {
+      if (!Number.isInteger(chapterIndex) || chapterIndex < 0) continue
+      const chapter = previous.chapters[chapterIndex]
+      if (!chapter) continue
+      const title = normalizeBookTitle(raw)
+      if (!title) continue
+      applied.set(chapterIndex, title)
+    }
+    if (applied.size === 0) return false
+    const chapters = previous.chapters.map((item, index) => {
+      const title = applied.get(index)
+      if (title === undefined) return item
+      const originalTitle = item.originalTitle || item.title
+      return {
+        ...item,
+        title,
+        originalTitle,
+        customTitle: title === originalTitle ? undefined : title
+      }
+    })
+    const structure = previous.structure?.map((item, index) => {
+      const title = applied.get(index)
+      return title === undefined ? item : { ...item, title }
+    })
     return get().updateBookAndPersist({ ...previous, chapters, structure })
   },
 
