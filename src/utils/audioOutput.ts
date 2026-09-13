@@ -94,6 +94,16 @@ export function setPlaybackVolume(
   gain.gain.value = linear
 }
 
+/**
+ * 设置播放速度。变速是播放器属性：音频恒以原速合成，速度只由 playbackRate 决定，
+ * 改动即时作用于正在播的句子。preservesPitch 保音高（浏览器默认 true，显式声明防回退）。
+ */
+export function setPlaybackSpeed(audio: HTMLAudioElement | null, speed: number): void {
+  if (!audio || !Number.isFinite(speed) || speed <= 0) return
+  audio.playbackRate = speed
+  audio.preservesPitch = true
+}
+
 /** 系统 Web Speech 只支持 0~1，超限时钳到 1 */
 export function clampSystemSpeechVolume(volume: number, muted: boolean): number {
   if (muted) return 0

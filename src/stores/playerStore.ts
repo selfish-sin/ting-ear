@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { PlayState } from '../global'
 import { useBookStore } from './bookStore'
-import { VOLUME_MAX, setPlaybackVolume } from '../utils/audioOutput'
+import { VOLUME_MAX, setPlaybackVolume, setPlaybackSpeed } from '../utils/audioOutput'
 
 export { VOLUME_MAX }
 
@@ -89,7 +89,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   setCurrentSentenceIndex: (currentSentenceIndex) => set({ currentSentenceIndex }),
   setCurrentChapterIndex: (currentChapterIndex) => set({ currentChapterIndex }),
   setTotalSentences: (totalSentences) => set({ totalSentences }),
-  setSpeed: (speed) => set({ speed: Math.max(SPEED_MIN, Math.min(SPEED_MAX, speed)) }),
+  setSpeed: (speed) => {
+    const v = Math.max(SPEED_MIN, Math.min(SPEED_MAX, speed))
+    set({ speed: v })
+    // 播放器级变速：音频恒原速合成，当前句经 playbackRate 即时生效（同 setVolume 模式）
+    const audio = get().currentAudio
+    if (audio) setPlaybackSpeed(audio, v)
+  },
   setVolume: (volume) => {
     // 允许超过 100%（默认上限 200%），实际增益由 audioOutput GainNode 完成
     const v = Math.max(0, Math.min(VOLUME_MAX, volume))

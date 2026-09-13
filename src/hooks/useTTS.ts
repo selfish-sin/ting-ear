@@ -5,7 +5,8 @@ import { useSettingsStore } from '../stores/settingsStore'
 import {
   resumeAudioContext,
   clampSystemSpeechVolume,
-  getReusableAudio
+  getReusableAudio,
+  setPlaybackSpeed
 } from '../utils/audioOutput'
 import {
   findNextPlayableSentence,
@@ -157,7 +158,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
     }
   }, [])
 
-  /** 音色/语速/引擎变化或停播时丢弃预取（参数不一致的音频不可复用） */
+  /** 音色/引擎变化或停播时丢弃预取（参数不一致的音频不可复用；语速走播放层，不影响合成产物） */
   const invalidatePrefetch = useCallback(() => {
     prefetchEpochRef.current++
     prefetchQueueRef.current = []
@@ -185,13 +186,13 @@ export function useTTS({ showToast }: UseTTSOptions) {
   // playerStore 中的 ttsEngine（离线按钮等会改，不一定同步 settings）
   const playerTtsEngine = usePlayerStore((s) => s.ttsEngine)
 
-  // Sync refs；音色/语速/引擎变化时作废预取缓存
+  // Sync refs；音色/引擎变化时作废预取缓存
+  // 语速走播放层 playbackRate（playerStore.setSpeed 实时应用），原速音频跨倍速可复用，不再作废预取
   useEffect(() => {
     if (speedRef.current !== speed) {
       speedRef.current = speed
-      invalidatePrefetch()
     }
-  }, [speed, invalidatePrefetch])
+  }, [speed])
   useEffect(() => { volumeRef.current = volume }, [volume])
   useEffect(() => { isMutedRef.current = isMuted }, [isMuted])
   useEffect(() => {
@@ -241,7 +242,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
   /**
    * 停止当前音频。
    * - clearPrefetch=false：句间前进时保留内存预取缓存（否则每句都要重新合成，卡顿主因）
-   * - clearPrefetch=true：暂停/停止/切书/改音色语速时清空预取
+   * - clearPrefetch=true：暂停/停止/切书/改音色时清空预取
    */
   const stopPlayback = useCallback(
     (opts?: { clearPrefetch?: boolean }) => {
@@ -325,7 +326,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
             result = (await window.api?.ttsSynthesize(
               text,
               voiceIdRef.current,
-              speedRef.current,
+              1.0, // 语速走播放层 playbackRate，合成恒原速
               1.0,
               engineIdRef.current
             )) as TTSResult
@@ -359,7 +360,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
             // 复用 Audio 元素（避免频繁 createMediaElementSource）
             const { audio, gain } = getReusableAudio()
             audio.src = blobUrl
-            audio.playbackRate = 1.0
+            setPlaybackSpeed(audio, speedRef.current)
 
             const generationIsCurrent = await waitForCurrentTtsGeneration(
               resumeAudioContext(),
@@ -393,7 +394,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
               prefetchSet.current.add(idx)
               const task = () => {
                 window.api!.ttsSynthesize(
-                  t, voiceIdRef.current, speedRef.current,
+                  t, voiceIdRef.current, 1.0, // 合成恒原速，预取跨倍速复用
                   1.0,
                   engineIdRef.current
                 ).then((r: TTSResult) => {
@@ -417,7 +418,8 @@ export function useTTS({ showToast }: UseTTSOptions) {
             audio.onended = () => {
               if (myGen !== genIdRef.current) return
               if (audio.duration && !isNaN(audio.duration)) {
-                const durMs = Math.round(audio.duration * 1000)
+                // 墙钟口径：媒体时长是原速的，除以 playbackRate 得真实耗时（估算函数同口径）
+                const durMs = Math.round((audio.duration * 1000) / (audio.playbackRate || 1))
                 usePlayerStore.getState().updateTimeMapEntry(sentIndex, durMs)
               }
               if (isPlayingRef.current) {
@@ -582,7 +584,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
           window.api?.ttsSynthesize(
             text,
             voiceIdRef.current,
-            speedRef.current,
+            1.0, // 语速走播放层 playbackRate，合成恒原速
             1,
             engineIdRef.current
           ) as Promise<TTSResult> | undefined
@@ -619,7 +621,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
         currentBlobUrl.current = blobUrl
         const { audio, gain } = getReusableAudio()
         audio.src = blobUrl
-        audio.playbackRate = 1
+        setPlaybackSpeed(audio, speedRef.current)
         gain.gain.value = isMutedRef.current
           ? 0
           : Math.max(0, Math.min(2, volumeRef.current))
