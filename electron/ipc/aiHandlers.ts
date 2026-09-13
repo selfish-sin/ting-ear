@@ -563,6 +563,14 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
         'AI',
         `AI 章节名: 《${bookTitle}》 成功 ${ok}/${items.length}，耗时 ${Date.now() - started}ms`
       )
+      const firstFail = results.find((r) => r.error)
+      if (firstFail) {
+        const failCount = results.length - ok
+        logService.warn(
+          'AI',
+          `AI 章节名: ${failCount} 章失败（首条: 第${firstFail.index + 1}章 ${firstFail.error}）`
+        )
+      }
       return { success: true, results }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

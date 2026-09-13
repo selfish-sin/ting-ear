@@ -10,6 +10,7 @@ import {
   Loader2,
   MessageSquareText,
   Search,
+  Sparkles,
   Trash2,
   X
 } from 'lucide-react'
@@ -18,6 +19,7 @@ import { useBookStore } from '../../stores/bookStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useAiStore } from '../../stores/aiStore'
 import type {
+  AiChapterTitleItem,
   Block,
   BookData,
   Chapter,
@@ -27,6 +29,7 @@ import type {
   ToastItem
 } from '../../global'
 import { chapterDisplayTitle, chapterKey } from '../../utils/bookData'
+import { isAiRenamableTitle } from '../../utils/chapterBuilder'
 import ReaderHeader from './ReaderHeader'
 import ChapterOutlinePanel from './ChapterOutlinePanel'
 import ContentCards from './ContentCards'
@@ -246,6 +249,12 @@ export function AiReaderContent({
   const activeIntervalsRef = useRef<number[]>([])
   /** 全书大纲确认弹窗（区分普通生成 / Shift 强制重生成）；null=未打开 */
   const [bookOutlineConfirm, setBookOutlineConfirm] = useState<{ force: boolean; total: number } | null>(null)
+  /** AI 章节名：执行中标记 + 确认弹窗（携带已收集的目标章节） */
+  const [chapterTitleBusy, setChapterTitleBusy] = useState(false)
+  const [chapterTitleConfirm, setChapterTitleConfirm] = useState<{
+    count: number
+    items: AiChapterTitleItem[]
+  } | null>(null)
   const setCurrentSentenceIndex = usePlayerStore((state) => state.setCurrentSentenceIndex)
 
   // 卸载时清理所有伪进度 interval，防止 IPC 未返回时 timer 泄漏
@@ -789,6 +798,101 @@ export function AiReaderContent({
     [currentBook, showToast]
   )
 
+  // ── AI 章节名（阅读页手动触发；仅「未命名/合并拼接/硬切分段」章节，原章与纯编号第N部分永不动）──
+
+  /** 收集全书命中章节：形态过滤 + 每章开头 ~400 字样本（与 currentBook.sentences 同源自洽） */
+  const collectAiTitleTargets = useCallback((): AiChapterTitleItem[] | null => {
+    if (!currentBook || currentBook.ephemeral) return null
+    const bookSentences = currentBook.sentences ?? []
+    if (bookSentences.length === 0) return null
+    const items: AiChapterTitleItem[] = []
+    currentBook.chapters.forEach((ch, index) => {
+      const display = chapterDisplayTitle(ch, '')
+      if (!isAiRenamableTitle(display)) return
+      const parts: string[] = []
+      let len = 0
+      const end = Math.min(ch.startIndex + ch.sentenceCount, bookSentences.length)
+      for (let i = ch.startIndex; i < end && len < 400; i++) {
+        const s = bookSentences[i]
+        if (!s) continue
+        parts.push(s)
+        len += s.length
+      }
+      items.push({
+        index,
+        title: display,
+        sampleText: parts.join(''),
+        sentenceCount: ch.sentenceCount
+      })
+    })
+    return items
+  }, [currentBook])
+
+  const requestChapterTitles = useCallback(() => {
+    if (chapterTitleBusy) return
+    if (!window.api?.aiChapterTitleGenerate) return
+    if (!currentBook || currentBook.ephemeral) {
+      showToast?.('info', '临时文本不入书架，章节名无法保存。')
+      return
+    }
+    const items = collectAiTitleTargets()
+    if (!items || items.length === 0) {
+      showToast?.('info', '没有需要 AI 命名的章节：原章标题与纯编号（第N部分）章节保持不变。')
+      return
+    }
+    setChapterTitleConfirm({ count: items.length, items })
+  }, [chapterTitleBusy, currentBook, collectAiTitleTargets, showToast])
+
+  const generateChapterTitlesNow = useCallback(
+    async (items: AiChapterTitleItem[]) => {
+      if (!currentBook || !window.api?.aiChapterTitleGenerate || chapterTitleBusy) return
+      setChapterTitleConfirm(null)
+      setChapterTitleBusy(true)
+      try {
+        const result = await window.api.aiChapterTitleGenerate({
+          bookId: currentBook.id,
+          bookTitle: currentBook.title,
+          items
+        })
+        if (!result.success) {
+          showToast?.('error', `AI 章节名失败：${result.error ?? '未知错误'}`)
+          return
+        }
+        const results = result.results ?? []
+        const titles = new Map<number, string>()
+        let failed = 0
+        let firstError = ''
+        for (const r of results) {
+          if (r.title) titles.set(r.index, r.title)
+          else {
+            failed += 1
+            if (!firstError) firstError = r.error ?? ''
+          }
+        }
+        if (titles.size === 0) {
+          showToast?.('error', `AI 章节名失败：${firstError || '未能生成有效标题'}`)
+          return
+        }
+        const ok = await useBookStore.getState().renameChaptersBatch(currentBook.id, titles)
+        if (!ok) {
+          showToast?.('error', 'AI 章节名已生成但落库失败，请重试。')
+          return
+        }
+        showToast?.(
+          failed > 0 ? 'warning' : 'success',
+          failed > 0
+            ? `AI 章节名完成：成功 ${titles.size} 章、失败 ${failed} 章（首因：${firstError.slice(0, 60)}）`
+            : `AI 章节名完成：已为 ${titles.size} 章按内容命名`
+        )
+      } catch (error) {
+        showToast?.('error', `AI 章节名失败：${error instanceof Error ? error.message : String(error)}`)
+      } finally {
+        setChapterTitleBusy(false)
+      }
+    },
+    [chapterTitleBusy, currentBook, showToast]
+  )
+
   // 版本下拉删除历史记录：整条移除（含句子快照）并落盘；当前正文不受影响
   const handleDeleteVersionRecord = useCallback(async (record: EditRecord) => {
     setDeleteVersionRecord(null)
@@ -917,6 +1021,19 @@ export function AiReaderContent({
                 <Loader2 className="h-4 w-4 animate-spin text-primary" />
               ) : (
                 <ListTree className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              title="AI 生成章节名（按内容为「未命名/合并拼接/硬切分段」章节命名；原章与纯编号不变）"
+              disabled={chapterTitleBusy}
+              onClick={requestChapterTitles}
+            >
+              {chapterTitleBusy ? (
+                <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
               )}
             </button>
             {onSelectVersion && (
@@ -1258,6 +1375,19 @@ export function AiReaderContent({
           if (opt) void generateBookOutlines({ force: opt.force })
         }}
         onCancel={() => setBookOutlineConfirm(null)}
+      />
+
+      <ConfirmDialog
+        open={chapterTitleConfirm !== null}
+        title="AI 生成章节名"
+        description={`将为 ${chapterTitleConfirm?.count ?? 0} 个章节根据内容生成标题（2-16 字）。仅处理「未命名 / 合并拼接 / 硬切分段」章节；原章标题与纯编号（第N部分）保持不变。走辅助任务引擎，命名后可随时恢复原名。`}
+        confirmLabel="开始生成"
+        onConfirm={() => {
+          const items = chapterTitleConfirm?.items
+          if (items && items.length > 0) void generateChapterTitlesNow(items)
+          else setChapterTitleConfirm(null)
+        }}
+        onCancel={() => setChapterTitleConfirm(null)}
       />
 
       <ConfirmDialog
