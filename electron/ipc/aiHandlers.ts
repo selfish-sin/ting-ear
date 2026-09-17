@@ -192,11 +192,16 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       logService.warn('AI', `知识库检索降级为普通对话: ${error instanceof Error ? error.message : String(error)}`)
     },
     onWebSearch: (info) => {
-      logService.info(
-        'AI',
-        `联网搜索: provider=${info.provider} 结果=${info.resultCount} 耗时=${info.durationMs}ms`,
-        { query: info.query.slice(0, 200), at: info.at, provider: info.provider, resultCount: info.resultCount }
-      )
+      const detail = {
+        query: info.query.slice(0, 200),
+        at: info.at,
+        provider: info.provider,
+        resultCount: info.resultCount
+      }
+      const line = `联网搜索: provider=${info.provider} 结果=${info.resultCount} 耗时=${info.durationMs}ms`
+      // 有渠道失败时升级为 warn 并把原因带上（部分渠道兜底成功也算，用户要能看出哪条链坏了）
+      if (info.error) logService.warn('AI', line, `失败渠道: ${info.error}`, detail)
+      else logService.info('AI', line, detail)
     },
     onToolCall: (info) => {
       logService.info(

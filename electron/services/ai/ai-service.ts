@@ -84,13 +84,14 @@ interface AiServiceDependencies {
     }
   ) => Promise<NmemMemory[]>
   onRetrievalError?: (error: unknown) => void
-  /** 联网/学术搜索调用日志 */
+  /** 联网/学术搜索调用日志（error 非空 = 有渠道失败，原因必须可见，不静默） */
   onWebSearch?: (info: {
     query: string
     provider: string
     resultCount: number
     durationMs: number
     at: string
+    error?: string
   }) => void
   /** 可选 MCP 宿主；不传则仅用内置工具 */
   mcpHost?: McpHost
@@ -778,6 +779,17 @@ export class AiService {
     const webPromise = (async (): Promise<{ results: WebSearchResult[]; ms: number }> => {
       const started = Date.now()
       try {
+        // 渠道间可互相兜底，但失败原因不能静默——否则日志只剩「结果=0」，
+        // 分不清是 Key 失效、额度耗尽还是域名不通（排查全靠猜）
+        const channelErrors: string[] = []
+        const collectFailure =
+          (label: string) =>
+          (error: unknown): WebSearchResult[] => {
+            channelErrors.push(
+              `${label}: ${error instanceof Error ? error.message : String(error)}`
+            )
+            return []
+          }
         const [web, academic, sciverse] = await Promise.all([
           webOn
             ? webSearch(extQuery, {
@@ -786,14 +798,14 @@ export class AiService {
                 preferred,
                 ollama: findOllamaConfig(settings),
                 zhipu: findZhipuConfig(settings)
-              }).catch(() => [] as WebSearchResult[])
+              }).catch(collectFailure('web'))
             : Promise.resolve([] as WebSearchResult[]),
           academicOn
             ? semanticScholarSearch(extQuery, {
                 maxResults: Math.min(5, maxResults),
                 signal: controller.signal,
                 apiKey: settings.webSearch?.semanticScholarApiKey
-              }).catch(() => [] as WebSearchResult[])
+              }).catch(collectFailure('academic'))
             : Promise.resolve([] as WebSearchResult[]),
           sciverseOn
             ? sciverseMetaSearch(extQuery, {
@@ -801,7 +813,7 @@ export class AiService {
                 signal: controller.signal,
                 apiKey: settings.webSearch!.sciverseApiKey!,
                 baseUrl: settings.webSearch?.sciverseBaseUrl
-              }).catch(() => [] as WebSearchResult[])
+              }).catch(collectFailure('sciverse'))
             : Promise.resolve([] as WebSearchResult[])
         ])
         const results = [...sciverse, ...academic, ...web].slice(0, maxResults + 8)
@@ -822,16 +834,18 @@ export class AiService {
           provider,
           resultCount: results.length,
           durationMs: Date.now() - started,
-          at: new Date().toISOString()
+          at: new Date().toISOString(),
+          error: channelErrors.length > 0 ? channelErrors.join('；') : undefined
         })
         return { results, ms: Date.now() - started }
-      } catch {
+      } catch (error) {
         this.dependencies.onWebSearch?.({
           query: extQuery,
           provider: 'error',
           resultCount: 0,
           durationMs: Date.now() - started,
-          at: new Date().toISOString()
+          at: new Date().toISOString(),
+          error: error instanceof Error ? error.message : String(error)
         })
         return { results: [] as WebSearchResult[], ms: Date.now() - started }
       }
