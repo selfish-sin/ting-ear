@@ -40,7 +40,7 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     () => mergeAiSettings(settingsService.get().ai).mcp?.servers || []
   )
 
-  /** 双源检索：nmem + 本地向量并行，RRF 倒数排名融合 + 前100字去重 */
+  /** 书内检索（search_book / 章节提问）：只走本地向量（天然按 bookId 过滤），不再混入全局 nmem */
   const combinedRetrieve = async (
     query: string,
     limit: number,
@@ -54,88 +54,55 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     } = {},
     onRetrievalError?: (message: string) => void
   ) => {
-    const aiSettings = mergeAiSettings(settingsService.get().ai)
     const { bookId, chapterIndex, category } = options
-    const nmemPromise = aiSettings.nmem.enabled
-      ? nmem.search(query, limit, signal).catch((err) => {
-          // nmem 离线/出错不阻断对话（本地向量兜底），但通知上层记录降级原因
-          onRetrievalError?.(err instanceof Error ? err.message : String(err))
-          return []
-        })
-      : Promise.resolve([])
-
-    let vecPromise: Promise<Array<{ id: string; content: string; source: string; score: number }>> =
-      Promise.resolve([])
-    if (bookId) {
-      vecPromise = (async () => {
-        if (!hasVectors(getDataDir, bookId)) return []
-        const embedding = mergeAiSettings(settingsService.get().ai).embedding
-        const embedReady = embedding.local
-          ? Boolean(embedding.modelPath?.trim())
-          : Boolean(embedding.baseUrl?.trim() && embedding.model?.trim())
-        if (!embedReady) return []
-        const { vectors } = await callEmbedding([query], embedding, signal)
-        if (!vectors.length) return []
+    // 书内检索（search_book）只走本地向量（天然按 bookId 过滤）。nmem /memories/search 是
+    // 跨书全库接口、后端无按书过滤；混入 nmem 会把别书片段洗成当前书证据（如返回《…总体主义.txt》）。
+    // 跨书检索请走全局对话 / search_nmem（retrieveGlobal / retrieveNmem）。
+    if (!bookId) {
+      options.onFusionStats?.(0, 0)
+      return []
+    }
+    if (!hasVectors(getDataDir, bookId)) {
+      options.onFusionStats?.(0, 0)
+      return []
+    }
+    const embedding = mergeAiSettings(settingsService.get().ai).embedding
+    const embedReady = embedding.local
+      ? Boolean(embedding.modelPath?.trim())
+      : Boolean(embedding.baseUrl?.trim() && embedding.model?.trim())
+    if (!embedReady) {
+      options.onFusionStats?.(0, 0)
+      return []
+    }
+    let vecResults: Array<{ id: string; content: string; source: string; score: number }> = []
+    try {
+      const { vectors } = await callEmbedding([query], embedding, signal)
+      if (vectors.length) {
         // chapter 类问题：只在该章 chunk 上算 cosine，避免 topK 槽位被别章占满
-        const chapterFilter = category === 'chapter' && chapterIndex !== undefined ? chapterIndex : undefined
+        const chapterFilter =
+          category === 'chapter' && chapterIndex !== undefined ? chapterIndex : undefined
         const results = await searchBookVectors(getDataDir, bookId, vectors[0], limit, 12000, {
           chapterFilter,
           expectedModel: embedding.model
-        }).catch((error) => {
-          if (error instanceof VectorCompatError) {
-            logService.warn('AI', `本地向量检索跳过：${error.message}`)
-          }
-          return []
         })
-        return results.map((r, i) => ({
+        vecResults = results.map((r, i) => ({
           id: `vec-${i}`,
           content: r.text,
-          // 关键修复：旧格式「本地向量·第X章」不匹配 parseSourceMetadata，
-          // 导致本地结果被 buildSourceRefs 全量丢弃。改回标准 [bookId=..][ch=..] 章名。
+          // 标准 [bookId=..][ch=..] 章名，buildSourceRefs / parseSourceMetadata 可解析
           source: `[bookId=${bookId}][ch=${r.chapter}] ${r.chapterTitle}`,
           score: r.score
         }))
-      })().catch(() => [])
+      }
+    } catch (error) {
+      if (error instanceof VectorCompatError) {
+        logService.warn('AI', `本地向量检索跳过：${error.message}`)
+      }
+      onRetrievalError?.(error instanceof Error ? error.message : String(error))
+      vecResults = []
     }
-
-    const [nmemResultsRaw, vecResults] = await Promise.all([nmemPromise, vecPromise])
-    // 融合前两源原始命中数（供 trace 拆 nmem / 本地展示）
-    options.onFusionStats?.(nmemResultsRaw.length, vecResults.length)
-
-    // P0 修复：nmem 新版返回 `library:src_xxx` 格式 source，resolveMemorySourceLabels
-    // 反查 original_name 后仍可能不含 [bookId=]（如源名是纯书名.md），导致 buildSourceRefs
-    // 全量丢弃。这里在 RRF 融合前，对不含 [bookId=] 的 nmem 结果用当前请求的 bookId 补标签。
-    const nmemResults = bookId
-      ? nmemResultsRaw.map((m) => {
-          if (m.source.includes('[bookId=')) return m
-          // 去掉 library:src_xxx 前缀，用源名（或兜底标签）做 chapterTitle
-          const cleanName = m.source.replace(/^library:src_[a-zA-Z0-9_-]+$/i, '书籍片段').trim()
-          return {
-            ...m,
-            source: `${cleanName} [bookId=${bookId}]`
-          }
-        })
-      : nmemResultsRaw
-
-    // RRF（Reciprocal Rank Fusion）：两源分数尺度不可比（nmem Rust 侧 vs 本地 cosine 0..1），
-    // 不再比绝对分数，只比各自排名，融合后对尺度差异天然鲁棒。
-    // 同一内容若被两源都命中，分数叠加（共识加权）。
-    const RRF_K = 60
-    const fused = new Map<string, { id: string; content: string; source: string; score: number }>()
-    const addRanks = (items: Array<{ id: string; content: string; source: string; score: number }>) => {
-      const sorted = [...items].sort((a, b) => b.score - a.score)
-      sorted.forEach((item, rank) => {
-        const key = item.content.slice(0, 100)
-        const contribution = 1 / (RRF_K + rank + 1)
-        const existing = fused.get(key)
-        if (existing) existing.score += contribution
-        else fused.set(key, { ...item, score: contribution })
-      })
-    }
-    addRanks(nmemResults)
-    addRanks(vecResults)
-
-    return [...fused.values()].sort((a, b) => b.score - a.score).slice(0, limit)
+    // searchBookVectors 已按 score 降序；单源无需 RRF，直接截断返回
+    options.onFusionStats?.(0, vecResults.length)
+    return vecResults.slice(0, limit)
   }
 
   /** 全库检索（侧栏「对话」页，无书上下文）：nmem 全局 + 全部本地向量库，RRF 融合 */
