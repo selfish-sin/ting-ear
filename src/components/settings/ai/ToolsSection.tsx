@@ -1,9 +1,16 @@
 import { useState } from 'react'
 import { Eye, EyeOff, Globe, GraduationCap, Plus, RefreshCw, Zap } from 'lucide-react'
 import type { AiMcpServerConfig, AiSettings } from '../../../global'
+import type { WebSearchProbeBackend } from '../../../webSearch'
 import { SettingsSwitch, settingsBtnClass } from '../primitives'
 import { cardClass } from './shared'
 import type { AsyncState } from './shared'
+
+/** 搜索渠道测试状态：warn = 调用成功但 0 条（与真失败区分，避免把「没结果」当「不通」） */
+type SearchProbeState = {
+  status: 'idle' | 'loading' | 'ok' | 'warn' | 'fail'
+  message?: string
+}
 
 interface Props {
   value: AiSettings
@@ -16,6 +23,8 @@ export default function ToolsSection({ value, onChange }: Props) {
   const [mcpListState, setMcpListState] = useState<AsyncState & { tools?: string[] }>({
     status: 'idle'
   })
+  /** 搜索渠道测试状态：key = WebSearchProbeBackend */
+  const [wsProbe, setWsProbe] = useState<Record<string, SearchProbeState>>({})
 
   const updateMcp = (partial: Partial<AiSettings['mcp']>) => {
     onChange({
@@ -115,6 +124,70 @@ export default function ToolsSection({ value, onChange }: Props) {
         error: error instanceof Error ? error.message : String(error)
       })
     }
+  }
+
+  /** 搜索渠道测试：把表单当前值（含未保存的 Key）交给主进程真打一次检索 */
+  const probeChannel = async (backend: WebSearchProbeBackend) => {
+    setWsProbe((prev) => ({ ...prev, [backend]: { status: 'loading' } }))
+    const settle = (state: SearchProbeState) =>
+      setWsProbe((prev) => ({ ...prev, [backend]: state }))
+    try {
+      const result = await window.api?.aiWebSearchTest?.({ settings: value, backend })
+      if (!result) {
+        settle({ status: 'fail', message: '测试通道不可用（需重启应用）' })
+        return
+      }
+      if (!result.ok) {
+        settle({ status: 'fail', message: result.error || '测试失败' })
+        return
+      }
+      if (result.resultCount === 0) {
+        // 调用成功但没结果：区分于「不通」，提示可能的额度/词因
+        settle({
+          status: 'warn',
+          message: `连通但未返回结果（${result.durationMs}ms）——可能额度耗尽或测试词无命中`
+        })
+        return
+      }
+      const sample = result.samples[0] ? `：${result.samples[0].slice(0, 24)}` : ''
+      settle({
+        status: 'ok',
+        message: `可用 · ${result.resultCount} 条 · ${result.durationMs}ms${sample}`
+      })
+    } catch (error) {
+      settle({
+        status: 'fail',
+        message: error instanceof Error ? error.message : String(error)
+      })
+    }
+  }
+
+  /** 测试按钮 + 结果小字（三条渠道路径共用，避免三份重复 JSX） */
+  const renderProbe = (backend: WebSearchProbeBackend, label = '测试连接') => {
+    const state = wsProbe[backend]
+    const tone =
+      state?.status === 'ok'
+        ? 'text-emerald-600'
+        : state?.status === 'warn'
+          ? 'text-amber-600'
+          : 'text-red-500'
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void probeChannel(backend)}
+          disabled={state?.status === 'loading'}
+          className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+        >
+          <Zap className="h-3 w-3" />
+          {label}
+        </button>
+        {state?.status === 'loading' && <span className="text-[10px] text-gray-400">测试中…</span>}
+        {state && state.status !== 'loading' && state.status !== 'idle' && (
+          <span className={`text-[10px] ${tone}`}>{state.message}</span>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -401,6 +474,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   className="field-input"
                   spellCheck={false}
                 />
+                {renderProbe('ollama')}
               </div>
 
               <div className="space-y-1.5">
@@ -436,6 +510,15 @@ export default function ToolsSection({ value, onChange }: Props) {
                   className="field-input"
                   spellCheck={false}
                 />
+                {renderProbe('zhipu')}
+              </div>
+
+              {/* DuckDuckGo 无 Key 可配，只给测试入口（排查 lite.duckduckgo.com 是否可达） */}
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-medium text-gray-600 dark:text-gray-300">
+                  DuckDuckGo（免费无 Key，作兜底）
+                </span>
+                {renderProbe('ddg', '测试 DuckDuckGo')}
               </div>
 
               <label className="block">
@@ -527,6 +610,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   )}
                 </button>
               </div>
+              {renderProbe('semantic-scholar')}
               <div className="space-y-1.5 border-t border-gray-100 pt-2 dark:border-gray-700">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
@@ -571,6 +655,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   className="field-input"
                   spellCheck={false}
                 />
+                {renderProbe('sciverse')}
                 {value.webSearch?.sciverseEnabled && !value.webSearch?.sciverseApiKey?.trim() && (
                   <p className="text-[10px] text-amber-600">
                     已启用但未填 Token，检索不会调用第二来源

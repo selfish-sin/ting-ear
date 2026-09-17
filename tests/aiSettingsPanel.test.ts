@@ -96,7 +96,8 @@ async function run(): Promise<void> {
     'aiNmemStatus',
     'aiConvEnsure',
     'aiMcpListTools',
-    'aiMcpProbe'
+    'aiMcpProbe',
+    'aiWebSearchTest'
   ]) {
     assert.match(preloadSource, new RegExp(`\\b${method}:`), `${method} must be exposed by preload`)
   }
@@ -104,6 +105,11 @@ async function run(): Promise<void> {
   assert.match(aiHandlersSource, /ipcMain\.handle\('ai:nmem:status'/)
   assert.match(aiHandlersSource, /ipcMain\.handle\(\s*'ai:conv:ensure'/)
   assert.match(aiHandlersSource, /ipcMain\.handle\('ai:mcp:probe'/)
+  assert.match(
+    aiHandlersSource,
+    /ipcMain\.handle\(\s*'ai:websearch:test'/,
+    'web search probe must be registered'
+  )
   console.log('  ok AI settings actions wired through preload and IPC')
 
   console.log('AI settings panel result: 2 passed')

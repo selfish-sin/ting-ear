@@ -153,7 +153,7 @@ export function classifyUrlType(url: string): string {
  * Body: { query, max_results? }
  * Response: { results: [{ title, url, content }] }
  */
-async function ollamaSearch(
+export async function ollamaSearch(
   query: string,
   maxResults: number,
   config: { apiKey: string; baseUrl?: string },
@@ -210,7 +210,7 @@ async function ollamaSearch(
  * 注意：这是独立搜索调用，不依赖对话引擎是否为智谱模型。
  * 引擎固定 search_pro（官方取值用下划线，旧代码写的 'search-pro' 是无效值）。
  */
-async function zhipuSearch(
+export async function zhipuSearch(
   query: string,
   maxResults: number,
   config: { apiKey: string; baseUrl?: string },
@@ -233,6 +233,15 @@ async function zhipuSearch(
       signal
     }
   )
+
+  // 官方错误形态是 HTTP 200 + { error: { code, message } }：不拦的话会退化成「0 条」，
+  // 用户看不出是未开通服务/额度耗尽还是真没结果
+  const apiError = resp.data?.error as { message?: unknown } | undefined
+  if (apiError) {
+    throw new Error(
+      `智谱返回错误：${typeof apiError.message === 'string' ? apiError.message : JSON.stringify(apiError)}`
+    )
+  }
 
   const raw = resp.data?.search_result
   const results = mapZhipuSearchResults(raw, maxResults)
@@ -269,7 +278,7 @@ export function mapZhipuSearchResults(raw: unknown, maxResults: number): WebSear
  * 注意：lite.duckduckgo.com 部分网络不可达；超时 8s 快速失败，
  * auto 链里留给后续提供方（或直接给用户明确错误）。
  */
-async function ddgSearch(
+export async function ddgSearch(
   query: string,
   maxResults = 5,
   signal?: AbortSignal

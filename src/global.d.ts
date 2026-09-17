@@ -222,6 +222,22 @@ export interface Api {
     dimension?: number
     error?: string
   }>
+  /**
+   * 搜索渠道连接测试：真实打一次检索（不走自动回退链），返回耗时/条数/错误原文。
+   * settings 传表单当前值即可，无需先保存。
+   */
+  aiWebSearchTest: (payload: {
+    settings: AiSettings
+    backend: 'zhipu' | 'ollama' | 'ddg' | 'semantic-scholar' | 'sciverse'
+  }) => Promise<{
+    ok: boolean
+    provider: string
+    durationMs: number
+    resultCount: number
+    /** 前 3 条标题 */
+    samples: string[]
+    error?: string
+  }>
   onVecProgress: (callback: (progress: {
     bookId: string
     phase: 'chunking' | 'embedding' | 'saving' | 'done' | 'error'

@@ -136,6 +136,7 @@ const api = {
   aiVecDelete: (bookId: string) => ipcRenderer.invoke('ai:vec:delete', bookId),
   aiVecCancel: (bookId: string) => ipcRenderer.invoke('ai:vec:cancel', bookId),
   aiEmbedTest: (settings: unknown) => ipcRenderer.invoke('ai:embed:test', settings),
+  aiWebSearchTest: (payload: unknown) => ipcRenderer.invoke('ai:websearch:test', payload),
   onVecProgress: (callback: (progress: unknown) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload)
     ipcRenderer.on('ai:vec:progress', handler)

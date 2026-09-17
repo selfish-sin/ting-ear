@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import type { AiChatPayload, AiEmbeddingSettings, AiHistoryMessage, AiLlmSettings, AiQuestionCategory, BookData, ChapterOutlineGenerateRequest } from '../../src/global'
+import type { AiChatPayload, AiEmbeddingSettings, AiHistoryMessage, AiLlmSettings, AiQuestionCategory, AiSettings, BookData, ChapterOutlineGenerateRequest } from '../../src/global'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import { getDataDir, getIngestScheduler } from './fileHandlers'
@@ -28,7 +28,28 @@ import { hasVectors, deleteVectors, searchBookVectors, readVectorMeta, VectorCom
 import { callEmbedding } from '../services/ai/embedding-caller'
 import { retrieveGlobal } from '../services/ai/global-retrieval'
 import { McpHost } from '../services/ai/mcp-host'
+import {
+  ddgSearch,
+  ollamaSearch,
+  zhipuSearch,
+  type WebSearchResult
+} from '../services/ai/web-search-service'
+import { semanticScholarSearch } from '../services/ai/semantic-scholar-service'
+import { sciverseMetaSearch } from '../services/ai/sciverse-service'
+import { findOllamaConfig, findZhipuConfig } from '../services/ai/search-config'
+import type { WebSearchProbeBackend } from '../../src/webSearch'
 import type { AiMcpServerConfig } from '../../src/global'
+
+/** 搜索渠道测试结果：ok 表示「这次 HTTP 调用成功」，0 条另作提示由 UI 区分 */
+export interface WebSearchProbeResult {
+  ok: boolean
+  provider: string
+  durationMs: number
+  resultCount: number
+  /** 前 3 条标题：给「确实搜到了」的实感 */
+  samples: string[]
+  error?: string
+}
 
 /** 本地向量索引运行状态：bookId → AbortController。跨面板共享（AI 面板 + 知识库 tab） */
 export const localIngestRunning = new Map<string, AbortController>()
@@ -617,6 +638,77 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     }
     return { cancelled: false }
   })
+
+  // === 联网搜索渠道测试 ===
+
+  /**
+   * 搜索渠道连接测试：直接调各渠道的检索函数，**不走 webSearch 的回退链**——
+   * 否则智谱 Key 填错会被 DDG 兜底成「测试通过」，用户拿到假绿灯。
+   * 入参带 settings（沿用 ai:embed:test 形态）→ 测的是表单当前值，无需先保存。
+   */
+  ipcMain.handle(
+    'ai:websearch:test',
+    async (
+      _event,
+      payload: { settings: AiSettings; backend: WebSearchProbeBackend }
+    ): Promise<WebSearchProbeResult> => {
+      const started = Date.now()
+      const backend = payload?.backend
+      const settings = payload?.settings
+      const fail = (error: string): WebSearchProbeResult => ({
+        ok: false,
+        provider: backend || 'unknown',
+        durationMs: Date.now() - started,
+        resultCount: 0,
+        samples: [],
+        error
+      })
+      if (!settings || !backend) return fail('测试参数缺失')
+      // 论文源用英文测试词：中文查询在 Semantic Scholar / SciVerse 命中率差
+      const query =
+        backend === 'semantic-scholar' || backend === 'sciverse' ? 'machine learning' : 'test'
+      try {
+        let results: WebSearchResult[] = []
+        if (backend === 'zhipu') {
+          const config = findZhipuConfig(settings)
+          if (!config) {
+            return fail('未配置智谱 Key：既未填「智谱专用搜索 Key」，引擎列表里也没有带 Key 的智谱引擎')
+          }
+          results = await zhipuSearch(query, 5, config)
+        } else if (backend === 'ollama') {
+          const config = findOllamaConfig(settings)
+          if (!config) return fail('未配置 Ollama API Key')
+          results = await ollamaSearch(query, 5, config)
+        } else if (backend === 'ddg') {
+          results = await ddgSearch(query, 5)
+        } else if (backend === 'semantic-scholar') {
+          results = await semanticScholarSearch(query, {
+            maxResults: 5,
+            apiKey: settings.webSearch?.semanticScholarApiKey
+          })
+        } else if (backend === 'sciverse') {
+          const token = settings.webSearch?.sciverseApiKey?.trim()
+          if (!token) return fail('未配置 SciVerse Token')
+          results = await sciverseMetaSearch(query, {
+            maxResults: 5,
+            apiKey: token,
+            baseUrl: settings.webSearch?.sciverseBaseUrl
+          })
+        } else {
+          return fail(`未知渠道：${String(backend)}`)
+        }
+        return {
+          ok: true,
+          provider: results[0]?.provider || backend,
+          durationMs: Date.now() - started,
+          resultCount: results.length,
+          samples: results.slice(0, 3).map((r) => r.title)
+        }
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
 
   // === 本地向量知识库 ===
 

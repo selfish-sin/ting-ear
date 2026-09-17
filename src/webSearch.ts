@@ -7,6 +7,18 @@ import type { AiSettings } from './global'
 
 export type WebSearchBackendId = 'auto' | 'ollama' | 'zhipu' | 'ddg' | 'none'
 
+/**
+ * 「测试连接」可探测的渠道（对应 IPC `ai:websearch:test` 的 backend 入参）。
+ * 与 WebSearchBackendId 不同：`auto`/`none` 不是具体渠道，探测无意义；
+ * 论文源是独立链路（无搜索后端选择），故单独列出。
+ */
+export type WebSearchProbeBackend =
+  | 'zhipu'
+  | 'ollama'
+  | 'ddg'
+  | 'semantic-scholar'
+  | 'sciverse'
+
 export interface WebSearchBackendMeta {
   id: WebSearchBackendId
   label: string
