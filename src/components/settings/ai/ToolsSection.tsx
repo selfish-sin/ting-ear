@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Eye, EyeOff, Globe, GraduationCap, Plus, RefreshCw, Zap } from 'lucide-react'
 import type { AiMcpServerConfig, AiSettings } from '../../../global'
-import type { WebSearchProbeBackend } from '../../../webSearch'
+import type { WebSearchProbeBackend, ZhipuSearchEngineId } from '../../../webSearch'
+import { normalizeZhipuEngine, ZHIPU_SEARCH_ENGINES } from '../../../webSearch'
 import { SettingsSwitch, settingsBtnClass } from '../primitives'
 import { cardClass } from './shared'
 import type { AsyncState } from './shared'
@@ -510,6 +511,24 @@ export default function ToolsSection({ value, onChange }: Props) {
                   className="field-input"
                   spellCheck={false}
                 />
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-gray-500">
+                    智谱引擎（额度耗尽自动在其余引擎间轮换）
+                  </span>
+                  <select
+                    value={normalizeZhipuEngine(value.webSearch?.zhipuEngine)}
+                    onChange={(e) =>
+                      updateWebSearch({ zhipuEngine: e.target.value as ZhipuSearchEngineId })
+                    }
+                    className="field-input"
+                  >
+                    {ZHIPU_SEARCH_ENGINES.map((eng) => (
+                      <option key={eng.id} value={eng.id}>
+                        {eng.label} —— {eng.description}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 {renderProbe('zhipu')}
               </div>
 

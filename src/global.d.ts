@@ -1,5 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { CleanRule } from './cleanRules'
+import type { ZhipuSearchEngineId } from './webSearch'
 
 /** 音色描述（与后端 adapter.TTSVoice 对齐，仅渲染层使用） */
 export interface TTSVoice {
@@ -994,6 +995,14 @@ export interface AiSettings {
     zhipuApiKey?: string
     /** 智谱 API 地址，默认 open.bigmodel.cn */
     zhipuBaseUrl?: string
+    /**
+     * 智谱 Web Search 引擎（独立额度套餐，互不共享计数）。
+     * - search_pro：通用（默认；套餐 250 次）
+     * - search_pro_sogou / search_pro_quark：共享套餐 250 次
+     * - search_std：标准档 476 次（最便宜）
+     * 主引擎额度耗尽时自动在其余引擎间轮换，不直接掉到 Ollama / DDG。
+     */
+    zhipuEngine?: ZhipuSearchEngineId
     /**
      * Semantic Scholar 学术论文检索（免费，社科/理工通用）。
      * 可与普通联网并行；无需 Key，可选填 Key 提高配额。

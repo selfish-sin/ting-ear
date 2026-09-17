@@ -6,6 +6,7 @@ import type {
   AiMcpServerConfig,
   AiSettings
 } from './global'
+import { normalizeZhipuEngine } from './webSearch'
 
 /**
  * 当前大纲默认提示词（markdown 结构化内容简述形态）。
@@ -136,6 +137,7 @@ export const AI_DEFAULTS: AiSettings = {
     ollamaBaseUrl: 'https://ollama.com',
     zhipuApiKey: '',
     zhipuBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    zhipuEngine: 'search_pro',
     academicEnabled: false,
     semanticScholarApiKey: '',
     sciverseEnabled: false,
@@ -450,6 +452,7 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
         typeof input?.webSearch?.zhipuBaseUrl === 'string' && input.webSearch.zhipuBaseUrl.trim()
           ? sanitizeLlmBaseUrl(input.webSearch.zhipuBaseUrl)
           : AI_DEFAULTS.webSearch.zhipuBaseUrl || 'https://open.bigmodel.cn/api/paas/v4',
+      zhipuEngine: normalizeZhipuEngine(input?.webSearch?.zhipuEngine),
       academicEnabled:
         typeof input?.webSearch?.academicEnabled === 'boolean'
           ? input.webSearch.academicEnabled

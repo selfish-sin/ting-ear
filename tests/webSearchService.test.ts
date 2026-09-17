@@ -43,6 +43,12 @@ const defaults = mergeAiSettings()
 assert.equal(defaults.webSearch.backend, 'auto')
 assert.equal(defaults.webSearch.ollamaBaseUrl, 'https://ollama.com')
 assert.equal(defaults.webSearch.maxResults, 5)
+assert.equal(defaults.webSearch.zhipuEngine, 'search_pro', '默认引擎 search_pro')
+
+const stdEngine = mergeAiSettings({ webSearch: { zhipuEngine: 'search_std' } })
+assert.equal(stdEngine.webSearch.zhipuEngine, 'search_std', '合法引擎透传')
+const badEngine = mergeAiSettings({ webSearch: { zhipuEngine: 'bogus' as never } })
+assert.equal(badEngine.webSearch.zhipuEngine, 'search_pro', '非法引擎回落默认')
 
 const withKey = mergeAiSettings({
   webSearch: {

@@ -797,7 +797,8 @@ export class AiService {
                 signal: controller.signal,
                 preferred,
                 ollama: findOllamaConfig(settings),
-                zhipu: findZhipuConfig(settings)
+                zhipu: findZhipuConfig(settings),
+                zhipuEngine: settings.webSearch?.zhipuEngine
               }).catch(collectFailure('web'))
             : Promise.resolve([] as WebSearchResult[]),
           academicOn
@@ -820,7 +821,11 @@ export class AiService {
         const parts: string[] = []
         if (sciverse.length) parts.push('sciverse')
         if (academic.length) parts.push('semantic-scholar')
-        if (web.length) parts.push(web[0]?.provider || preferred)
+        // 实际服务引擎进 provider 标签：zhipu(search_pro_sogou)，日志/痕迹一眼看出额度去向
+        if (web.length) {
+          const first = web[0]
+          parts.push(first?.providerDetail ? `${first.provider}(${first.providerDetail})` : first?.provider || preferred)
+        }
         const provider =
           parts.length > 0
             ? parts.join('+')
