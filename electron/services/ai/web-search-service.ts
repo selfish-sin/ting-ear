@@ -1,4 +1,9 @@
 import axios from 'axios'
+import {
+  DEFAULT_ZHIPU_ENGINE,
+  resolveZhipuEngineOrder,
+  type ZhipuSearchEngineId
+} from '../../../src/webSearch'
 
 export interface WebSearchResult {
   title: string
@@ -10,6 +15,8 @@ export interface WebSearchResult {
   sourceType?: string
   /** 检索时间 ISO */
   fetchedAt?: string
+  /** 提供方内部子渠道（如智谱实际服务引擎 search_pro_sogou），用于额度去向可见性 */
+  providerDetail?: string
 }
 
 export interface WebSearchOptions {
@@ -19,6 +26,8 @@ export interface WebSearchOptions {
   ollama?: { apiKey: string; baseUrl?: string } | null
   /** 智谱 Web Search API 纯检索（需智谱 key；与对话模型解耦） */
   zhipu?: { apiKey: string; baseUrl?: string } | null
+  /** 智谱主引擎；额度耗尽时自动在其各套餐间轮换（默认 search_pro） */
+  zhipuEngine?: ZhipuSearchEngineId
   /**
    * 首选后端：
    * - ollama / zhipu / ddg：强制指定（失败可回退 ddg，除 none）
@@ -59,12 +68,28 @@ export async function webSearch(
   const errors: string[] = []
 
   for (const provider of order) {
+    // 智谱走 cascade：失败/0 条自动在已购引擎套餐间轮换；整条链失败时
+    // 原因已进 errors（由 cascade 记录），不再重复 push 一层「zhipu: 无结果」
+    let zhipuCascaded = false
     try {
       let results: WebSearchResult[] = []
       if (provider === 'ollama' && options.ollama?.apiKey) {
         results = await ollamaSearch(query, maxResults, options.ollama, signal)
       } else if (provider === 'zhipu' && options.zhipu?.apiKey) {
-        results = await zhipuSearch(query, maxResults, options.zhipu, signal)
+        const cascaded = await zhipuSearchCascade(
+          query,
+          maxResults,
+          options.zhipu,
+          signal,
+          options.zhipuEngine
+        )
+        zhipuCascaded = true
+        results = cascaded.results.map((r) =>
+          cascaded.engine ? { ...r, providerDetail: cascaded.engine } : r
+        )
+        if (cascaded.errors.length > 0) {
+          errors.push(`zhipu: ${cascaded.errors.join('；')}`)
+        }
       } else if (provider === 'ddg') {
         results = await ddgSearch(query, maxResults, signal)
       } else if (provider === 'ollama' && !options.ollama?.apiKey) {
@@ -82,7 +107,7 @@ export async function webSearch(
           fetchedAt: r.fetchedAt || fetchedAt
         }))
       }
-      errors.push(`${provider}: 无结果`)
+      if (!zhipuCascaded) errors.push(`${provider}: 无结果`)
     } catch (error) {
       // 尝试下一个提供方，但保留错误供最终诊断
       errors.push(
@@ -208,21 +233,25 @@ export async function ollamaSearch(
  * 模型必须把整段回答写完才返回（8~20s，常撞超时）；这里直接返回结构化
  * search_result[]（title/content/link），耗时降到 1~4s。
  * 注意：这是独立搜索调用，不依赖对话引擎是否为智谱模型。
- * 引擎固定 search_pro（官方取值用下划线，旧代码写的 'search-pro' 是无效值）。
+ * `content_size: 'high'` 四引擎都支持，拿更长正文；显式传 `search_intent: false`
+ * 避免查询改写（保住延迟），同时满足该字段「required」的契约。
  */
 export async function zhipuSearch(
   query: string,
   maxResults: number,
   config: { apiKey: string; baseUrl?: string },
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  engine: ZhipuSearchEngineId = DEFAULT_ZHIPU_ENGINE
 ): Promise<WebSearchResult[]> {
   const baseUrl = (config.baseUrl || 'https://open.bigmodel.cn/api/paas/v4').replace(/\/+$/, '')
   const resp = await axios.post(
     `${baseUrl}/web_search`,
     {
       search_query: query,
-      search_engine: 'search_pro',
-      count: Math.min(Math.max(1, maxResults), 50)
+      search_engine: engine,
+      search_intent: false,
+      content_size: 'high',
+      count: normalizeZhipuCount(maxResults, engine)
     },
     {
       headers: {
@@ -247,6 +276,61 @@ export async function zhipuSearch(
   const results = mapZhipuSearchResults(raw, maxResults)
   const fetchedAt = new Date().toISOString()
   return results.map((r) => ({ ...r, fetchedAt }))
+}
+
+/**
+ * 智谱 count 合法化。
+ * 官方坑：`search_pro_sogou` 的 count 只接受 10/20/30/40/50（发 5 直接 400）；
+ * 其余引擎接受 1~50。sogou 向上取整到最近的 10 倍数。
+ */
+export function normalizeZhipuCount(count: number, engine: ZhipuSearchEngineId): number {
+  const n = Math.max(1, Math.floor(count))
+  if (engine === 'search_pro_sogou') {
+    return Math.min(50, Math.ceil(n / 10) * 10)
+  }
+  return Math.min(50, n)
+}
+
+export interface ZhipuSearchCascadeResult {
+  results: WebSearchResult[]
+  /** 实际服务引擎；全部引擎失败时为 undefined */
+  engine?: ZhipuSearchEngineId
+  /** 按尝试顺序记录的失败原因（主引擎额度耗尽时据此可诊断轮换路径） */
+  errors: string[]
+}
+
+/**
+ * 智谱引擎间轮换：主引擎在前（失败/0 条时续 sogou → quark → std），
+ * 四个引擎全挂才交给上层回退链（Ollama / DDG）。
+ * 目的：主引擎额度耗尽时不直接掉到外部渠道，先在已购套餐间消化。
+ * 注意：不识别「额度耗尽」错误码（官方无此语义），任何错误/0 条都推进，
+ * 代价是正常路径 1~4s，最坏 4×10s——每次尝试独立 10s 超时，不共享总预算。
+ */
+export async function zhipuSearchCascade(
+  query: string,
+  maxResults: number,
+  config: { apiKey: string; baseUrl?: string },
+  signal: AbortSignal | undefined,
+  primaryEngine: ZhipuSearchEngineId = DEFAULT_ZHIPU_ENGINE
+): Promise<ZhipuSearchCascadeResult> {
+  const order = resolveZhipuEngineOrder(primaryEngine)
+  const errors: string[] = []
+  for (const engine of order) {
+    try {
+      const results = await zhipuSearch(query, maxResults, config, signal, engine)
+      if (results.length > 0) {
+        return { results, engine, errors }
+      }
+      errors.push(`${engine}: 无结果`)
+    } catch (error) {
+      // 用户取消（Abort）不是失败，直接上抛，不再试下一个引擎
+      if (error instanceof Error && (error.name === 'AbortError' || error.name === 'CanceledError')) {
+        throw error
+      }
+      errors.push(`${engine}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  return { results: [], errors }
 }
 
 /**

@@ -2,12 +2,18 @@ import assert from 'node:assert/strict'
 import {
   classifyUrlType,
   mapZhipuSearchResults,
+  normalizeZhipuCount,
   parseDdgLite,
   resolveProviderOrder
 } from '../electron/services/ai/web-search-service'
 import { toWebSourceRefs } from '../electron/services/ai/ai-service'
 import { mergeAiSettings, AI_DEFAULTS } from '../src/aiSettings'
-import { resolveWebSearchHttpBackend } from '../src/webSearch'
+import {
+  normalizeZhipuEngine,
+  resolveWebSearchHttpBackend,
+  resolveZhipuEngineOrder,
+  DEFAULT_ZHIPU_ENGINE
+} from '../src/webSearch'
 
 console.log('\nWeb search service & settings')
 
@@ -145,5 +151,48 @@ assert.deepEqual(
   '显式选 Ollama 不被智谱插队'
 )
 console.log('  ok auto provider order 智谱优先')
+
+// 智谱 count 合法化：sogou 只接受 10 的倍数，其余引擎 1~50
+assert.equal(normalizeZhipuCount(5, 'search_pro_sogou'), 10, '5 → 10（官方 sogou 只收 10/20/30/40/50）')
+assert.equal(normalizeZhipuCount(1, 'search_pro_sogou'), 10, '1 → 10')
+assert.equal(normalizeZhipuCount(12, 'search_pro_sogou'), 20)
+assert.equal(normalizeZhipuCount(45, 'search_pro_sogou'), 50)
+assert.equal(normalizeZhipuCount(60, 'search_pro_sogou'), 50, '超上限截断 50')
+assert.equal(normalizeZhipuCount(0, 'search_pro_sogou'), 10, '0 兜底到 10')
+assert.equal(normalizeZhipuCount(5, 'search_pro'), 5, '非 sogou 保持原值')
+assert.equal(normalizeZhipuCount(5, 'search_std'), 5)
+assert.equal(normalizeZhipuCount(60, 'search_pro'), 50, '非 sogou 也截断 50')
+assert.equal(normalizeZhipuCount(5, 'search_pro_quark'), 5)
+console.log('  ok normalizeZhipuCount sogou 取整')
+
+// 智谱引擎归一化与轮换顺序：主引擎在前，其余按 sogou → quark → std 去重续
+assert.equal(DEFAULT_ZHIPU_ENGINE, 'search_pro')
+assert.equal(normalizeZhipuEngine('search_pro_sogou'), 'search_pro_sogou')
+assert.equal(normalizeZhipuEngine('search-pro'), 'search_pro', '连字符旧值回落默认')
+assert.equal(normalizeZhipuEngine(undefined), 'search_pro')
+assert.equal(normalizeZhipuEngine('bogus'), 'search_pro')
+assert.deepEqual(resolveZhipuEngineOrder('search_pro'), [
+  'search_pro',
+  'search_pro_sogou',
+  'search_pro_quark',
+  'search_std'
+])
+assert.deepEqual(resolveZhipuEngineOrder('search_std'), [
+  'search_std',
+  'search_pro_sogou',
+  'search_pro_quark'
+], '主引擎 std 时其余为 sogou → quark')
+assert.deepEqual(resolveZhipuEngineOrder('search_pro_sogou'), [
+  'search_pro_sogou',
+  'search_pro_quark',
+  'search_std'
+], '主引擎 sogou 时不重复自身')
+assert.deepEqual(resolveZhipuEngineOrder('bogus'), [
+  'search_pro',
+  'search_pro_sogou',
+  'search_pro_quark',
+  'search_std'
+], '非法主引擎回落默认 search_pro')
+console.log('  ok normalizeZhipuEngine / resolveZhipuEngineOrder')
 
 console.log('webSearchService result: ok')
