@@ -200,12 +200,24 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
         query: info.query.slice(0, 200),
         at: info.at,
         provider: info.provider,
-        resultCount: info.resultCount
+        resultCount: info.resultCount,
+        synthesis: info.synthesis
       }
-      const line = `联网搜索: provider=${info.provider} 结果=${info.resultCount} 耗时=${info.durationMs}ms`
-      // 有渠道失败时升级为 warn 并把原因带上（部分渠道兜底成功也算，用户要能看出哪条链坏了）
-      if (info.error) logService.warn('AI', line, `失败渠道: ${info.error}`, detail)
-      else logService.info('AI', line, detail)
+      const line = `联网搜索: provider=${info.provider} 结果=${info.resultCount} 耗时=${info.durationMs}ms${
+        info.synthesis ? ` 综合=${info.synthesis}` : ''
+      }`
+      // 有渠道失败时升级为 warn 并把原因带上（部分渠道兜底成功也算，用户要能看出哪条链坏了）；
+      // 综合降级同理（applied=false）——不能让「模型没看到要点」变成静默行为
+      const degraded = Boolean(info.error) || info.synthesis?.includes('降级')
+      if (degraded) {
+        const notes = [
+          info.error ? `失败渠道: ${info.error}` : '',
+          info.synthesis?.includes('降级') ? `综合层: ${info.synthesis}` : ''
+        ].filter(Boolean)
+        logService.warn('AI', line, notes.join(' | '), detail)
+      } else {
+        logService.info('AI', line, detail)
+      }
     },
     onToolCall: (info) => {
       logService.info(

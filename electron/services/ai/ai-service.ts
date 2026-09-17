@@ -92,6 +92,8 @@ interface AiServiceDependencies {
     durationMs: number
     at: string
     error?: string
+    /** 辅助模型综合层的去向：成功「aux 综合 N/M 条」，降级「综合超时 3000ms，降级原文」 */
+    synthesis?: string
   }) => void
   /** 可选 MCP 宿主；不传则仅用内置工具 */
   mcpHost?: McpHost
@@ -130,6 +132,7 @@ import {
   type SourceMetadata
 } from './source-utils'
 import { TurnTimeline } from './turn-timeline'
+import { shouldSynthesize, summarizeWebResults } from './web-synthesis'
 import {
   buildPromptMessages,
   buildRetrievalQuery,
@@ -818,6 +821,17 @@ export class AiService {
             : Promise.resolve([] as WebSearchResult[])
         ])
         const results = [...sciverse, ...academic, ...web].slice(0, maxResults + 8)
+        // 综合层：长正文（content_size:high 单条最多 3000 字，10 条约 3 万字）先由辅助引擎出要点，
+        // 主模型拿「要点 + 原文」。短结果没必要多花一次调用；超时/失败按降级走原始片段。
+        let synthesis: string | undefined
+        if (shouldSynthesize(results)) {
+          const outcome = await summarizeWebResults(
+            results,
+            resolveEngine(settings, 'aux'),
+            controller.signal
+          )
+          synthesis = `${outcome.reason}${outcome.applied ? ` / ${Date.now() - started}ms` : ''}`
+        }
         const parts: string[] = []
         if (sciverse.length) parts.push('sciverse')
         if (academic.length) parts.push('semantic-scholar')
@@ -840,7 +854,8 @@ export class AiService {
           resultCount: results.length,
           durationMs: Date.now() - started,
           at: new Date().toISOString(),
-          error: channelErrors.length > 0 ? channelErrors.join('；') : undefined
+          error: channelErrors.length > 0 ? channelErrors.join('；') : undefined,
+          synthesis
         })
         return { results, ms: Date.now() - started }
       } catch (error) {
