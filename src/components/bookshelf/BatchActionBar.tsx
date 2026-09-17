@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
   Download,
@@ -13,7 +13,7 @@ import {
   Upload,
   X
 } from 'lucide-react'
-import type { CustomAlbum } from '../../global'
+import type { BookData, CustomAlbum } from '../../global'
 import { isFavoritesAlbum, sortAlbumsForDisplay } from '../../utils/albumUtils'
 import AnchoredDropdown, { type DropdownAnchor } from '../ui/AnchoredDropdown'
 
@@ -29,6 +29,7 @@ interface Props {
   reprocessProgress: Progress | null
   kbSyncProgress: Progress | null
   albums: CustomAlbum[]
+  books: BookData[]
   activeAlbumId: string | null
   onSelectAll: () => void
   /** 清空勾选但保持多选模式 */
@@ -57,6 +58,7 @@ export default function BatchActionBar({
   reprocessProgress,
   kbSyncProgress,
   albums,
+  books,
   activeAlbumId,
   onSelectAll,
   onClearSelection,
@@ -106,6 +108,9 @@ export default function BatchActionBar({
   useEffect(() => {
     if (creating) inputRef.current?.focus()
   }, [creating])
+
+  // 数量只统计真实存在书架里的书，避免残留引用造成「空专辑却显示数字」
+  const bookIdSet = useMemo(() => new Set(books.map((b) => b.id)), [books])
 
   if (!multiSelectMode) return null
 
@@ -252,7 +257,7 @@ export default function BatchActionBar({
                 ) : null}
                 <span className="truncate">{album.title}</span>
                 <span className="ml-auto text-[10px] text-gray-400 flex-shrink-0">
-                  {album.items.filter((i) => i.resourceType === 'book').length}
+                  {album.items.filter((i) => i.resourceType === 'book' && bookIdSet.has(i.resourceId)).length}
                 </span>
               </button>
             ))}

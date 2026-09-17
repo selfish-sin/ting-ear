@@ -127,6 +127,11 @@ export default function BookShelf({
     triggerElement: HTMLElement | null
   } | null>(null)
   const [isAddContentOpen, setIsAddContentOpen] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshSpin, setRefreshSpin] = useState(false)
+
+  /** 当前书架存在的书 id 集合：专辑数量只统计真实存在的书，过滤历史残留引用 */
+  const bookIdSet = useMemo(() => new Set(books.map((b) => b.id)), [books])
 
   /** 收藏专辑书 id 集合（唯一数据源，替代 localStorage 星标） */
   const favoriteIds = useMemo(() => {
@@ -147,6 +152,22 @@ export default function BookShelf({
   useEffect(() => {
     loadBookmarks()
   }, [loadBookmarks])
+
+  /** 手动刷新：重新拉取书/专辑/书签；短暂旋转动画避免无反馈 */
+  const handleRefresh = useCallback(async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    setRefreshSpin(true)
+    try {
+      await Promise.all([loadBooks(), loadAlbums(), loadBookmarks()])
+      showToast('success', '已刷新书架')
+    } catch (error) {
+      showToast('error', `刷新失败: ${String(error)}`)
+    } finally {
+      setRefreshing(false)
+      setTimeout(() => setRefreshSpin(false), 600)
+    }
+  }, [loadBooks, loadAlbums, loadBookmarks, refreshing, showToast])
 
   const activeAlbum = albums.find((album) => album.id === activeAlbumId) || null
 
@@ -600,7 +621,9 @@ export default function BookShelf({
         {shelfAlbums.map((album) => {
           const isActive = activeAlbumId === album.id
           const isFav = isFavoritesAlbum(album)
-          const count = album.items.filter((i) => i.resourceType === 'book').length
+          const count = album.items.filter(
+            (i) => i.resourceType === 'book' && bookIdSet.has(i.resourceId)
+          ).length
           return (
             <div
               key={album.id}
@@ -738,6 +761,20 @@ export default function BookShelf({
           </div>
         )}
 
+        {/* 手动刷新数据 */}
+        <button
+          type="button"
+          onClick={handleRefresh}
+          disabled={refreshing}
+          className="icon-btn-sm disabled:opacity-50"
+          title="刷新书架"
+          aria-label="刷新书架"
+        >
+          <RefreshCw
+            className={`w-4 h-4 ${refreshSpin ? 'animate-spin text-primary' : ''}`}
+          />
+        </button>
+
         {/* 导入 / 建专辑：一个 icon-btn 收进下拉菜单 */}
         <button
           ref={toolbarMenuBtnRef}
@@ -806,6 +843,7 @@ export default function BookShelf({
         reprocessProgress={reprocessProgress}
         kbSyncProgress={kbSyncProgress}
         albums={albums}
+        books={books}
         activeAlbumId={activeAlbumId}
         onSelectAll={selectAll}
         onClearSelection={clearSelection}

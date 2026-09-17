@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { useBookStore } from '../../stores/bookStore'
+import { useAlbumStore } from '../../stores/albumStore'
 import { useAiStore } from '../../stores/aiStore'
 import { BOOK_TITLE_MAX_LENGTH, normalizeBookTitle } from '../../utils/bookData'
 import { generateChapterTitlesForShelf } from '../../utils/aiChapterTitleRun'
@@ -89,6 +90,7 @@ export function useShelfBookOps({
         }
         await window.api?.deleteBook(book.id)
         removeBook(book.id)
+        void useAlbumStore.getState().removeBookRefs(book.id)
         showToast('success', `已删除《${book.title}》${removeRemote ? '（远程源已清理）' : ''}`)
       } catch (error) {
         showToast('error', `删除失败: ${String(error)}`)
@@ -103,6 +105,7 @@ export function useShelfBookOps({
         }
         await window.api?.deleteBook(id)
         removeBook(id)
+        void useAlbumStore.getState().removeBookRefs(id)
         deleted++
       } catch {
         // skip failures

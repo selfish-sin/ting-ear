@@ -28,6 +28,8 @@ interface AlbumState {
   addItem: (albumId: string, item: AlbumItem) => Promise<boolean>
   removeItem: (albumId: string, item: AlbumItem) => Promise<boolean>
   moveItem: (albumId: string, item: AlbumItem, direction: -1 | 1) => Promise<boolean>
+  /** 删除书时从所有专辑移除该书引用（避免专辑栏数量只增不减） */
+  removeBookRefs: (bookId: string) => Promise<boolean>
   /** 收藏星标：加入/移出常驻「收藏」专辑（与 UI 星标唯一数据源） */
   toggleFavorite: (bookId: string) => Promise<boolean>
   isFavorite: (bookId: string) => boolean
@@ -248,6 +250,28 @@ export const useAlbumStore = create<AlbumState>((set, get) => ({
           ? { ...entry, items, updatedAt: new Date().toISOString() }
           : entry
       )
+      set({ albums: nextAlbums })
+      if (!(await writeAlbums(nextAlbums))) {
+        set({ albums: prevAlbums })
+        return false
+      }
+      return true
+    }),
+
+  removeBookRefs: (bookId) =>
+    runAlbumOp(async () => {
+      if (!get().hydrated) return false
+      const prevAlbums = get().albums
+      let didChange = false
+      const nextAlbums = prevAlbums.map((album) => {
+        const items = album.items.filter(
+          (entry) => !(entry.resourceType === 'book' && entry.resourceId === bookId)
+        )
+        if (items.length === album.items.length) return album
+        didChange = true
+        return { ...album, items, updatedAt: new Date().toISOString() }
+      })
+      if (!didChange) return true
       set({ albums: nextAlbums })
       if (!(await writeAlbums(nextAlbums))) {
         set({ albums: prevAlbums })
