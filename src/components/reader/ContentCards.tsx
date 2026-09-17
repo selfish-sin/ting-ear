@@ -417,6 +417,7 @@ function ContentCards({
                 onSpeakRaw={onSpeakRaw}
                 onStopRaw={onStopRaw}
                 onSeekToSentence={onSeekToSentence}
+                onPlayFromSentence={playFrom}
               />
             </div>
           ))}

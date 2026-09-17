@@ -14,6 +14,8 @@ interface ContentCardProps {
   onStopRaw?: () => void
   /** 点击某句：只设定播放起点 */
   onSeekToSentence?: (sentenceIndex: number) => void
+  /** 双击某句：从该句开始连续朗读 */
+  onPlayFromSentence?: (sentenceIndex: number) => void
 }
 
 const headingSizes: Record<number, string> = {
@@ -31,7 +33,8 @@ function ContentCard({
   currentSentenceIndex,
   onSpeakRaw,
   onStopRaw,
-  onSeekToSentence
+  onSeekToSentence,
+  onPlayFromSentence
 }: ContentCardProps) {
   const isNote = block.type === 'footnote' || block.type === 'endnote'
   const isPlainReadingBlock = block.type === 'paragraph' || block.type === 'list'
@@ -41,6 +44,8 @@ function ContentCard({
   const [start, end] = block.sentenceRange
   const isActive = currentSentenceIndex >= start && currentSentenceIndex < end
   const blockSentences = sentences.slice(start, end)
+  // 与「朗读本段」一致：ttsSkip 块不参与朗读，双击不挂播放
+  const canPlayFromSentence = Boolean(onPlayFromSentence) && !block.ttsSkip
 
   const toggleRawSpeech = () => {
     if (!onSpeakRaw) return
@@ -79,6 +84,14 @@ function ContentCard({
               event.stopPropagation()
               onSeekToSentence(sentenceIndex)
             }}
+            onDoubleClick={
+              canPlayFromSentence
+                ? (event) => {
+                    event.stopPropagation()
+                    onPlayFromSentence?.(sentenceIndex)
+                  }
+                : undefined
+            }
             onKeyDown={(event) => {
               if (!onSeekToSentence) return
               if (event.key !== 'Enter' && event.key !== ' ') return
@@ -92,7 +105,13 @@ function ContentCard({
               isCurrent &&
                 'bg-black/[0.07] dark:bg-white/[0.14] font-semibold text-gray-950 dark:text-white'
             )}
-            title={onSeekToSentence ? '点击设定播放起点' : undefined}
+            title={
+              onSeekToSentence
+                ? canPlayFromSentence
+                  ? '单击设定播放起点，双击从此句朗读'
+                  : '点击设定播放起点'
+                : undefined
+            }
           >
             {sentence}
             {offset < blockSentences.length - 1 ? ' ' : ''}
@@ -214,6 +233,7 @@ export default memo(ContentCard, (prev, next) => {
   if (prev.onSpeakRaw !== next.onSpeakRaw) return false
   if (prev.onStopRaw !== next.onStopRaw) return false
   if (prev.onSeekToSentence !== next.onSeekToSentence) return false
+  if (prev.onPlayFromSentence !== next.onPlayFromSentence) return false
   const [start, end] = prev.block.sentenceRange
   const prevActive = prev.currentSentenceIndex >= start && prev.currentSentenceIndex < end
   const nextActive = next.currentSentenceIndex >= start && next.currentSentenceIndex < end
