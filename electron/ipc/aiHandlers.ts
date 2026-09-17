@@ -1,4 +1,5 @@
 import { ipcMain } from 'electron'
+import axios from 'axios'
 import type { AiChatPayload, AiEmbeddingSettings, AiHistoryMessage, AiLlmSettings, AiQuestionCategory, AiSettings, BookData, ChapterOutlineGenerateRequest } from '../../src/global'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
@@ -12,7 +13,7 @@ import { OutlineGenerator } from '../services/ai/outline-generator'
 import { ChapterOutlineRepository } from '../services/ai/outline-repository'
 import { normalizeBookData } from '../../src/utils/bookData'
 import { hashSentences } from '../../src/utils/contentHash'
-import { listModels } from '../services/ai/llm-caller'
+import { extractErrorDetails, listModels } from '../services/ai/llm-caller'
 import { generateChapterTitles, normalizeChapterTitleItems } from '../services/ai/chapter-title'
 import { resolveCanonicalOutlineInput } from '../services/ai/outline-input'
 import {
@@ -710,6 +711,14 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
           samples: results.slice(0, 3).map((r) => r.title)
         }
       } catch (error) {
+        // axios 的「Request failed with status code 401」对用户毫无信息量。
+        // 服务端 body 里通常是「令牌已过期或验证不正确」这类可行动原因，取出来给用户看：
+        // 用户要能一眼分辨是 Key 无效、额度耗尽还是服务未开通。
+        if (axios.isAxiosError(error) && error.response) {
+          const details = await extractErrorDetails(error.response.data)
+          const status = error.response.status
+          return fail(details ? `HTTP ${status}：${details}` : `HTTP ${status}：请求失败（无响应正文）`)
+        }
         return fail(error instanceof Error ? error.message : String(error))
       }
     }
