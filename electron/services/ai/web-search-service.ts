@@ -17,6 +17,8 @@ export interface WebSearchResult {
   fetchedAt?: string
   /** 提供方内部子渠道（如智谱实际服务引擎 search_pro_sogou），用于额度去向可见性 */
   providerDetail?: string
+  /** 辅助模型产出的逐条要点（预取综合层；无则只注入原始 snippet） */
+  digest?: string
 }
 
 export interface WebSearchOptions {

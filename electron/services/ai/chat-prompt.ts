@@ -150,13 +150,18 @@ function sourcePrompt(
   ]
 }
 
-function webResultsPrompt(results: WebSearchResult[]): AiPromptMessage[] {
+export function webResultsPrompt(results: WebSearchResult[]): AiPromptMessage[] {
   if (results.length === 0) return []
   const refs = toWebSourceRefs(results)
-  const sections = refs.map(
-    (r) =>
-      `[${r.citeKey || `W${r.index}`}] ${r.title}（${r.sourceType || '网页'}）\n${r.snippet}\n链接: ${r.url || '无'}`
-  )
+  const sections = refs.map((r, i) => {
+    const head = `[${r.citeKey || `W${r.index}`}] ${r.title}（${r.sourceType || '网页'}）`
+    // 综合层：辅助模型要点在前做导引，原始片段附后保溯源（解析缺号的条目只渲染原文）
+    const digest = results[i]?.digest?.trim()
+    const body = digest
+      ? `要点: ${digest}\n原文: ${r.snippet}`
+      : r.snippet
+    return `${head}\n${body}\n链接: ${r.url || '无'}`
+  })
   return [
     {
       role: 'user',
