@@ -150,10 +150,11 @@ export default function ToolsSection({ value, onChange }: Props) {
         })
         return
       }
+      const engine = result.engine ? `${result.engine} · ` : ''
       const sample = result.samples[0] ? `：${result.samples[0].slice(0, 24)}` : ''
       settle({
         status: 'ok',
-        message: `可用 · ${result.resultCount} 条 · ${result.durationMs}ms${sample}`
+        message: `可用 · ${engine}${result.resultCount} 条 · ${result.durationMs}ms${sample}`
       })
     } catch (error) {
       settle({

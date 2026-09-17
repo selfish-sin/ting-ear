@@ -32,12 +32,13 @@ import { McpHost } from '../services/ai/mcp-host'
 import {
   ddgSearch,
   ollamaSearch,
-  zhipuSearch,
+  zhipuSearchCascade,
   type WebSearchResult
 } from '../services/ai/web-search-service'
 import { semanticScholarSearch } from '../services/ai/semantic-scholar-service'
 import { sciverseMetaSearch } from '../services/ai/sciverse-service'
 import { findOllamaConfig, findZhipuConfig } from '../services/ai/search-config'
+import { normalizeZhipuEngine } from '../../src/webSearch'
 import type { WebSearchProbeBackend } from '../../src/webSearch'
 import type { AiMcpServerConfig } from '../../src/global'
 
@@ -49,6 +50,8 @@ export interface WebSearchProbeResult {
   resultCount: number
   /** 前 3 条标题：给「确实搜到了」的实感 */
   samples: string[]
+  /** 智谱实际服务引擎（cascade 轮换后真正吃额度的那个） */
+  engine?: string
   error?: string
 }
 
@@ -675,12 +678,29 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
         backend === 'semantic-scholar' || backend === 'sciverse' ? 'machine learning' : 'test'
       try {
         let results: WebSearchResult[] = []
+        let zhipuEngine: string | undefined
         if (backend === 'zhipu') {
           const config = findZhipuConfig(settings)
           if (!config) {
             return fail('未配置智谱 Key：既未填「智谱专用搜索 Key」，引擎列表里也没有带 Key 的智谱引擎')
           }
-          results = await zhipuSearch(query, 5, config)
+          // 走 cascade：测的是「整条智谱链」——主引擎额度耗尽自动续其余引擎，
+          // 引擎全挂时把可读原因（401/额度/超时）拼出来，而不是「连通但 0 条」误导
+          const cascaded = await zhipuSearchCascade(
+            query,
+            5,
+            config,
+            undefined,
+            normalizeZhipuEngine(settings.webSearch?.zhipuEngine)
+          )
+          zhipuEngine = cascaded.engine
+          if (cascaded.results.length === 0) {
+            const realErrors = cascaded.errors.filter((e) => !/无结果$/.test(e))
+            if (realErrors.length > 0) {
+              return fail(`智谱全部引擎失败：${realErrors.join('；')}`)
+            }
+          }
+          results = cascaded.results
         } else if (backend === 'ollama') {
           const config = findOllamaConfig(settings)
           if (!config) return fail('未配置 Ollama API Key')
@@ -708,7 +728,8 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
           provider: results[0]?.provider || backend,
           durationMs: Date.now() - started,
           resultCount: results.length,
-          samples: results.slice(0, 3).map((r) => r.title)
+          samples: results.slice(0, 3).map((r) => r.title),
+          engine: zhipuEngine
         }
       } catch (error) {
         // axios 的「Request failed with status code 401」对用户毫无信息量。

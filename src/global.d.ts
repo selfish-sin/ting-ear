@@ -237,6 +237,8 @@ export interface Api {
     resultCount: number
     /** 前 3 条标题 */
     samples: string[]
+    /** 智谱实际服务引擎（轮换后真正吃额度的那个） */
+    engine?: string
     error?: string
   }>
   onVecProgress: (callback: (progress: {
