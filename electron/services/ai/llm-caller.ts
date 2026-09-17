@@ -1,5 +1,6 @@
 import type { AiLlmSettings, AiPromptMessage } from '../../../src/global'
 import axios from 'axios'
+import { detectProvider } from '../../../src/aiProvider'
 
 export type AiErrorCode =
   | 'auth_failed'
@@ -104,6 +105,24 @@ function httpError(status: number, details: string): AiServiceError {
   if (status === 429) return new AiServiceError('rate_limited', '请求过于频繁，请稍后再试', status)
   if (status >= 500) return new AiServiceError('model_error', `模型服务暂时不可用：${details}`, status)
   return new AiServiceError('model_error', `模型请求失败（HTTP ${status}）：${details}`, status)
+}
+
+/**
+ * 「关闭思考」下发的厂商参数。
+ * 只对明确支持的组合下发，其余返回 null（宁可不发，也不用未知字段换来 400）：
+ * - 阿里云百炼 / DashScope 兼容模式：enable_thinking=false（qwen3 等思考档）
+ * - 智谱 GLM-4.5+ / 火山方舟 thinking 系列：thinking={type:'disabled'}
+ * - 中转站（provider=other）：仅当模型名像 qwen3/qwq 时按 enable_thinking 下发
+ */
+export function thinkingDisabledParams(
+  baseUrl: string,
+  model: string
+): Record<string, unknown> | null {
+  const provider = detectProvider(baseUrl)
+  if (provider === 'dashscope') return { enable_thinking: false }
+  if (provider === 'zhipu' || provider === 'volcengine') return { thinking: { type: 'disabled' } }
+  if (provider === 'other' && /qwen3|qwq/i.test(model)) return { enable_thinking: false }
+  return null
 }
 
 /**
@@ -467,6 +486,8 @@ export interface StreamChatOptions {
   maxTokens?: number
   /** tool_choice：auto | none | required | 指定函数 */
   toolChoice?: 'auto' | 'none' | 'required' | { type: 'function'; function: { name: string } }
+  /** 关闭思考：下发厂商对应的禁用参数（不支持的组合不下发，见 thinkingDisabledParams） */
+  disableThinking?: boolean
 }
 
 interface AccumToolCall {
@@ -592,6 +613,9 @@ async function* requestModel(
   const tools = options?.tools
   const maxTokens = options?.maxTokens
   const toolChoice = options?.toolChoice
+  const thinkingOff = options?.disableThinking
+    ? thinkingDisabledParams(config.baseUrl, model)
+    : null
 
   const controller = new AbortController()
   const onAbort = () => controller.abort()
@@ -625,7 +649,8 @@ async function* requestModel(
           stream: true,
           ...(typeof maxTokens === 'number' && maxTokens > 0 ? { max_tokens: maxTokens } : {}),
           ...(tools && tools.length > 0 ? { tools } : {}),
-          ...(tools && tools.length > 0 && toolChoice ? { tool_choice: toolChoice } : {})
+          ...(tools && tools.length > 0 && toolChoice ? { tool_choice: toolChoice } : {}),
+          ...(thinkingOff ?? {})
         }),
         signal: controller.signal
       })
@@ -745,6 +770,9 @@ async function* requestModelViaAxios(
   const tools = options?.tools
   const maxTokens = options?.maxTokens
   const toolChoice = options?.toolChoice
+  const thinkingOff = options?.disableThinking
+    ? thinkingDisabledParams(config.baseUrl, model)
+    : null
   const controller = new AbortController()
   const onAbort = () => controller.abort()
   if (signal.aborted) controller.abort()
@@ -777,7 +805,8 @@ async function* requestModelViaAxios(
         stream: true,
         ...(typeof maxTokens === 'number' && maxTokens > 0 ? { max_tokens: maxTokens } : {}),
         ...(tools && tools.length > 0 ? { tools } : {}),
-        ...(tools && tools.length > 0 && toolChoice ? { tool_choice: toolChoice } : {})
+        ...(tools && tools.length > 0 && toolChoice ? { tool_choice: toolChoice } : {}),
+        ...(thinkingOff ?? {})
       },
       {
         headers: {

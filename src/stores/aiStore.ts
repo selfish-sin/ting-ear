@@ -72,6 +72,8 @@ interface AiState {
   currentChapterKey: string | null
   /** 被「强制调用」的能力集合（默认空 = 自动；可多开；新建对话复位） */
   forceCallMode: ForceCallMode[]
+  /** 关闭模型思考（会话级开关，默认开=不干预；新建对话复位）。真时下发厂商禁用参数 */
+  thinkingOff: boolean
   /** 每条助手消息当前选中的回答版本：0=最新（消息体），>=1 对应 versions[i-1]。只读展示态，不落盘 */
   selectedVersionMap: Record<string, number>
   /**
@@ -81,6 +83,8 @@ interface AiState {
   bookOutlineDegraded?: boolean
   toggleForceCall: (mode: ForceCallMode) => void
   clearForceCall: () => void
+  /** 切换「关闭思考」：会话级持久，直到手动切回（新建对话复位） */
+  toggleThinking: () => void
   /** 切换某条助手消息的展示版本：0=最新，>=1 回看 versions[i-1] */
   selectVersion: (messageId: string, versionIndex: number) => void
   addQuote: (text: string) => void
@@ -413,6 +417,8 @@ export const useAiStore = create<AiState>((set, get) => {
         fullText: injectFullText ? fullText : undefined,
         forceTools: forcing || Boolean(options?.forceTools),
         forceToolNames: forcing ? forcedCaps : undefined,
+        // 思考开关：会话级持久，编辑重发/重新生成/重试同样生效
+        disableThinking: get().thinkingOff,
         ...requestContext
       })
       if (result.success) {
@@ -463,6 +469,7 @@ export const useAiStore = create<AiState>((set, get) => {
     activeConvId: null,
     currentChapterKey: null,
     forceCallMode: [],
+    thinkingOff: false,
 
     toggleForceCall: (mode) =>
       set((state) => ({
@@ -472,6 +479,8 @@ export const useAiStore = create<AiState>((set, get) => {
       })),
 
     clearForceCall: () => set({ forceCallMode: [] }),
+
+    toggleThinking: () => set((state) => ({ thinkingOff: !state.thinkingOff })),
 
     addQuote: (rawText) => {
       const text = rawText.trim()
@@ -952,6 +961,7 @@ export const useAiStore = create<AiState>((set, get) => {
           selectedVersionMap: {},
           bookOutlineDegraded: undefined,
           forceCallMode: [],
+          thinkingOff: false,
           conversations: [
             {
               id: conv.id,

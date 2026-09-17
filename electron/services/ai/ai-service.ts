@@ -452,6 +452,8 @@ export class AiService {
 
       for await (const raw of this.stream(chatEngine, working, controller.signal, {
         tools: roundTools,
+        // 本轮「思考」开关：关闭时下发厂商禁用参数（不支持的组合不下发）
+        disableThinking: payload.disableThinking === true,
         toolChoice: forceNamedTool
           ? { type: 'function', function: { name: forcedInPool[0] } }
           : forceRequired
@@ -1169,7 +1171,9 @@ export class AiService {
       bookOutline
     )
 
-    for await (const raw of this.stream(chatEngine, requestMessages, controller.signal)) {
+    for await (const raw of this.stream(chatEngine, requestMessages, controller.signal, {
+      disableThinking: payload.disableThinking === true
+    })) {
       if (controller.signal.aborted) break
       const part: StreamPart =
         typeof raw === 'string' ? { text: raw } : raw && typeof raw === 'object' ? raw : {}

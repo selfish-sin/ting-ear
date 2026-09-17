@@ -143,6 +143,7 @@ aiStore.sendMessage
 webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置）
 正文引用：书内 [N]、网页 [W1]、论文 [A1]，均可点开；回答正文普通 http(s) 链接点开走系统浏览器（`openExternalUrl` → `setWindowOpenHandler` → `safeOpenExternal`）
 对话输入框「强制」/「学术」：仅本轮生效，发送成功后复位；不写回设置。「强制」=第一轮 `toolChoice=required`；「学术」=第一轮 `toolChoice={type:function,function:{name:academic_search}}`（指定函数，需学术开关开）。`forceToolName` 沿 `forceTools` 同链透传（ChatInput→aiStore→payload→ai-service→chatWithAgent toolChoice）
+「思考」开关（`ChatInput` 右下角 pill，Brain 图标）：默认**开=不干预**（保持模型自身默认，思考档照旧输出思考链）；点一下关闭 → `payload.disableThinking=true` 同链透传，主进程 `thinkingDisabledParams(baseUrl, model)` 按提供商下发禁用参数：阿里云百炼/DashScope（含 `*.aliyuncs.com` MaaS 网关）→`enable_thinking:false`；智谱/火山方舟→`thinking:{type:'disabled'}`；中转站（provider=other）仅模型名像 `qwen3/qwq` 才发；其余组合不下发（宁可不发也不用未知字段换 400）。会话级持久 `aiStore.thinkingOff`（新建对话复位），编辑重发/重新生成/重试同样带上。副作用：关闭思考可绕过「思考模式不接受 `tool_choice=required`/指定函数」的 400（智谱 GLM、qwen3 思考档等）
 `ToolTraceCard` 成功默认收起（一行摘要），调用中/失败默认展开
 ```
 - **AI 输入卡**（`ChatInput` + `CapabilityMenu`）：输入区自动长高、按面板高度钳制（`utils/composerHeight.ts` 的 `clampComposerHeight`）；能力菜单=**一张列表**（书内检索「始终开启」/知识库（NMEM）/联网/学术检索/MCP·自动可用），每行行尾一个「强制」按钮（默认关，可多开）——**默认自动调用**（模型按需使用，书内检索始终可用），打开「强制」=该能力每轮强制调用，会话级持久（`aiStore.forceCallMode: ForceCallMode[]`，新建对话复位），输入框旁显示「强制 书内检索、联网 ✕」药丸点 ✕ 全部解除；主进程 `normalizeForcedCaps`（新 `payload.forceToolNames` 数组 + 兼容旧单值 `forceToolName`）+ `withForcedToolsEnabled` 自动临时开启对应能力（仅本轮不写回设置），agent 池收窄为强制工具 + 书内检索，第一轮 toolChoice 唯一工具=指定函数 / 多工具=required；发消息不需要在对话里打字强调

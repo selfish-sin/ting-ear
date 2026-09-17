@@ -78,7 +78,9 @@ async function run(): Promise<void> {
   assert.match(configured, /书内 · 联网/)
   assert.doesNotMatch(configured, /强制/)
   assert.doesNotMatch(configured, /记忆库/)
-  assert.doesNotMatch(configured, /aria-pressed="false"/)
+  // 「思考」开关常驻输入行（默认开=不干预，aria-pressed=false）；能力菜单仍默认收起
+  assert.match(configured, /aria-label="关闭思考"/)
+  assert.doesNotMatch(configured, /aria-pressed="true"/)
 
   // 顶栏：当前章名 + 「本章对话」副行；工具收敛为 新建/历史/⋯/收起
   assert.match(configured, /第二章 测试/)

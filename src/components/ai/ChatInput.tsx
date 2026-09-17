@@ -1,5 +1,5 @@
 import { useRef, useState, type RefObject } from 'react'
-import { Plus, Send, Square, X } from 'lucide-react'
+import { Brain, Plus, Send, Square, X } from 'lucide-react'
 import QuoteChips from './QuoteChips'
 import { CapabilityMenu } from './CapabilityMenu'
 import AnchoredDropdown, { type DropdownAnchor } from '../ui/AnchoredDropdown'
@@ -40,6 +40,9 @@ interface ChatInputProps {
   forceMode?: ForceCallMode[]
   onToggleForceCall?: (mode: ForceCallMode) => void
   onClearForceCall?: () => void
+  /** 关闭模型思考（会话级持久，默认 false=不干预，保持模型自身默认） */
+  thinkingOff?: boolean
+  onToggleThinking?: () => void
 }
 
 /** 已开能力一行：按 props 里的开关拼「书内 · 联网」这种短名 */
@@ -65,7 +68,9 @@ export default function ChatInput({
   capabilityVariant = 'book',
   forceMode = [],
   onToggleForceCall = () => undefined,
-  onClearForceCall = () => undefined
+  onClearForceCall = () => undefined,
+  thinkingOff = false,
+  onToggleThinking = () => undefined
 }: ChatInputProps) {
   const [text, setText] = useState('')
   const [isComposing, setIsComposing] = useState(false)
@@ -170,6 +175,26 @@ export default function ChatInput({
               {activeCapabilityLabels.join(' · ')}
             </span>
           )}
+          <button
+            type="button"
+            onClick={onToggleThinking}
+            disabled={inputDisabled}
+            aria-pressed={thinkingOff}
+            title={
+              thinkingOff
+                ? '思考：已关（本轮起下发关闭参数，模型不再输出思考链；再点一下打开）'
+                : '思考：开（跟随模型自身默认，思考档会输出思考链）；点一下关闭'
+            }
+            aria-label={thinkingOff ? '开启思考' : '关闭思考'}
+            className={
+              thinkingOff
+                ? 'ml-auto flex h-7 flex-shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/5 px-2 text-[11px] text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40 dark:text-primary-300'
+                : 'ml-auto flex h-7 flex-shrink-0 items-center gap-1 rounded-full border border-gray-200 px-2 text-[11px] text-gray-500 transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 dark:border-dark-border dark:text-gray-400'
+            }
+          >
+            <Brain className="h-3 w-3" />
+            思考{thinkingOff ? ' 关' : ''}
+          </button>
           {forceMode.length > 0 && (
             <button
               type="button"

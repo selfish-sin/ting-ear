@@ -83,6 +83,9 @@ interface AiChatPanelContentProps {
   forceMode?: ForceCallMode[]
   onToggleForceCall?: (mode: ForceCallMode) => void
   onClearForceCall?: () => void
+  /** 关闭模型思考（会话级持久，默认 false=不干预） */
+  thinkingOff?: boolean
+  onToggleThinking?: () => void
   /** 页面形态变体：global=全库对话页（宽满、无收起/改宽/范围弹窗，新建直接全库会话） */
   variant?: 'book' | 'global'
   /** 新建对话（variant=global 时直接建全库会话，不走「本章/全书」弹窗） */
@@ -301,6 +304,8 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
   forceMode = [],
   onToggleForceCall = () => undefined,
   onClearForceCall = () => undefined,
+  thinkingOff = false,
+  onToggleThinking = () => undefined,
   variant = 'book',
   onNewConversation,
   focusedBooks,
@@ -667,6 +672,8 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
             forceMode={forceMode}
             onToggleForceCall={onToggleForceCall}
             onClearForceCall={onClearForceCall}
+            thinkingOff={thinkingOff}
+            onToggleThinking={onToggleThinking}
           />
           {variant !== 'global' && (
             <NewConversationScopeDialog
@@ -720,6 +727,7 @@ function AiChatPanel({
   const quotes = useAiStore((s) => s.quotes)
   const pendingChatFocusRequestId = useAiStore((s) => s.pendingChatFocusRequestId)
   const forceCallMode = useAiStore((s) => s.forceCallMode)
+  const thinkingOff = useAiStore((s) => s.thinkingOff)
   const selectedVersionMap = useAiStore((s) => s.selectedVersionMap)
   // actions 引用稳定（zustand v5），一次取回不会随 state 变化触发重渲染
   const {
@@ -742,6 +750,7 @@ function AiChatPanel({
     regenerateSuggestions,
     toggleForceCall,
     clearForceCall,
+    toggleThinking,
     selectVersion
   } = useAiStore.getState()
 
@@ -944,6 +953,8 @@ function AiChatPanel({
         forceMode={forceCallMode}
         onToggleForceCall={toggleForceCall}
         onClearForceCall={clearForceCall}
+        thinkingOff={thinkingOff}
+        onToggleThinking={toggleThinking}
         selectedVersionMap={selectedVersionMap}
         onSelectVersion={selectVersion}
         chatEngines={aiSettings?.engines}

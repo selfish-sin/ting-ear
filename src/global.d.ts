@@ -1073,6 +1073,9 @@ export interface AiChatPayload {
   thinkingMode?: boolean
   /** 本轮强制模型先调至少一个工具再答；缺省=false。只影响下一条消息，不写回设置 */
   forceTools?: boolean
+  /** 本轮关闭模型思考：真时下发厂商禁用参数（阿里云 enable_thinking / 智谱·火山 thinking disabled）。
+   *  缺省=false=不干预，保持模型自身默认。会话级开关，随消息透传 */
+  disableThinking?: boolean
   /** 本轮强制调用的具体工具名（如 academic_search）。与 forceTools 同链透传，
    *  仅在 forceTools=true 时生效：第一轮 toolChoice 指定为该函数而非泛 required。 */
   forceToolName?: string
