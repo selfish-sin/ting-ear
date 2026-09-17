@@ -86,6 +86,12 @@ async function run(): Promise<void> {
   assert.match(sectionSources, /API Key/)
   assert.match(sectionSources, /获取模型/)
   assert.match(sectionSources, /测试连接/)
+  assert.doesNotMatch(
+    sectionSources,
+    /<datalist/,
+    '模型候选不能用原生 datalist（弹层不可滚动），改用 AnchoredDropdown 面板'
+  )
+  assert.match(sectionSources, /AnchoredDropdown/)
   console.log('  ok panel markup + MCP/agent source present')
 
   const preloadSource = readFileSync(new URL('../electron/preload.ts', import.meta.url), 'utf8')

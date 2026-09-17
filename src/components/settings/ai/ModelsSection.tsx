@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   Eye,
   EyeOff,
@@ -10,6 +11,7 @@ import {
   Trash2,
   Zap
 } from 'lucide-react'
+import AnchoredDropdown, { type DropdownAnchor } from '../../ui/AnchoredDropdown'
 import type { AiEmbeddingEngine, AiEngine, AiProvider, AiSettings } from '../../../global'
 import { embeddingEngineToSettings } from '../../../aiSettings'
 import {
@@ -35,6 +37,82 @@ import type { AsyncState } from './shared'
 interface Props {
   value: AiSettings
   onChange: (value: AiSettings) => void
+}
+
+interface ModelComboInputProps {
+  value: string
+  onChange: (value: string) => void
+  suggestions: string[]
+  placeholder: string
+}
+
+/**
+ * 模型名组合输入：手输 + 可滚动候选面板。
+ * 不用原生 datalist：弹层由浏览器自绘，不跟随窗口、条目多时无法滚动且只展示有限条；
+ * 这里复用 portal 面板 AnchoredDropdown（自带 max-h-72 + overflow-y-auto）。
+ */
+function ModelComboInput({ value, onChange, suggestions, placeholder }: ModelComboInputProps) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [anchor, setAnchor] = useState<DropdownAnchor | null>(null)
+  const [open, setOpen] = useState(false)
+
+  const togglePanel = () => {
+    const rect = inputRef.current?.getBoundingClientRect()
+    if (!rect || open) {
+      setOpen(false)
+      return
+    }
+    setAnchor({ top: rect.bottom, left: rect.left, width: rect.width })
+    setOpen(true)
+  }
+
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setOpen(false)
+        }}
+        placeholder={placeholder}
+        className="field-input min-w-0 flex-1"
+        spellCheck={false}
+        autoComplete="off"
+      />
+      <button
+        type="button"
+        onClick={togglePanel}
+        title="选择已获取的模型"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10"
+      >
+        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      <AnchoredDropdown open={open} anchor={anchor} onClose={() => setOpen(false)} minWidth={260}>
+        {suggestions.length === 0 ? (
+          <p className="px-3 py-2 text-xs text-gray-400">还没有候选模型，先点「获取模型」</p>
+        ) : (
+          suggestions.map((modelId) => (
+            <button
+              key={modelId}
+              type="button"
+              onClick={() => {
+                onChange(modelId)
+                setOpen(false)
+              }}
+              className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-gray-100 dark:hover:bg-white/10 ${
+                modelId === value ? 'text-primary' : 'text-gray-700 dark:text-gray-200'
+              }`}
+            >
+              <span className="truncate font-mono">{modelId}</span>
+              {modelId === value && <Check className="h-3 w-3 shrink-0" />}
+            </button>
+          ))
+        )}
+      </AnchoredDropdown>
+    </>
+  )
 }
 
 export default function ModelsSection({ value, onChange }: Props) {
@@ -505,31 +583,20 @@ export default function ModelsSection({ value, onChange }: Props) {
                       获取模型
                     </button>
 
-                    <label className="flex min-w-0 flex-1 items-center gap-1.5">
-                      {/* 模型名支持任意手输，datalist 仅提供已获取的建议 */}
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
                       <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
                         {PROVIDER_PRESETS.find((p) => p.provider === (editingEngine.provider || detectProvider(editingEngine.baseUrl)))?.label || '自定义'} 模型
                       </span>
-                      <input
-                        type="text"
-                        list={`models-${editingEngine.id}`}
+                      <ModelComboInput
                         value={editingEngine.model}
-                        onChange={(e) =>
-                          updateEngine(editingEngine.id, { model: e.target.value })
-                        }
+                        onChange={(next) => updateEngine(editingEngine.id, { model: next })}
+                        suggestions={models}
                         placeholder={
                           PROVIDER_PRESETS.find((p) => p.provider === (editingEngine.provider || detectProvider(editingEngine.baseUrl)))?.defaultModel ||
                           '输入模型名'
                         }
-                        className="field-input min-w-0 flex-1"
-                        spellCheck={false}
                       />
-                      <datalist id={`models-${editingEngine.id}`}>
-                        {models.map((modelId) => (
-                          <option key={modelId} value={modelId} />
-                        ))}
-                      </datalist>
-                    </label>
+                    </div>
                     <p className="w-full text-[10px] text-gray-400 dark:text-gray-500 -mt-1">
                       可直接输入任意模型名，不限于下拉列表
                     </p>
@@ -955,29 +1022,19 @@ export default function ModelsSection({ value, onChange }: Props) {
                       />
                       获取模型
                     </button>
-                    <label className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
                       <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">嵌入模型</span>
-                      <input
-                        type="text"
-                        list={`embedding-models-${editingEmbed.id}`}
+                      <ModelComboInput
                         value={editingEmbed.model}
-                        onChange={(e) => updateEmbedEngine(editingEmbed.id, { model: e.target.value })}
-                        placeholder={
-                          EMBEDDING_MODEL_PRESETS[
-                            editingEmbed.provider || detectProvider(editingEmbed.baseUrl)
-                          ]?.model || 'text-embedding-3-small'
+                        onChange={(next) =>
+                          updateEmbedEngine(editingEmbed.id, { model: next })
                         }
-                        className="field-input min-w-0 flex-1"
-                        spellCheck={false}
-                      />
-                      <datalist id={`embedding-models-${editingEmbed.id}`}>
-                        {(() => {
+                        suggestions={(() => {
                           const provider =
                             editingEmbed.provider || detectProvider(editingEmbed.baseUrl)
                           const preset = EMBEDDING_MODEL_PRESETS[provider]?.suggestions || []
-                          const fetched = embedModels
-                          const embedFirst = fetched.filter(looksLikeEmbeddingModel)
-                          const rest = fetched.filter((id) => !looksLikeEmbeddingModel(id))
+                          const embedFirst = embedModels.filter(looksLikeEmbeddingModel)
+                          const rest = embedModels.filter((id) => !looksLikeEmbeddingModel(id))
                           const set = new Set<string>()
                           const out: string[] = []
                           for (const id of [editingEmbed.model, ...preset, ...embedFirst, ...rest]) {
@@ -986,10 +1043,15 @@ export default function ModelsSection({ value, onChange }: Props) {
                               out.push(id)
                             }
                           }
-                          return out.map((m) => <option key={m} value={m} />)
+                          return out
                         })()}
-                      </datalist>
-                    </label>
+                        placeholder={
+                          EMBEDDING_MODEL_PRESETS[
+                            editingEmbed.provider || detectProvider(editingEmbed.baseUrl)
+                          ]?.model || 'text-embedding-3-small'
+                        }
+                      />
+                    </div>
                     <button
                       type="button"
                       onClick={() => void testEmbedding(editingEmbed)}
