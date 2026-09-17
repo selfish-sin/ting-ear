@@ -45,15 +45,6 @@ interface ChatInputProps {
   onToggleThinking?: () => void
 }
 
-/** 已开能力一行：按 props 里的开关拼「书内 · 联网」这种短名 */
-const CAPABILITY_SHORT_LABELS: Array<[key: 'retrieval' | 'nmem' | 'web' | 'academic' | 'mcp', label: string]> = [
-  ['retrieval', '书内'],
-  ['nmem', '知识库'],
-  ['web', '联网'],
-  ['academic', '学术'],
-  ['mcp', 'MCP']
-]
-
 export default function ChatInput({
   isStreaming,
   isConfigured,
@@ -81,11 +72,6 @@ export default function ChatInput({
   const textareaRef = inputRef ?? fallbackInputRef
 
   const inputDisabled = !isConfigured || isStreaming
-
-  // 已开能力一行：全关则不渲染
-  const activeCapabilityLabels = capability
-    ? CAPABILITY_SHORT_LABELS.filter(([key]) => capability[key]).map(([, label]) => label)
-    : []
 
   const resizeComposer = (el: HTMLTextAreaElement) => {
     // 先清掉行内高度让 scrollHeight 反映真实内容，再按面板 40% / 240px 上限收窄
@@ -170,11 +156,6 @@ export default function ChatInput({
           >
             <Plus className="h-4 w-4" />
           </button>
-          {activeCapabilityLabels.length > 0 && (
-            <span className="min-w-0 flex-1 truncate text-[11px] text-gray-400 dark:text-gray-500">
-              {activeCapabilityLabels.join(' · ')}
-            </span>
-          )}
           <button
             type="button"
             onClick={onToggleThinking}
