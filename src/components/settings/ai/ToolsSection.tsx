@@ -344,7 +344,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                     }
                     className="field-input"
                   >
-                    <option value="auto">自动（推荐：Ollama → 智谱 → DDG）</option>
+                    <option value="auto">自动（推荐：智谱 → Ollama → DDG）</option>
                     <option value="ollama">Ollama（需 Key）</option>
                     <option value="zhipu">智谱（需 Key）</option>
                     <option value="ddg">DuckDuckGo（免费无 Key）</option>

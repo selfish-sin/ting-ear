@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
-import { classifyUrlType, parseDdgLite } from '../electron/services/ai/web-search-service'
+import {
+  classifyUrlType,
+  mapZhipuSearchResults,
+  parseDdgLite,
+  resolveProviderOrder
+} from '../electron/services/ai/web-search-service'
 import { toWebSourceRefs } from '../electron/services/ai/ai-service'
 import { mergeAiSettings, AI_DEFAULTS } from '../src/aiSettings'
 import { resolveWebSearchHttpBackend } from '../src/webSearch'
@@ -102,5 +107,43 @@ assert.equal(parsed[2].url, 'https://example.com/c', 'uddg 跳转应解码出真
 assert.equal(parseDdgLite(ddgHtml, 2).length, 2, 'max 截断')
 assert.equal(parseDdgLite('<html><title>DuckDuckGo</title></html>', 5).length, 0, '无结果页返回空')
 console.log('  ok parseDdgLite 新旧标记解析')
+
+// 智谱纯检索映射：search_result[] → WebSearchResult（title/link/content 三字段对应）
+const zhipuMapped = mapZhipuSearchResults(
+  [
+    { title: '标题A', link: 'https://example.com/a', content: '摘要A' },
+    { title: '', link: 'https://example.com/b', content: '摘要B' },
+    { title: '', link: '', content: '', media: '某站' }
+  ],
+  5
+)
+assert.equal(zhipuMapped.length, 2, '三字段全空的条目丢弃')
+assert.equal(zhipuMapped[0].title, '标题A')
+assert.equal(zhipuMapped[0].url, 'https://example.com/a')
+assert.equal(zhipuMapped[0].snippet, '摘要A')
+assert.equal(zhipuMapped[0].provider, 'zhipu')
+assert.equal(zhipuMapped[0].sourceType, '智谱搜索')
+assert.equal(zhipuMapped[1].title, 'example.com', '无标题时回退域名')
+assert.equal(mapZhipuSearchResults(undefined, 5).length, 0, '非数组安全返回空')
+assert.equal(
+  mapZhipuSearchResults([{ title: 'a', link: 'u', content: 'c' }], 0).length,
+  0,
+  'maxResults 截断生效'
+)
+console.log('  ok 智谱 search_result 映射')
+
+// auto 优先级：智谱排在 Ollama 之前（用户智谱额度优先用掉）
+assert.deepEqual(
+  resolveProviderOrder('auto', { zhipu: { apiKey: 'z' }, ollama: { apiKey: 'o' } }),
+  ['zhipu', 'ollama', 'ddg']
+)
+assert.deepEqual(resolveProviderOrder('auto', { ollama: { apiKey: 'o' } }), ['ollama', 'ddg'])
+assert.deepEqual(resolveProviderOrder('auto', {}), ['ddg'], '无 Key 只剩 DDG 兜底')
+assert.deepEqual(
+  resolveProviderOrder('ollama', { zhipu: { apiKey: 'z' }, ollama: { apiKey: 'o' } }),
+  ['ollama', 'ddg'],
+  '显式选 Ollama 不被智谱插队'
+)
+console.log('  ok auto provider order 智谱优先')
 
 console.log('webSearchService result: ok')

@@ -17,7 +17,7 @@ export const WEB_SEARCH_BACKENDS: WebSearchBackendMeta[] = [
   {
     id: 'auto',
     label: '自动切换',
-    description: '有 Ollama Key 先 Ollama，再智谱独立搜索，最后 DuckDuckGo'
+    description: '有智谱 Key 先智谱纯检索，再 Ollama，最后 DuckDuckGo'
   },
   {
     id: 'ollama',

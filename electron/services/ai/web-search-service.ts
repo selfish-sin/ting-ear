@@ -17,12 +17,12 @@ export interface WebSearchOptions {
   signal?: AbortSignal
   /** Ollama Cloud web_search */
   ollama?: { apiKey: string; baseUrl?: string } | null
-  /** 智谱 search-pro（需智谱 key；与对话模型解耦） */
+  /** 智谱 Web Search API 纯检索（需智谱 key；与对话模型解耦） */
   zhipu?: { apiKey: string; baseUrl?: string } | null
   /**
    * 首选后端：
    * - ollama / zhipu / ddg：强制指定（失败可回退 ddg，除 none）
-   * - auto：有 Key 的依次试 Ollama → 智谱 → DDG
+   * - auto：有 Key 的依次试 智谱 → Ollama → DDG
    * - none：不搜索
    */
   preferred?: 'auto' | 'ollama' | 'zhipu' | 'ddg' | 'none'
@@ -30,7 +30,7 @@ export interface WebSearchOptions {
 
 /**
  * 统一网络搜索（与对话模型厂商解耦）。
- * 默认优先 Ollama Cloud `POST /api/web_search`，失败再尝试智谱 / DuckDuckGo。
+ * 默认优先智谱 `POST /api/paas/v4/web_search`，失败再尝试 Ollama / DuckDuckGo。
  */
 export async function webSearch(
   query: string,
@@ -64,7 +64,7 @@ export async function webSearch(
       if (provider === 'ollama' && options.ollama?.apiKey) {
         results = await ollamaSearch(query, maxResults, options.ollama, signal)
       } else if (provider === 'zhipu' && options.zhipu?.apiKey) {
-        results = await zhipuSearch(query, options.zhipu, signal)
+        results = await zhipuSearch(query, maxResults, options.zhipu, signal)
       } else if (provider === 'ddg') {
         results = await ddgSearch(query, maxResults, signal)
       } else if (provider === 'ollama' && !options.ollama?.apiKey) {
@@ -99,17 +99,17 @@ export async function webSearch(
   return []
 }
 
-function resolveProviderOrder(
+export function resolveProviderOrder(
   preferred: NonNullable<WebSearchOptions['preferred']>,
   options: WebSearchOptions
 ): Array<'ollama' | 'zhipu' | 'ddg'> {
   if (preferred === 'ollama') return ['ollama', 'ddg']
   if (preferred === 'zhipu') return ['zhipu', 'ddg']
   if (preferred === 'ddg') return ['ddg']
-  // auto：有哪个 Key 用哪个，最后 DDG 兜底
+  // auto：智谱优先（用户额度充足时先用智谱），其次 Ollama，最后 DDG 兜底
   const order: Array<'ollama' | 'zhipu' | 'ddg'> = []
-  if (options.ollama?.apiKey) order.push('ollama')
   if (options.zhipu?.apiKey) order.push('zhipu')
+  if (options.ollama?.apiKey) order.push('ollama')
   order.push('ddg')
   return order
 }
@@ -203,93 +203,65 @@ async function ollamaSearch(
 }
 
 /**
- * 智谱搜索：调 glm-4-flash + web_search tool (search-pro)。
+ * 智谱纯检索：POST /web_search（Web Search API）。
+ * 与旧的「Chat 补全 + web_search 工具」形态不同——那条链路要走 LLM 生成层，
+ * 模型必须把整段回答写完才返回（8~20s，常撞超时）；这里直接返回结构化
+ * search_result[]（title/content/link），耗时降到 1~4s。
  * 注意：这是独立搜索调用，不依赖对话引擎是否为智谱模型。
- * 响应 message.citations 提供 [citation:N] 对应的真实链接，
- * 按引用切块构建多条「标题 + URL + 该引用附近文本」的结果，
- * 避免之前「整段 content 无 URL、UI 引用点不开」的问题。
+ * 引擎固定 search_pro（官方取值用下划线，旧代码写的 'search-pro' 是无效值）。
  */
 async function zhipuSearch(
   query: string,
+  maxResults: number,
   config: { apiKey: string; baseUrl?: string },
   signal?: AbortSignal
 ): Promise<WebSearchResult[]> {
   const baseUrl = (config.baseUrl || 'https://open.bigmodel.cn/api/paas/v4').replace(/\/+$/, '')
   const resp = await axios.post(
-    `${baseUrl}/chat/completions`,
+    `${baseUrl}/web_search`,
     {
-      model: 'glm-4-flash',
-      messages: [{ role: 'user', content: query }],
-      tools: [{ type: 'web_search', web_search: { search_engine: 'search-pro' } }],
-      stream: false
+      search_query: query,
+      search_engine: 'search_pro',
+      count: Math.min(Math.max(1, maxResults), 50)
     },
     {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.apiKey}`
       },
-      timeout: 20_000,
+      timeout: 10_000,
       signal
     }
   )
 
-  const message = resp.data?.choices?.[0]?.message
-  const content: string = typeof message?.content === 'string' ? message.content : ''
-  if (!content) return []
+  const raw = resp.data?.search_result
+  const results = mapZhipuSearchResults(raw, maxResults)
   const fetchedAt = new Date().toISOString()
-
-  const citations = Array.isArray(message?.citations)
-    ? (message.citations as Array<{ id?: unknown; url?: unknown; title?: unknown }>)
-    : []
-  const cleanText = content.replace(/\[citation:\s*\d+\]/gi, '').replace(/\s+/g, ' ').trim()
-
-  // 有 citations：按引用 id 切块，每条一个可点开的结果
-  if (citations.length > 0) {
-    const blocksByCitation = splitZhipuBlocks(content)
-    const results: WebSearchResult[] = []
-    for (const c of citations) {
-      const id = Number(c.id)
-      const url = typeof c.url === 'string' && c.url.trim() ? c.url.trim() : ''
-      const title =
-        (typeof c.title === 'string' && c.title.trim() ? c.title.trim() : '') ||
-        safeUrlHost(url) ||
-        '智谱搜索来源'
-      const snippet = (blocksByCitation.get(id) || cleanText).slice(0, 2000)
-      if (!title && !url && !snippet) continue
-      results.push({ title, url, snippet, provider: 'zhipu', sourceType: '智谱搜索', fetchedAt })
-    }
-    if (results.length > 0) return results
-  }
-
-  // 兜底：无 citations（旧响应）保持单条，标题带搜索词便于区分
-  return [
-    {
-      title: `智谱搜索：${query.slice(0, 20)}`,
-      url: '',
-      snippet: cleanText.slice(0, 3000),
-      provider: 'zhipu',
-      sourceType: '智谱搜索',
-      fetchedAt
-    }
-  ]
+  return results.map((r) => ({ ...r, fetchedAt }))
 }
 
 /**
- * 把 content 按 [citation:N] 标记切成段，归属到对应引用 id。
- * 返回 Map<id, 该引用附近文本>；无标记或无法归属时为空。
+ * 智谱 `search_result[]` → 统一 WebSearchResult 映射（纯函数，供单测覆盖）。
+ * 字段对应：title → title、link → url、content → snippet。
  */
-function splitZhipuBlocks(content: string): Map<number, string> {
-  const tokens = content.split(/\[citation:\s*(\d+)\]/gi)
-  const byId = new Map<number, string>()
-  // tokens: [前文, id1, 段1, id2, 段2, ...]
-  for (let i = 1; i < tokens.length; i += 2) {
-    const id = Number(tokens[i])
-    const text = (tokens[i + 1] || '').trim()
-    if (Number.isFinite(id) && id > 0 && text) {
-      byId.set(id, text)
-    }
-  }
-  return byId
+export function mapZhipuSearchResults(raw: unknown, maxResults: number): WebSearchResult[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((item: { title?: unknown; content?: unknown; link?: unknown }) => {
+      const title = typeof item?.title === 'string' ? item.title.trim() : ''
+      const url = typeof item?.link === 'string' ? item.link.trim() : ''
+      const snippet = typeof item?.content === 'string' ? item.content.trim() : ''
+      if (!title && !url && !snippet) return null
+      return {
+        title: title || safeUrlHost(url) || '智谱搜索来源',
+        url,
+        snippet: snippet.slice(0, 3000),
+        provider: 'zhipu' as const,
+        sourceType: '智谱搜索'
+      }
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .slice(0, maxResults)
 }
 
 /**
