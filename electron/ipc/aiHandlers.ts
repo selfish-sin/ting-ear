@@ -490,7 +490,8 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
 
   // === AI 大纲生成 ===
   const outlineGen = new OutlineGenerator({
-    getSettings: () => resolveEngine(mergeAiSettings(settingsService.get().ai), 'outline'),
+    // 大纲生成统一走辅助任务引擎（与 AI 章节名/推荐追问/网页综合同一台，见设置→AI→模型）
+    getSettings: () => resolveEngine(mergeAiSettings(settingsService.get().ai), 'aux'),
     getOutlineSystemPrompt: () => mergeAiSettings(settingsService.get().ai).chat.outlineSystemPrompt,
     getOutlineLengthTiers: () => mergeAiSettings(settingsService.get().ai).chat.outlineLengthTiers,
     getDataDir,

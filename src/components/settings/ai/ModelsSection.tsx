@@ -85,13 +85,12 @@ export default function ModelsSection({ value, onChange }: Props) {
     const remaining = engines.filter((e) => e.id !== id)
     const taskAssignment = { ...value.taskAssignment }
     if (taskAssignment.chat === id) taskAssignment.chat = remaining[0].id
-    if (taskAssignment.outline === id) taskAssignment.outline = remaining[0].id
     if (taskAssignment.aux === id) taskAssignment.aux = 'auto'
     onChange({ ...value, engines: remaining, llm: remaining[0], taskAssignment })
     if (editingEngineId === id) setEditingEngineId(null)
   }
 
-  const updateTaskAssignment = (task: 'chat' | 'outline' | 'aux' | 'embedding', engineId: string) => {
+  const updateTaskAssignment = (task: 'chat' | 'aux' | 'embedding', engineId: string) => {
     if (task === 'embedding') {
       const engines = value.embeddingEngines?.length
         ? value.embeddingEngines
@@ -279,12 +278,12 @@ export default function ModelsSection({ value, onChange }: Props) {
     }
   }
 
-  const chatEngineName = engineBaseName(
-    engines.find((e) => e.id === (value.taskAssignment?.chat || engines[0]?.id)) || engines[0]
-  )
-  const outlineEngineName = engineBaseName(
-    engines.find((e) => e.id === (value.taskAssignment?.outline || engines[0]?.id)) || engines[0]
-  )
+  const chatEngineId = value.taskAssignment?.chat || engines[0]?.id
+  // aux='auto'（默认）跟随对话引擎；大纲生成等辅助任务共用这一台
+  const auxRawId = value.taskAssignment?.aux
+  const auxEngineId = !auxRawId || auxRawId === 'auto' ? chatEngineId : auxRawId
+  const chatEngineName = engineBaseName(engines.find((e) => e.id === chatEngineId) || engines[0])
+  const auxEngineName = engineBaseName(engines.find((e) => e.id === auxEngineId) || engines[0])
 
   return (
     <section className="space-y-2.5" data-settings-anchor="ai-engines">
@@ -292,7 +291,7 @@ export default function ModelsSection({ value, onChange }: Props) {
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">AI 引擎</h3>
           <span className="truncate text-[11px] text-gray-400">
-            {engines.length} 个 · 对话 {chatEngineName} · 大纲 {outlineEngineName}
+            {engines.length} 个 · 对话 {chatEngineName} · 辅助 {auxEngineName}
           </span>
         </div>
         <button
@@ -312,8 +311,8 @@ export default function ModelsSection({ value, onChange }: Props) {
             {engines.map((engine) => {
               const tState = testState[engine.id]
               const roles: string[] = []
-              if ((value.taskAssignment?.chat || engines[0]?.id) === engine.id) roles.push('对话')
-              if ((value.taskAssignment?.outline || engines[0]?.id) === engine.id) roles.push('大纲')
+              if (chatEngineId === engine.id) roles.push('对话')
+              if (auxEngineId === engine.id) roles.push('辅助')
               return (
                 <div key={engine.id} className={cardClass}>
                   <div className="flex items-start justify-between gap-2">
@@ -616,7 +615,7 @@ export default function ModelsSection({ value, onChange }: Props) {
         )}
 
         {/* 任务分配：始终紧凑一行 */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="block">
             <span className="mb-1 block text-[11px] font-medium text-gray-500">AI 对话使用</span>
             <select
@@ -632,21 +631,9 @@ export default function ModelsSection({ value, onChange }: Props) {
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11px] font-medium text-gray-500">大纲生成使用</span>
-            <select
-              value={value.taskAssignment?.outline || engines[0]?.id}
-              onChange={(e) => updateTaskAssignment('outline', e.target.value)}
-              className="field-input"
-            >
-              {engines.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {engineDisplayName(e)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-[11px] font-medium text-gray-500">辅助任务使用</span>
+            <span className="mb-1 block text-[11px] font-medium text-gray-500">
+              辅助任务使用（大纲生成 / AI 章节名 / 推荐追问）
+            </span>
             <select
               value={value.taskAssignment?.aux || 'auto'}
               onChange={(e) => updateTaskAssignment('aux', e.target.value)}
@@ -662,7 +649,7 @@ export default function ModelsSection({ value, onChange }: Props) {
           </label>
         </div>
         <p className="text-[10px] text-gray-400">
-          辅助任务（推荐追问 / 对话标题精修）建议选免费或便宜档（如 glm-4-flash、deepseek-v4-flash），省 token 也够用。
+          辅助任务建议选免费或便宜档（如 glm-4-flash、deepseek-v4-flash），省 token 也够用；大纲生成按此引擎执行。
         </p>
 
         {/* 嵌入模型：多台卡片 + 新增，ingest 用下面选中的那一台 */}

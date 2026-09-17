@@ -41,7 +41,7 @@ async function run(): Promise<void> {
   assert.match(markup, /添加引擎/)
   assert.match(markup, /编辑/)
   assert.match(markup, /AI 对话使用/)
-  assert.match(markup, /大纲生成使用/)
+  assert.doesNotMatch(markup, /大纲生成使用/)
   assert.match(markup, new RegExp(AI_DEFAULTS.llm.model))
   assert.doesNotMatch(markup, /API Key/)
   assert.doesNotMatch(markup, /获取模型/)
@@ -112,6 +112,11 @@ async function run(): Promise<void> {
     aiHandlersSource,
     /ipcMain\.handle\(\s*'ai:websearch:test'/,
     'web search probe must be registered'
+  )
+  assert.match(
+    aiHandlersSource,
+    /new OutlineGenerator\(\{[\s\S]*?resolveEngine\(mergeAiSettings\(settingsService\.get\(\)\.ai\), 'aux'\)/,
+    '大纲生成必须走辅助任务引擎（不再有独立 outline 分配）'
   )
   console.log('  ok AI settings actions wired through preload and IPC')
 

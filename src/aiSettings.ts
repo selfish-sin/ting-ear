@@ -115,7 +115,6 @@ export const AI_DEFAULTS: AiSettings = {
   ],
   taskAssignment: {
     chat: 'default',
-    outline: 'default',
     embedding: 'default-embed',
     aux: 'auto'
   },
@@ -289,8 +288,9 @@ export function isEngineReady(engine: Partial<AiLlmSettings> | null | undefined)
  * 优先 taskAssignment 指定引擎；若该引擎 baseUrl/model 为空，依次降级到其它可用引擎、旧 llm 字段。
  * （避免「空引擎被选中 → fetch Invalid URL」）
  * aux 任务：'auto'（默认）跟随对话引擎，可显式指定一台（如免费档 glm-4-flash / deepseek-v4-flash）。
+ * 大纲生成、AI 章节名、追问推荐、网页综合等均按 aux 解析（不再有独立的 outline 引擎分配）。
  */
-export function resolveEngine(settings: AiSettings, task: 'chat' | 'outline' | 'aux'): AiLlmSettings {
+export function resolveEngine(settings: AiSettings, task: 'chat' | 'aux'): AiLlmSettings {
   const rawId = settings.taskAssignment?.[task]
   const engineId =
     task === 'aux' && (rawId === 'auto' || !rawId)
@@ -400,9 +400,9 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
     embeddingEngines,
     llm,
     engines,
+    // 白名单化：丢弃历史遗留的 taskAssignment.outline（大纲生成已统一走辅助任务引擎）
     taskAssignment: {
-      ...AI_DEFAULTS.taskAssignment,
-      ...(input?.taskAssignment || {}),
+      chat: input?.taskAssignment?.chat || AI_DEFAULTS.taskAssignment.chat,
       embedding: activeEmbed.id,
       aux: typeof input?.taskAssignment?.aux === 'string' ? input.taskAssignment.aux : 'auto'
     },

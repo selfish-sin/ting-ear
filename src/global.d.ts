@@ -963,9 +963,8 @@ export interface AiSettings {
   engines: AiEngine[]
   taskAssignment: {
     chat: string
-    outline: string
     embedding: string
-    /** 辅助任务（推荐追问 / 标题精修）引擎；'auto' = 跟随对话引擎 */
+    /** 辅助任务（大纲生成 / AI 章节名 / 推荐追问 / 标题精修 / 网页综合）引擎；'auto' = 跟随对话引擎 */
     aux: string
   }
   /** 真 MCP 宿主（stdio/HTTP） */
