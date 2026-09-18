@@ -7,6 +7,10 @@ export const settingsInputClass =
 export const settingsBtnClass =
   'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors'
 
+/** 与 .field-input 同高（text-sm + py-2 + 边框 = 38px）的行内次级按钮：和输入框同排时用，避免 30/38 混排 */
+export const settingsFieldBtnClass =
+  'inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:pointer-events-none disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200'
+
 export function SettingsPageHeader({
   title,
   description

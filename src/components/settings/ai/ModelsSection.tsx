@@ -20,7 +20,7 @@ import {
   detectProvider,
   looksLikeEmbeddingModel
 } from '../../../aiProvider'
-import { settingsBtnClass } from '../primitives'
+import { settingsBtnClass, settingsFieldBtnClass } from '../primitives'
 import {
   cardClass,
   engineBaseName,
@@ -68,27 +68,30 @@ function ModelComboInput({ value, onChange, suggestions, placeholder }: ModelCom
 
   return (
     <>
-      <input
-        ref={inputRef}
-        type="text"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') setOpen(false)
-        }}
-        placeholder={placeholder}
-        className="field-input min-w-0 flex-1"
-        spellCheck={false}
-        autoComplete="off"
-      />
-      <button
-        type="button"
-        onClick={togglePanel}
-        title="选择已获取的模型"
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10"
-      >
-        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
+      {/* 下拉箭头放在输入框内，避免与 38px 的 field-input 混排出三种高度 */}
+      <div className="relative min-w-0 flex-1">
+        <input
+          ref={inputRef}
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setOpen(false)
+          }}
+          placeholder={placeholder}
+          className="field-input pr-8"
+          spellCheck={false}
+          autoComplete="off"
+        />
+        <button
+          type="button"
+          onClick={togglePanel}
+          title="选择已获取的模型"
+          className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10"
+        >
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </div>
       <AnchoredDropdown open={open} anchor={anchor} onClose={() => setOpen(false)} minWidth={260}>
         {suggestions.length === 0 ? (
           <p className="px-3 py-2 text-xs text-gray-400">还没有候选模型，先点「获取模型」</p>
@@ -465,7 +468,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                 <button
                   type="button"
                   onClick={() => removeEngine(editingEngine.id)}
-                  className="ml-auto flex h-7 w-7 items-center justify-center rounded text-gray-400 hover:bg-red-50 hover:text-red-500"
+                  className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500"
                   title="删除引擎"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -473,13 +476,16 @@ export default function ModelsSection({ value, onChange }: Props) {
               )}
             </div>
 
-            <input
-              type="text"
-              value={editingEngine.name}
-              onChange={(e) => updateEngine(editingEngine.id, { name: e.target.value })}
-              className="w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs font-medium text-gray-800 outline-none focus:border-primary dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-              placeholder="引擎名称"
-            />
+            <label className="block">
+              <span className="mb-1 block text-[11px] text-gray-500">引擎名称</span>
+              <input
+                type="text"
+                value={editingEngine.name}
+                onChange={(e) => updateEngine(editingEngine.id, { name: e.target.value })}
+                className="field-input font-medium"
+                placeholder="如 阿里云通义"
+              />
+            </label>
 
             <select
               value={editingEngine.provider || detectProvider(editingEngine.baseUrl)}
@@ -505,31 +511,34 @@ export default function ModelsSection({ value, onChange }: Props) {
               ))}
             </select>
 
-            <input
-              type="text"
-              value={editingEngine.baseUrl}
-              onChange={(e) => updateEngine(editingEngine.id, { baseUrl: e.target.value })}
-              onBlur={(e) => {
-                let next = e.target.value
-                  .replace(/^\uFEFF/, '')
-                  .replace(/[\u200B-\u200D\uFEFF]/g, '')
-                  .trim()
-                if (
-                  (next.startsWith('"') && next.endsWith('"')) ||
-                  (next.startsWith("'") && next.endsWith("'"))
-                ) {
-                  next = next.slice(1, -1).trim()
-                }
-                next = next.replace(/\s+/g, '')
-                if (next !== editingEngine.baseUrl) {
-                  updateEngine(editingEngine.id, { baseUrl: next })
-                }
-              }}
-              className="field-input"
-              placeholder="API 地址，如 https://api.deepseek.com/v1（不要带引号）"
-              spellCheck={false}
-              autoComplete="off"
-            />
+            <label className="block">
+              <span className="mb-1 block text-[11px] text-gray-500">API 地址</span>
+              <input
+                type="text"
+                value={editingEngine.baseUrl}
+                onChange={(e) => updateEngine(editingEngine.id, { baseUrl: e.target.value })}
+                onBlur={(e) => {
+                  let next = e.target.value
+                    .replace(/^\uFEFF/, '')
+                    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+                    .trim()
+                  if (
+                    (next.startsWith('"') && next.endsWith('"')) ||
+                    (next.startsWith("'") && next.endsWith("'"))
+                  ) {
+                    next = next.slice(1, -1).trim()
+                  }
+                  next = next.replace(/\s+/g, '')
+                  if (next !== editingEngine.baseUrl) {
+                    updateEngine(editingEngine.id, { baseUrl: next })
+                  }
+                }}
+                className="field-input"
+                placeholder="https://api.deepseek.com/v1"
+                spellCheck={false}
+                autoComplete="off"
+              />
+            </label>
             {editingEngine.baseUrl?.trim() ? (
               <p className="truncate text-[11px] text-gray-400 dark:text-gray-500">
                 实际请求：
@@ -542,26 +551,29 @@ export default function ModelsSection({ value, onChange }: Props) {
               </p>
             )}
 
-            <div className="relative">
-              <input
-                type={showKeys.has(editingEngine.id) ? 'text' : 'password'}
-                value={editingEngine.apiKey}
-                onChange={(e) => updateEngine(editingEngine.id, { apiKey: e.target.value })}
-                className="field-input pr-8"
-                placeholder="API Key"
-                autoComplete="off"
-              />
-              <button
-                type="button"
-                onClick={() => toggleKey(editingEngine.id)}
-                className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
-              >
-                {showKeys.has(editingEngine.id) ? (
-                  <EyeOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
-              </button>
+            <div className="space-y-1.5">
+              <span className="block text-[11px] text-gray-500">API Key</span>
+              <div className="relative">
+                <input
+                  type={showKeys.has(editingEngine.id) ? 'text' : 'password'}
+                  value={editingEngine.apiKey}
+                  onChange={(e) => updateEngine(editingEngine.id, { apiKey: e.target.value })}
+                  className="field-input pr-8"
+                  placeholder="sk-…"
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  onClick={() => toggleKey(editingEngine.id)}
+                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
+                >
+                  {showKeys.has(editingEngine.id) ? (
+                    <EyeOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
             </div>
 
             {(() => {
@@ -575,17 +587,17 @@ export default function ModelsSection({ value, onChange }: Props) {
                       type="button"
                       onClick={() => void fetchModels(editingEngine)}
                       disabled={mState?.status === 'loading'}
-                      className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                      className={settingsFieldBtnClass}
                     >
                       <RefreshCw
-                        className={`h-3 w-3 ${mState?.status === 'loading' ? 'animate-spin' : ''}`}
+                        className={`h-3.5 w-3.5 ${mState?.status === 'loading' ? 'animate-spin' : ''}`}
                       />
                       获取模型
                     </button>
 
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
                       <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
-                        {PROVIDER_PRESETS.find((p) => p.provider === (editingEngine.provider || detectProvider(editingEngine.baseUrl)))?.label || '自定义'} 模型
+                        模型名
                       </span>
                       <ModelComboInput
                         value={editingEngine.model}
@@ -597,20 +609,20 @@ export default function ModelsSection({ value, onChange }: Props) {
                         }
                       />
                     </div>
-                    <p className="w-full text-[10px] text-gray-400 dark:text-gray-500 -mt-1">
-                      可直接输入任意模型名，不限于下拉列表
-                    </p>
 
                     <button
                       type="button"
                       onClick={() => void testConnection(editingEngine)}
                       disabled={tState?.status === 'loading'}
-                      className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                      className={settingsFieldBtnClass}
                     >
-                      <Zap className="h-3 w-3" />
+                      <Zap className="h-3.5 w-3.5" />
                       测试连接
                     </button>
                   </div>
+                  <p className="text-[10px] text-gray-400 dark:text-gray-500">
+                    可直接输入任意模型名，不限于下拉列表
+                  </p>
 
                   {(mState?.status === 'fail' ||
                     tState?.status === 'fail' ||
@@ -629,15 +641,18 @@ export default function ModelsSection({ value, onChange }: Props) {
               )
             })()}
 
-            <input
-              type="text"
-              value={editingEngine.fallbackModel}
-              onChange={(e) =>
-                updateEngine(editingEngine.id, { fallbackModel: e.target.value })
-              }
-              className="field-input"
-              placeholder="备用模型（可选）"
-            />
+            <label className="block">
+              <span className="mb-1 block text-[11px] text-gray-500">备用模型（可选）</span>
+              <input
+                type="text"
+                value={editingEngine.fallbackModel}
+                onChange={(e) =>
+                  updateEngine(editingEngine.id, { fallbackModel: e.target.value })
+                }
+                className="field-input"
+                placeholder="主模型失败时改用的模型名"
+              />
+            </label>
 
             <div className="grid grid-cols-2 gap-2">
               <label className="block">
@@ -852,7 +867,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                   <button
                     type="button"
                     onClick={() => removeEmbedEngine(editingEmbed.id)}
-                    className="ml-auto flex h-7 w-7 items-center justify-center rounded text-gray-400 hover:bg-red-50 hover:text-red-500"
+                    className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500"
                     title="删除嵌入模型"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -860,13 +875,16 @@ export default function ModelsSection({ value, onChange }: Props) {
                 )}
               </div>
 
-              <input
-                type="text"
-                value={editingEmbed.name}
-                onChange={(e) => updateEmbedEngine(editingEmbed.id, { name: e.target.value })}
-                className="w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs font-medium text-gray-800 outline-none focus:border-primary dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-                placeholder="名称（可选）"
-              />
+              <label className="block">
+                <span className="mb-1 block text-[11px] text-gray-500">名称（可选）</span>
+                <input
+                  type="text"
+                  value={editingEmbed.name}
+                  onChange={(e) => updateEmbedEngine(editingEmbed.id, { name: e.target.value })}
+                  className="field-input font-medium"
+                  placeholder="如 本地 bge-m3"
+                />
+              </label>
 
               <select
                 value={editingEmbed.local ? 'local' : 'remote'}
@@ -896,7 +914,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                     <button
                       type="button"
                       onClick={() => void pickLocalModel(editingEmbed)}
-                      className={`${settingsBtnClass} shrink-0 border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                      className={settingsFieldBtnClass}
                     >
                       浏览…
                     </button>
@@ -914,9 +932,9 @@ export default function ModelsSection({ value, onChange }: Props) {
                       type="button"
                       onClick={() => void testEmbedding(editingEmbed)}
                       disabled={embedTest.status === 'loading'}
-                      className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                      className={settingsFieldBtnClass}
                     >
-                      <Zap className="h-3 w-3" />
+                      <Zap className="h-3.5 w-3.5" />
                       测试连接
                     </button>
                   </div>
@@ -951,31 +969,34 @@ export default function ModelsSection({ value, onChange }: Props) {
                     ))}
                   </select>
 
-                  <input
-                    type="text"
-                    value={editingEmbed.baseUrl}
-                    onChange={(e) => updateEmbedEngine(editingEmbed.id, { baseUrl: e.target.value })}
-                    onBlur={(e) => {
-                      let next = e.target.value
-                        .replace(/^\uFEFF/, '')
-                        .replace(/[\u200B-\u200D\uFEFF]/g, '')
-                        .trim()
-                      if (
-                        (next.startsWith('"') && next.endsWith('"')) ||
-                        (next.startsWith("'") && next.endsWith("'"))
-                      ) {
-                        next = next.slice(1, -1).trim()
-                      }
-                      next = next.replace(/\s+/g, '')
-                      if (next !== editingEmbed.baseUrl) {
-                        updateEmbedEngine(editingEmbed.id, { baseUrl: next })
-                      }
-                    }}
-                    className="field-input"
-                    placeholder="API 地址，如 https://api.openai.com/v1（不要带引号）"
-                    spellCheck={false}
-                    autoComplete="off"
-                  />
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] text-gray-500">API 地址（/embeddings）</span>
+                    <input
+                      type="text"
+                      value={editingEmbed.baseUrl}
+                      onChange={(e) => updateEmbedEngine(editingEmbed.id, { baseUrl: e.target.value })}
+                      onBlur={(e) => {
+                        let next = e.target.value
+                          .replace(/^\uFEFF/, '')
+                          .replace(/[\u200B-\u200D\uFEFF]/g, '')
+                          .trim()
+                        if (
+                          (next.startsWith('"') && next.endsWith('"')) ||
+                          (next.startsWith("'") && next.endsWith("'"))
+                        ) {
+                          next = next.slice(1, -1).trim()
+                        }
+                        next = next.replace(/\s+/g, '')
+                        if (next !== editingEmbed.baseUrl) {
+                          updateEmbedEngine(editingEmbed.id, { baseUrl: next })
+                        }
+                      }}
+                      className="field-input"
+                      placeholder="https://api.openai.com/v1"
+                      spellCheck={false}
+                      autoComplete="off"
+                    />
+                  </label>
                   {editingEmbed.baseUrl?.trim() ? (
                     <p className="truncate text-[11px] text-gray-400 dark:text-gray-500">
                       实际请求：
@@ -988,26 +1009,29 @@ export default function ModelsSection({ value, onChange }: Props) {
                     </p>
                   )}
 
-                  <div className="relative">
-                    <input
-                      type={showKeys.has(editingEmbed.id) ? 'text' : 'password'}
-                      value={editingEmbed.apiKey}
-                      onChange={(e) => updateEmbedEngine(editingEmbed.id, { apiKey: e.target.value })}
-                      className="field-input pr-8"
-                      placeholder="API Key"
-                      autoComplete="off"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => toggleKey(editingEmbed.id)}
-                      className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
-                    >
-                      {showKeys.has(editingEmbed.id) ? (
-                        <EyeOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5" />
-                      )}
-                    </button>
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] text-gray-500">API Key</span>
+                    <div className="relative">
+                      <input
+                        type={showKeys.has(editingEmbed.id) ? 'text' : 'password'}
+                        value={editingEmbed.apiKey}
+                        onChange={(e) => updateEmbedEngine(editingEmbed.id, { apiKey: e.target.value })}
+                        className="field-input pr-8"
+                        placeholder="sk-…"
+                        autoComplete="off"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => toggleKey(editingEmbed.id)}
+                        className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
+                      >
+                        {showKeys.has(editingEmbed.id) ? (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -1015,10 +1039,10 @@ export default function ModelsSection({ value, onChange }: Props) {
                       type="button"
                       onClick={() => void fetchEmbedModels(editingEmbed)}
                       disabled={embedModelsState.status === 'loading'}
-                      className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                      className={settingsFieldBtnClass}
                     >
                       <RefreshCw
-                        className={`h-3 w-3 ${embedModelsState.status === 'loading' ? 'animate-spin' : ''}`}
+                        className={`h-3.5 w-3.5 ${embedModelsState.status === 'loading' ? 'animate-spin' : ''}`}
                       />
                       获取模型
                     </button>
@@ -1056,9 +1080,9 @@ export default function ModelsSection({ value, onChange }: Props) {
                       type="button"
                       onClick={() => void testEmbedding(editingEmbed)}
                       disabled={embedTest.status === 'loading'}
-                      className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                      className={settingsFieldBtnClass}
                     >
-                      <Zap className="h-3 w-3" />
+                      <Zap className="h-3.5 w-3.5" />
                       测试连接
                     </button>
                   </div>
@@ -1115,7 +1139,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                 </label>
               </div>
               <p className="text-[10px] text-gray-400">
-                改模型或维度后，知识库里已建的书要点「重建向量库」，否则检索分数不可信。没有温度和备用模型。
+                改模型或维度后，知识库里已建的书要点「重建向量库」，否则检索分数不可信。
               </p>
 
               <button

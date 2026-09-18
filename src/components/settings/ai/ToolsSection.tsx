@@ -459,7 +459,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   <button
                     type="button"
                     onClick={() => toggleKey('ollama-ws')}
-                    className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
+                    className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
                   >
                     {showKeys.has('ollama-ws') ? (
                       <EyeOff className="h-3.5 w-3.5" />
@@ -495,7 +495,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   <button
                     type="button"
                     onClick={() => toggleKey('zhipu-ws')}
-                    className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
+                    className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
                   >
                     {showKeys.has('zhipu-ws') ? (
                       <EyeOff className="h-3.5 w-3.5" />
@@ -621,7 +621,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                 <button
                   type="button"
                   onClick={() => toggleKey('s2-key')}
-                  className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
+                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
                 >
                   {showKeys.has('s2-key') ? (
                     <EyeOff className="h-3.5 w-3.5" />
@@ -658,7 +658,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   <button
                     type="button"
                     onClick={() => toggleKey('sciverse-key')}
-                    className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center text-gray-400"
+                    className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
                   >
                     {showKeys.has('sciverse-key') ? (
                       <EyeOff className="h-3.5 w-3.5" />
