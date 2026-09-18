@@ -88,7 +88,7 @@ export function ConfirmDialog({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="panel-surface relative z-10 w-full max-w-md rounded-2xl p-5 bg-white/80 dark:bg-dark-surface/80 outline-none"
+        className="panel-surface panel-dialog relative z-10 w-full max-w-md rounded-2xl p-5 bg-white/80 dark:bg-dark-surface/80 outline-none"
       >
         <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">{title}</h3>
         {description ? (

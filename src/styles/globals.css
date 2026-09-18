@@ -463,6 +463,14 @@ html[data-panel-on] .book-card {
   box-shadow: var(--panel-fx-shadow);
 }
 
+/*
+ * 模态类面板（设置 / 确认 / 选书）：压在遮罩之上，底下的书架与底图不该透上来。
+ * 底图半透明只留给页面内表面；弹窗把浓度抬到 0.94，毛玻璃与描边仍然保留。
+ */
+html[data-panel-on] .panel-dialog {
+  background-color: rgba(var(--panel-rgb), 0.94) !important;
+}
+
 /* 空状态略更透，露出更多背景 */
 html[data-panel-on] .panel-empty {
   background-color: rgba(var(--panel-rgb), calc(var(--panel-a) * 0.55)) !important;

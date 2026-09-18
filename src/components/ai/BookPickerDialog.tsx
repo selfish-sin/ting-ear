@@ -78,7 +78,7 @@ export default function BookPickerDialog({
   return (
     <div className="fixed inset-0 z-modal flex items-center justify-center p-4" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-black/50" aria-hidden="true" onClick={onCancel} />
-      <div className="panel-surface relative z-10 flex max-h-[80vh] w-full max-w-md flex-col rounded-2xl bg-white/80 p-5 outline-none dark:bg-dark-surface/80">
+      <div className="panel-surface panel-dialog relative z-10 flex max-h-[80vh] w-full max-w-md flex-col rounded-2xl bg-white/80 p-5 outline-none dark:bg-dark-surface/80">
         <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">指定检索的书</h3>
         <p className="mt-1 text-xs leading-relaxed text-gray-400">
           只在这些书里检索（对当前对话持久）；清空则恢复全库检索。

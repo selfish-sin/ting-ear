@@ -72,10 +72,11 @@ async function run(): Promise<void> {
   assert.match(configured, /aria-label="调整 AI 助手宽度"/)
   assert.match(configured, /width:400px/)
 
-  // 输入行：圆钮发送 + 已开能力一行 + 快捷键提示
+  // 输入行：圆钮发送 + 快捷键提示
   // 「强制/学术」按钮已挪进 [+] 能力菜单（默认收起，SSR 不渲染）——不保留旧按钮来迁就旧断言
   assert.match(configured, /Enter 发送/)
-  assert.match(configured, /书内 · 联网/)
+  // 「书内 · 联网」已开能力名提示行已移除（58aa5b0），不要再回到输入行
+  assert.doesNotMatch(configured, /书内 · 联网/)
   assert.doesNotMatch(configured, /强制/)
   assert.doesNotMatch(configured, /记忆库/)
   // 「思考」开关常驻输入行（默认开=不干预，aria-pressed=false）；能力菜单仍默认收起

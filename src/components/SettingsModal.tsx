@@ -91,7 +91,7 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="设置">
       <div className="absolute inset-0 bg-black/50" aria-hidden="true" onClick={requestClose} />
 
-      <div className="panel-surface relative z-10 flex h-[85vh] w-full max-w-5xl overflow-hidden rounded-xl shadow-2xl">
+      <div className="panel-surface panel-dialog relative z-10 flex h-[85vh] w-full max-w-5xl overflow-hidden rounded-xl bg-white shadow-2xl dark:bg-dark-surface">
         <nav className="flex w-44 shrink-0 flex-col border-r border-gray-200/80 dark:border-gray-700">
           <div className="px-3 pb-1 pt-4 text-sm font-semibold text-gray-800 dark:text-gray-100">设置</div>
           <div className="flex-1 overflow-y-auto px-2 pb-3">
