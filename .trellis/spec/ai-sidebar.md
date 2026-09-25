@@ -243,7 +243,17 @@ fileHandlers → parsers / structureBuilder
 - HTTP 200 内的 OpenAI-compatible `error` envelope 必须转成 `model_error`
 - 流结束时若从未收到非空正文，必须转成 `invalid_response`
 
-### 8.5 工具结果预算与截断（2026-09-25）
+### 8.5 外部数据源统一预算与截断（2026-09-25）
+
+**单点实现**：`electron/services/ai/text-budget.ts`（纯模块，无依赖）。
+所有「外部数据进模型上下文」的路径**必须**复用它，禁止再写第二套常量或截断逻辑：
+
+| 路径 | 消费点 |
+|---|---|
+| 内置工具结果（`search_book` / `search_nmem` / `web_search` / `academic_search`） | `tool-registry.ts` → `fitToolPayload` |
+| MCP 工具结果（任意外部服务） | `mcp-host.ts` → `formatMcpToolResult`（内部裁剪） |
+| 预取书内证据（nmem / 本地向量） | `chat-prompt.ts` → `sourcePrompt` |
+| 预取联网 / 学术 | `chat-prompt.ts` → `scaleWebResults` |
 
 工具结果回填模型时受字符预算约束，**不得**为了压缩而静默丢信息：
 
@@ -261,6 +271,10 @@ fileHandlers → parsers / structureBuilder
   否则同一条链路出现两套行为；超时/失败必须降级为原文且留痕（`console.warn` / logs.json），不静默。
 - **痕迹上限与预算同量级**：`clipToolResult` 的存储上限不要显著低于工具结果预算——
   否则会出现「模型看到 N 条、用户在痕迹里只看到被剪碎的裸 JSON」。
+- **新增数据源必须复用**：新增工具或检索源时不得自带 `RESULT_CHAR_LIMIT` 之类的本地常量
+  （MCP 曾自带 12000，与工具路径 20000 不一致），统一从 `text-budget` 取值。
+- **下限语义**：`PER_ITEM_MIN_CHARS` 只在总预算 ≥ 该下限时生效；总预算更小时单条预算不得超过总预算
+  （否则单条吃穿整轮，`maxContextChars=40` 这类极小配置会完全失效）。
 
 ---
 
