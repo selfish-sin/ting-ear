@@ -867,7 +867,7 @@ export default function BookShelf({
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         <div className="flex-shrink-0 px-4 pt-4">
           {continueReadingBooks.length > 0 && (
-            <div className="flex gap-3 overflow-x-auto pb-1 mb-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
               {continueReadingBooks.map((book) => (
                 <ContinueReadingCard
                   key={book.id}

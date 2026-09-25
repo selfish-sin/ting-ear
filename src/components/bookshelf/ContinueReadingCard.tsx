@@ -14,7 +14,7 @@ export default function ContinueReadingCard({ book, coverUrl, onOpen, onCoverErr
 
   return (
     <div
-      className="panel-resume flex items-center gap-3.5 p-3.5 rounded-2xl border border-primary/20 bg-primary/[0.04] dark:bg-primary/[0.08] cursor-pointer hover:border-primary/40 hover:bg-primary/[0.07] dark:hover:bg-primary/[0.12] transition-all group/resume min-w-[220px] flex-1"
+      className="panel-resume flex items-center gap-3.5 p-3.5 rounded-2xl border border-primary/20 bg-primary/[0.04] dark:bg-primary/[0.08] cursor-pointer hover:border-primary/40 hover:bg-primary/[0.07] dark:hover:bg-primary/[0.12] transition-all group/resume min-w-0"
       onClick={() => onOpen(book)}
     >
       <div className="w-11 h-14 rounded-lg overflow-hidden flex-shrink-0 bg-gradient-to-br from-slate-100 to-slate-50 dark:from-slate-800 dark:to-slate-900 shadow-sm ring-1 ring-black/[0.06] dark:ring-white/[0.08]">
@@ -33,7 +33,7 @@ export default function ContinueReadingCard({ book, coverUrl, onOpen, onCoverErr
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-medium text-primary/70 bg-primary/10 px-1.5 py-0.5 rounded">
+          <span className="text-[11px] font-medium text-primary/70 bg-primary/10 px-1.5 py-0.5 rounded flex-shrink-0 whitespace-nowrap">
             继续阅读
           </span>
           <span className="text-sm font-medium text-gray-800 dark:text-gray-100 truncate">{book.title}</span>
