@@ -243,6 +243,25 @@ fileHandlers → parsers / structureBuilder
 - HTTP 200 内的 OpenAI-compatible `error` envelope 必须转成 `model_error`
 - 流结束时若从未收到非空正文，必须转成 `invalid_response`
 
+### 8.5 工具结果预算与截断（2026-09-25）
+
+工具结果回填模型时受字符预算约束，**不得**为了压缩而静默丢信息：
+
+- **保条数优先**：`fitToolPayload` 单条预算与条数解耦
+  （`per = min(PER_ITEM_BUDGET_CHARS, max(PER_ITEM_MIN_CHARS, (limit-800)/count))`）——
+  条数少时按单条预算走，条数多时优先压单条预算，**绝不因为单条过长就丢整条**；
+  只有压到下限仍放不下才从尾部丢条目，并在 JSON 里如实写 `dropped`（模型据此可换词再查）。
+- **头尾分保**：单条用 `clipTextHeadTail`（头部 70% + 尾部 30%），截断点吸附换行/句末避免切开句子，
+  中间插 `…（此处省略 N 字）…` 且标记计入预算；**禁止纯头部 `slice(0, n)`**
+  （搜索片段/工具输出的结论常落在尾部）。
+- **JSON 永不破损**：只裁条目正文，不裁序列化后的整体；任何预算路径都必须返回可 `JSON.parse` 的字符串。
+- **预算量级**：`RESULT_CHAR_LIMIT = 20000`（≈10k token）。参照 Anthropic context editing
+  `clear_tool_uses_20250919` 默认 50000 input tokens 触发，不要低于当前档位除非有实测依据。
+- **综合层一致**：联网/学术结果的 LLM 要点综合（`web-synthesis`）在**预取路径与工具路径都要接**，
+  否则同一条链路出现两套行为；超时/失败必须降级为原文且留痕（`console.warn` / logs.json），不静默。
+- **痕迹上限与预算同量级**：`clipToolResult` 的存储上限不要显著低于工具结果预算——
+  否则会出现「模型看到 N 条、用户在痕迹里只看到被剪碎的裸 JSON」。
+
 ---
 
 ## 9. 数据持久化
