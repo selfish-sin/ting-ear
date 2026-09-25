@@ -366,6 +366,57 @@ async function run(): Promise<void> {
     console.log('  ok total-char budget guard drops full-text before evidence')
   }
 
+  // 书内证据保条数：8 条长证据在 maxContextChars 内全保留（不再「先到先吃满、后面整条丢」）
+  {
+    const eightSources = Array.from({ length: 8 }, (_, i) => ({
+      index: i + 1,
+      memoryId: `ev-${i + 1}`,
+      content: '开头要点。' + '细'.repeat(2900) + '结尾结论。',
+      source: `[bookId=book-1][ch=${i}] 第${i + 1}章`,
+      score: 0.9,
+      bookId: 'book-1',
+      chapterIndex: i,
+      chapterTitle: `第${i + 1}章`
+    }))
+    const evidencePromptMessages = buildPromptMessages(
+      AI_DEFAULTS,
+      payload('这些章都在讲什么'),
+      eightSources
+    )
+    const evidence = evidencePromptMessages.find((m) => m.content.includes('<book-evidence>'))
+    assert.ok(evidence, 'evidence layer present')
+    for (let i = 1; i <= 8; i++) {
+      assert.match(evidence!.content, new RegExp(`来源 \\[${i}\\]`), `第 ${i} 条证据必须保留`)
+    }
+    assert.match(evidence!.content, /（此处省略 \d+ 字）/, '长证据走头尾分保而非头部硬切')
+    assert.equal(evidence!.content.length <= 12000 + 200, true, '证据层不超 maxContextChars')
+    console.log('  ok book evidence keeps all items within budget (items-first)')
+  }
+
+  // 预算守卫下的 web 层保条数：长历史把总字符推过 60000 → 缩放而非只塞进第一条
+  {
+    const webResults = Array.from({ length: 5 }, (_, i) => ({
+      title: `网页${i + 1}`,
+      url: `https://example.com/${i + 1}`,
+      snippet: '开头结论。' + '细'.repeat(2900) + '结尾数据。',
+      provider: 'zhipu' as const,
+      sourceType: '网页',
+      fetchedAt: '2026-01-01T00:00:00.000Z'
+    }))
+    const guarded = buildPromptMessages(
+      AI_DEFAULTS,
+      { ...payload('联网查一下'), messages: [{ role: 'user', content: '长'.repeat(46000) }] },
+      [],
+      webResults
+    )
+    const webLayer = guarded.find((m) => m.content.includes('<web-results>'))
+    assert.ok(webLayer, 'web 层未被整层丢弃')
+    assert.match(webLayer!.content, /\[W5\]/, '5 条全保留（保条数优先）')
+    assert.match(webLayer!.content, /（此处省略 \d+ 字）/, '头尾分保带省略标记')
+    assert.equal(guarded.reduce((s, m) => s + m.content.length, 0) <= 60000 + 100, true, '总预算仍守住')
+    console.log('  ok web layer scales head+tail and keeps all items under budget guard')
+  }
+
   assert.equal(shouldPrefetchBookRetrieve('greeting', false), false)
   assert.equal(shouldPrefetchBookRetrieve('current_sentence', true), false)
   assert.equal(shouldPrefetchBookRetrieve('chapter', true), false)

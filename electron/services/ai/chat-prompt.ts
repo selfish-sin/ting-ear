@@ -8,6 +8,7 @@ import type {
 import { BUILTIN_TOOL_NAMES } from './tool-registry'
 import { toWebSourceRefs } from './source-utils'
 import type { WebSearchResult } from './web-search-service'
+import { clipTextHeadTail, perItemBudget } from './text-budget'
 
 function matchesPatterns(patterns: string[], text: string): boolean {
   return patterns.some((pattern) => {
@@ -123,20 +124,31 @@ export function retrieveWithBudget<T>(work: Promise<T>, ms: number): Promise<T |
   })
 }
 
+/**
+ * 书内证据注入：与工具路径共用 `text-budget` 的单点预算策略——
+ * 单条预算 = `perItemBudget(条数, maxContextChars)`，每条 `clipTextHeadTail`（头尾分保、不切句）。
+ * 不再「先到先吃满、后面的整条丢弃」，也不再 `slice(0, remaining)` 硬切头部。
+ */
 function sourcePrompt(
   sources: AiSourceRef[],
   maxContextChars: number,
   evidencePrompt: string
 ): AiPromptMessage[] {
   if (sources.length === 0) return []
-  let remaining = Math.max(0, maxContextChars)
+  const budget = Math.max(0, maxContextChars)
+  if (budget === 0) return []
+  const per = perItemBudget(sources.length, budget)
   const sections: string[] = []
+  let used = 0
   for (const source of sources) {
-    if (remaining === 0) break
-    const content = source.content.trim().slice(0, remaining)
+    const content = clipTextHeadTail(source.content.trim(), per)
     if (!content) continue
-    remaining -= content.length
-    sections.push(`来源 [${source.index}]（${source.chapterTitle}）：\n${content}`)
+    const section = `来源 [${source.index}]（${source.chapterTitle}）：\n${content}`
+    // 保条数优先：perItemBudget 已按条数均摊，正常不会走到这里；
+    // 只有压到 PER_ITEM_MIN_CHARS 下限仍不够时才丢尾部条目
+    if (used + section.length > budget && sections.length > 0) break
+    used += section.length
+    sections.push(section)
   }
   if (sections.length === 0) return []
   return [
@@ -315,7 +327,11 @@ function dropLayer(messages: AiPromptMessage[], tag: string): AiPromptMessage[] 
   return messages.filter((m) => !m.content.includes(tag))
 }
 
-/** 按预算缩放 web 结果：逐条保留，保证至少塞进一条；完全放不下返回 null（由调用方决定整层丢弃） */
+/**
+ * 按预算缩放 web 结果：**保条数优先**，与工具路径（`fitToolPayload`）共用 `text-budget` 的单点策略——
+ * 先按 `perItemBudget` 逐条头尾分保（保留 digest），再试算总长；只有结构开销吃光预算时才从尾部丢条。
+ * 完全放不下返回 null（由调用方决定整层丢弃）。
+ */
 function scaleWebResults(
   messages: AiPromptMessage[],
   webResults: WebSearchResult[],
@@ -325,21 +341,16 @@ function scaleWebResults(
   const rest = messages.filter((m) => !m.content.includes(WEB_RESULTS_TAG))
   const room = budget - totalChars(rest)
   if (room <= 0) return null
-  const kept: WebSearchResult[] = []
-  for (const r of webResults) {
-    const probe = webResultsPrompt([...kept, r])
-    if (totalChars(probe) <= room) {
-      kept.push(r)
-      continue
-    }
-    if (kept.length === 0) {
-      // 单条也放不下：截断 snippet 强塞一条
-      kept.push({ ...r, snippet: (r.snippet || '').slice(0, Math.max(60, room - 300)) })
-    }
-    break
+  const per = perItemBudget(webResults.length, room)
+  const trimmed = webResults.map((r) => ({
+    ...r,
+    snippet: clipTextHeadTail(r.snippet || '', per)
+  }))
+  for (let count = trimmed.length; count >= 1; count--) {
+    const candidate = [...rest, ...webResultsPrompt(trimmed.slice(0, count))]
+    if (totalChars(candidate) <= budget) return candidate
   }
-  if (kept.length === 0) return null
-  return [...rest, ...webResultsPrompt(kept)]
+  return null
 }
 
 export function buildPromptMessages(
