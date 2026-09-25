@@ -112,6 +112,57 @@ async function run(): Promise<void> {
   assert.match(webList, /打开原始链接/)
   assert.doesNotMatch(webList, /来自example\.com/, '不再是只显示域名的胶囊')
 
+  // 工具卡展开：结构化命中列表 + 参数键值行；裸 JSON 收进「查看原始返回」默认不渲染
+  const expandedWebTool = renderToStaticMarkup(
+    createElement(EvidencePanel, {
+      status: 'done',
+      webSearchUsed: true,
+      webSources: [
+        {
+          index: 1,
+          citeKey: 'W1',
+          kind: 'web',
+          title: '德勒兹条目',
+          url: 'https://example.com/d',
+          snippet: '第一条摘要',
+          provider: 'zhipu',
+          sourceType: '智谱搜索',
+          fetchedAt: '2026-01-01T00:00:00.000Z'
+        },
+        {
+          index: 2,
+          citeKey: 'W2',
+          kind: 'web',
+          title: '第二条来源',
+          url: 'https://example.com/e',
+          snippet: '第二条摘要',
+          provider: 'zhipu',
+          sourceType: '智谱搜索',
+          fetchedAt: '2026-01-01T00:00:00.000Z'
+        }
+      ],
+      toolTraces: [
+        {
+          name: 'web_search',
+          ok: false,
+          durationMs: 4534,
+          summary: '命中 2 条',
+          arguments: '{"query":"Deleuze empiricism"}',
+          result: JSON.stringify({ count: 2, results: [{ cite: 'W1', title: '德勒兹条目' }] }),
+          phase: 'done'
+        }
+      ]
+    })
+  )
+  assert.match(expandedWebTool, /命中内容/, '展开后先给结构化命中列表')
+  assert.match(expandedWebTool, /德勒兹条目/)
+  assert.match(expandedWebTool, /第一条摘要/)
+  assert.match(expandedWebTool, /查看原始返回/)
+  assert.match(expandedWebTool, /Deleuze empiricism/, '扁平参数渲染为键值行')
+  assert.doesNotMatch(expandedWebTool, /"count"/, '裸 JSON 默认不渲染（排查时才展开）')
+  assert.doesNotMatch(expandedWebTool, /bg-gray-950/, '不再用黑底大 JSON 块')
+  console.log('  ok tool trace renders structured hits instead of raw JSON')
+
   const { default: ChatMessages } = await import('../src/components/ai/ChatMessages')
   const citedAnswer = renderToStaticMarkup(
     createElement(ChatMessages, {

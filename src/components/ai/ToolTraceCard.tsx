@@ -55,6 +55,29 @@ function prettyBlock(raw?: string): string {
   }
 }
 
+/**
+ * 扁平标量参数（如 `{"query":"…"}`）→ 键值行，避免展开后先看到一坨黑底 JSON。
+ * 返回 null 表示参数含嵌套/数组/键过多，交给 prettyBlock 兜底。
+ */
+function flatArgs(raw?: string): Array<[string, string]> | null {
+  const text = (raw || '').trim()
+  if (!text) return null
+  try {
+    const parsed = JSON.parse(text) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    const entries = Object.entries(parsed as Record<string, unknown>)
+    if (entries.length === 0 || entries.length > 6) return null
+    const flat = entries.every(
+      ([, value]) =>
+        typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    )
+    if (!flat) return null
+    return entries.map(([key, value]) => [key, String(value)])
+  } catch {
+    return null
+  }
+}
+
 interface Props {
   index: number
   trace: AiToolTrace
@@ -76,10 +99,14 @@ export default function ToolTraceCard({
 }: Props) {
   const running = trace.phase === 'running' || trace.summary === '调用中…'
   const [userOpen, setUserOpen] = useState<boolean | null>(null)
+  /** 原始返回默认不渲染：结构化命中列表已能表达内容，裸 JSON 只留作排查入口 */
+  const [rawOpen, setRawOpen] = useState(false)
   const open = userOpen ?? (running || !trace.ok)
-  const args = prettyBlock(trace.arguments)
+  const argRows = flatArgs(trace.arguments)
+  const args = argRows ? '' : prettyBlock(trace.arguments)
   const result = prettyBlock(trace.result)
-  const hasBody = Boolean(args || result || renderHits)
+  const hits = renderHits ? renderHits() : null
+  const hasBody = Boolean(argRows || args || result || hits)
 
   return (
     <li className="rounded-lg border border-gray-200 bg-white/90 dark:border-dark-border dark:bg-dark-surface/70">
@@ -131,17 +158,60 @@ export default function ToolTraceCard({
       </button>
       {open && hasBody && (
         <div className="space-y-2 border-t border-gray-100 px-2.5 py-2 dark:border-dark-border">
-          {args ? (
+          {argRows ? (
             <div>
               <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
                 如何调用
               </div>
-              <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded-md bg-gray-950 px-2 py-1.5 text-[11px] leading-5 text-gray-100">
+              <dl className="space-y-0.5 rounded-md bg-gray-50 px-2 py-1.5 dark:bg-black/20">
+                {argRows.map(([key, value]) => (
+                  <div key={key} className="flex items-baseline gap-1.5 text-[11px] leading-5">
+                    <dt className="flex-shrink-0 text-gray-400">{key}</dt>
+                    <dd className="min-w-0 break-words text-gray-700 dark:text-gray-200">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : args ? (
+            <div>
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+                如何调用
+              </div>
+              <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 px-2 py-1.5 text-[11px] leading-5 text-gray-700 dark:bg-black/20 dark:text-gray-200">
                 {args}
               </pre>
             </div>
           ) : null}
-          {result ? (
+
+          {hits ? (
+            <div>
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+                命中内容
+              </div>
+              <div>{hits}</div>
+              {result ? (
+                <div className="mt-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRawOpen((v) => !v)}
+                    className="inline-flex items-center gap-0.5 text-[10px] font-medium text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                  >
+                    {rawOpen ? (
+                      <ChevronDown className="h-3 w-3" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3" />
+                    )}
+                    {rawOpen ? '收起原始返回' : '查看原始返回'}
+                  </button>
+                  {rawOpen && (
+                    <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 px-2 py-1.5 text-[11px] leading-5 text-gray-700 dark:bg-black/30 dark:text-gray-200">
+                      {result}
+                    </pre>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : result ? (
             <div>
               <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
                 返回结果
@@ -151,7 +221,6 @@ export default function ToolTraceCard({
               </pre>
             </div>
           ) : null}
-          {renderHits ? <div>{renderHits()}</div> : null}
         </div>
       )}
     </li>
