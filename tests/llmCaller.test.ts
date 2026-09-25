@@ -4,10 +4,13 @@ import {
   AiServiceError,
   extractErrorDetails,
   listModels,
+  resetTransportMemo,
   resolveAxiosProxyConfig,
+  resolveTransportOrder,
   sanitizeProxyUrl,
   streamChat,
-  streamPartFromData
+  streamPartFromData,
+  withTransportFallback
 } from '../electron/services/ai/llm-caller'
 import type { AiLlmSettings, AiPromptMessage } from '../src/global'
 
@@ -198,6 +201,118 @@ async function run(): Promise<void> {
     }
     console.log('  ok sanitizes quoted proxy env vars for axios')
 
+    // 传输自动路由：代理开着走代理，代理挂了（或关掉）自动落回直连。
+    // 真实案例：本机 HTTPS_PROXY 指向已失效的 127.0.0.1:7897，导致直连可达的
+    // https://meinianda.top/v1/models 报「Client network socket disconnected…」。
+    const routeTarget = 'https://route-check.test/v1'
+    const proxyChannelDown = new AiServiceError(
+      'network_error',
+      '无法连接模型服务：Client network socket disconnected before secure TLS connection was established'
+    )
+    resetTransportMemo()
+    assert.deepEqual(resolveTransportOrder(routeTarget), ['direct'], '无代理配置时只走直连')
+    assert.deepEqual(
+      resolveTransportOrder(routeTarget, { proxyAvailable: true }),
+      ['proxy', 'direct'],
+      '首次有代理配置时优先代理、直连兜底'
+    )
+
+    const fallbackKinds: string[] = []
+    const fallbackTexts: string[] = []
+    for await (const part of withTransportFallback<{ text?: string }>(
+      ['proxy', 'direct'],
+      routeTarget,
+      new AbortController().signal,
+      async function* (kind) {
+        fallbackKinds.push(kind)
+        if (kind === 'proxy') throw proxyChannelDown
+        yield { text: '直连成功' }
+      }
+    )) {
+      if (part.text) fallbackTexts.push(part.text)
+    }
+    assert.deepEqual(fallbackKinds, ['proxy', 'direct'], '代理网络失败后应换直连重试')
+    assert.deepEqual(fallbackTexts, ['直连成功'])
+    assert.deepEqual(
+      resolveTransportOrder(routeTarget, { proxyAvailable: true }),
+      ['direct', 'proxy'],
+      '走通直连后写入记忆，下次先试直连'
+    )
+    console.log('  ok falls back to direct when the proxy channel fails')
+
+    // 已产出内容后失败不得换通道：否则用户会看到重复输出
+    resetTransportMemo()
+    const producedKinds: string[] = []
+    await assert.rejects(
+      async () => {
+        for await (const part of withTransportFallback<{ text?: string }>(
+          ['proxy', 'direct'],
+          routeTarget,
+          new AbortController().signal,
+          async function* (kind) {
+            producedKinds.push(kind)
+            yield { text: '半截' }
+            throw proxyChannelDown
+          }
+        )) {
+          void part
+        }
+      },
+      (error: unknown) => error instanceof AiServiceError && error.code === 'network_error'
+    )
+    assert.deepEqual(producedKinds, ['proxy'], '已产出内容后不得换通道重试')
+    console.log('  ok does not switch transport after content was emitted')
+
+    // 鉴权失败换条通道结果一样，不重试；但服务端已应答说明该通道网络层可用，应予记忆
+    resetTransportMemo()
+    const authKinds: string[] = []
+    await assert.rejects(
+      async () => {
+        for await (const part of withTransportFallback<{ text?: string }>(
+          ['direct', 'proxy'],
+          routeTarget,
+          new AbortController().signal,
+          async function* (kind) {
+            authKinds.push(kind)
+            throw new AiServiceError('auth_failed', 'API Key 无效或没有访问权限', 401)
+          }
+        )) {
+          void part
+        }
+      },
+      (error: unknown) => error instanceof AiServiceError && error.code === 'auth_failed'
+    )
+    assert.deepEqual(authKinds, ['direct'], '鉴权失败不应换通道重试')
+    assert.deepEqual(
+      resolveTransportOrder(routeTarget, { proxyAvailable: true }),
+      ['direct', 'proxy'],
+      '服务端已应答的通道应写入记忆'
+    )
+    console.log('  ok keeps auth failures from switching transport')
+
+    // 两条通道都失败：保留最后错误并标注试过的通道，避免「看不出在走代理」
+    resetTransportMemo()
+    await assert.rejects(
+      async () => {
+        for await (const part of withTransportFallback<{ text?: string }>(
+          ['proxy', 'direct'],
+          routeTarget,
+          new AbortController().signal,
+          async function* () {
+            throw new AiServiceError('network_error', 'socket hang up')
+          }
+        )) {
+          void part
+        }
+      },
+      (error: unknown) =>
+        error instanceof AiServiceError &&
+        error.code === 'network_error' &&
+        /已尝试本机代理、直连/.test(error.message)
+    )
+    resetTransportMemo()
+    console.log('  ok reports both tried transports when every channel fails')
+
     // extractErrorDetails：axios stream 模式下非 2xx 的 error.response.data 可能是
     // 未消费的可读流（IncomingMessage）或 JSON 对象，不能只认 string——否则详情被吞成空。
     // 真实案例：LongCat 额度耗尽返回 HTTP 402 + stream body
@@ -241,7 +356,7 @@ async function run(): Promise<void> {
     assert.equal(await extractErrorDetails(undefined), '', 'undefined 详情为空字符串')
     console.log('  ok extractErrorDetails reads string/stream/object error bodies')
 
-    console.log('LLM caller result: 9 passed')
+    console.log('LLM caller result: 14 passed')
   } finally {
     globalThis.fetch = originalFetch
   }

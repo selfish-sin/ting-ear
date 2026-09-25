@@ -253,12 +253,134 @@ export function resolveAxiosProxyConfig(): AxiosProxyConfig | null {
   return null
 }
 
+/** 模型请求的两条传输通道：走本机代理（axios）/ 直连（Node fetch） */
+export type ModelTransport = 'proxy' | 'direct'
+
+function transportLabel(kind: ModelTransport): string {
+  return kind === 'proxy' ? '本机代理' : '直连'
+}
+
 /**
  * Electron 的 Node fetch 不读系统代理环境变量。
- * 仅在解析出合法代理时走 axios；带引号的非法代理不再强行走 axios。
+ * 仅在解析出合法代理时才有代理通道；带引号的非法代理不再强行走 axios。
  */
-function useElectronProxyTransport(): boolean {
+function hasProxyTransport(): boolean {
   return Boolean(process.versions.electron && resolveAxiosProxyConfig())
+}
+
+/**
+ * 最近一次成功的传输方式，按目标 host 记忆。
+ *
+ * 记忆只决定「先试哪条路」，另一条永远作为兜底：用户开着代理就用代理，
+ * 关掉代理（或代理节点挂了）时自动落到直连，不必手动切换。
+ */
+const TRANSPORT_MEMO_TTL_MS = 5 * 60 * 1000
+const transportMemo = new Map<string, { kind: ModelTransport; at: number }>()
+
+function targetHost(baseUrl: string): string {
+  try {
+    return new URL(normalizeBaseUrl(baseUrl)).hostname
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 候选传输顺序。无记忆时若存在代理配置则优先代理——设代理的用户通常正是为了
+ * 访问境外服务；命中记忆时把上次走通的那条排在前面，省掉一次失败等待。
+ */
+export function resolveTransportOrder(
+  baseUrl: string,
+  options?: { proxyAvailable?: boolean }
+): ModelTransport[] {
+  const proxyAvailable = options?.proxyAvailable ?? hasProxyTransport()
+  if (!proxyAvailable) return ['direct']
+  const memo = transportMemo.get(targetHost(baseUrl))
+  if (memo && Date.now() - memo.at < TRANSPORT_MEMO_TTL_MS) {
+    return memo.kind === 'proxy' ? ['proxy', 'direct'] : ['direct', 'proxy']
+  }
+  return ['proxy', 'direct']
+}
+
+function rememberTransport(baseUrl: string, kind: ModelTransport): void {
+  if (transportMemo.size > 64) transportMemo.clear()
+  transportMemo.set(targetHost(baseUrl), { kind, at: Date.now() })
+}
+
+/** 仅供测试：清空传输记忆 */
+export function resetTransportMemo(): void {
+  transportMemo.clear()
+}
+
+/**
+ * 失败后能否换另一条传输通道重试。只在「网络层失败」且「本次尚未产出任何内容」时允许：
+ * - 已产出内容再换通道会重复输出
+ * - 鉴权/限流/HTTP 错误换条路结果一样
+ * - timeout 不回退：避免把一次等待拖成两次（慢模型会被误伤）
+ */
+function canSwitchTransport(error: unknown, signal: AbortSignal, produced: boolean): boolean {
+  if (produced || signal.aborted) return false
+  return error instanceof AiServiceError && error.code === 'network_error'
+}
+
+/**
+ * 该通道是否已「通信成功」——服务端回了 HTTP 响应。
+ * 鉴权/限流/HTTP 错误都说明网络层是通的，据此记忆该通道；
+ * 否则用户每次「测试连接」都要先白等一次失效代理。
+ */
+function transportReachable(error: unknown): boolean {
+  return (
+    error instanceof AiServiceError &&
+    (error.code === 'auth_failed' ||
+      error.code === 'rate_limited' ||
+      error.code === 'model_error' ||
+      error.code === 'invalid_response')
+  )
+}
+
+/** 所有通道都失败时的统一出口：保留最后一条错误，并标注试过的通道便于定位 */
+function transportExhaustedError(lastError: unknown, tried: ModelTransport[]): AiServiceError {
+  const message = lastError instanceof Error ? lastError.message : String(lastError ?? '未知错误')
+  return new AiServiceError(
+    'network_error',
+    tried.length > 1 ? `${message}（已尝试${tried.map(transportLabel).join('、')}）` : message
+  )
+}
+
+/**
+ * 按传输顺序依次尝试，网络层失败自动换下一条通道。
+ *
+ * 旧实现只要 env 里有代理就走代理、失败即抛，用户开着失效代理时连直连可达的
+ * 站点都连不上（报「Client network socket disconnected…」），且错误里看不出在走代理。
+ */
+export async function* withTransportFallback<T>(
+  order: ModelTransport[],
+  baseUrl: string,
+  signal: AbortSignal,
+  run: (kind: ModelTransport) => AsyncGenerator<T>
+): AsyncGenerator<T> {
+  const tried: ModelTransport[] = []
+  let lastError: unknown
+  for (const kind of order) {
+    tried.push(kind)
+    let produced = false
+    try {
+      for await (const item of run(kind)) {
+        produced = true
+        yield item
+      }
+      rememberTransport(baseUrl, kind)
+      return
+    } catch (error) {
+      if (!canSwitchTransport(error, signal, produced)) {
+        // 服务端已应答（如 401）说明该通道网络层可用，同样值得记忆
+        if (transportReachable(error)) rememberTransport(baseUrl, kind)
+        throw error
+      }
+      lastError = error
+    }
+  }
+  throw transportExhaustedError(lastError, tried)
 }
 
 async function axiosError(
@@ -315,10 +437,26 @@ async function readAxiosBody(stream: NodeJS.ReadableStream): Promise<string> {
   return result.slice(0, 300)
 }
 
-export async function listModels(config: AiLlmSettings): Promise<string[]> {
-  if (useElectronProxyTransport()) {
+/** 统一模型列表解析：兼容字符串数组与 {id}/{name} 对象数组 */
+function normalizeModelList(raw: unknown[]): string[] {
+  const models = raw.flatMap((item): string[] => {
+    if (typeof item === 'string') return item.trim() ? [item.trim()] : []
+    if (!item || typeof item !== 'object') return []
+    const value = item as { id?: unknown; name?: unknown }
+    const id = typeof value.id === 'string' ? value.id : value.name
+    return typeof id === 'string' && id.trim() ? [id.trim()] : []
+  })
+  return [...new Set(models)].sort((left, right) => left.localeCompare(right))
+}
+
+async function listModelsOnce(
+  transport: ModelTransport,
+  config: AiLlmSettings
+): Promise<string[]> {
+  const modelsUrl = modelsEndpoint(config.baseUrl)
+  if (transport === 'proxy') {
     try {
-      const response = await axios.get(modelsEndpoint(config.baseUrl), {
+      const response = await axios.get(modelsUrl, {
         headers: config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : undefined,
         timeout: Math.max(1, config.timeoutMs),
         ...axiosProxyOption()
@@ -326,23 +464,15 @@ export async function listModels(config: AiLlmSettings): Promise<string[]> {
       const payload = response.data as { data?: unknown; models?: unknown }
       const raw = payload?.data ?? payload?.models
       if (!Array.isArray(raw)) throw new AiServiceError('invalid_response', '模型服务未返回模型列表')
-      const models = raw.flatMap((item): string[] => {
-        if (typeof item === 'string') return item.trim() ? [item.trim()] : []
-        if (!item || typeof item !== 'object') return []
-        const value = item as { id?: unknown; name?: unknown }
-        const id = typeof value.id === 'string' ? value.id : value.name
-        return typeof id === 'string' && id.trim() ? [id.trim()] : []
-      })
-      return [...new Set(models)].sort((left, right) => left.localeCompare(right))
+      return normalizeModelList(raw)
     } catch (error) {
       if (error instanceof AiServiceError) throw error
-      throw await axiosError(error, new AbortController().signal, false, modelsEndpoint(config.baseUrl))
+      throw await axiosError(error, new AbortController().signal, false, modelsUrl)
     }
   }
 
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), Math.max(1, config.timeoutMs))
-  const modelsUrl = modelsEndpoint(config.baseUrl)
   try {
     let response: Response
     try {
@@ -375,17 +505,32 @@ export async function listModels(config: AiLlmSettings): Promise<string[]> {
     if (!Array.isArray(raw)) {
       throw new AiServiceError('invalid_response', '模型服务未返回模型列表')
     }
-    const models = raw.flatMap((item): string[] => {
-      if (typeof item === 'string') return item.trim() ? [item.trim()] : []
-      if (!item || typeof item !== 'object') return []
-      const value = item as { id?: unknown; name?: unknown }
-      const id = typeof value.id === 'string' ? value.id : value.name
-      return typeof id === 'string' && id.trim() ? [id.trim()] : []
-    })
-    return [...new Set(models)].sort((left, right) => left.localeCompare(right))
+    return normalizeModelList(raw)
   } finally {
     clearTimeout(timeout)
   }
+}
+
+export async function listModels(config: AiLlmSettings): Promise<string[]> {
+  const order = resolveTransportOrder(config.baseUrl)
+  const signal = new AbortController().signal
+  const tried: ModelTransport[] = []
+  let lastError: unknown
+  for (const kind of order) {
+    tried.push(kind)
+    try {
+      const models = await listModelsOnce(kind, config)
+      rememberTransport(config.baseUrl, kind)
+      return models
+    } catch (error) {
+      if (!canSwitchTransport(error, signal, false)) {
+        if (transportReachable(error)) rememberTransport(config.baseUrl, kind)
+        throw error
+      }
+      lastError = error
+    }
+  }
+  throw transportExhaustedError(lastError, tried)
 }
 
 /** OpenAI 兼容 function tool call（完整聚合后） */
@@ -600,13 +745,14 @@ function finalizeToolCalls(acc: Map<number, AccumToolCall>): StreamToolCall[] {
 }
 
 async function* requestModel(
+  transport: ModelTransport,
   config: AiLlmSettings,
   messages: AiPromptMessage[],
   signal: AbortSignal,
   model: string,
   options?: StreamChatOptions
 ): AsyncGenerator<StreamPart> {
-  if (useElectronProxyTransport()) {
+  if (transport === 'proxy') {
     yield* requestModelViaAxios(config, messages, signal, model, options)
     return
   }
@@ -904,8 +1050,13 @@ export async function* streamChat(
   const options: StreamChatOptions | undefined = Array.isArray(toolsOrOptions)
     ? { tools: toolsOrOptions }
     : toolsOrOptions
+  const order = resolveTransportOrder(config.baseUrl)
+  const attempt = (model: string): AsyncGenerator<StreamPart> =>
+    withTransportFallback(order, config.baseUrl, signal, (kind) =>
+      requestModel(kind, config, messages, signal, requestModelId(config, model), options)
+    )
   try {
-    yield* requestModel(config, messages, signal, requestModelId(config, config.model), options)
+    yield* attempt(config.model)
   } catch (error) {
     if (
       config.fallbackModel &&
@@ -914,7 +1065,7 @@ export async function* streamChat(
       error.code === 'model_error' &&
       !signal.aborted
     ) {
-      yield* requestModel(config, messages, signal, requestModelId(config, config.fallbackModel), options)
+      yield* attempt(config.fallbackModel)
       return
     }
     throw error
