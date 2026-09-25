@@ -200,6 +200,18 @@ EPUB 的 `META-INF/container.xml` 与 OPF package/manifest/spine/metadata 同样
 - 禁止用固定延时查询 DOM 猜测输入框何时出现
 - AI 阅读沉浸模式只隐藏侧栏的稳定宿主，不卸载 `AiChatPanel`；切换沉浸不得取消正在生成的回答
 
+### 7.6 组件测试必须渲染真实路径（2026-09-25）
+
+同一份数据在**多条渲染路径**都可能出现时：
+
+- **先确认生产入口**再写断言。反例：工具命中列表只加在 `EvidencePanel`，而聊天区实际走
+  `ChatMessages → hydrateTurnSteps → TimelineStep → ToolTraceCard`
+  （`EvidencePanel` 在聊天区只以 `variant="chips"` 渲染计数胶囊，card 分支从不执行）→
+  结果"测试全绿但线上展开只有裸 JSON"。
+- **抽单点组件**（如 `src/components/ai/SourceLists.tsx` 的 `WebSourceList`/`BookSourceList`），
+  两条路径共用，禁止各写一套。
+- **每条真实路径各写一条断言**；只 render 中间组件不算覆盖。
+
 ---
 
 ## 8. 主进程模块规范
