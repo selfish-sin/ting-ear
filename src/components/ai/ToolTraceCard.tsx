@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import type { AiSourceRef, AiToolTrace, AiWebSourceRef } from '../../global'
 import { cn } from '../../utils/cn'
+import { BookSourceList, WebSourceList, isAcademicWebSourceRef } from './SourceLists'
 
 export function toolLabel(name: string): string {
   if (name === 'search_book') return '书内检索'
@@ -81,35 +82,57 @@ function flatArgs(raw?: string): Array<[string, string]> | null {
 interface Props {
   index: number
   trace: AiToolTrace
-  sources?: AiSourceRef[]
+  /** 书内来源（消息级）；工具卡按工具类型自行挑列表渲染 */
+  bookSources?: AiSourceRef[]
+  /** 联网/学术来源（消息级） */
   webSources?: AiWebSourceRef[]
-  academicSources?: AiWebSourceRef[]
   onNavigateSource?: (source: AiSourceRef) => void
+  /** 兼容旧调用方：直接给命中区，优先于内置列表 */
   renderHits?: () => ReactNode
 }
 
 /**
- * Cherry Studio 风格：一步工具调用 = 名称 / 状态 / 参数 / 返回。
+ * Cherry Studio 风格：一步工具调用 = 名称 / 状态 / 参数 / **命中内容**。
  * 默认收起（成功且已结束）；调用中或失败默认展开；用户点过之后听用户的。
+ *
+ * 命中内容按工具类型内联渲染（联网/学术 `[W1]` 编号列表、书内片段列表）——
+ * 不再默认铺 `{"count":N,"results":[…]}` 裸 JSON；只有拿不到结构化命中时
+ * （MCP / 未知工具）才回退成文本结果。
  */
 export default function ToolTraceCard({
   index,
   trace,
+  bookSources,
+  webSources,
+  onNavigateSource,
   renderHits
 }: Props) {
   const running = trace.phase === 'running' || trace.summary === '调用中…'
   const [userOpen, setUserOpen] = useState<boolean | null>(null)
-  /** 原始返回默认不渲染：结构化命中列表已能表达内容，裸 JSON 只留作排查入口 */
-  const [rawOpen, setRawOpen] = useState(false)
   const open = userOpen ?? (running || !trace.ok)
+  const kind = toolKind(trace.name)
   const argRows = flatArgs(trace.arguments)
   const args = argRows ? '' : prettyBlock(trace.arguments)
   const result = prettyBlock(trace.result)
-  const hits = renderHits ? renderHits() : null
+  const hits = renderHits?.() ?? builtinHits()
   const hasBody = Boolean(argRows || args || result || hits)
 
+  /** 按工具类型给结构化命中列表（找不到就返回 null，由 result 文本兜底） */
+  function builtinHits(): ReactNode {
+    const web = (webSources || []).filter((source) => !isAcademicWebSourceRef(source))
+    const academic = (webSources || []).filter(isAcademicWebSourceRef)
+    if (kind === 'web' && web.length > 0) return <WebSourceList sources={web} />
+    if (kind === 'academic' && academic.length > 0) {
+      return <WebSourceList sources={academic} academic />
+    }
+    if ((kind === 'book' || kind === 'nmem') && (bookSources || []).length > 0) {
+      return <BookSourceList sources={bookSources || []} onNavigate={onNavigateSource} />
+    }
+    return null
+  }
+
   return (
-    <li className="rounded-lg border border-gray-200 bg-white/90 dark:border-dark-border dark:bg-dark-surface/70">
+    <div className="rounded-lg border border-gray-200 bg-white/90 dark:border-dark-border dark:bg-dark-surface/70">
       <button
         type="button"
         onClick={() => hasBody && setUserOpen((v) => (v === null ? !open : !v))}
@@ -189,27 +212,6 @@ export default function ToolTraceCard({
                 命中内容
               </div>
               <div>{hits}</div>
-              {result ? (
-                <div className="mt-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setRawOpen((v) => !v)}
-                    className="inline-flex items-center gap-0.5 text-[10px] font-medium text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-                  >
-                    {rawOpen ? (
-                      <ChevronDown className="h-3 w-3" />
-                    ) : (
-                      <ChevronRight className="h-3 w-3" />
-                    )}
-                    {rawOpen ? '收起原始返回' : '查看原始返回'}
-                  </button>
-                  {rawOpen && (
-                    <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 px-2 py-1.5 text-[11px] leading-5 text-gray-700 dark:bg-black/30 dark:text-gray-200">
-                      {result}
-                    </pre>
-                  )}
-                </div>
-              ) : null}
             </div>
           ) : result ? (
             <div>
@@ -223,6 +225,6 @@ export default function ToolTraceCard({
           ) : null}
         </div>
       )}
-    </li>
+    </div>
   )
 }

@@ -4,7 +4,6 @@ import {
   BookOpen,
   ChevronDown,
   ChevronRight,
-  ExternalLink,
   Globe,
   GraduationCap,
   Loader2,
@@ -13,12 +12,10 @@ import {
   Wrench
 } from 'lucide-react'
 import type { AiChatMessage, AiSourceRef, AiToolTrace, AiWebSourceRef } from '../../global'
-import CitationPopover from './CitationPopover'
 import ReasoningBlock from './ReasoningBlock'
+import { BookSourceList, WebSourceList, isAcademicWebSourceRef } from './SourceLists'
 import ToolTraceCard, { toolKind } from './ToolTraceCard'
 import { useSettingsStore } from '../../stores/settingsStore'
-import { cn } from '../../utils/cn'
-import { openExternalUrl } from '../../utils/openExternalUrl'
 import { shouldShowEvidenceChips } from '../../utils/evidenceChips'
 
 interface EvidencePanelProps {
@@ -35,25 +32,9 @@ interface EvidencePanelProps {
   onNavigateSource?: (source: AiSourceRef) => void
 }
 
-const ACADEMIC_PROVIDERS = new Set(['semantic-scholar', 'sciverse'])
-
-function isAcademic(s: AiWebSourceRef): boolean {
-  if (ACADEMIC_PROVIDERS.has(s.provider)) return true
-  const t = (s.sourceType || '').toLowerCase()
-  return t.includes('学术') || t.includes('论文') || t.includes('scholar')
-}
-
-function hostLabel(url: string, title: string): string {
-  if (!url) return title || '未知来源'
-  try {
-    return new URL(url).hostname.replace(/^www\./, '')
-  } catch {
-    return title || url
-  }
-}
-
 /**
  * 本轮过程：思考 → 工具调用（参数/结果）→ 引用摘要。
+ * 来源列表渲染与判定统一走 `SourceLists`（与聊天时间线工具卡共用同一套）。
  */
 export default function EvidencePanel({
   status,
@@ -67,8 +48,8 @@ export default function EvidencePanel({
   variant = 'card',
   onNavigateSource = () => undefined
 }: EvidencePanelProps) {
-  const academicSources = webSources.filter(isAcademic)
-  const plainWebSources = webSources.filter((s) => !isAcademic(s))
+  const academicSources = webSources.filter(isAcademicWebSourceRef)
+  const plainWebSources = webSources.filter((s) => !isAcademicWebSourceRef(s))
   const mcpTraces = toolTraces.filter((t) => toolKind(t.name) === 'mcp')
   const otherTraces = toolTraces.filter((t) => toolKind(t.name) !== 'mcp')
   /** 联网开关状态：开关开着但本轮未调用 ≠ 未联网，文案要区分 */
@@ -257,61 +238,18 @@ export default function EvidencePanel({
             <ReasoningBlock reasoning={reasoning || ''} defaultOpen={streaming} />
           ) : null}
           {toolTraces.length > 0 && (
-            <ol className="space-y-1.5">
+            <div className="space-y-1.5">
               {toolTraces.map((t, i) => (
                 <ToolTraceCard
                   key={`trace-${i}-${t.name}-${t.phase || 'done'}`}
                   index={i + 1}
                   trace={t}
-                  renderHits={
-                      (t.name === 'search_book' || t.name === 'search_nmem') && sources.length > 0
-                      ? () => (
-                          <ul className="space-y-1">
-                            {sources.map((source) => (
-                              <li
-                                key={`book-src-${source.index}-${source.memoryId}`}
-                                className="flex items-start gap-1.5"
-                              >
-                                <BookOpen className="mt-0.5 h-3 w-3 flex-shrink-0 text-emerald-600" />
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex flex-wrap items-center gap-1">
-                                    <CitationPopover source={source} onNavigate={onNavigateSource} />
-                                    <span className="font-medium text-gray-800 dark:text-gray-100">
-                                      {source.chapterTitle ||
-                                        (source.chapterIndex < 0
-                                          ? '全书'
-                                          : `第 ${source.chapterIndex + 1} 章`)}
-                                    </span>
-                                    {Number.isFinite(source.score) && source.score > 0 && (
-                                      <span className="text-[10px] text-gray-400">
-                                        相关度 {(source.score * 100).toFixed(0)}%
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-5 text-gray-500 dark:text-gray-400">
-                                    {source.content}
-                                  </p>
-                                  <button
-                                    type="button"
-                                    onClick={() => onNavigateSource(source)}
-                                    className="mt-1 text-[10px] font-medium text-primary hover:opacity-80"
-                                  >
-                                    定位原文
-                                  </button>
-                                </div>
-                              </li>
-                            ))}
-                          </ul>
-                        )
-                      : t.name === 'web_search' && plainWebSources.length > 0
-                        ? () => <WebSourceList sources={plainWebSources} />
-                        : t.name === 'academic_search' && academicSources.length > 0
-                          ? () => <WebSourceList sources={academicSources} academic />
-                          : undefined
-                  }
+                  bookSources={sources}
+                  webSources={webSources}
+                  onNavigateSource={onNavigateSource}
                 />
               ))}
-            </ol>
+            </div>
           )}
         </div>
       )}
@@ -325,44 +263,7 @@ export default function EvidencePanel({
               <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
                 书内记忆（Nowledge Mem / 本地向量）
               </div>
-              <ul className="space-y-1.5">
-                {sources.map((source) => (
-                  <li
-                    key={`book-src-${source.index}-${source.memoryId}`}
-                    className="rounded-md border border-gray-100 bg-white/80 px-2 py-1.5 dark:border-dark-border dark:bg-dark-surface/60"
-                  >
-                    <div className="flex items-start gap-1.5">
-                      <BookOpen className="mt-0.5 h-3 w-3 flex-shrink-0 text-emerald-600" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1">
-                          <CitationPopover source={source} onNavigate={onNavigateSource} />
-                          <span className="font-medium text-gray-800 dark:text-gray-100">
-                            {source.chapterTitle ||
-                              (source.chapterIndex < 0
-                                ? '全书'
-                                : `第 ${source.chapterIndex + 1} 章`)}
-                          </span>
-                          {Number.isFinite(source.score) && source.score > 0 && (
-                            <span className="text-[10px] text-gray-400">
-                              相关度 {(source.score * 100).toFixed(0)}%
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 line-clamp-2 text-[11px] leading-5 text-gray-500 dark:text-gray-400">
-                          {source.content}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => onNavigateSource(source)}
-                          className="mt-1 text-[10px] font-medium text-primary hover:opacity-80"
-                        >
-                          定位原文
-                        </button>
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <BookSourceList sources={sources} onNavigate={onNavigateSource} />
             </section>
           )}
 
@@ -395,75 +296,4 @@ export default function EvidencePanel({
   )
 }
 
-/**
- * 联网/学术来源**逐条列表**（替代原胶囊）：编号与回答正文里的 [W1]/[A1] 对齐，
- * 标题 + 摘要 + 域名/类型 + 打开链接一眼看清「本轮是哪几条」。
- * 展开详情与工具痕迹命中区共用，避免"看得到计数、看不到内容"。
- */
-function WebSourceList({
-  sources,
-  academic = false
-}: {
-  sources: AiWebSourceRef[]
-  academic?: boolean
-}) {
-  if (sources.length === 0) return null
-  const badgeTone = academic
-    ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300'
-    : 'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-300'
-  return (
-    <ol className="space-y-1.5">
-      {sources.map((source) => (
-        <li
-          key={`web-src-${source.index}-${source.url || source.title}`}
-          className="rounded-md border border-gray-100 bg-white/80 px-2 py-1.5 dark:border-dark-border dark:bg-dark-surface/60"
-        >
-          <div className="flex items-start gap-1.5">
-            <span
-              className={cn(
-                'mt-0.5 inline-flex flex-shrink-0 items-center rounded border px-1 text-[9px] font-semibold',
-                badgeTone
-              )}
-            >
-              {source.citeKey || `W${source.index}`}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-baseline gap-x-1.5">
-                {academic ? (
-                  <GraduationCap className="h-3 w-3 flex-shrink-0 text-amber-600" />
-                ) : (
-                  <Globe className="h-3 w-3 flex-shrink-0 text-sky-600" />
-                )}
-                <span className="text-[11px] font-medium text-gray-800 dark:text-gray-100">
-                  {source.title}
-                </span>
-                <span className="text-[10px] text-gray-400">
-                  {hostLabel(source.url, source.title)}
-                </span>
-                <span className="text-[10px] text-gray-400">· {source.sourceType}</span>
-                {source.provider && (
-                  <span className="text-[10px] text-gray-400">· {source.provider}</span>
-                )}
-              </div>
-              {source.snippet && (
-                <p className="mt-0.5 max-h-24 overflow-y-auto whitespace-pre-wrap text-[11px] leading-5 text-gray-500 dark:text-gray-400">
-                  {source.snippet}
-                </p>
-              )}
-              {source.url && (
-                <button
-                  type="button"
-                  onClick={() => openExternalUrl(source.url)}
-                  className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-primary hover:opacity-80"
-                >
-                  <ExternalLink className="h-3 w-3" />
-                  打开原始链接
-                </button>
-              )}
-            </div>
-          </div>
-        </li>
-      ))}
-    </ol>
-  )
-}
+

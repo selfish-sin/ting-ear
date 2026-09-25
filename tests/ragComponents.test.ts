@@ -157,9 +157,9 @@ async function run(): Promise<void> {
   assert.match(expandedWebTool, /命中内容/, '展开后先给结构化命中列表')
   assert.match(expandedWebTool, /德勒兹条目/)
   assert.match(expandedWebTool, /第一条摘要/)
-  assert.match(expandedWebTool, /查看原始返回/)
   assert.match(expandedWebTool, /Deleuze empiricism/, '扁平参数渲染为键值行')
-  assert.doesNotMatch(expandedWebTool, /"count"/, '裸 JSON 默认不渲染（排查时才展开）')
+  assert.doesNotMatch(expandedWebTool, /"count"/, '裸 JSON 不再渲染（连折叠入口都不留）')
+  assert.doesNotMatch(expandedWebTool, /原始返回/)
   assert.doesNotMatch(expandedWebTool, /bg-gray-950/, '不再用黑底大 JSON 块')
   console.log('  ok tool trace renders structured hits instead of raw JSON')
 
@@ -206,6 +206,65 @@ async function run(): Promise<void> {
   assert.match(citedAnswer, /ting-ear-citation-1|查看书内来源/)
   assert.match(citedAnswer, /ting-ear-web-W1|查看网页来源/)
   assert.match(citedAnswer, /ting-ear-web-A1|查看论文来源/)
+
+  // 真实路径回归：聊天区工具卡走 ChatMessages → TimelineStep → ToolTraceCard
+  // （曾漏传来源，导致「命中 2 条」下面仍是一坨裸 JSON；测试只渲染 EvidencePanel 所以没抓到）
+  const timelineTool = renderToStaticMarkup(
+    createElement(ChatMessages, {
+      messages: [
+        {
+          id: 'a-tool-render',
+          role: 'assistant',
+          parts: [{ type: 'text', text: '按 [W1] 的说法…' }],
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'complete',
+          webSources: [
+            {
+              index: 1,
+              citeKey: 'W1',
+              kind: 'web',
+              title: '德勒兹条目',
+              url: 'https://example.com/d',
+              snippet: '第一条摘要',
+              provider: 'zhipu',
+              sourceType: '智谱搜索',
+              fetchedAt: '2026-01-01T00:00:00.000Z'
+            },
+            {
+              index: 2,
+              citeKey: 'W2',
+              kind: 'web',
+              title: '第二条来源',
+              url: 'https://example.com/e',
+              snippet: '第二条摘要',
+              provider: 'zhipu',
+              sourceType: '智谱搜索',
+              fetchedAt: '2026-01-01T00:00:00.000Z'
+            }
+          ],
+          toolTraces: [
+            {
+              name: 'web_search',
+              ok: false,
+              durationMs: 3704,
+              summary: '命中 2 条',
+              arguments: '{"query":"Deleuze empiricism"}',
+              result: JSON.stringify({ count: 2, results: [{ cite: 'W1' }] }),
+              phase: 'done'
+            }
+          ]
+        }
+      ],
+      isStreaming: false
+    })
+  )
+  assert.match(timelineTool, /命中内容/, '聊天时间线工具卡也要给结构化命中列表')
+  assert.match(timelineTool, /德勒兹条目/)
+  assert.match(timelineTool, /第二条摘要/)
+  assert.match(timelineTool, /Deleuze empiricism/, '参数仍是键值行')
+  assert.doesNotMatch(timelineTool, /"count"/, '聊天区同样不铺裸 JSON')
+  assert.doesNotMatch(timelineTool, /原始返回/)
+  console.log('  ok chat timeline tool card renders structured hits (real path)')
 
   const citation = renderToStaticMarkup(
     createElement(CitationPopover, { source, onNavigate: () => undefined })

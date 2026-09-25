@@ -155,6 +155,9 @@ function TimelineStep({
       <ToolTraceCard
         index={1}
         trace={step.trace}
+        bookSources={message.sources}
+        webSources={message.webSources}
+        onNavigateSource={onNavigateSource}
       />
     )
   }
@@ -352,7 +355,7 @@ export default function ChatMessages({
   }
 
   return (
-    <div ref={scrollerRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-4">
+    <div ref={scrollerRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-4 pt-3">
       <div className="space-y-4">
         {hiddenCount > 0 ? (
           <button
