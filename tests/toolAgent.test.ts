@@ -9,8 +9,11 @@ import {
   excludePrefetchedBookTool,
   isBuiltinTool,
   toolsSystemPrompt,
-  fitToolPayload
+  fitToolPayload,
+  clipTextHeadTail,
+  formatWebToolResult
 } from '../electron/services/ai/tool-registry'
+import type { WebSearchResult } from '../electron/services/ai/web-search-service'
 import { FORCE_CAP_TO_TOOL } from '../electron/services/ai/chat-prompt'
 import { extractStreamMeta, streamPartFromData } from '../electron/services/ai/llm-caller'
 import { exposeMcpToolName } from '../electron/services/ai/mcp-host'
@@ -482,7 +485,7 @@ async function runSearchNmemTest(): Promise<void> {
   console.log('  ok force-cap mapping: nmem → search_nmem (no empty pool in global scope)')
 }
 
-/** 工具结果预算装配：JSON 永不破损、超限丢尾部如实报 dropped */
+/** 工具结果预算装配：JSON 永不破损、保条数优先、头尾分保、超限丢尾部如实报 dropped */
 async function runFitPayloadTest(): Promise<void> {
   // 纯函数：紧预算下丢尾部条目并如实报 dropped（per 条均摊下限 300，20 条装不进 3000）
   {
@@ -535,8 +538,56 @@ async function runFitPayloadTest(): Promise<void> {
     const parsed = JSON.parse(json) as { count: number; dropped?: number; results: Array<{ body: string }> }
     assert.equal(parsed.count, 6)
     assert.equal(parsed.dropped, undefined, 'wide budget keeps all items, no dropped field')
-    assert.ok(parsed.results.every((r) => r.body.length <= 4000 + 1), 'per-item cap respected')
+    assert.ok(parsed.results.every((r) => r.body.length <= 2000 + 1), 'per-item budget（2000）respected')
     console.log('  ok fitToolPayload keeps all items under wide budget')
+  }
+
+  // 纯函数：头尾分保截断——短文本原样；超长留头留尾、不切开句子、长度不超预算
+  {
+    assert.equal(clipTextHeadTail('短文本', 100), '短文本', 'short text untouched')
+    assert.equal(clipTextHeadTail('', 100), '', 'empty text untouched')
+    const long = '开头结论。' + '中间内容。'.repeat(200) + '尾部数据 42%'
+    const clipped = clipTextHeadTail(long, 300)
+    assert.equal(clipped.length <= 300, true, 'clipped within budget')
+    assert.equal(clipped.startsWith('开头结论。'), true, 'keeps head')
+    assert.equal(clipped.endsWith('尾部数据 42%'), true, 'keeps tail (结论常落在尾部)')
+    assert.equal(/（此处省略 \d+ 字）/.test(clipped), true, 'omission mark reports omitted chars')
+    console.log('  ok clipTextHeadTail keeps head+tail within budget')
+  }
+
+  // 纯函数：默认预算（20000）下 5 条长结果全部保留——旧策略按 2240 均摊 + 丢尾部条目会只剩 4 条
+  {
+    const items = Array.from({ length: 5 }, (_, i) => ({
+      title: `结果${i + 1}`,
+      body: '开头要点。' + '细'.repeat(2890) + '结尾结论。'
+    }))
+    const json = fitToolPayload(
+      items,
+      {
+        textOf: (it) => it.body,
+        withText: (it, body) => ({ ...it, body })
+      },
+      (kept, dropped) => ({
+        count: kept.length,
+        ...(dropped > 0 ? { dropped } : {}),
+        results: kept.map((it) => ({ title: it.title, body: it.body }))
+      }),
+      20000
+    )
+    const parsed = JSON.parse(json) as {
+      count: number
+      dropped?: number
+      results: Array<{ body: string }>
+    }
+    assert.equal(json.length <= 20000, true, 'json within default budget')
+    assert.equal(parsed.count, 5, 'all five results kept（不再丢尾部条目）')
+    assert.equal(parsed.dropped, undefined, 'no item dropped for length')
+    assert.ok(parsed.results.every((r) => r.body.length <= 2000), 'per-item budget（2000）respected')
+    assert.ok(
+      parsed.results.every((r) => /（此处省略 \d+ 字）/.test(r.body)),
+      'long bodies use head+tail omission instead of head-only slice'
+    )
+    console.log('  ok fitToolPayload keeps all 5 long results under default budget')
   }
 
   // 全链路：search_book topK 大 + 长内容 → executeBuiltinTool 返回的 content 必可 parse
@@ -559,7 +610,7 @@ async function runFitPayloadTest(): Promise<void> {
       dropped?: number
       results: Array<{ content: string }>
     }
-    assert.equal(result.content.length <= 12000, true)
+    assert.equal(result.content.length <= 20000, true, 'default budget is 20000 chars')
     assert.equal(parsed.count + (parsed.dropped || 0), 20)
     assert.equal(result.sources?.length, 20, 'sources for UI keep all hits')
     for (const r of parsed.results) {
@@ -567,6 +618,47 @@ async function runFitPayloadTest(): Promise<void> {
     }
     console.log('  ok search_book payload stays parseable under budget pressure')
   }
+}
+
+/** 联网工具结果 JSON：要点综合层（digest）与摘要状态如实透传（纯函数，不打网络） */
+async function runWebToolFormatTest(): Promise<void> {
+  const base = (title: string, url: string, snippet: string) => ({
+    title,
+    url,
+    snippet,
+    provider: 'zhipu' as const,
+    sourceType: '智谱搜索'
+  })
+  const results: WebSearchResult[] = [
+    { ...base('来源一', 'https://example.com/a', '原文片段一'), digest: '要点一' },
+    base('来源二', 'https://example.com/b', '原文片段二')
+  ]
+
+  const withDigest = formatWebToolResult(results, '联网搜索', 'aux 摘要 1/2 条')
+  const parsed = JSON.parse(withDigest.content) as {
+    count: number
+    synthesis?: string
+    results: Array<{ cite: string; digest?: string; snippet: string }>
+  }
+  assert.equal(parsed.count, 2)
+  assert.equal(parsed.synthesis, 'aux 摘要 1/2 条', 'synthesis note surfaced to model')
+  assert.equal(parsed.results[0].cite, 'W1', 'cite key aligned with [W1] in answers')
+  assert.equal(parsed.results[0].digest, '要点一', 'digest attached to its own item')
+  assert.equal(parsed.results[1].digest, undefined, 'item without digest keeps no field')
+  assert.equal(withDigest.webSearchUsed, true)
+  assert.equal(withDigest.webSources?.length, 2, 'UI keeps full list')
+
+  const plain = formatWebToolResult(
+    [base('来源一', 'https://example.com/a', '原文片段一')],
+    '联网搜索'
+  )
+  const parsedPlain = JSON.parse(plain.content) as {
+    synthesis?: string
+    results: Array<{ digest?: string }>
+  }
+  assert.equal(parsedPlain.synthesis, undefined, 'no synthesis field when synthesis未应用')
+  assert.equal(parsedPlain.results[0].digest, undefined)
+  console.log('  ok formatWebToolResult carries digest + synthesis note')
 }
 
 async function runForceToolsTest(): Promise<void> {
@@ -822,6 +914,7 @@ void (async () => {
   await runBuiltinValidate()
   await runSearchNmemTest()
   await runFitPayloadTest()
+  await runWebToolFormatTest()
   await runAgentLoopTest()
   await runDirectAnswerStreams()
   await runForceToolsTest()
