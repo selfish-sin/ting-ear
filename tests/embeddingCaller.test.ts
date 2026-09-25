@@ -187,7 +187,34 @@ async function run(): Promise<void> {
     console.log('  ok local mode validates model path before loading GGUF')
   }
 
-  console.log('Embedding caller result: 7 passed')
+  // 8. 直连通道必须显式禁用代理。
+  //    旧实现靠 axios 隐式读 HTTPS_PROXY：用户开着失效代理时，嵌入请求整批失败
+  //    且没有任何回退（与模型请求同源的坑）。
+  {
+    let capturedProxy: unknown = 'unset'
+    const original = axios.post
+    ;(axios as unknown as { post: unknown }).post = async (
+      _url: string,
+      _body: unknown,
+      config: { proxy?: unknown }
+    ) => {
+      capturedProxy = config.proxy
+      return okResponse(1)
+    }
+    const prevProxy = process.env.HTTPS_PROXY
+    try {
+      process.env.HTTPS_PROXY = 'http://127.0.0.1:7999'
+      await callEmbedding(['x'], settings)
+      assert.equal(capturedProxy, false, 'direct 通道应显式 proxy:false，不隐式读 env')
+      console.log('  ok direct channel explicitly disables env proxy')
+    } finally {
+      ;(axios as unknown as { post: unknown }).post = original
+      if (prevProxy === undefined) delete process.env.HTTPS_PROXY
+      else process.env.HTTPS_PROXY = prevProxy
+    }
+  }
+
+  console.log('Embedding caller result: 8 passed')
 }
 
 void run()

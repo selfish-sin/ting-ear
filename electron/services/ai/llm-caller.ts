@@ -98,13 +98,23 @@ function requestModelId(config: AiLlmSettings, model: string): string {
   return model
 }
 
+/** HTTP 状态 → 错误码（模型请求与嵌入请求共用同一套分类） */
+export function errorCodeForStatus(status: number): AiErrorCode {
+  if (status === 401 || status === 403) return 'auth_failed'
+  if (status === 429) return 'rate_limited'
+  return 'model_error'
+}
+
 function httpError(status: number, details: string): AiServiceError {
-  if (status === 401 || status === 403) {
-    return new AiServiceError('auth_failed', 'API Key 无效或没有访问权限', status)
+  const code = errorCodeForStatus(status)
+  if (code === 'auth_failed') {
+    return new AiServiceError(code, 'API Key 无效或没有访问权限', status)
   }
-  if (status === 429) return new AiServiceError('rate_limited', '请求过于频繁，请稍后再试', status)
-  if (status >= 500) return new AiServiceError('model_error', `模型服务暂时不可用：${details}`, status)
-  return new AiServiceError('model_error', `模型请求失败（HTTP ${status}）：${details}`, status)
+  if (code === 'rate_limited') {
+    return new AiServiceError(code, '请求过于频繁，请稍后再试', status)
+  }
+  if (status >= 500) return new AiServiceError(code, `模型服务暂时不可用：${details}`, status)
+  return new AiServiceError(code, `模型请求失败（HTTP ${status}）：${details}`, status)
 }
 
 /**
@@ -383,6 +393,35 @@ export async function* withTransportFallback<T>(
   throw transportExhaustedError(lastError, tried)
 }
 
+/**
+ * 非流式版本的传输回退（嵌入 / 模型列表这类一次性请求用它）。
+ * 委托给流式版本，保证两条路径共用同一套顺序、回退与记忆规则。
+ */
+export async function runWithTransportFallback<T>(
+  order: ModelTransport[],
+  baseUrl: string,
+  signal: AbortSignal,
+  run: (kind: ModelTransport) => Promise<T>
+): Promise<T> {
+  let result: T | undefined
+  let hasResult = false
+  // 必须完整消费迭代器：中途 return 会触发 generator 的 return()，
+  // 跳过 withTransportFallback 里的成功记忆写入
+  for await (const value of withTransportFallback(
+    order,
+    baseUrl,
+    signal,
+    async function* (kind) {
+      yield await run(kind)
+    }
+  )) {
+    result = value
+    hasResult = true
+  }
+  if (!hasResult) throw new AiServiceError('network_error', '无法连接模型服务')
+  return result as T
+}
+
 async function axiosError(
   error: unknown,
   signal: AbortSignal,
@@ -422,10 +461,15 @@ async function axiosError(
 }
 
 /** axios 请求公共选项：显式传清洗后的 proxy，避免读取带引号的 env */
-function axiosProxyOption(): { proxy: AxiosProxyConfig | false } {
+export function axiosProxyOption(): { proxy: AxiosProxyConfig | false } {
   const proxy = resolveAxiosProxyConfig()
   // 显式 false 禁止 axios 再读脏的 process.env.*_PROXY
   return { proxy: proxy || false }
+}
+
+/** 直连通道的 axios 选项：显式 false，禁止 axios 隐式读 env 代理 */
+export function axiosDirectOption(): { proxy: false } {
+  return { proxy: false }
 }
 
 async function readAxiosBody(stream: NodeJS.ReadableStream): Promise<string> {
@@ -512,25 +556,12 @@ async function listModelsOnce(
 }
 
 export async function listModels(config: AiLlmSettings): Promise<string[]> {
-  const order = resolveTransportOrder(config.baseUrl)
-  const signal = new AbortController().signal
-  const tried: ModelTransport[] = []
-  let lastError: unknown
-  for (const kind of order) {
-    tried.push(kind)
-    try {
-      const models = await listModelsOnce(kind, config)
-      rememberTransport(config.baseUrl, kind)
-      return models
-    } catch (error) {
-      if (!canSwitchTransport(error, signal, false)) {
-        if (transportReachable(error)) rememberTransport(config.baseUrl, kind)
-        throw error
-      }
-      lastError = error
-    }
-  }
-  throw transportExhaustedError(lastError, tried)
+  return runWithTransportFallback(
+    resolveTransportOrder(config.baseUrl),
+    config.baseUrl,
+    new AbortController().signal,
+    (kind) => listModelsOnce(kind, config)
+  )
 }
 
 /** OpenAI 兼容 function tool call（完整聚合后） */

@@ -7,6 +7,7 @@ import {
   resetTransportMemo,
   resolveAxiosProxyConfig,
   resolveTransportOrder,
+  runWithTransportFallback,
   sanitizeProxyUrl,
   streamChat,
   streamPartFromData,
@@ -313,6 +314,29 @@ async function run(): Promise<void> {
     resetTransportMemo()
     console.log('  ok reports both tried transports when every channel fails')
 
+    // 非流式编排：嵌入请求与模型列表共用同一套顺序/回退/记忆规则
+    resetTransportMemo()
+    const syncKinds: string[] = []
+    const syncResult = await runWithTransportFallback(
+      ['proxy', 'direct'],
+      routeTarget,
+      new AbortController().signal,
+      async (kind) => {
+        syncKinds.push(kind)
+        if (kind === 'proxy') throw proxyChannelDown
+        return 'connected'
+      }
+    )
+    assert.equal(syncResult, 'connected')
+    assert.deepEqual(syncKinds, ['proxy', 'direct'], '非流式路径同样应在网络失败后换通道')
+    assert.deepEqual(
+      resolveTransportOrder(routeTarget, { proxyAvailable: true }),
+      ['direct', 'proxy'],
+      '非流式路径同样应写入传输记忆'
+    )
+    resetTransportMemo()
+    console.log('  ok runWithTransportFallback mirrors the streaming path')
+
     // extractErrorDetails：axios stream 模式下非 2xx 的 error.response.data 可能是
     // 未消费的可读流（IncomingMessage）或 JSON 对象，不能只认 string——否则详情被吞成空。
     // 真实案例：LongCat 额度耗尽返回 HTTP 402 + stream body
@@ -356,7 +380,7 @@ async function run(): Promise<void> {
     assert.equal(await extractErrorDetails(undefined), '', 'undefined 详情为空字符串')
     console.log('  ok extractErrorDetails reads string/stream/object error bodies')
 
-    console.log('LLM caller result: 14 passed')
+    console.log('LLM caller result: 15 passed')
   } finally {
     globalThis.fetch = originalFetch
   }
