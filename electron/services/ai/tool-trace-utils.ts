@@ -1,7 +1,11 @@
 import type { AiSourceRef, AiToolTrace, AiWebSourceRef } from '../../../src/global'
 import { assignWebCiteKeys } from './source-utils'
 
-const TOOL_RESULT_STORE_LIMIT = 4000
+/**
+ * 工具结果落盘/展示上限（4000→12000）：与工具结果预算（tool-registry 的 RESULT_CHAR_LIMIT=20000）同量级，
+ * 避免「模型看得到 5 条、用户在痕迹里只看到被剪到 4000 字的裸 JSON」。
+ */
+const TOOL_RESULT_STORE_LIMIT = 12000
 
 export function formatToolArguments(raw: string | undefined): string | undefined {
   const text = (raw || '').trim()

@@ -15,9 +15,9 @@ import {
 import type { AiChatMessage, AiSourceRef, AiToolTrace, AiWebSourceRef } from '../../global'
 import CitationPopover from './CitationPopover'
 import ReasoningBlock from './ReasoningBlock'
-import SourcePopover from './SourcePopover'
 import ToolTraceCard, { toolKind } from './ToolTraceCard'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { cn } from '../../utils/cn'
 import { openExternalUrl } from '../../utils/openExternalUrl'
 import { shouldShowEvidenceChips } from '../../utils/evidenceChips'
 
@@ -304,28 +304,9 @@ export default function EvidencePanel({
                           </ul>
                         )
                       : t.name === 'web_search' && plainWebSources.length > 0
-                        ? () => (
-                            <div className="flex flex-wrap gap-1.5">
-                              {plainWebSources.map((source) => (
-                                <WebChip
-                                  key={`web-${source.index}-${source.url || source.title}`}
-                                  source={source}
-                                />
-                              ))}
-                            </div>
-                          )
+                        ? () => <WebSourceList sources={plainWebSources} />
                         : t.name === 'academic_search' && academicSources.length > 0
-                          ? () => (
-                              <div className="flex flex-wrap gap-1.5">
-                                {academicSources.map((source) => (
-                                  <WebChip
-                                    key={`acad-${source.index}-${source.url || source.title}`}
-                                    source={source}
-                                    academic
-                                  />
-                                ))}
-                              </div>
-                            )
+                          ? () => <WebSourceList sources={academicSources} academic />
                           : undefined
                   }
                 />
@@ -394,11 +375,7 @@ export default function EvidencePanel({
               {plainWebSources.length === 0 ? (
                 <p className="text-[10px] text-gray-400">已调用联网，但未命中可用结果</p>
               ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {plainWebSources.map((source) => (
-                    <WebChip key={`web-${source.index}-${source.url || source.title}`} source={source} />
-                  ))}
-                </div>
+                <WebSourceList sources={plainWebSources} />
               )}
             </section>
           )}
@@ -409,15 +386,7 @@ export default function EvidencePanel({
               <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
                 学术检索
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {academicSources.map((source) => (
-                  <WebChip
-                    key={`acad-${source.index}-${source.url || source.title}`}
-                    source={source}
-                    academic
-                  />
-                ))}
-              </div>
+              <WebSourceList sources={academicSources} academic />
             </section>
           )}
         </div>
@@ -426,56 +395,75 @@ export default function EvidencePanel({
   )
 }
 
-function WebChip({ source, academic = false }: { source: AiWebSourceRef; academic?: boolean }) {
-  const tone = academic
+/**
+ * 联网/学术来源**逐条列表**（替代原胶囊）：编号与回答正文里的 [W1]/[A1] 对齐，
+ * 标题 + 摘要 + 域名/类型 + 打开链接一眼看清「本轮是哪几条」。
+ * 展开详情与工具痕迹命中区共用，避免"看得到计数、看不到内容"。
+ */
+function WebSourceList({
+  sources,
+  academic = false
+}: {
+  sources: AiWebSourceRef[]
+  academic?: boolean
+}) {
+  if (sources.length === 0) return null
+  const badgeTone = academic
     ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300'
     : 'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-300'
   return (
-    <SourcePopover
-      triggerTitle="查看来源详情"
-      triggerClassName={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium hover:opacity-90 ${tone}`}
-      triggerContent={
-        <>
-          {academic ? <GraduationCap className="h-3 w-3" /> : <Globe className="h-3 w-3" />}
-          来自{hostLabel(source.url, source.title)}
-          <span className="rounded bg-white/70 px-1 text-[9px] dark:bg-black/20">
-            {source.sourceType}
-          </span>
-        </>
-      }
-    >
-      <div className="mb-1 font-semibold text-gray-800 dark:text-gray-100">{source.title}</div>
-      <div className="mb-1 flex flex-wrap gap-1 text-[10px] text-gray-400">
-        <span>{source.provider}</span>
-        <span>·</span>
-        <span>{source.sourceType}</span>
-        {source.fetchedAt && (
-          <>
-            <span>·</span>
-            <span>{new Date(source.fetchedAt).toLocaleString()}</span>
-          </>
-        )}
-      </div>
-      {source.snippet && (
-        <p className="max-h-28 overflow-y-auto whitespace-pre-wrap text-[11px] leading-5">
-          {source.snippet}
-        </p>
-      )}
-      {source.url && (
-        <a
-          href={source.url}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-2 inline-flex items-center gap-1 font-medium text-primary hover:opacity-80"
-          onClick={(e) => {
-            e.preventDefault()
-            openExternalUrl(source.url)
-          }}
+    <ol className="space-y-1.5">
+      {sources.map((source) => (
+        <li
+          key={`web-src-${source.index}-${source.url || source.title}`}
+          className="rounded-md border border-gray-100 bg-white/80 px-2 py-1.5 dark:border-dark-border dark:bg-dark-surface/60"
         >
-          <ExternalLink className="h-3.5 w-3.5" />
-          打开原始链接
-        </a>
-      )}
-    </SourcePopover>
+          <div className="flex items-start gap-1.5">
+            <span
+              className={cn(
+                'mt-0.5 inline-flex flex-shrink-0 items-center rounded border px-1 text-[9px] font-semibold',
+                badgeTone
+              )}
+            >
+              {source.citeKey || `W${source.index}`}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline gap-x-1.5">
+                {academic ? (
+                  <GraduationCap className="h-3 w-3 flex-shrink-0 text-amber-600" />
+                ) : (
+                  <Globe className="h-3 w-3 flex-shrink-0 text-sky-600" />
+                )}
+                <span className="text-[11px] font-medium text-gray-800 dark:text-gray-100">
+                  {source.title}
+                </span>
+                <span className="text-[10px] text-gray-400">
+                  {hostLabel(source.url, source.title)}
+                </span>
+                <span className="text-[10px] text-gray-400">· {source.sourceType}</span>
+                {source.provider && (
+                  <span className="text-[10px] text-gray-400">· {source.provider}</span>
+                )}
+              </div>
+              {source.snippet && (
+                <p className="mt-0.5 max-h-24 overflow-y-auto whitespace-pre-wrap text-[11px] leading-5 text-gray-500 dark:text-gray-400">
+                  {source.snippet}
+                </p>
+              )}
+              {source.url && (
+                <button
+                  type="button"
+                  onClick={() => openExternalUrl(source.url)}
+                  className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-primary hover:opacity-80"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  打开原始链接
+                </button>
+              )}
+            </div>
+          </div>
+        </li>
+      ))}
+    </ol>
   )
 }

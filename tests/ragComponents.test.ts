@@ -86,6 +86,32 @@ async function run(): Promise<void> {
   // 来源并入工具行后不再有「书内记忆」标题；书内片段仍在 search_book 行内（展开后可见）
   assert.doesNotMatch(done, /书内记忆/)
 
+  // 联网来源逐条列表（替代旧胶囊）：编号与回答里的 [W1] 对齐，标题/摘要/链接一眼可见
+  const webList = renderToStaticMarkup(
+    createElement(EvidencePanel, {
+      status: 'done',
+      webSearchUsed: true,
+      webSources: [
+        {
+          index: 1,
+          citeKey: 'W1',
+          kind: 'web',
+          title: '示例网页',
+          url: 'https://example.com/a',
+          snippet: '网页摘要正文',
+          provider: 'ddg',
+          sourceType: '网页',
+          fetchedAt: '2026-01-01T00:00:00.000Z'
+        }
+      ]
+    })
+  )
+  assert.match(webList, /W1/, '引用编号与回答里的 [W1] 对齐')
+  assert.match(webList, /示例网页/)
+  assert.match(webList, /网页摘要正文/)
+  assert.match(webList, /打开原始链接/)
+  assert.doesNotMatch(webList, /来自example\.com/, '不再是只显示域名的胶囊')
+
   const { default: ChatMessages } = await import('../src/components/ai/ChatMessages')
   const citedAnswer = renderToStaticMarkup(
     createElement(ChatMessages, {
