@@ -17,6 +17,11 @@ import type { NmemMemory } from './nmem-bridge'
 import { buildSourceRefs, toWebSourceRefs } from './source-utils'
 import { resolveEngine } from './ai-config'
 import { shouldSynthesize, summarizeWebResults } from './web-synthesis'
+import { clipTextHeadTail, fitToolPayload, perItemBudget } from './text-budget'
+
+// 预算策略单点在 text-budget.ts；此处 re-export 兼容既有导入方（tests / mcp-host）
+export { clipTextHeadTail, fitToolPayload, perItemBudget }
+export type { FitItemPlan } from './text-budget'
 
 export interface OpenAiToolDef {
   type: 'function'
@@ -62,73 +67,10 @@ export const BUILTIN_TOOL_NAMES = {
   academicSearch: 'academic_search'
 } as const
 
-/**
- * 工具结果字符总预算（12000→20000，约 10k token）：JSON 永不破损的前提下尽量多装。
- * 参考 Anthropic context editing 的 `clear_tool_uses_20250919` 默认触发阈值（50000 input tokens）——
- * 业界对工具结果占上下文的容忍度远高于此，这里仍保守约 5 倍。
- */
-const RESULT_CHAR_LIMIT = 20000
-/** 单条正文预算上限：头 70% + 尾 30%（对齐 Cherry Studio `computeHeadTailExcerpt` / OpenClaw head+tail） */
-const PER_ITEM_BUDGET_CHARS = 2000
-/** 头尾分保的头部占比（搜索片段结论/数字常落在尾部，尾部必须留） */
-const PER_ITEM_HEAD_RATIO = 0.7
-/** 均摊后单条正文至少保留这么多字符（低于此值宁可从尾部丢条目） */
-const PER_ITEM_MIN_CHARS = 300
-/** 单条正文硬顶（fetch 层 provider 亦各有每条上限） */
-const PER_ITEM_CAP_CHARS = 4000
-/** 头尾分保时截断点吸附窗口（字符），避免把一句话切成两半 */
-const TRUNCATE_SNAP_WINDOW = 40
-
 /** P2 修复：Agent 模式下 executeBuiltinTool 直接调 ctx.retrieve() 无超时保护。
  *  预检索路径有 4s 预算（PREFETCH_RETRIEVE_BUDGET_MS），但 agent tool 路径没有。
  *  这里套 15s 超时，超时返回空结果让模型继续回答，而非整轮卡死。 */
 const TOOL_RETRIEVE_TIMEOUT_MS = 15000
-
-/** 省略标记；本身也占预算，所以用 text.length 估上界（位数只会更小）保证最终长度不超 max */
-function omittedMark(chars: number): string {
-  return `\n…（此处省略 ${chars} 字）…\n`
-}
-
-/** 头部截断点回退到最近的换行/句末（只回退不前进，保证不超预算） */
-function snapHeadEnd(text: string, headLen: number): number {
-  const from = Math.max(0, headLen - TRUNCATE_SNAP_WINDOW)
-  const window = text.slice(from, headLen)
-  const idx = Math.max(
-    window.lastIndexOf('\n'),
-    window.lastIndexOf('。'),
-    window.lastIndexOf('.')
-  )
-  return idx >= 0 ? from + idx + 1 : headLen
-}
-
-/** 尾部起点前移到最近的换行/句首（只让尾巴变短，保证不超预算） */
-function snapTailStart(text: string, tailStart: number): number {
-  const to = Math.min(text.length, tailStart + TRUNCATE_SNAP_WINDOW)
-  const window = text.slice(tailStart, to)
-  const idx = window.search(/[\n。]/)
-  return idx >= 0 ? tailStart + idx + 1 : tailStart
-}
-
-/**
- * 头尾分保截断（对齐 Cherry Studio `computeHeadTailExcerpt` / OpenClaw `truncateToolResultText`）：
- * 搜索片段常把结论、数字放尾部，纯头部硬切会直接丢信息，所以保留头部 70% + 尾部 30%，
- * 截断点吸附到换行/句末避免切开句子，中间插带字数的省略标记（标记计入预算）。
- * 不变量：返回值长度 ≤ max（让 JSON 预算可信）。
- */
-export function clipTextHeadTail(text: string, max: number): string {
-  if (!text) return ''
-  if (text.length <= max) return text
-  const markRoom = omittedMark(text.length).length
-  const budget = max - markRoom
-  if (budget <= 2) return text.slice(0, Math.max(0, max))
-  const headLen = Math.max(1, Math.floor(budget * PER_ITEM_HEAD_RATIO))
-  const headEnd = snapHeadEnd(text, headLen)
-  const tailLen = Math.max(1, budget - headEnd)
-  const tailStart = Math.max(headEnd, snapTailStart(text, text.length - tailLen))
-  const omitted = text.length - headEnd - (text.length - tailStart)
-  if (omitted <= 0) return text.slice(0, max)
-  return `${text.slice(0, headEnd)}${omittedMark(omitted)}${text.slice(tailStart)}`
-}
 
 /** 检索类工具超时保护：超时/取消都以 reject 结束（供 Promise.race 用） */
 function rejectAfter(ms: number, signal: AbortSignal, label: string): Promise<never> {
@@ -146,48 +88,6 @@ function rejectAfter(ms: number, signal: AbortSignal, label: string): Promise<ne
       { once: true }
     )
   })
-}
-
-export interface FitItemPlan<T> {
-  textOf: (item: T) => string
-  withText: (item: T, text: string) => T
-}
-
-/**
- * 工具结果预算装配：把条目列表序列化进字符预算（默认 RESULT_CHAR_LIMIT）。
- * 策略（JSON 永不破损——绝不截断序列化后的字符串）：
- * 1) 单条预算与条数解耦：`per = min(2000, max(300, (limit-800)/count))`——
- *    条数少时按单条预算 2000 走（头尾分保），条数多时优先压单条预算**保条数**，
- *    绝不因为单条太长就丢整条（条数本身是信号）；
- * 2) 单条正文用 clipTextHeadTail：留头 70% + 尾 30%（结论常在尾部），中间插省略标记；
- * 3) 压到 PER_ITEM_MIN_CHARS 下限仍超限 → 才从尾部丢条目，dropped 如实报告
- *    （模型知道有截缺，可换个词再查）；
- * 4) 单条仍放不下 → 兜底返回合法 error JSON。
- */
-export function fitToolPayload<T>(
-  items: T[],
-  plan: FitItemPlan<T>,
-  build: (kept: T[], dropped: number) => Record<string, unknown>,
-  limit = RESULT_CHAR_LIMIT
-): string {
-  if (items.length === 0) return JSON.stringify(build([], 0))
-  const shape = (count: number): string => {
-    const kept = items.slice(0, count)
-    const per = Math.min(
-      PER_ITEM_CAP_CHARS,
-      PER_ITEM_BUDGET_CHARS,
-      Math.max(PER_ITEM_MIN_CHARS, Math.floor((limit - 800) / count))
-    )
-    const shaped = kept.map((item) => plan.withText(item, clipTextHeadTail(plan.textOf(item), per)))
-    return JSON.stringify(build(shaped, items.length - kept.length))
-  }
-  let json = shape(items.length)
-  if (json.length <= limit) return json
-  for (let count = items.length - 1; count >= 1; count--) {
-    json = shape(count)
-    if (json.length <= limit) return json
-  }
-  return JSON.stringify({ error: '结果超长无法注入', dropped: items.length })
 }
 
 function parseArgs(raw: string): Record<string, unknown> {

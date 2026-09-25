@@ -11,12 +11,13 @@ import {
   toolsSystemPrompt,
   fitToolPayload,
   clipTextHeadTail,
+  perItemBudget,
   formatWebToolResult
 } from '../electron/services/ai/tool-registry'
 import type { WebSearchResult } from '../electron/services/ai/web-search-service'
 import { FORCE_CAP_TO_TOOL } from '../electron/services/ai/chat-prompt'
 import { extractStreamMeta, streamPartFromData } from '../electron/services/ai/llm-caller'
-import { exposeMcpToolName } from '../electron/services/ai/mcp-host'
+import { exposeMcpToolName, formatMcpToolResult } from '../electron/services/ai/mcp-host'
 import { healMcpServerConfig, isMcpServerConfigured } from '../src/aiSettings'
 import { JsonAiHistoryRepository } from '../electron/services/ai/ai-history'
 import { AiService } from '../electron/services/ai/ai-service'
@@ -661,6 +662,25 @@ async function runWebToolFormatTest(): Promise<void> {
   console.log('  ok formatWebToolResult carries digest + synthesis note')
 }
 
+/** 预算单点（text-budget）：perItemBudget 边界 + MCP 结果与内置工具同一套头尾分保 */
+async function runTextBudgetTest(): Promise<void> {
+  assert.equal(perItemBudget(5, 20000), 2000, '条数少 → 单条上限 2000')
+  assert.equal(perItemBudget(20, 3000), 300, '条数多 → 压到下限保条数')
+  assert.equal(perItemBudget(6, 12000), 1866, '中档按均摊')
+  assert.equal(perItemBudget(1, 40), 40, '极小总预算下单条不得超过总预算（否则吃穿整轮）')
+  console.log('  ok perItemBudget is items-first with a bounded floor')
+
+  // MCP 工具结果：超长走头尾分保（不再 slice(0, max) + 「…(已截断)」头部硬切）
+  const longOutput = '头部命令输出。' + '中'.repeat(30000) + '尾部错误码 0'
+  const formatted = formatMcpToolResult({ content: [{ type: 'text', text: longOutput }] })
+  assert.equal(formatted.length <= 20000, true, 'MCP 结果受 RESULT_CHAR_LIMIT 约束')
+  assert.equal(formatted.startsWith('头部命令输出。'), true, 'keeps head')
+  assert.equal(formatted.endsWith('尾部错误码 0'), true, 'keeps tail（结论/错误码常在尾部）')
+  assert.equal(/（此处省略 \d+ 字）/.test(formatted), true, 'omitted chars reported')
+  assert.equal(formatted.includes('已截断'), false, '不再用「…(已截断)」头部硬切标记')
+  console.log('  ok MCP tool result shares head+tail budget')
+}
+
 async function runForceToolsTest(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'ting-ear-force-'))
   try {
@@ -915,6 +935,7 @@ void (async () => {
   await runSearchNmemTest()
   await runFitPayloadTest()
   await runWebToolFormatTest()
+  await runTextBudgetTest()
   await runAgentLoopTest()
   await runDirectAnswerStreams()
   await runForceToolsTest()

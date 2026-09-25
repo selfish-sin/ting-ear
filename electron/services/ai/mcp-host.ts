@@ -9,10 +9,10 @@ import { createInterface } from 'node:readline'
 import type { AiMcpServerConfig } from '../../../src/global'
 import { healMcpServerConfig, isMcpServerConfigured } from '../../../src/aiSettings'
 import type { OpenAiToolDef, ToolExecutionResult } from './tool-registry'
+import { clipTextHeadTail, RESULT_CHAR_LIMIT } from './text-budget'
 
 const PROTOCOL_VERSION = '2024-11-05'
 const DEFAULT_TIMEOUT_MS = 30000
-const RESULT_CHAR_LIMIT = 12000
 
 export interface McpListedTool {
   serverId: string
@@ -36,11 +36,6 @@ interface JsonRpcResponse {
   id?: number | string | null
   result?: unknown
   error?: { code?: number; message?: string; data?: unknown }
-}
-
-function clip(text: string, max = RESULT_CHAR_LIMIT): string {
-  if (text.length <= max) return text
-  return `${text.slice(0, max)}\n…(已截断)`
 }
 
 function sanitizeServerId(id: string): string {
@@ -402,7 +397,8 @@ export class McpHost {
           }),
         signal
       )
-      return { content: clip(formatMcpToolResult(result)) }
+      // formatMcpToolResult 内部已按 text-budget 统一裁剪（与内置工具结果同档）
+      return { content: formatMcpToolResult(result) }
     } catch (error) {
       return {
         content: JSON.stringify({
@@ -475,7 +471,8 @@ export class McpHost {
   }
 }
 
-function formatMcpToolResult(result: unknown): string {
+/** 把 MCP tools/call 结果渲染成纯文本（不加预算，出口由 formatMcpToolResult 统一裁剪） */
+function renderMcpToolResult(result: unknown): string {
   if (result == null) return 'null'
   if (typeof result === 'string') return result
   // MCP tools/call 常见：{ content: [{ type:'text', text:'...' }] }
@@ -499,4 +496,13 @@ function formatMcpToolResult(result: unknown): string {
   } catch {
     return String(result)
   }
+}
+
+/**
+ * MCP tools/call 结果 → 回填模型的纯文本，**统一受 text-budget 约束**
+ * （头尾分保 + 省略字数标记；与内置工具结果同档，不再纯头部 `slice` + `…(已截断)`）。
+ * 导出供单测（纯函数，不打网络）。
+ */
+export function formatMcpToolResult(result: unknown, limit = RESULT_CHAR_LIMIT): string {
+  return clipTextHeadTail(renderMcpToolResult(result), limit)
 }
