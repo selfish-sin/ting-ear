@@ -313,7 +313,7 @@ async function main(): Promise<void> {
         ingest,
         () => [book],
         () => undefined,
-        () => [{ id: book.id, fingerprint: 'fp-1', sentenceCount: 3 }]
+        () => [{ id: book.id, title: book.title, fingerprint: 'fp-1', sentenceCount: 3 }]
       )
 
       // 先建本地账本（模拟已同步过）
@@ -489,7 +489,7 @@ async function main(): Promise<void> {
         ingest,
         () => [book],
         () => undefined,
-        () => [{ id: book.id, fingerprint: 'fp-1', sentenceCount: 3 }]
+        () => [{ id: book.id, title: book.title, fingerprint: 'fp-1', sentenceCount: 3 }]
       )
 
       // 缓存文件不存在 → null

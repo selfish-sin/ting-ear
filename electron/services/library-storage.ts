@@ -203,10 +203,14 @@ export class LibraryStorage {
     return index.find((e) => e.filePath === filePath) ?? null
   }
 
-  /** 轻量书架索引（不含全文）：供知识库探针指纹预筛，避免每 30s 全量 loadAll */
-  loadBookIndex(): Array<{ id: string; fingerprint: string; sentenceCount: number }> {
+  /**
+   * 轻量书架索引（不含全文）：供知识库对账取书名/指纹，避免每 30s 全量 loadAll。
+   * 含 title——对账看板只需要书名，绝不为拿书名加载全部书全文（394MB JSON.parse + heal）。
+   */
+  loadBookIndex(): Array<{ id: string; title: string; fingerprint: string; sentenceCount: number }> {
     return this.loadIndex().map((e) => ({
       id: e.id,
+      title: e.title || '未命名书籍',
       fingerprint: e.contentFingerprint,
       sentenceCount: e.sentenceCount
     }))

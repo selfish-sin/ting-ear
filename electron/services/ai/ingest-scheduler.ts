@@ -130,9 +130,9 @@ export class IngestScheduler {
     private readonly log: (level: 'info' | 'error', msg: string) => void,
     /**
      * 可选：轻量书架索引（不含全文）。reconcile 对账用它做「内容已变更」指纹对比，
-     * 避免为对账加载全部书全文。返回 { id, fingerprint, sentenceCount }[]。
+     * 避免为对账加载全部书全文。返回 { id, title, fingerprint, sentenceCount }[]。
      */
-    private readonly getBookIndex?: () => Array<{ id: string; fingerprint: string; sentenceCount: number }>
+    private readonly getBookIndex?: () => Array<{ id: string; title: string; fingerprint: string; sentenceCount: number }>
   ) {}
 
   private statusPath(): string {
@@ -545,9 +545,10 @@ export class IngestScheduler {
   }> {
     const bookIndex = this.getBookIndex ? this.getBookIndex() : []
     const status = await this.loadStatus()
+    // 书名只走轻量索引：绝不为拿书名加载全部书全文（394MB 同步读，看板 10s 轮询会放大成周期性主进程阻塞）
     const bookTitles = new Map<string, string>()
-    for (const b of this.getBooks()) {
-      bookTitles.set(b.id, b.title)
+    for (const e of bookIndex) {
+      bookTitles.set(e.id, e.title)
     }
     // 并行读向量元信息：260 本书串行 ~186ms，并行 ~4ms，保证看板秒开
     const vectors = new Map<string, VectorMeta>()
@@ -575,9 +576,10 @@ export class IngestScheduler {
   async reconcile(): Promise<KbReconcileResult> {
     const bookIndex = this.getBookIndex ? this.getBookIndex() : []
     const status = await this.loadStatus()
+    // 书名只走轻量索引：绝不为拿书名加载全部书全文（394MB 同步读，看板 10s 轮询会放大成周期性主进程阻塞）
     const bookTitles = new Map<string, string>()
-    for (const b of this.getBooks()) {
-      bookTitles.set(b.id, b.title)
+    for (const e of bookIndex) {
+      bookTitles.set(e.id, e.title)
     }
 
     // 向量元信息（并行读，避免大书架时拖慢对账）
