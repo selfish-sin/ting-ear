@@ -372,7 +372,9 @@ export default function BookShelf({
     setToolbarMenuOpen((prev) => !prev)
   }, [toolbarMenuOpen])
 
-  const handleContextMenu = (e: React.MouseEvent<HTMLElement>, book: BookData) => {
+  // 以下卡片回调必须 useCallback 稳定引用：否则书架每次重渲染（播放进度 1.2s 一跳）
+  // 都会让所有可见卡片 props 全变，卡片 memo 完全失效。
+  const handleContextMenu = useCallback((e: React.MouseEvent<HTMLElement>, book: BookData) => {
     e.preventDefault()
     e.stopPropagation()
     setContextMenu({
@@ -381,9 +383,9 @@ export default function BookShelf({
       y: e.clientY,
       triggerElement: e.currentTarget
     })
-  }
+  }, [])
 
-  const handleMenuButtonClick = (e: React.MouseEvent<HTMLButtonElement>, book: BookData) => {
+  const handleMenuButtonClick = useCallback((e: React.MouseEvent<HTMLButtonElement>, book: BookData) => {
     e.stopPropagation()
     const rect = e.currentTarget.getBoundingClientRect()
     setContextMenu({
@@ -392,9 +394,9 @@ export default function BookShelf({
       y: rect.bottom + 4,
       triggerElement: e.currentTarget
     })
-  }
+  }, [])
 
-  const handleBookCardKeyDown = (e: React.KeyboardEvent<HTMLElement>, book: BookData) => {
+  const handleBookCardKeyDown = useCallback((e: React.KeyboardEvent<HTMLElement>, book: BookData) => {
     // Enter：卡片自身聚焦时直接打开（子按钮的 Enter 交给按钮原生处理，如勾选切换）
     if (e.key === 'Enter' && e.target === e.currentTarget) {
       e.preventDefault()
@@ -416,7 +418,7 @@ export default function BookShelf({
       y: rect.top + Math.min(rect.height, 48),
       triggerElement: e.currentTarget
     })
-  }
+  }, [handleBatchDelete, multiSelectMode, onOpenBook])
 
   const bookMenuGroups: ContextMenuGroup[] = contextMenu
     ? [

@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { CheckSquare, MoreHorizontal, Square, Star } from 'lucide-react'
 import type { BookData } from '../../global'
 import { formatBookProgress } from '../../utils/shelfCopy'
@@ -30,7 +31,7 @@ interface Props {
   onSelectPointerUp: (id: string, e: React.PointerEvent) => void
 }
 
-export default function BookGridCard({
+function BookGridCardImpl({
   book,
   shelfScale,
   coverUrl,
@@ -177,3 +178,6 @@ export default function BookGridCard({
     </div>
   )
 }
+
+/** memo：播放进度每 1.2s 刷新 books 引用时，未变化的卡片不再重渲染 */
+export default memo(BookGridCardImpl)
