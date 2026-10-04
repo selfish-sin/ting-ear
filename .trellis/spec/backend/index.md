@@ -24,6 +24,7 @@
 | [Quality Guidelines](./quality-guidelines.md) | 禁止项、窗口生命周期、测试 | Active |
 | [Logging Guidelines](./logging-guidelines.md) | `log-service`、source 约定 | Active |
 | [Reading Pipeline Contract](./reading-pipeline-contract.md) | 书本规范化、导航、版本不变量 | Active |
+| [Search Provider Contract](./search-provider-contract.md) | 加搜索源的两步、适配器四件套、错误码语义、UI 插槽 | Active |
 | [AI Sidebar Spec](../ai-sidebar.md) | AI 阅读/对话/大纲/ingest 编码规范 | Active |
 
 ---

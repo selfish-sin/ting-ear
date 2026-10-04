@@ -94,15 +94,7 @@ export async function probeProvider(
  * 设置页「全部测试」用：一次给全表状态，而不是让用户逐个点。
  */
 export async function probeAllProviders(settings: AiSettings): Promise<ProbeResult[]> {
-  const targets = SEARCH_PROVIDERS.filter((meta) => {
-    if (meta.status === 'retired' && !isExplicitlyRetiredProbe(meta.id)) return false
-    return true
-  })
+  const targets = SEARCH_PROVIDERS.filter((meta) => meta.status !== 'retired')
   return Promise.all(targets.map((meta) => probeProvider(meta.id, settings)))
-}
-
-/** 智谱默认不参与批量探测（已停用），除非用户显式在设置里保留了它 */
-function isExplicitlyRetiredProbe(id: SearchProviderId): boolean {
-  return id === 'zhipu'
 }
 
