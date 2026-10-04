@@ -73,6 +73,8 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
   // 定时轮询：tab 打开期间每 10s 静默对账，状态随时更新（不闪 loading、不弹错）
   useEffect(() => {
     const timer = setInterval(() => {
+      // 页面不可见时跳过：对账要读索引+打远程，隐藏期轮询纯属浪费
+      if (document.hidden) return
       void window.api.kbReconcile()
         .then((r) => {
           cachedData = r
