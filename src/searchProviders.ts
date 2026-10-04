@@ -58,10 +58,13 @@ export interface SearchProviderConfig {
 
 export type SearchProviderConfigs = Partial<Record<SearchProviderId, SearchProviderConfig>>
 
-/** 健康快照（主进程 health 状态机的对外投影；渲染层拿到它算徽标与 auto 链顺序） */
+/** 健康快照（主进程 health 状态机的对外投影；判定 auto 链与徽标都用它） */
 export interface ProviderHealthSnapshot {
   status: ProviderStatus
-  /** 熔断到期时间戳（ms）。仅瞬时状态（限流/网络/解析失败）有值 */
+  /**
+   * 熔断到期时间戳（ms）。**判定必需字段**（瞬时状态到期后半开重试）；
+   * UI 渲染徽标时忽略它，只用 `status`。
+   */
   until?: number
   httpStatus?: number
   code?: string
