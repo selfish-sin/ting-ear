@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { Eye, EyeOff, Globe, GraduationCap, Plus, RefreshCw, Zap } from 'lucide-react'
 import type { AiMcpServerConfig, AiSettings } from '../../../global'
-import type { WebSearchProbeBackend, ZhipuSearchEngineId } from '../../../webSearch'
-import { normalizeZhipuEngine, ZHIPU_SEARCH_ENGINES } from '../../../webSearch'
+import { SEARCH_PROVIDERS, type ProviderStatus, type SearchProviderId } from '../../../searchProviders'
+import ProviderCards from './ProviderCards'
 import { SettingsSwitch, settingsBtnClass } from '../primitives'
 import { cardClass } from './shared'
 import type { AsyncState } from './shared'
 
-/** 搜索渠道测试状态：warn = 调用成功但 0 条（与真失败区分，避免把「没结果」当「不通」） */
+/** 搜索源测试状态：结构化（状态 + 处置建议），徽标与提示行都从这里渲染 */
 type SearchProbeState = {
-  status: 'idle' | 'loading' | 'ok' | 'warn' | 'fail'
+  status: 'loading' | ProviderStatus
   message?: string
+  hint?: string
 }
 
 interface Props {
@@ -127,50 +128,92 @@ export default function ToolsSection({ value, onChange }: Props) {
     }
   }
 
-  /** 搜索渠道测试：把表单当前值（含未保存的 Key）交给主进程真打一次检索 */
-  const probeChannel = async (backend: WebSearchProbeBackend) => {
-    setWsProbe((prev) => ({ ...prev, [backend]: { status: 'loading' } }))
-    const settle = (state: SearchProbeState) =>
-      setWsProbe((prev) => ({ ...prev, [backend]: state }))
-    try {
-      const result = await window.api?.aiWebSearchTest?.({ settings: value, backend })
-      if (!result) {
-        settle({ status: 'fail', message: '测试通道不可用（需重启应用）' })
-        return
+  /** 把主进程返回的结构化诊断转成卡片徽标 + 提示行 */
+  const probeStateFrom = (r: {
+    ok: boolean
+    status?: ProviderStatus
+    httpStatus?: number
+    code?: string
+    hint?: string
+    creditsUsed?: number
+    resultCount: number
+    durationMs: number
+    samples: string[]
+  }): SearchProbeState => {
+    const status = r.status || (r.ok ? 'ready' : 'failed')
+    const credits = r.creditsUsed != null ? ` · ${r.creditsUsed} credits` : ''
+    const sample = r.samples[0] ? `：${r.samples[0].slice(0, 20)}` : ''
+    if (status === 'ready' && r.resultCount === 0) {
+      return {
+        status: 'ready',
+        message: `连通但 0 条（${r.durationMs}ms）${credits}`,
+        hint: '测试词无命中，不代表源不可用'
       }
-      if (!result.ok) {
-        settle({ status: 'fail', message: result.error || '测试失败' })
-        return
+    }
+    if (status === 'ready') {
+      return {
+        status: 'ready',
+        message: `可用 · ${r.resultCount} 条 · ${r.durationMs}ms${credits}${sample}`,
+        hint: ''
       }
-      if (result.resultCount === 0) {
-        // 调用成功但没结果：区分于「不通」，提示可能的额度/词因
-        settle({
-          status: 'warn',
-          message: `连通但未返回结果（${result.durationMs}ms）——可能额度耗尽或测试词无命中`
-        })
-        return
-      }
-      const engine = result.engine ? `${result.engine} · ` : ''
-      const sample = result.samples[0] ? `：${result.samples[0].slice(0, 24)}` : ''
-      settle({
-        status: 'ok',
-        message: `可用 · ${engine}${result.resultCount} 条 · ${result.durationMs}ms${sample}`
-      })
-    } catch (error) {
-      settle({
-        status: 'fail',
-        message: error instanceof Error ? error.message : String(error)
-      })
+    }
+    return {
+      status,
+      message: '',
+      hint: r.hint || (r.code ? `失败码 ${r.code}${r.httpStatus ? `（HTTP ${r.httpStatus}）` : ''}` : '探测失败')
     }
   }
 
-  /** 测试按钮 + 结果小字（三条渠道路径共用，避免三份重复 JSX） */
-  const renderProbe = (backend: WebSearchProbeBackend, label = '测试连接') => {
+  /** 搜索源测试：把表单当前值（含未保存的 Key）交给主进程真打一次检索 */
+  const probeChannel = async (backend: SearchProviderId | 'all' | 'semantic-scholar' | 'sciverse') => {
+    setWsProbe((prev) => ({ ...prev, [backend]: { status: 'loading' } }))
+    try {
+      const result = await window.api?.aiWebSearchTest?.({ settings: value, backend })
+      if (!result) {
+        setWsProbe((prev) => ({
+          ...prev,
+          [backend]: { status: 'failed', hint: '测试通道不可用（需重启应用）' }
+        }))
+        return
+      }
+      if (backend === 'all') {
+        const rows = result.all || []
+        setWsProbe((prev) => {
+          const next = { ...prev }
+          for (const row of rows) next[row.providerId] = probeStateFrom(row)
+          next.all = {
+            status: 'ready',
+            message: `全部测试完成：${rows.filter((x) => x.ok).length}/${rows.length} 个源可用`
+          }
+          return next
+        })
+        return
+      }
+      setWsProbe((prev) => ({ ...prev, [backend]: probeStateFrom(result) }))
+    } catch (error) {
+      setWsProbe((prev) => ({
+        ...prev,
+        [backend]: {
+          status: 'failed',
+          hint: error instanceof Error ? error.message : String(error)
+        }
+      }))
+    }
+  }
+
+  const probeAllChannels = () => probeChannel('all')
+
+  /**
+   * 论文源（Semantic Scholar / SciVerse）的测试按钮。
+   * 它们不在搜索源注册表内（独立链路），所以单独走这个入口；
+   * 搜索源的测试按钮由 `ProviderCards` 自行渲染。
+   */
+  const renderAcademicProbe = (backend: 'semantic-scholar' | 'sciverse') => {
     const state = wsProbe[backend]
     const tone =
-      state?.status === 'ok'
+      state?.status === 'ready'
         ? 'text-emerald-600'
-        : state?.status === 'warn'
+        : state?.status === 'rate-limited'
           ? 'text-amber-600'
           : 'text-red-500'
     return (
@@ -182,11 +225,13 @@ export default function ToolsSection({ value, onChange }: Props) {
           className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
         >
           <Zap className="h-3 w-3" />
-          {label}
+          测试连接
         </button>
         {state?.status === 'loading' && <span className="text-[10px] text-gray-400">测试中…</span>}
-        {state && state.status !== 'loading' && state.status !== 'idle' && (
-          <span className={`text-[10px] ${tone}`}>{state.message}</span>
+        {state && state.status !== 'loading' && (
+          <span className={`text-[10px] ${state.status === 'ready' ? tone : 'text-gray-500'}`}>
+            {state.message || state.hint}
+          </span>
         )}
       </div>
     )
@@ -419,10 +464,12 @@ export default function ToolsSection({ value, onChange }: Props) {
                     }
                     className="field-input"
                   >
-                    <option value="auto">自动（推荐：智谱 → Ollama → DDG）</option>
-                    <option value="ollama">Ollama（需 Key）</option>
-                    <option value="zhipu">智谱（需 Key）</option>
-                    <option value="ddg">DuckDuckGo（免费无 Key）</option>
+                    <option value="auto">自动切换（按下方顺序，跳过不可用）</option>
+                    {SEARCH_PROVIDERS.map((meta) => (
+                      <option key={meta.id} value={meta.id}>
+                        {meta.label}
+                      </option>
+                    ))}
                     <option value="none">关闭真实搜索</option>
                   </select>
                 </label>
@@ -443,103 +490,15 @@ export default function ToolsSection({ value, onChange }: Props) {
                 </label>
               </div>
 
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-gray-600 dark:text-gray-300">
-                  Ollama（ollama.com/settings/keys 申请）
-                </span>
-                <div className="relative">
-                  <input
-                    type={showKeys.has('ollama-ws') ? 'text' : 'password'}
-                    autoComplete="off"
-                    value={value.webSearch?.ollamaApiKey || ''}
-                    onChange={(e) => updateWebSearch({ ollamaApiKey: e.target.value })}
-                    placeholder="Ollama API Key"
-                    className="field-input pr-8"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => toggleKey('ollama-ws')}
-                    className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
-                  >
-                    {showKeys.has('ollama-ws') ? (
-                      <EyeOff className="h-3.5 w-3.5" />
-                    ) : (
-                      <Eye className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={value.webSearch?.ollamaBaseUrl || 'https://ollama.com'}
-                  onChange={(e) => updateWebSearch({ ollamaBaseUrl: e.target.value })}
-                  placeholder="https://ollama.com"
-                  className="field-input"
-                  spellCheck={false}
-                />
-                {renderProbe('ollama')}
-              </div>
-
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-gray-600 dark:text-gray-300">
-                  智谱（不填时回退「引擎列表」里智谱引擎的 Key）
-                </span>
-                <div className="relative">
-                  <input
-                    type={showKeys.has('zhipu-ws') ? 'text' : 'password'}
-                    autoComplete="off"
-                    value={value.webSearch?.zhipuApiKey || ''}
-                    onChange={(e) => updateWebSearch({ zhipuApiKey: e.target.value })}
-                    placeholder="智谱 API Key（可选，专用搜索）"
-                    className="field-input pr-8"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => toggleKey('zhipu-ws')}
-                    className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
-                  >
-                    {showKeys.has('zhipu-ws') ? (
-                      <EyeOff className="h-3.5 w-3.5" />
-                    ) : (
-                      <Eye className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={value.webSearch?.zhipuBaseUrl || 'https://open.bigmodel.cn/api/paas/v4'}
-                  onChange={(e) => updateWebSearch({ zhipuBaseUrl: e.target.value })}
-                  placeholder="https://open.bigmodel.cn/api/paas/v4"
-                  className="field-input"
-                  spellCheck={false}
-                />
-                <label className="block">
-                  <span className="mb-1 block text-[11px] font-medium text-gray-500">
-                    智谱引擎（额度耗尽自动在其余引擎间轮换）
-                  </span>
-                  <select
-                    value={normalizeZhipuEngine(value.webSearch?.zhipuEngine)}
-                    onChange={(e) =>
-                      updateWebSearch({ zhipuEngine: e.target.value as ZhipuSearchEngineId })
-                    }
-                    className="field-input"
-                  >
-                    {ZHIPU_SEARCH_ENGINES.map((eng) => (
-                      <option key={eng.id} value={eng.id}>
-                        {eng.label} —— {eng.description}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {renderProbe('zhipu')}
-              </div>
-
-              {/* DuckDuckGo 无 Key 可配，只给测试入口（排查 lite.duckduckgo.com 是否可达） */}
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-gray-600 dark:text-gray-300">
-                  DuckDuckGo（免费无 Key，作兜底）
-                </span>
-                {renderProbe('ddg', '测试 DuckDuckGo')}
-              </div>
+              {/* 搜索源卡片：注册表驱动 —— 新增源自动出现，无按源硬编码 */}
+              <ProviderCards
+                value={value}
+                onUpdate={updateWebSearch}
+                probe={wsProbe}
+                onProbe={(id) => void probeChannel(id)}
+                onProbeAll={() => void probeAllChannels()}
+                probingAll={wsProbe.all?.status === 'loading'}
+              />
 
               <label className="block">
                 <span className="mb-1 block text-[11px] font-medium text-gray-500">联网提示词</span>
@@ -630,7 +589,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   )}
                 </button>
               </div>
-              {renderProbe('semantic-scholar')}
+              {renderAcademicProbe('semantic-scholar')}
               <div className="space-y-1.5 border-t border-gray-100 pt-2 dark:border-gray-700">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
@@ -675,7 +634,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   className="field-input"
                   spellCheck={false}
                 />
-                {renderProbe('sciverse')}
+                {renderAcademicProbe('sciverse')}
                 {value.webSearch?.sciverseEnabled && !value.webSearch?.sciverseApiKey?.trim() && (
                   <p className="text-[10px] text-amber-600">
                     已启用但未填 Token，检索不会调用第二来源

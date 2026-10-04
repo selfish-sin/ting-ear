@@ -25,7 +25,9 @@ import { resolveEngine } from './ai-config'
 import { NmemBridgeError, type NmemMemory } from './nmem-bridge'
 import { parseSuggestionList, fallbackSuggestions, withSuggestionFallbacks } from './suggestions-parser'
 import { polishTitleText } from './ai-history'
-import { webSearch, type WebSearchResult } from './web-search-service'
+import { type WebSearchResult } from './web-search-service'
+import { runSearchChain } from '../search/chain'
+import { webSearchConfigs, webSearchProviderOptions } from '../search/config'
 import { semanticScholarSearch } from './semantic-scholar-service'
 import { sciverseMetaSearch } from './sciverse-service'
 import { resolveWebSearchHttpBackend } from '../../../src/webSearch'
@@ -38,7 +40,8 @@ import {
   toolsSystemPrompt,
   type OpenAiToolDef
 } from './tool-registry'
-import { findZhipuConfig, findOllamaConfig } from './search-config'
+// 搜索配置统一走 `../search/config`（注册表驱动的 providers map）
+
 import type { McpHost } from './mcp-host'
 
 interface AiEventSender {
@@ -797,14 +800,25 @@ export class AiService {
           }
         const [web, academic, sciverse] = await Promise.all([
           webOn
-            ? webSearch(extQuery, {
+            ? runSearchChain({
+                query: extQuery,
                 maxResults,
                 signal: controller.signal,
                 preferred,
-                ollama: findOllamaConfig(settings),
-                zhipu: findZhipuConfig(settings),
-                zhipuEngine: settings.webSearch?.zhipuEngine
-              }).catch(collectFailure('web'))
+                configs: webSearchConfigs(settings),
+                providerOptions: webSearchProviderOptions(settings),
+                onDiagnostic: (d) => {
+                  // 逐源诊断：谁被用、谁被跳过、失败原因与建议（排查「为什么没用某源」）
+                  console.info(
+                    `[web] ${d.provider} status=${d.status} ${d.durationMs}ms n=${d.resultCount}` +
+                      (d.creditsUsed != null ? ` credits=${d.creditsUsed}` : '') +
+                      (d.skipped ? ` skipped=${d.skipped}` : '') +
+                      (d.hint ? ` hint=${d.hint}` : '')
+                  )
+                }
+              })
+                .then((r) => r.results)
+                .catch(collectFailure('web'))
             : Promise.resolve([] as WebSearchResult[]),
           academicOn
             ? semanticScholarSearch(extQuery, {

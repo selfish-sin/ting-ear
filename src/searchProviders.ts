@@ -140,6 +140,16 @@ export interface SearchProviderMeta {
    * 渲染层据此渲染开关，chain 据此决定是否传 scrapeOptions。
    */
   scrapeOption?: { label: string; costNote: string }
+  /**
+   * 子渠道下拉（如智谱四个引擎各属独立额度套餐）。
+   * 声明式交给设置页渲染——避免 UI 里出现 `if (id === 'zhipu')` 这类按源硬编码。
+   */
+  engineSelect?: {
+    label: string
+    /** 落到 webSearch 上的字段名（仅智谱引擎用到） */
+    settingKey: 'zhipuEngine'
+    options: Array<{ value: string; label: string }>
+  }
   /** 各健康状态的徽标文案（缺省用 PROVIDER_FALLBACK_LABELS） */
   statusLabels?: Partial<Record<ProviderStatus, ProviderStatusLabels>>
 }
@@ -167,6 +177,18 @@ export const PROVIDER_FALLBACK_LABELS: Record<ProviderStatus, ProviderStatusLabe
  * - Firecrawl：1000 credits/月、免卡；search 2 credits/10 条；`country:CN` 定向可用；可免 Key
  * - 智谱：套餐已过期且不打算充值 → retired（代码与 Key 配置保留，将来充值即恢复）
  */
+/**
+ * 智谱四引擎的下拉选项。
+ * 内联在此（而非 import `src/webSearch.ts`）是为了让注册表保持「零外部依赖的纯数据」，
+ * 主进程与设置页共用同一份，避免引擎清单两处分叉。
+ */
+const ZHIPU_ENGINE_OPTIONS = [
+  { value: 'search_pro', label: 'search_pro（通用 · 0.03 元/次）' },
+  { value: 'search_pro_sogou', label: 'search_pro_sogou（搜狗 · 0.05 元/次）' },
+  { value: 'search_pro_quark', label: 'search_pro_quark（夸克 · 长全文）' },
+  { value: 'search_std', label: 'search_std（标准 · 0.01 元/次）' }
+]
+
 export const SEARCH_PROVIDERS: SearchProviderMeta[] = [
   {
     id: 'tavily',
@@ -283,12 +305,17 @@ export const SEARCH_PROVIDERS: SearchProviderMeta[] = [
     lang: 'zh',
     status: 'retired',
     defaultPriority: 90,
-    retiredNote: '套餐已过期且暂不续费，保留配置与代码；将来充值后重启即恢复'
+    retiredNote: '套餐已过期且暂不续费，保留配置与代码；将来充值后重启即恢复',
+    engineSelect: {
+      label: '智谱引擎（各引擎独立额度套餐，限流时自动轮换）',
+      settingKey: 'zhipuEngine',
+      options: ZHIPU_ENGINE_OPTIONS
+    }
   }
 ]
 
-/** id → 元数据（O(1) 查表；重复 id 视为注册表 bug） */
-export const SEARCH_PROVIDER_MAP: Record<SearchProviderId, SearchProviderMeta> =
+
+/** id → 元数据（O(1) 查表；重复 id 视为注册表 bug） */export const SEARCH_PROVIDER_MAP: Record<SearchProviderId, SearchProviderMeta> =
   SEARCH_PROVIDERS.reduce((acc, meta) => {
     if (acc[meta.id]) {
       throw new Error(`[searchProviders] 注册表存在重复 id：${meta.id}`)
