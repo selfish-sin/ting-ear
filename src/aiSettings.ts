@@ -7,6 +7,14 @@ import type {
   AiSettings
 } from './global'
 import { normalizeZhipuEngine } from './webSearch'
+import {
+  SEARCH_PROVIDER_IDS,
+  SEARCH_PROVIDER_MAP,
+  isSearchProviderId,
+  type SearchProviderConfig,
+  type SearchProviderConfigs,
+  type SearchProviderId
+} from './searchProviders'
 
 /**
  * 当前大纲默认提示词（markdown 结构化内容简述形态）。
@@ -132,6 +140,10 @@ export const AI_DEFAULTS: AiSettings = {
     /** 默认自动：有哪个 Key 用哪个，限额可切 */
     backend: 'auto',
     maxResults: 5,
+    /** 各搜索源凭据（源清单见 `src/searchProviders.ts`）；旧平铺字段懒迁移进来 */
+    providers: {},
+    /** Firecrawl 是否抓正文（按页额外计费，默认关） */
+    firecrawlScrape: false,
     ollamaApiKey: '',
     ollamaBaseUrl: 'https://ollama.com',
     zhipuApiKey: '',
@@ -266,16 +278,70 @@ function normalizeMcpServers(input: AiMcpServerConfig[] | undefined): AiMcpServe
     .map((raw) => healMcpServerConfig(raw as AiMcpServerConfig))
 }
 
-const WEB_SEARCH_BACKENDS = new Set(['auto', 'ollama', 'zhipu', 'ddg', 'none'])
-
+/**
+ * `backend` 归一化：**用注册表判定源 id**——新增搜索源无需在这里加分支。
+ * 合法值：`auto` / `none` / 任意注册表里的源 id。
+ */
 function normalizeWebSearchBackend(
   value: unknown
 ): NonNullable<AiSettings['webSearch']['backend']> {
   const raw = String(value || '')
-  if (WEB_SEARCH_BACKENDS.has(raw)) {
-    return raw as NonNullable<AiSettings['webSearch']['backend']>
-  }
+  if (raw === 'auto' || raw === 'none' || isSearchProviderId(raw)) return raw
   return AI_DEFAULTS.webSearch.backend || 'auto'
+}
+
+/** 单个源配置归一化：去空白、baseUrl 空串回落、enabled 只认 boolean */
+function normalizeProviderConfig(
+  id: SearchProviderId,
+  raw: unknown
+): SearchProviderConfig | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const input = raw as SearchProviderConfig
+  const meta = SEARCH_PROVIDER_MAP[id]
+  const apiKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : ''
+  const baseUrlRaw = typeof input.baseUrl === 'string' ? input.baseUrl.trim() : ''
+  const entry: SearchProviderConfig = {}
+  if (apiKey) entry.apiKey = apiKey
+  // 只保留用户真的改过 baseUrl 的情况；空串 → 交给 resolveProviderBaseUrl 回落默认
+  if (baseUrlRaw && baseUrlRaw.replace(/\/+$/, '') !== meta.defaultBaseUrl) {
+    entry.baseUrl = baseUrlRaw.replace(/\/+$/, '')
+  }
+  if (typeof input.enabled === 'boolean') entry.enabled = input.enabled
+  return Object.keys(entry).length > 0 ? entry : undefined
+}
+
+/**
+ * 旧平铺字段 → `providers` map 的**懒迁移**（幂等）。
+ *
+ * 背景：搜索源从「固定几个平铺字段」升级为注册表驱动的 `providers` map。
+ * 旧配置（`ollamaApiKey` / `zhipuApiKey` 等）不能丢——`mergeAiSettings` 每次加载都会
+ * 调本函数，把旧值补进 `providers`（**新字段优先**，旧字段只填空缺）。
+ */
+export function migrateLegacyWebSearch(
+  input: Partial<AiSettings['webSearch']> | undefined
+): SearchProviderConfigs {
+  const legacy: Array<[SearchProviderId, string | undefined, string | undefined]> = [
+    ['ollama', input?.ollamaApiKey, input?.ollamaBaseUrl],
+    ['zhipu', input?.zhipuApiKey, input?.zhipuBaseUrl]
+  ]
+  const out: SearchProviderConfigs = {}
+  for (const [id, apiKey, baseUrl] of legacy) {
+    const entry = normalizeProviderConfig(id, { apiKey, baseUrl })
+    if (entry) out[id] = entry
+  }
+  // 新形态条目覆盖旧字段（用户已在新位置改过 → 以新的为准）
+  for (const id of SEARCH_PROVIDER_IDS) {
+    const next = normalizeProviderConfig(id, input?.providers?.[id])
+    if (next) out[id] = { ...(out[id] || {}), ...next }
+  }
+  return out
+}
+
+/** 归一化整张 `providers` map（含懒迁移）。空条目直接剔除，避免 settings 里堆空壳 */
+export function normalizeSearchProviders(
+  input: Partial<AiSettings['webSearch']> | undefined
+): SearchProviderConfigs {
+  return migrateLegacyWebSearch(input)
 }
 
 /** 引擎是否具备可发起请求的最小配置 */
@@ -436,6 +502,12 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
         if (typeof n === 'number' && Number.isFinite(n)) return Math.min(10, Math.max(1, Math.floor(n)))
         return AI_DEFAULTS.webSearch.maxResults ?? 5
       })(),
+      // 各源凭据：含旧平铺字段懒迁移（幂等，新字段优先）
+      providers: normalizeSearchProviders(input?.webSearch),
+      firecrawlScrape:
+        typeof input?.webSearch?.firecrawlScrape === 'boolean'
+          ? input.webSearch.firecrawlScrape
+          : (AI_DEFAULTS.webSearch.firecrawlScrape ?? false),
       ollamaApiKey:
         typeof input?.webSearch?.ollamaApiKey === 'string'
           ? input.webSearch.ollamaApiKey.trim()

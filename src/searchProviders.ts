@@ -1,0 +1,407 @@
+/**
+ * 联网搜索源注册表（**单点定义**，渲染层与主进程共用）。
+ *
+ * 为什么独立于 `web-search-service.ts`：
+ * - 渲染层需要源的「元数据」（label / 免费额度 / 申请入口 / 顺序）来渲染设置页与状态徽标，
+ *   但**不需要实现**（axios 调用链）。元数据放这里（纯数据、无依赖），实现放
+ *   `electron/services/search/providers/<id>.ts`。
+ * - 目标：新增一个搜索源 = 注册表加 1 条元数据 + 适配器加 1 个文件，
+ *   **不改回退链主循环 / 不改 UI 结构 / 不改 IPC**。
+ *
+ * ⚠️ 禁止在本文件 import axios 或任何主进程模块（会污染渲染层 bundle）。
+ */
+
+/** 搜索源 id。**新增源在这里加一个成员 + 下面注册表加一条元数据。 */
+export type SearchProviderId = 'tavily' | 'firecrawl' | 'ollama' | 'ddg' | 'zhipu'
+
+/** 探测后端 id（论文源不在注册表内，走独立链路） */
+export type SearchProbeBackend = SearchProviderId | 'semantic-scholar' | 'sciverse'
+
+/** 「全部测试」的伪后端：一次探测所有已配置源 */
+export type SearchProbeTarget = SearchProbeBackend | 'all'
+
+/**
+ * 单源健康状态。**处置动作由 `electron/services/search/health.ts` 按状态分派**，
+ * 渲染层只负责展示（徽标文案在 meta.hintLabels 里单点维护）。
+ */
+export type ProviderStatus =
+  /** 未探测过 */
+  | 'unknown'
+  /** 上次探测/调用成功 */
+  | 'ready'
+  /** 没配凭据（DDG 这类免 Key 源不会是这个状态） */
+  | 'no-key'
+  /** 额度/套餐耗尽：改了配置才会变 → 熔断到本次进程 */
+  | 'quota-exhausted'
+  /** Key 无效/被撤销 */
+  | 'auth-failed'
+  /** 端点/参数配置错（如 baseUrl 写错、引擎枚举失效） */
+  | 'misconfigured'
+  /** 瞬时限流，读 Retry-After，不熔断 */
+  | 'rate-limited'
+  /** 有结果但摘要全空/极短，信息量不足（不算失败，让链推进下一源） */
+  | 'low-quality'
+  /** 网络失败/超时/5xx */
+  | 'failed'
+  /** 已停用（保留配置与代码，不再进 auto 链） */
+  | 'retired'
+  /** 响应结构异常，解析不到条目（服务商可能改了结构） */
+  | 'parse-failed'
+
+/** 源凭据配置（落 `webSearch.providers[sourceId]`） */
+export interface SearchProviderConfig {
+  apiKey?: string
+  baseUrl?: string
+  /** 手动关闭该源（auto 链跳过） */
+  enabled?: boolean
+}
+
+export type SearchProviderConfigs = Partial<Record<SearchProviderId, SearchProviderConfig>>
+
+/** 健康快照（主进程 health 状态机的对外投影；渲染层拿到它算徽标与 auto 链顺序） */
+export interface ProviderHealthSnapshot {
+  status: ProviderStatus
+  /** 熔断到期时间戳（ms）。仅瞬时状态（限流/网络/解析失败）有值 */
+  until?: number
+  httpStatus?: number
+  code?: string
+  message?: string
+  hint?: string
+  retryAfterMs?: number
+  creditsUsed?: number
+  durationMs?: number
+  at?: number
+}
+
+/** 徽标文案（UI 单点维护，避免同一状态在多处各写一份文案） */
+export interface ProviderStatusLabels {
+  /** 徽标主文案 */
+  badge: string
+  /** 徽标色调：ok=绿 / warn=黄 / bad=红 / idle=灰 */
+  tone: 'ok' | 'warn' | 'bad' | 'idle'
+  /** 徽标下方的处置建议 */
+  hint: string
+}
+
+export interface SearchProviderMeta {
+  id: SearchProviderId
+  label: string
+  /** 一句话说明这个源强在哪 */
+  description: string
+  docsUrl: string
+  /** 申请 / 管理 Key 的入口（免 Key 源省略） */
+  keyUrl?: string
+  /**
+   * 鉴权方式：
+   * - bearer：`Authorization: Bearer <key>`
+   * - none：完全免 Key
+   * - optional：可免 Key 用（限速更低）
+   * - engine-list：不走独立 Key，回退到引擎列表里找同厂 Key（智谱）
+   */
+  auth: 'bearer' | 'none' | 'optional' | 'engine-list'
+  defaultBaseUrl: string
+  /** BaseUrl 是否允许用户改（自建网关/代理才需要） */
+  needsBaseUrl: boolean
+  /** 源级超时（ms）：每次尝试独立计时，不与其他源叠加 */
+  timeoutMs: number
+  quota: {
+    /** 免费额度说明，直接展示给用户 */
+    freeNote: string
+    /** 单次成本（用于「省着点用」的提示） */
+    unitCost: string
+    /** 重置周期 */
+    resetNote?: string
+  }
+  capability: {
+    /** 单次最多返回条数 */
+    maxResults: number
+    /** 支持时间范围过滤 */
+    timeRange?: boolean
+    /** 支持 topic 分类（news 等） */
+    topic?: boolean
+    /** 支持地区定向（Firecrawl 的 country:CN） */
+    geo?: boolean
+  }
+  /** 结果语言倾向（第一版只用于展示与将来路由，预留） */
+  lang: 'zh' | 'en' | 'any'
+  /** ready=正常参与 auto 链；retired=保留配置与代码但不进 auto 链 */
+  status: 'ready' | 'retired'
+  /** auto 链顺序（升序）。**顺序只在这里定义一次**，chain 与 UI 共用派生结果 */
+  defaultPriority: number
+  /** 免 Key 也能用（仅限速更低） */
+  worksWithoutKey?: boolean
+  /** 停用原因（status=retired 时展示） */
+  retiredNote?: string
+  /**
+   * 抓正文开关（成本敏感源）：开启会按页额外计费。
+   * 渲染层据此渲染开关，chain 据此决定是否传 scrapeOptions。
+   */
+  scrapeOption?: { label: string; costNote: string }
+  /** 各健康状态的徽标文案（缺省用 PROVIDER_FALLBACK_LABELS） */
+  statusLabels?: Partial<Record<ProviderStatus, ProviderStatusLabels>>
+}
+
+/** 状态 → 徽标文案兜底（源未单独定制时用） */
+export const PROVIDER_FALLBACK_LABELS: Record<ProviderStatus, ProviderStatusLabels> = {
+  unknown: { badge: '未探测', tone: 'idle', hint: '点「测试连接」验证该源' },
+  ready: { badge: '可用', tone: 'ok', hint: '' },
+  'no-key': { badge: '未配置', tone: 'idle', hint: '填入 API Key 后自动生效' },
+  'quota-exhausted': { badge: '额度耗尽', tone: 'bad', hint: '免费额度已用完，充值或等重置' },
+  'auth-failed': { badge: 'Key 无效', tone: 'bad', hint: '重新复制 API Key' },
+  misconfigured: { badge: '配置错误', tone: 'bad', hint: '检查接口地址与参数' },
+  'rate-limited': { badge: '限流，稍后重试', tone: 'warn', hint: '请求太频繁，稍后再试' },
+  'low-quality': { badge: '结果质量低', tone: 'warn', hint: '返回了结果但摘要缺失，已自动换源' },
+  failed: { badge: '调用失败', tone: 'bad', hint: '网络或服务端异常，稍后重试' },
+  retired: { badge: '已停用', tone: 'idle', hint: '保留配置，不再自动使用' },
+  'parse-failed': { badge: '返回结构异常', tone: 'bad', hint: '接口返回结构变了，可能是服务商改版' }
+}
+
+/**
+ * 搜索源注册表（auto 链顺序 = `defaultPriority` 升序）。
+ *
+ * 事实依据（2026-10 官方文档 + 本机 Key 实测，见任务 prd）：
+ * - Tavily：1000 credits/月、免卡、1 credit/次；**中文实测优秀**（人民网/QuestMobile/MarkLines）
+ * - Firecrawl：1000 credits/月、免卡；search 2 credits/10 条；`country:CN` 定向可用；可免 Key
+ * - 智谱：套餐已过期且不打算充值 → retired（代码与 Key 配置保留，将来充值即恢复）
+ */
+export const SEARCH_PROVIDERS: SearchProviderMeta[] = [
+  {
+    id: 'tavily',
+    label: 'Tavily',
+    description: '为 AI 检索设计，返回可直接引用的正文；中文命中权威站点',
+    docsUrl: 'https://docs.tavily.com/documentation/api-reference/endpoint/search',
+    keyUrl: 'https://app.tavily.com',
+    auth: 'bearer',
+    defaultBaseUrl: 'https://api.tavily.com',
+    needsBaseUrl: false,
+    timeoutMs: 10_000,
+    quota: {
+      freeNote: '免费 1000 credits/月（每月 1 日重置，免卡）',
+      unitCost: '1 credit/次（search_depth=basic，一次最多 10 条）',
+      resetNote: '每月 1 日重置'
+    },
+    capability: { maxResults: 20, timeRange: true, topic: true },
+    lang: 'zh',
+    status: 'ready',
+    defaultPriority: 10,
+    statusLabels: {
+      'quota-exhausted': {
+        badge: '额度耗尽',
+        tone: 'bad',
+        hint: '免费额度已用完（每月 1 日重置），或到 app.tavily.com 升级'
+      },
+      'auth-failed': { badge: 'Key 无效', tone: 'bad', hint: '到 app.tavily.com 重新复制 API Key' }
+    }
+  },
+  {
+    id: 'firecrawl',
+    label: 'Firecrawl',
+    description: '搜索 + 抓正文（可切换），可按地区定向；不填 Key 也能低速用',
+    docsUrl: 'https://docs.firecrawl.dev/api-reference/endpoint/search',
+    keyUrl: 'https://www.firecrawl.dev',
+    auth: 'optional',
+    defaultBaseUrl: 'https://api.firecrawl.dev',
+    needsBaseUrl: false,
+    timeoutMs: 20_000,
+    quota: {
+      freeNote: '免费 1000 credits/月（免卡）；限速 10 次/分、2 并发',
+      unitCost: '搜索 2 credits/10 条；抓正文另按 1 credit/页',
+      resetNote: '每月刷新'
+    },
+    capability: { maxResults: 20, timeRange: true, topic: true, geo: true },
+    lang: 'any',
+    status: 'ready',
+    defaultPriority: 20,
+    worksWithoutKey: true,
+    scrapeOption: {
+      label: '抓取正文（更全，但更贵）',
+      costNote: '抓正文按 1 credit/页额外计费（JSON 格式再 +4/页），10 条结果约多花 10 credits'
+    },
+    statusLabels: {
+      'quota-exhausted': {
+        badge: '额度耗尽',
+        tone: 'bad',
+        hint: '免费额度已用完（每月刷新 1000 credits），或升级 Hobby'
+      },
+      'auth-failed': { badge: 'Key 无效', tone: 'bad', hint: '到 firecrawl.dev 重新复制 API Key' },
+      'low-quality': {
+        badge: '摘要偏短',
+        tone: 'warn',
+        hint: '结果只有简短描述，可打开「抓取正文」换更完整内容（会多花额度）'
+      }
+    }
+  },
+  {
+    id: 'ollama',
+    label: 'Ollama Cloud',
+    description: 'ollama.com 的 web_search，与对话模型无关',
+    docsUrl: 'https://ollama.com',
+    keyUrl: 'https://ollama.com/settings/keys',
+    auth: 'bearer',
+    defaultBaseUrl: 'https://ollama.com',
+    needsBaseUrl: true,
+    timeoutMs: 20_000,
+    quota: { freeNote: '取决于你的 Ollama Cloud 套餐', unitCost: '按 ollama.com 账户额度' },
+    capability: { maxResults: 10 },
+    lang: 'any',
+    status: 'ready',
+    defaultPriority: 30
+  },
+  {
+    id: 'ddg',
+    label: 'DuckDuckGo',
+    description: '免费无 Key，结果质量一般，作最后兜底',
+    docsUrl: 'https://duckduckgo.com',
+    auth: 'none',
+    defaultBaseUrl: 'https://lite.duckduckgo.com',
+    needsBaseUrl: false,
+    timeoutMs: 8_000,
+    quota: { freeNote: '免费无 Key', unitCost: '无额度消耗' },
+    capability: { maxResults: 10 },
+    lang: 'any',
+    status: 'ready',
+    defaultPriority: 40
+  },
+  {
+    id: 'zhipu',
+    label: '智谱搜索（已停用）',
+    description: 'search_pro / sogou / quark / std 四引擎，额度耗尽时在引擎间轮换',
+    docsUrl: 'https://open.bigmodel.cn/dev/api/search-tool/web-search-pro',
+    keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
+    auth: 'engine-list',
+    defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    needsBaseUrl: false,
+    timeoutMs: 10_000,
+    quota: {
+      freeNote: '套餐制，**已于 2026-10-02 到期**；资源包过期不可续期',
+      unitCost: 'search_std 0.01 / search_pro 0.03 / sogou 0.05 元每次（现只能按量付费）'
+    },
+    capability: { maxResults: 50, timeRange: true },
+    lang: 'zh',
+    status: 'retired',
+    defaultPriority: 90,
+    retiredNote: '套餐已过期且暂不续费，保留配置与代码；将来充值后重启即恢复'
+  }
+]
+
+/** id → 元数据（O(1) 查表；重复 id 视为注册表 bug） */
+export const SEARCH_PROVIDER_MAP: Record<SearchProviderId, SearchProviderMeta> =
+  SEARCH_PROVIDERS.reduce((acc, meta) => {
+    if (acc[meta.id]) {
+      throw new Error(`[searchProviders] 注册表存在重复 id：${meta.id}`)
+    }
+    acc[meta.id] = meta
+    return acc
+  }, {} as Record<SearchProviderId, SearchProviderMeta>)
+
+export const SEARCH_PROVIDER_IDS: SearchProviderId[] = SEARCH_PROVIDERS.map((p) => p.id)
+
+/** 合法源 id 判定（设置项 `backend` 会收任意字符串，非法值要回落） */
+export function isSearchProviderId(value: unknown): value is SearchProviderId {
+  return typeof value === 'string' && value in SEARCH_PROVIDER_MAP
+}
+
+/** 取元数据；非法 id 返回 undefined（调用方自行决定回落） */
+export function getSearchProvider(id: unknown): SearchProviderMeta | undefined {
+  return isSearchProviderId(id) ? SEARCH_PROVIDER_MAP[id] : undefined
+}
+
+/** 空串回落默认 baseUrl；非空则去掉尾部斜杠 */
+export function resolveProviderBaseUrl(meta: SearchProviderMeta, baseUrl?: string): string {
+  const trimmed = (baseUrl || '').trim().replace(/\/+$/, '')
+  return trimmed || meta.defaultBaseUrl
+}
+
+/** 状态徽标文案：源定制优先，缺省走全局兜底 */
+export function providerStatusLabels(
+  meta: SearchProviderMeta,
+  status: ProviderStatus
+): ProviderStatusLabels {
+  return meta.statusLabels?.[status] || PROVIDER_FALLBACK_LABELS[status] || PROVIDER_FALLBACK_LABELS.unknown
+}
+
+/** 瞬时状态（带 `until`，到期后半开重试） */
+const TRANSIENT_STATUSES = new Set<ProviderStatus>(['rate-limited', 'failed', 'parse-failed'])
+
+/** 永久熔断状态（改了配置才会变 → 本次进程不再尝试） */
+const PERMANENT_STATUSES = new Set<ProviderStatus>([
+  'quota-exhausted',
+  'auth-failed',
+  'misconfigured',
+  'no-key'
+])
+
+export interface ProviderAvailability {
+  /** 是否可参与本轮尝试 */
+  usable: boolean
+  /** 不可用的原因（用于日志与 UI 说明，不给用户看裸枚举） */
+  skipReason?: 'retired' | 'disabled' | 'no-key' | 'tripped'
+  /** 面向用户的一句话说明 */
+  skipHint?: string
+}
+
+/**
+ * 某个源当前能否尝试 —— **auto 链与设置页共用的唯一判定单点**。
+ *
+ * 规则顺序（先配置后健康）：
+ * 1. `meta.status === 'retired'` → 不可用（retired）
+ * 2. `config.enabled === false` → 不可用（disabled）
+ * 3. 没凭据且该源不支持免 Key → 不可用（no-key）
+ * 4. 永久熔断状态 → 不可用（tripped）
+ * 5. 瞬时熔断且未到期 → 不可用（tripped）；已到期 → 半开，允许试探一次
+ */
+export function providerAvailability(
+  meta: SearchProviderMeta,
+  opts: {
+    config?: SearchProviderConfig
+    health?: ProviderHealthSnapshot
+    now?: number
+  } = {}
+): ProviderAvailability {
+  const { config, health, now = Date.now() } = opts
+
+  if (meta.status === 'retired') {
+    return { usable: false, skipReason: 'retired', skipHint: meta.retiredNote }
+  }
+  if (config?.enabled === false) {
+    return { usable: false, skipReason: 'disabled', skipHint: '已手动关闭该源' }
+  }
+  const hasCredential =
+    meta.auth === 'none' ||
+    meta.worksWithoutKey === true ||
+    Boolean(config?.apiKey && config.apiKey.trim())
+  if (!hasCredential) {
+    return { usable: false, skipReason: 'no-key', skipHint: '未配置 API Key' }
+  }
+  if (health) {
+    if (PERMANENT_STATUSES.has(health.status)) {
+      return {
+        usable: false,
+        skipReason: 'tripped',
+        skipHint: health.hint || providerStatusLabels(meta, health.status).hint
+      }
+    }
+    if (TRANSIENT_STATUSES.has(health.status) && (health.until ?? 0) > now) {
+      return {
+        usable: false,
+        skipReason: 'tripped',
+        skipHint: health.hint || providerStatusLabels(meta, health.status).hint
+      }
+    }
+  }
+  return { usable: true }
+}
+
+/**
+ * auto 链的源顺序 —— **顺序单点**：`defaultPriority` 升序 + 过滤不可用。
+ * 编排（chain）与设置页「当前顺序」说明共用本函数，避免两处顺序分叉。
+ */
+export function orderedProviders(
+  configs: SearchProviderConfigs = {},
+  health: Partial<Record<SearchProviderId, ProviderHealthSnapshot>> = {},
+  now: number = Date.now()
+): SearchProviderMeta[] {
+  return SEARCH_PROVIDERS.filter((meta) =>
+    providerAvailability(meta, { config: configs[meta.id], health: health[meta.id], now }).usable
+  )
+}

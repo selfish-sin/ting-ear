@@ -1,5 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { CleanRule } from './cleanRules'
+import type { SearchProviderConfigs, SearchProviderId } from './searchProviders'
 import type { ZhipuSearchEngineId } from './webSearch'
 
 /** 音色描述（与后端 adapter.TTSVoice 对齐，仅渲染层使用） */
@@ -977,31 +978,45 @@ export interface AiSettings {
     prompt: string
     /**
      * 搜索后端：与对话模型完全解耦。
-     * - auto：按可用 Key 自动切换（Ollama → 智谱 → DuckDuckGo）
-     * - ollama / zhipu / ddg：强制指定
+     * - auto：按注册表顺序（`orderedProviders`）依次尝试可用源
+     * - SearchProviderId：强制指定某一个源（失败仍可落 DDG 兜底）
      * - none：不发起真实搜索
+     * 源清单与顺序见 `src/searchProviders.ts`（单点定义）。
      */
-    backend?: 'auto' | 'ollama' | 'zhipu' | 'ddg' | 'none'
+    backend?: 'auto' | 'none' | SearchProviderId
     /** 每次搜索最多返回条数 1–10 */
     maxResults?: number
-    /** Ollama Cloud API Key（https://ollama.com/settings/keys） */
+    /**
+     * 各搜索源的凭据配置（**新形态**，新增源只改这里，不改类型）。
+     * 源 id 与元数据见 `src/searchProviders.ts`。
+     */
+    providers?: SearchProviderConfigs
+    /**
+     * Firecrawl 抓正文开关（成本敏感：`scrapeOptions` 按页额外计费）。
+     * 默认 false = 只取搜索结果自带描述。
+     */
+    firecrawlScrape?: boolean
+    /** @deprecated 旧平铺字段：已迁移到 `providers.ollama.apiKey`，保留读（懒迁移） */
     ollamaApiKey?: string
-    /** 默认 https://ollama.com */
+    /** @deprecated 同上 */
     ollamaBaseUrl?: string
     /**
-     * 智谱独立搜索 Key（可选）。
+     * 智谱独立搜索 Key（可选）——已迁移到 `providers.zhipu.apiKey`。
      * 不填则回退到「引擎列表里第一个智谱引擎」的 Key。
      * 可与对话模型完全无关。
+     * @deprecated 保留读（懒迁移），新写入请用 `providers.zhipu`
      */
     zhipuApiKey?: string
-    /** 智谱 API 地址，默认 open.bigmodel.cn */
+    /** 智谱 API 地址 @deprecated 保留读（懒迁移） */
     zhipuBaseUrl?: string
     /**
      * 智谱 Web Search 引擎（独立额度套餐，互不共享计数）。
      * - search_pro：通用（默认；套餐 250 次）
      * - search_pro_sogou / search_pro_quark：共享套餐 250 次
      * - search_std：标准档 476 次（最便宜）
-     * 主引擎额度耗尽时自动在其余引擎间轮换，不直接掉到 Ollama / DDG。
+     * 主引擎额度耗尽时自动在其余引擎间轮换，不直接掉到其他源。
+     *
+     * 注：套餐已于 2026-10-02 到期，该源已标 `retired`（保留配置与代码）。
      */
     zhipuEngine?: ZhipuSearchEngineId
     /**
