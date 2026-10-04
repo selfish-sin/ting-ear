@@ -59,8 +59,8 @@ export function getHealth(id: SearchProviderId): ProviderHealth | undefined {
 }
 
 /** 全量快照（编排层算 auto 顺序、设置页渲染徽标都用它；**保留 until**，半开判定依赖它） */
-export function getHealthSnapshot(): Partial<Record<SearchProviderId, ProviderHealthSnapshot>> {
-  const out: Partial<Record<SearchProviderId, ProviderHealthSnapshot>> = {}
+export function getHealthSnapshot(): Partial<Record<SearchProviderId, ProviderHealth>> {
+  const out: Partial<Record<SearchProviderId, ProviderHealth>> = {}
   for (const [id, health] of store) {
     out[id] = { ...health }
   }

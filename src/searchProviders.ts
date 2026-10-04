@@ -357,7 +357,8 @@ export function providerAvailability(
   meta: SearchProviderMeta,
   opts: {
     config?: SearchProviderConfig
-    health?: ProviderHealthSnapshot
+    /** 完整健康记录或仅状态投影都行（渲染层只有 status 时也能判断可用性） */
+    health?: { status: ProviderStatus; until?: number; hint?: string }
     now?: number
   } = {}
 ): ProviderAvailability {

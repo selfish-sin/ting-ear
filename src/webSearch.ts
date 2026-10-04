@@ -4,18 +4,23 @@
  * 本文件仅处理：设置项元数据与后端解析。
  */
 import type { AiSettings } from './global'
+import type { SearchProviderId } from './searchProviders'
 
-export type WebSearchBackendId = 'auto' | 'ollama' | 'zhipu' | 'ddg' | 'none'
+export type WebSearchBackendId = 'auto' | 'none' | SearchProviderId
 
 /**
- * 「测试连接」可探测的渠道（对应 IPC `ai:websearch:test` 的 backend 入参）。
- * 与 WebSearchBackendId 不同：`auto`/`none` 不是具体渠道，探测无意义；
- * 论文源是独立链路（无搜索后端选择），故单独列出。
+ * 「测试连接」可探测的对象（对应 IPC `ai:websearch:test` 的 backend 入参）。
+ *
+ * = 任意注册表源 id（`SearchProviderId`，新增源自动可测）
+ * + `'all'`（一次测全部，设置页「全部测试」）
+ * + 两个论文源（独立链路，不在搜索源注册表内）。
+ *
+ * 源清单单点定义在 `src/searchProviders.ts`；这里只做类型别名收敛，
+ * 避免「探测渠道列表」与「搜索源注册表」两处各维护一份。
  */
 export type WebSearchProbeBackend =
-  | 'zhipu'
-  | 'ollama'
-  | 'ddg'
+  | SearchProviderId
+  | 'all'
   | 'semantic-scholar'
   | 'sciverse'
 

@@ -19,7 +19,6 @@ import {
   SEARCH_PROVIDER_MAP,
   getSearchProvider,
   providerAvailability,
-  type ProviderHealthSnapshot,
   type ProviderStatus,
   type SearchProviderConfigs,
   type SearchProviderId,
@@ -31,7 +30,8 @@ import {
   recordFailure,
   recordLowQuality,
   recordParseFailed,
-  recordSuccess
+  recordSuccess,
+  type ProviderHealth
 } from './health'
 import { ddgAdapter } from './providers/ddg'
 import { firecrawlAdapter } from './providers/firecrawl'
@@ -89,7 +89,7 @@ export interface SearchChainOptions {
   providerOptions?: Partial<Record<SearchProviderId, Record<string, unknown>>>
   signal?: AbortSignal
   /** 健康快照（默认读模块内状态机；测试可注入） */
-  health?: Partial<Record<SearchProviderId, ProviderHealthSnapshot>>
+  health?: Partial<Record<SearchProviderId, ProviderHealth>>
   onDiagnostic?: (d: SearchDiagnostic) => void
   /** 每次 HTTP 的发送实现（默认 axios；测试可注入假响应） */
   send?: (spec: HttpRequestSpec) => Promise<unknown>
@@ -117,6 +117,14 @@ async function defaultSend(spec: HttpRequestSpec, signal?: AbortSignal): Promise
     validateStatus: (status) => status >= 200 && status < 300
   })
   return response?.data
+}
+
+/**
+ * 造一个「已包错误形态检查」的发送函数。
+ * 探测（不走回退链）与回退链用同一份发送语义，避免两处行为不一致。
+ */
+export function createDefaultSend(signal?: AbortSignal): (spec: HttpRequestSpec) => Promise<unknown> {
+  return async (spec: HttpRequestSpec) => unwrapBody(await defaultSend(spec, signal))
 }
 
 /**
@@ -198,6 +206,172 @@ function statusOfKind(error: SearchChannelError): ProviderStatus {
   return 'failed'
 }
 
+/** 单源执行结果（成功 / 低质量 / 空 / 解析失败 / 失败） */
+export interface AttemptOutcome {
+  kind: 'success' | 'low-quality' | 'empty' | 'parse-failed' | 'failed'
+  results: WebSearchResult[]
+  diagnostic: SearchDiagnostic
+  /** 面向用户的失败原因（拼进「全部失败」错误里） */
+  problem: string
+}
+
+/**
+ * 执行**单个**源一次：构造请求 → 发送 → 解析 → 记录健康 → 产出诊断。
+ *
+ * 回退链与「测试连接」共用这一份执行逻辑（探测只是「不走兜底的链」）：
+ * 之前探测与链各写一套，改错误分类时必漏一处。
+ */
+export async function attemptProvider(
+  meta: SearchProviderMeta,
+  options: {
+    query: string
+    maxResults: number
+    configs: SearchProviderConfigs
+    providerOptions?: SearchChainOptions['providerOptions']
+    signal?: AbortSignal
+  },
+  send: (spec: HttpRequestSpec) => Promise<unknown>,
+  health?: ProviderHealth
+): Promise<AttemptOutcome> {
+  const adapter = PROVIDER_ADAPTERS[meta.id]
+  if (!adapter) {
+    return {
+      kind: 'failed',
+      results: [],
+      problem: '适配器未接入',
+      diagnostic: {
+        provider: meta.id,
+        status: 'misconfigured',
+        durationMs: 0,
+        resultCount: 0,
+        hint: '该源适配器尚未接入'
+      }
+    }
+  }
+
+  const ctx: AdapterCallContext = {
+    query: options.query,
+    maxResults: options.maxResults,
+    config: buildConfig(meta, options.configs, options.providerOptions),
+    signal: options.signal,
+    timeoutMs: meta.timeoutMs,
+    health
+  }
+
+  const started = Date.now()
+  try {
+    const run = adapter.runWithRotation
+      ? await adapter.runWithRotation(ctx, send)
+      : await (async () => {
+          const raw = await send(adapter.buildRequest(ctx))
+          const parsed = adapter.parse(raw, options.maxResults)
+          const result: AdapterRunResult = {
+            ...parsed,
+            creditsUsed: adapter.parseCreditsUsed?.(raw),
+            errors: []
+          }
+          return result
+        })()
+
+    const durationMs = Date.now() - started
+    const count = run.results.length
+
+    // 成功：首个「有结果且不是全低信息量」的源即返回
+    if (count > 0 && !run.allLowInformation) {
+      recordSuccess(meta.id, { creditsUsed: run.creditsUsed, durationMs })
+      return {
+        kind: 'success',
+        results: run.results.map((r) => ({ ...r, providerDetail: run.detail ?? r.providerDetail })),
+        problem: '',
+        diagnostic: {
+          provider: meta.id,
+          status: 'ready',
+          durationMs,
+          resultCount: count,
+          creditsUsed: run.creditsUsed,
+          detail: run.detail
+        }
+      }
+    }
+
+    // 低质量：有标题没摘要 → 白占上下文预算，换下一源
+    if (count > 0 && run.allLowInformation) {
+      recordLowQuality(meta.id, { message: '结果均缺少摘要', durationMs })
+      return {
+        kind: 'low-quality',
+        results: [],
+        problem: '结果均缺少摘要',
+        diagnostic: {
+          provider: meta.id,
+          status: 'low-quality',
+          durationMs,
+          resultCount: count,
+          creditsUsed: run.creditsUsed,
+          hint: '结果均缺少摘要，已换用下一源'
+        }
+      }
+    }
+
+    // 0 条：区分「确实没结果」（不熔断）与「结构对不上」（parse-failed）
+    if (run.listFound === false) {
+      recordParseFailed(meta.id, { durationMs })
+      return {
+        kind: 'parse-failed',
+        results: [],
+        problem: '响应结构无法识别',
+        diagnostic: {
+          provider: meta.id,
+          status: 'parse-failed',
+          durationMs,
+          resultCount: 0,
+          hint: '响应结构无法识别，可能是服务商改版'
+        }
+      }
+    }
+    return {
+      kind: 'empty',
+      results: [],
+      problem: '无结果',
+      diagnostic: {
+        provider: meta.id,
+        status: 'ready',
+        durationMs,
+        resultCount: 0,
+        creditsUsed: run.creditsUsed,
+        hint: '无匹配结果'
+      }
+    }
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    const durationMs = Date.now() - started
+    const failure = readHttpFailure(error)
+    const channelError: SearchChannelError =
+      error instanceof SearchChannelError
+        ? error
+        : adapter.classifyError({
+            httpStatus: failure.httpStatus,
+            body: failure.body,
+            retryAfterMs: failure.retryAfterMs,
+            message: failure.message
+          })
+    recordFailure(meta.id, channelError, { durationMs })
+    return {
+      kind: 'failed',
+      results: [],
+      problem: describeProblem(channelError, options.configs[meta.id]?.apiKey),
+      diagnostic: {
+        provider: meta.id,
+        status: statusOfKind(channelError),
+        httpStatus: channelError.httpStatus,
+        code: channelError.code,
+        durationMs,
+        resultCount: 0,
+        hint: channelError.hint
+      }
+    }
+  }
+}
+
 export async function runSearchChain(options: SearchChainOptions): Promise<SearchChainResult> {
   const diagnostics: SearchDiagnostic[] = []
   const emit = (d: SearchDiagnostic) => {
@@ -213,23 +387,11 @@ export async function runSearchChain(options: SearchChainOptions): Promise<Searc
       options.send ? await options.send(spec) : await defaultSend(spec, options.signal)
     )
 
-  const health = options.health ?? getHealthSnapshot()
+  const health: Partial<Record<SearchProviderId, ProviderHealth>> =
+    options.health ?? getHealthSnapshot()
   const problems: string[] = []
 
   for (const { meta, availability } of resolveCandidates({ ...options, health })) {
-    const adapter = PROVIDER_ADAPTERS[meta.id]
-    if (!adapter) {
-      emit({
-        provider: meta.id,
-        status: 'misconfigured',
-        durationMs: 0,
-        resultCount: 0,
-        hint: '该源适配器尚未接入'
-      })
-      problems.push(`${meta.label}：适配器未接入`)
-      continue
-    }
-
     // 不可用源的处置分三种：
     // 1) auto 模式：跳过，但**必须记诊断**（否则用户看不到「为什么没用它」）
     // 2) 显式指定 + 熔断/已停用：照打一次拿真实原因（智谱过期 → 明确提示；
@@ -253,114 +415,29 @@ export async function runSearchChain(options: SearchChainOptions): Promise<Searc
       }
     }
 
-    const ctx: AdapterCallContext = {
-      query: options.query,
-      maxResults: options.maxResults,
-      config: buildConfig(meta, options.configs, options.providerOptions),
-      signal: options.signal,
-      timeoutMs: meta.timeoutMs,
-      health: health[meta.id]
-    }
+    const outcome = await attemptProvider(
+      meta,
+      {
+        query: options.query,
+        maxResults: options.maxResults,
+        configs: options.configs,
+        providerOptions: options.providerOptions,
+        signal: options.signal
+      },
+      send,
+      health[meta.id]
+    )
+    emit(outcome.diagnostic)
 
-    const started = Date.now()
-    try {
-      const run = adapter.runWithRotation
-        ? await adapter.runWithRotation(ctx, (spec) => send(spec))
-        : await (async () => {
-            const raw = await send(adapter.buildRequest(ctx))
-            const parsed = adapter.parse(raw, options.maxResults)
-            const result: AdapterRunResult = {
-              ...parsed,
-              creditsUsed: adapter.parseCreditsUsed?.(raw),
-              errors: []
-            }
-            return result
-          })()
-
-      const durationMs = Date.now() - started
-      const count = run.results.length
-
-      // 成功：首个「有结果且不是全低信息量」的源即返回
-      if (count > 0 && !run.allLowInformation) {
-        recordSuccess(meta.id, { creditsUsed: run.creditsUsed, durationMs })
-        emit({
-          provider: meta.id,
-          status: 'ready',
-          durationMs,
-          resultCount: count,
-          creditsUsed: run.creditsUsed,
-          detail: run.detail
-        })
-        return {
-          results: run.results.map((r) => ({ ...r, providerDetail: run.detail ?? r.providerDetail })),
-          provider: meta.id,
-          detail: run.detail,
-          diagnostics
-        }
-      }
-
-      // 低质量：有标题没摘要 → 白占上下文预算，换下一源
-      if (count > 0 && run.allLowInformation) {
-        recordLowQuality(meta.id, { message: '结果均缺少摘要', durationMs })
-        emit({
-          provider: meta.id,
-          status: 'low-quality',
-          durationMs,
-          resultCount: count,
-          creditsUsed: run.creditsUsed,
-          hint: '结果均缺少摘要，已换用下一源'
-        })
-        problems.push(`${meta.label}：结果均缺少摘要`)
-        continue
-      }
-
-      // 0 条：区分「确实没结果」（不熔断）与「结构对不上」（parse-failed）
-      if (run.listFound === false) {
-        recordParseFailed(meta.id, { durationMs })
-        emit({
-          provider: meta.id,
-          status: 'parse-failed',
-          durationMs,
-          resultCount: 0,
-          hint: '响应结构无法识别，可能是服务商改版'
-        })
-        problems.push(`${meta.label}：响应结构无法识别`)
-        continue
-      }
-      emit({
+    if (outcome.kind === 'success') {
+      return {
+        results: outcome.results,
         provider: meta.id,
-        status: 'ready',
-        durationMs,
-        resultCount: 0,
-        creditsUsed: run.creditsUsed,
-        hint: '无匹配结果'
-      })
-      problems.push(`${meta.label}：无结果`)
-    } catch (error) {
-      if (isAbortError(error)) throw error
-      const durationMs = Date.now() - started
-      const failure = readHttpFailure(error)
-      const channelError: SearchChannelError =
-        error instanceof SearchChannelError
-          ? error
-          : adapter.classifyError({
-              httpStatus: failure.httpStatus,
-              body: failure.body,
-              retryAfterMs: failure.retryAfterMs,
-              message: failure.message
-            })
-      recordFailure(meta.id, channelError, { durationMs })
-      emit({
-        provider: meta.id,
-        status: statusOfKind(channelError),
-        httpStatus: channelError.httpStatus,
-        code: channelError.code,
-        durationMs,
-        resultCount: 0,
-        hint: channelError.hint
-      })
-      problems.push(`${meta.label}：${describeProblem(channelError, options.configs[meta.id]?.apiKey)}`)
+        detail: outcome.diagnostic.detail,
+        diagnostics
+      }
     }
+    problems.push(`${meta.label}：${outcome.problem}`)
   }
 
   const fallback = await runFallback(options, emit)

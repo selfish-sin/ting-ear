@@ -230,12 +230,34 @@ export interface Api {
    */
   aiWebSearchTest: (payload: {
     settings: AiSettings
-    backend: 'zhipu' | 'ollama' | 'ddg' | 'semantic-scholar' | 'sciverse'
+    /** 任意注册表源 id，或 'all' 一次测全部 */
+    backend: SearchProviderId | 'all' | 'semantic-scholar' | 'sciverse'
   }) => Promise<{
     ok: boolean
     provider: string
     durationMs: number
     resultCount: number
+    /** 注册表源的探测诊断 */
+    providerId?: string
+    status?: ProviderStatus
+    httpStatus?: number
+    code?: string
+    /** 可执行的处置建议（额度耗尽 / Key 无效 / 限流…） */
+    hint?: string
+    creditsUsed?: number
+    /** backend='all'：每个源一行状态 */
+    all?: Array<{
+      ok: boolean
+      providerId: string
+      status: ProviderStatus
+      httpStatus?: number
+      code?: string
+      hint?: string
+      creditsUsed?: number
+      durationMs: number
+      resultCount: number
+      samples: string[]
+    }>
     /** 前 3 条标题 */
     samples: string[]
     /** 智谱实际服务引擎（轮换后真正吃额度的那个） */

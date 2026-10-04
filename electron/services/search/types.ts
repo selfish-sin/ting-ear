@@ -4,7 +4,8 @@
  * 编排层（`chain.ts`）只依赖本契约，**不认识任何具体源**；
  * 各源之间零互相依赖。所以「加一个源」不需要改主循环 / UI / IPC。
  */
-import type { ProviderHealthSnapshot, SearchProviderId } from '../../../src/searchProviders'
+import type { SearchProviderId } from '../../../src/searchProviders'
+import type { ProviderHealth } from './health'
 import type { WebSearchResult } from '../ai/web-search-service'
 import type { SearchChannelError } from './errors'
 
@@ -88,5 +89,5 @@ export interface AdapterCallContext {
   /** 源级超时 */
   timeoutMs: number
   /** 供适配器读健康状态（如判断是否刚被限流） */
-  health?: ProviderHealthSnapshot
+  health?: ProviderHealth
 }
