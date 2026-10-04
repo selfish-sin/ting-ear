@@ -1,0 +1,405 @@
+/** 联网搜索编排（回退链） */
+/**
+ * 联网搜索编排（回退链）—— **不认识任何具体源**。
+ *
+ * 源差异全部收敛在 `providers/<id>.ts`（请求构造 / 解析 / 错误分类 / 源内轮换），
+ * 「有哪些源、什么顺序」在 `src/searchProviders.ts`。新增源三处都不用改本文件。
+ *
+ * 编排职责（仅此六件事）：
+ * 1. 按 `preferred` 排候选序列（auto = 注册表顺序 + 过滤不可用）
+ * 2. 逐个**串行**尝试（不并发打满付费额度），首个有结果即返回
+ * 3. 每次尝试独立超时（源级 `timeoutMs`），失败/0 条/低质量 → 落下一源
+ * 4. 调 `health.ts` 记录状态（熔断/半开由状态机决定，本文件不判断）
+ * 5. 产出逐源诊断（`SearchDiagnostic`），供日志与设置页徽标
+ * 6. 全挂时抛**逐源可读错误**（禁止静默返回空数组）
+ */
+import axios from 'axios'
+import {
+  SEARCH_PROVIDERS,
+  SEARCH_PROVIDER_MAP,
+  getSearchProvider,
+  providerAvailability,
+  type ProviderHealthSnapshot,
+  type ProviderStatus,
+  type SearchProviderConfigs,
+  type SearchProviderId,
+  type SearchProviderMeta
+} from '../../../src/searchProviders'
+import { SearchChannelError, isAbortError, maskKey, readHttpFailure } from './errors'
+import {
+  getHealthSnapshot,
+  recordFailure,
+  recordLowQuality,
+  recordParseFailed,
+  recordSuccess
+} from './health'
+import { ddgAdapter } from './providers/ddg'
+import { ollamaAdapter } from './providers/ollama'
+import { zhipuAdapter } from './providers/zhipu'
+import type {
+  AdapterCallContext,
+  AdapterRunResult,
+  HttpRequestSpec,
+  SearchProviderAdapter
+} from './types'
+import type { WebSearchResult } from '../ai/web-search-service'
+
+/**
+ * 适配器注册表（**新增源在这里加一行**）。
+ * 未接入的源在编排时记 `misconfigured` 诊断并跳过，不影响其他源。
+ */
+export const PROVIDER_ADAPTERS: Partial<Record<SearchProviderId, SearchProviderAdapter>> = {
+  ollama: ollamaAdapter,
+  ddg: ddgAdapter,
+  zhipu: zhipuAdapter
+}
+
+/** 某源是否已接入适配器（设置页「测试」按钮据此禁用） */
+export function isAdapterReady(id: SearchProviderId): boolean {
+  return Boolean(PROVIDER_ADAPTERS[id])
+}
+
+/** 一次尝试的诊断记录（写 logs.json / 设置页徽标） */
+export interface SearchDiagnostic {
+  provider: SearchProviderId
+  status: ProviderStatus
+  httpStatus?: number
+  code?: string
+  durationMs: number
+  resultCount: number
+  hint?: string
+  creditsUsed?: number
+  /** 实际服务的子渠道（智谱引擎名） */
+  detail?: string
+  /** 被跳过时的原因 */
+  skipped?: 'retired' | 'disabled' | 'no-key' | 'tripped'
+}
+
+export interface SearchChainOptions {
+  query: string
+  maxResults: number
+  /** auto = 按注册表顺序；其余为强制指定某个源 */
+  preferred: 'auto' | 'none' | SearchProviderId
+  configs: SearchProviderConfigs
+  /** 源特有开关（Firecrawl 抓正文 / 智谱引擎），由调用方从 settings 组装 */
+  providerOptions?: Partial<Record<SearchProviderId, Record<string, unknown>>>
+  signal?: AbortSignal
+  /** 健康快照（默认读模块内状态机；测试可注入） */
+  health?: Partial<Record<SearchProviderId, ProviderHealthSnapshot>>
+  onDiagnostic?: (d: SearchDiagnostic) => void
+  /** 每次 HTTP 的发送实现（默认 axios；测试可注入假响应） */
+  send?: (spec: HttpRequestSpec) => Promise<unknown>
+}
+
+export interface SearchChainResult {
+  results: WebSearchResult[]
+  /** 实际提供结果的源 */
+  provider?: SearchProviderId
+  /** 子渠道（智谱引擎名） */
+  detail?: string
+  diagnostics: SearchDiagnostic[]
+}
+
+/** 默认发送实现：axios + 源级超时（错误形态检查在 `unwrapBody`，对注入 send 同样生效） */
+async function defaultSend(spec: HttpRequestSpec, signal?: AbortSignal): Promise<unknown> {
+  const response = await axios({
+    url: spec.url,
+    method: spec.method,
+    headers: spec.headers,
+    data: spec.body,
+    timeout: spec.timeoutMs,
+    signal,
+    // 放行 2xx：错误形态由 unwrapBody / 适配器 classifyError 统一处理
+    validateStatus: (status) => status >= 200 && status < 300
+  })
+  return response?.data
+}
+
+/**
+ * 「HTTP 200 但 body 带 error」→ 转成可分类的失败。
+ *
+ * 智谱等厂商的成功/错误都走 200，错误塞在 body 里（`{error:{code,message}}`）。
+ * 这个检查放在**包装器**里而不是 `defaultSend` 里：适配器的 `runWithRotation`
+ * 与普通路径都通过包装器发请求，注入的假 send 也一样能覆盖到。
+ */
+function unwrapBody(raw: unknown): unknown {
+  if (raw && typeof raw === 'object' && 'error' in (raw as Record<string, unknown>)) {
+    const err = new Error('provider returned error body with HTTP 200')
+    ;(err as unknown as Record<string, unknown>).response = {
+      status: 200,
+      data: raw,
+      headers: {}
+    }
+    throw err
+  }
+  return raw
+}
+
+function buildConfig(
+  meta: SearchProviderMeta,
+  configs: SearchProviderConfigs,
+  options?: SearchChainOptions['providerOptions']
+): AdapterCallContext['config'] {
+  const conf = configs[meta.id] || {}
+  return {
+    apiKey: conf.apiKey?.trim(),
+    baseUrl: (conf.baseUrl || '').trim() || meta.defaultBaseUrl,
+    options: options?.[meta.id]
+  }
+}
+
+/** 错误摘要（Key 打码，绝不出现明文） */
+function describeProblem(error: SearchChannelError, apiKey?: string): string {
+  const code = error.code ? `(${error.code})` : ''
+  const masked = apiKey ? ` [key=${maskKey(apiKey)}]` : ''
+  return `${error.message}${code}${masked}`
+}
+
+/**
+ * 候选源序列。
+ * auto：注册表顺序的**全部未停用源**（含当前不可用的）——不可用的会在循环里
+ * 记一条 `skipped` 诊断，这样「为什么 Tavily 没被用」在日志与徽标里可见
+ * （若直接用 orderedProviders 过滤掉，这些信息就丢了）。
+ * 显式指定：只返回该源。
+ */
+function resolveCandidates(
+  options: SearchChainOptions
+): Array<{ meta: SearchProviderMeta; availability: ReturnType<typeof providerAvailability> }> {
+  const health = options.health ?? getHealthSnapshot()
+  if (options.preferred === 'auto') {
+    return SEARCH_PROVIDERS.filter((meta) => meta.status !== 'retired').map((meta) => ({
+      meta,
+      availability: providerAvailability(meta, {
+        config: options.configs[meta.id],
+        health: health[meta.id]
+      })
+    }))
+  }
+  const meta = getSearchProvider(options.preferred)
+  if (!meta) return []
+  return [
+    {
+      meta,
+      availability: providerAvailability(meta, { config: options.configs[meta.id], health: health[meta.id] })
+    }
+  ]
+}
+
+function statusOfKind(error: SearchChannelError): ProviderStatus {
+  if (error.kind === 'rate') return 'rate-limited'
+  if (error.kind === 'network') return 'failed'
+  if (error.kind === 'quota') return 'quota-exhausted'
+  if (error.kind === 'auth') return 'auth-failed'
+  if (error.kind === 'param') return 'misconfigured'
+  return 'failed'
+}
+
+export async function runSearchChain(options: SearchChainOptions): Promise<SearchChainResult> {
+  const diagnostics: SearchDiagnostic[] = []
+  const emit = (d: SearchDiagnostic) => {
+    diagnostics.push(d)
+    options.onDiagnostic?.(d)
+  }
+
+  if (options.preferred === 'none') return { results: [], diagnostics }
+
+  // 所有出网请求都过 unwrapBody 包装（注入 send 同样生效）
+  const send = async (spec: HttpRequestSpec) =>
+    unwrapBody(
+      options.send ? await options.send(spec) : await defaultSend(spec, options.signal)
+    )
+
+  const health = options.health ?? getHealthSnapshot()
+  const problems: string[] = []
+
+  for (const { meta, availability } of resolveCandidates({ ...options, health })) {
+    const adapter = PROVIDER_ADAPTERS[meta.id]
+    if (!adapter) {
+      emit({
+        provider: meta.id,
+        status: 'misconfigured',
+        durationMs: 0,
+        resultCount: 0,
+        hint: '该源适配器尚未接入'
+      })
+      problems.push(`${meta.label}：适配器未接入`)
+      continue
+    }
+
+    // 不可用源的处置分三种：
+    // 1) auto 模式：跳过，但**必须记诊断**（否则用户看不到「为什么没用它」）
+    // 2) 显式指定 + 熔断/已停用：照打一次拿真实原因（智谱过期 → 明确提示；
+    //    retired 只表示「不进 auto 链」，不等于禁止显式使用）
+    // 3) 显式指定 + 未配 Key / 已手动关闭：尊重用户意图，跳过
+    if (!availability.usable) {
+      const explicit = options.preferred !== 'auto'
+      const stillTryExplicitly =
+        explicit && (availability.skipReason === 'tripped' || availability.skipReason === 'retired')
+      if (!stillTryExplicitly) {
+        emit({
+          provider: meta.id,
+          status: 'unknown',
+          durationMs: 0,
+          resultCount: 0,
+          skipped: availability.skipReason,
+          hint: availability.skipHint
+        })
+        problems.push(`${meta.label}：${availability.skipHint || '当前不可用'}`)
+        continue
+      }
+    }
+
+    const ctx: AdapterCallContext = {
+      query: options.query,
+      maxResults: options.maxResults,
+      config: buildConfig(meta, options.configs, options.providerOptions),
+      signal: options.signal,
+      timeoutMs: meta.timeoutMs,
+      health: health[meta.id]
+    }
+
+    const started = Date.now()
+    try {
+      const run = adapter.runWithRotation
+        ? await adapter.runWithRotation(ctx, (spec) => send(spec))
+        : await (async () => {
+            const raw = await send(adapter.buildRequest(ctx))
+            const parsed = adapter.parse(raw, options.maxResults)
+            const result: AdapterRunResult = {
+              ...parsed,
+              creditsUsed: adapter.parseCreditsUsed?.(raw),
+              errors: []
+            }
+            return result
+          })()
+
+      const durationMs = Date.now() - started
+      const count = run.results.length
+
+      // 成功：首个「有结果且不是全低信息量」的源即返回
+      if (count > 0 && !run.allLowInformation) {
+        recordSuccess(meta.id, { creditsUsed: run.creditsUsed, durationMs })
+        emit({
+          provider: meta.id,
+          status: 'ready',
+          durationMs,
+          resultCount: count,
+          creditsUsed: run.creditsUsed,
+          detail: run.detail
+        })
+        return {
+          results: run.results.map((r) => ({ ...r, providerDetail: run.detail ?? r.providerDetail })),
+          provider: meta.id,
+          detail: run.detail,
+          diagnostics
+        }
+      }
+
+      // 低质量：有标题没摘要 → 白占上下文预算，换下一源
+      if (count > 0 && run.allLowInformation) {
+        recordLowQuality(meta.id, { message: '结果均缺少摘要', durationMs })
+        emit({
+          provider: meta.id,
+          status: 'low-quality',
+          durationMs,
+          resultCount: count,
+          creditsUsed: run.creditsUsed,
+          hint: '结果均缺少摘要，已换用下一源'
+        })
+        problems.push(`${meta.label}：结果均缺少摘要`)
+        continue
+      }
+
+      // 0 条：区分「确实没结果」（不熔断）与「结构对不上」（parse-failed）
+      if (run.listFound === false) {
+        recordParseFailed(meta.id, { durationMs })
+        emit({
+          provider: meta.id,
+          status: 'parse-failed',
+          durationMs,
+          resultCount: 0,
+          hint: '响应结构无法识别，可能是服务商改版'
+        })
+        problems.push(`${meta.label}：响应结构无法识别`)
+        continue
+      }
+      emit({
+        provider: meta.id,
+        status: 'ready',
+        durationMs,
+        resultCount: 0,
+        creditsUsed: run.creditsUsed,
+        hint: '无匹配结果'
+      })
+      problems.push(`${meta.label}：无结果`)
+    } catch (error) {
+      if (isAbortError(error)) throw error
+      const durationMs = Date.now() - started
+      const failure = readHttpFailure(error)
+      const channelError: SearchChannelError =
+        error instanceof SearchChannelError
+          ? error
+          : adapter.classifyError({
+              httpStatus: failure.httpStatus,
+              body: failure.body,
+              retryAfterMs: failure.retryAfterMs,
+              message: failure.message
+            })
+      recordFailure(meta.id, channelError, { durationMs })
+      emit({
+        provider: meta.id,
+        status: statusOfKind(channelError),
+        httpStatus: channelError.httpStatus,
+        code: channelError.code,
+        durationMs,
+        resultCount: 0,
+        hint: channelError.hint
+      })
+      problems.push(`${meta.label}：${describeProblem(channelError, options.configs[meta.id]?.apiKey)}`)
+    }
+  }
+
+  const fallback = await runFallback(options, emit)
+  if (fallback) return { ...fallback, diagnostics }
+  throw new Error(`联网搜索全部失败（${problems.join('；') || '没有可用渠道'}）`)
+}
+
+/**
+ * 显式指定源失败后的兜底：DDG（唯一免 Key、不花钱的最后手段）。
+ * auto 模式不走这里（auto 链里 DDG 本来就在序列末尾）。
+ */
+async function runFallback(
+  options: SearchChainOptions,
+  emit: (d: SearchDiagnostic) => void
+): Promise<Omit<SearchChainResult, 'diagnostics'> | null> {
+  if (options.preferred === 'auto' || options.preferred === 'ddg') return null
+  const adapter = PROVIDER_ADAPTERS.ddg
+  const meta = SEARCH_PROVIDER_MAP.ddg
+  if (!adapter || options.configs.ddg?.enabled === false) return null
+
+  const started = Date.now()
+  try {
+    const ctx: AdapterCallContext = {
+      query: options.query,
+      maxResults: options.maxResults,
+      config: buildConfig(meta, options.configs, options.providerOptions),
+      signal: options.signal,
+      timeoutMs: meta.timeoutMs,
+      health: undefined
+    }
+    const raw = await (async () => {
+      const spec = adapter.buildRequest(ctx)
+      return unwrapBody(options.send ? await options.send(spec) : await defaultSend(spec, options.signal))
+    })()
+    const parsed = adapter.parse(raw, options.maxResults)
+    if (parsed.results.length > 0) {
+      const durationMs = Date.now() - started
+      recordSuccess('ddg', { durationMs })
+      emit({ provider: 'ddg', status: 'ready', durationMs, resultCount: parsed.results.length })
+      return { results: parsed.results, provider: 'ddg' }
+    }
+  } catch (error) {
+    if (isAbortError(error)) throw error
+  }
+  return null
+}

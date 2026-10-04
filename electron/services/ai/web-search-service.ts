@@ -1,4 +1,6 @@
 import axios from 'axios'
+import { runSearchChain } from '../search/chain'
+import type { SearchProviderConfigs, SearchProviderId } from '../../../src/searchProviders'
 import {
   DEFAULT_ZHIPU_ENGINE,
   resolveZhipuEngineOrder,
@@ -9,8 +11,8 @@ export interface WebSearchResult {
   title: string
   url: string
   snippet: string
-  /** 搜索提供方 */
-  provider?: 'ollama' | 'zhipu' | 'ddg' | 'semantic-scholar' | 'sciverse'
+  /** 搜索提供方（源 id，见 `src/searchProviders.ts`；论文源另有其值） */
+  provider?: string
   /** 结果类型标签，用于 UI 展示 */
   sourceType?: string
   /** 检索时间 ISO */
@@ -24,26 +26,37 @@ export interface WebSearchResult {
 export interface WebSearchOptions {
   maxResults?: number
   signal?: AbortSignal
-  /** Ollama Cloud web_search */
-  ollama?: { apiKey: string; baseUrl?: string } | null
-  /** 智谱 Web Search API 纯检索（需智谱 key；与对话模型解耦） */
-  zhipu?: { apiKey: string; baseUrl?: string } | null
-  /** 智谱主引擎；额度耗尽时自动在其各套餐间轮换（默认 search_pro） */
-  zhipuEngine?: ZhipuSearchEngineId
   /**
    * 首选后端：
-   * - ollama / zhipu / ddg：强制指定（失败可回退 ddg，除 none）
-   * - auto：有 Key 的依次试 智谱 → Ollama → DDG
+   * - auto：按源注册表顺序依次尝试（过滤未配置/已熔断/已停用）
+   * - 某个源 id：强制指定（失败落 DDG 兜底）
    * - none：不搜索
    */
-  preferred?: 'auto' | 'ollama' | 'zhipu' | 'ddg' | 'none'
+  preferred?: 'auto' | 'none' | SearchProviderId
+  /** 各源凭据（来自 `webSearch.providers`；注册表见 `src/searchProviders.ts`） */
+  configs?: SearchProviderConfigs
+  /** 源特有开关（如 Firecrawl 抓正文、智谱引擎名） */
+  providerOptions?: Partial<Record<SearchProviderId, Record<string, unknown>>>
+  /** 逐源诊断回调（写 logs.json / 设置页徽标） */
+  onDiagnostic?: (d: import('../search/chain').SearchDiagnostic) => void
+  /** 注入 HTTP 发送实现（测试用） */
+  send?: (spec: import('../search/types').HttpRequestSpec) => Promise<unknown>
+  /** @deprecated 旧字段：新代码走 `configs.ollama` */
+  ollama?: { apiKey: string; baseUrl?: string } | null
+  /** @deprecated 旧字段：新代码走 `configs.zhipu` */
+  zhipu?: { apiKey: string; baseUrl?: string } | null
+  /** 智谱主引擎（也可放 `providerOptions.zhipu.zhipuEngine`） */
+  zhipuEngine?: ZhipuSearchEngineId
 }
 
 /**
- * 统一网络搜索（与对话模型厂商解耦）。
- * 默认优先智谱 `POST /api/paas/v4/web_search`，失败再尝试 Ollama / DuckDuckGo。
+ * 旧回退链实现（if/else 硬编码分支）。
+ *
+ * @deprecated **新逻辑走 `electron/services/search/chain.ts` 的 `runSearchChain`**
+ * （注册表驱动 + 配额熔断 + 逐源诊断）。本函数仅保留作回滚对照与历史兼容，
+ * 不再是默认路径；内部只认 ollama/zhipu/ddg 三个源。
  */
-export async function webSearch(
+export async function webSearchLegacy(
   query: string,
   maxResultsOrOptions: number | WebSearchOptions = 5,
   signalLegacy?: AbortSignal,
@@ -66,7 +79,10 @@ export async function webSearch(
   if (preferred === 'none') return []
 
   const fetchedAt = new Date().toISOString()
-  const order = resolveProviderOrder(preferred, options)
+  // 旧实现只认三个源；新源 id 交给 runSearchChain
+  const legacyPreferred =
+    preferred === 'ollama' || preferred === 'zhipu' || preferred === 'ddg' ? preferred : 'auto'
+  const order = resolveProviderOrder(legacyPreferred, options)
   const errors: string[] = []
 
   for (const provider of order) {
@@ -451,6 +467,64 @@ function safeUrlHost(url: string): string {
   } catch {
     return ''
   }
+}
+
+/**
+ * 统一网络搜索入口（注册表驱动 + 熔断 + 逐源诊断）。
+ *
+ * 与旧版差异：
+ * - 源顺序来自 `src/searchProviders.ts`（不写死 if/else）
+ * - 每源独立超时、串行尝试、首个有结果即停（不并发打满付费额度）
+ * - 额度/权限类错误**熔断到本次进程**（重启即恢复），不再每次白等 40s
+ * - 全挂时抛逐源可读错误（`联网搜索全部失败（tavily: ...；ddg: ...）`）
+ */
+export async function webSearch(
+  query: string,
+  maxResultsOrOptions: number | WebSearchOptions = 5,
+  signalLegacy?: AbortSignal,
+  zhipuLegacy?: { apiKey: string; baseUrl?: string } | null
+): Promise<WebSearchResult[]> {
+  const options: WebSearchOptions =
+    typeof maxResultsOrOptions === 'number'
+      ? { maxResults: maxResultsOrOptions, signal: signalLegacy, zhipu: zhipuLegacy }
+      : maxResultsOrOptions
+
+  const maxResults = options.maxResults ?? 5
+  const preferred = options.preferred ?? 'auto'
+  if (preferred === 'none') return []
+
+  // 旧字段（options.ollama / options.zhipu）兜进 configs，保证老调用点不失效
+  const configs: SearchProviderConfigs = { ...(options.configs || {}) }
+  if (!configs.ollama && options.ollama?.apiKey) {
+    configs.ollama = { apiKey: options.ollama.apiKey, baseUrl: options.ollama.baseUrl }
+  }
+  if (!configs.zhipu && options.zhipu?.apiKey) {
+    configs.zhipu = { apiKey: options.zhipu.apiKey, baseUrl: options.zhipu.baseUrl }
+  }
+
+  const providerOptions = { ...(options.providerOptions || {}) }
+  if (options.zhipuEngine && !providerOptions.zhipu) {
+    providerOptions.zhipu = { zhipuEngine: options.zhipuEngine }
+  }
+
+  const fetchedAt = new Date().toISOString()
+  const outcome = await runSearchChain({
+    query,
+    maxResults,
+    preferred,
+    configs,
+    providerOptions,
+    signal: options.signal,
+    onDiagnostic: options.onDiagnostic,
+    send: options.send
+  })
+
+  return outcome.results.map((r) => ({
+    ...r,
+    provider: r.provider || outcome.provider,
+    sourceType: r.sourceType || '网页',
+    fetchedAt: r.fetchedAt || fetchedAt
+  }))
 }
 
 function cleanHtml(s: string): string {
