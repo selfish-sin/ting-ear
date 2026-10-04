@@ -34,7 +34,9 @@ import {
   recordSuccess
 } from './health'
 import { ddgAdapter } from './providers/ddg'
+import { firecrawlAdapter } from './providers/firecrawl'
 import { ollamaAdapter } from './providers/ollama'
+import { tavilyAdapter } from './providers/tavily'
 import { zhipuAdapter } from './providers/zhipu'
 import type {
   AdapterCallContext,
@@ -49,6 +51,8 @@ import type { WebSearchResult } from '../ai/web-search-service'
  * 未接入的源在编排时记 `misconfigured` 诊断并跳过，不影响其他源。
  */
 export const PROVIDER_ADAPTERS: Partial<Record<SearchProviderId, SearchProviderAdapter>> = {
+  tavily: tavilyAdapter,
+  firecrawl: firecrawlAdapter,
   ollama: ollamaAdapter,
   ddg: ddgAdapter,
   zhipu: zhipuAdapter

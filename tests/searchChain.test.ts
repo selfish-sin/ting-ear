@@ -9,7 +9,9 @@ import type { HttpRequestSpec } from '../electron/services/search/types'
 
 console.log('\nsearch chain + adapters')
 
-const CONFIGS = { tavily: { apiKey: 'tk' }, ollama: { apiKey: 'ok' } }
+// S3 编排测试只用既有源（Tavily/Firecrawl 的适配器测试见 S4 段）。
+// Firecrawl 显式关掉：它是免 Key 源，不关会以免 Key 档进入 auto 序列，干扰调用次数断言。
+const CONFIGS = { ollama: { apiKey: 'ok' }, firecrawl: { enabled: false } }
 
 /** 假 send：按 url 含有的标记返回对应响应；同时记录调用顺序 */
 function fakeSend(routes: Array<{ match: string; respond: () => unknown }>) {
@@ -45,8 +47,7 @@ function ddgHtml(url: string, title: string, snippet: string): string {
 // ---------- 适配器注册 ----------
 
 assert.ok(PROVIDER_ADAPTERS.ollama && PROVIDER_ADAPTERS.ddg && PROVIDER_ADAPTERS.zhipu)
-assert.equal(PROVIDER_ADAPTERS.tavily, undefined, 'Tavily 在 S4 接入前不注册')
-assert.equal(PROVIDER_ADAPTERS.firecrawl, undefined)
+assert.ok(PROVIDER_ADAPTERS.tavily && PROVIDER_ADAPTERS.firecrawl, 'Tavily / Firecrawl 已接入（S4）')
 // ---------- 编排（需要 await，包在 main 里） ----------
 async function main() {
   // ---------- auto 编排：首个成功即停 ----------
