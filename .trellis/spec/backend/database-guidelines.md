@@ -19,24 +19,33 @@
 
 | 文件/目录 | 内容 |
 |-----------|------|
-| `books.json` | 书籍、进度、editHistory、structure、timeMap |
+| `library/index.json` | 书架轻量索引、书名/封面、章节/句数、内容指纹 |
+| `library/books/<id>.json` | 单书正文、章节、editHistory、structure（独立于高频进度） |
+| `progress.json` | 每书阅读进度与 timeMap；高频更新防抖落盘 |
+| `books.json` | 旧版整库输入；首次加载迁移到分片布局后保留迁移标记与旧文件备份 |
 | `settings.json` | 用户设置（含 `ai` 段） |
 | `engines.json` | 自定义 TTS 引擎 |
 | `ai-history.json` | 按书对话历史 |
 | `bookmarks.json` / `history.json` / `albums.json` | 书签 / 收听历史 / 专辑 |
 | `logs.json` | 运行日志（有上限裁剪） |
 | `ingest-status.json` | 知识库 **整本**同步状态 |
-| `outlines/<bookId>.json` | 章节大纲缓存（`OUTLINE_CACHE_VERSION=3`） |
+| `outlines/<bookId>.json` | 大纲文件写入 v4，兼容读取 v3 及以上的合法 records；当前摘要产物 schema=3 |
 | `covers/` | 封面 PNG |
 | `cache/` | TTS 等缓存 |
 
 ## 4. Contracts
 
-- **原子写**：先写临时文件再 `rename` 替换目标（避免崩溃截断 `books.json`）
+- **原子写**：先写同目录临时文件再 `rename` 替换目标（避免崩溃截断单书/索引/进度等文件）；重要数据保留备份。
 - **整包校验**：保存 books 时若集合非法或 id 重复，整次拒绝，禁止部分写入
 - **损坏策略**：`ai-history.json` 等已存在但结构损坏时抛中文错误，禁止静默过滤后覆盖
 - **ingest**：一书一源整本上传；旧按章状态视为过期，下次整本重传
-- **大纲**：按 `bookId + chapterKey + contentHash` 隔离；版本号不匹配整文件失效
+- **大纲**：按 `bookId + chapterKey + contentHash` 隔离；文件版本低于 3 或 records 损坏视为无缓存，禁止用 `version !== 4` 作废兼容文件。命中还需产物 `schemaVersion >= 3` 且状态为 generated/short_chapter。
+
+### 2026-10-07 已复现缺陷（待优化任务修复）
+
+- `saveLibrary` 的 merge 实现会丢弃未列书的索引/进度；章标题与 editHistory 变更也可能被正文指纹误判为无需落盘。以任务真实读盘回归验证修复，不能当作当前已满足的契约。
+- 数据目录设置在 UI 声明重启生效，handler 却即时改根，缓存未同步切换。任务拟统一为下次启动生效；当前尚未修复。
+- `bookContentFingerprint` 供内容同步判断，不足以判断全部非进度数据是否需要持久化。
 
 ## 5. Validation & Error Matrix
 
@@ -44,7 +53,8 @@
 |------|------|
 | books 保存含非法书/重复 id | 整次失败 |
 | ai-history 文件损坏 | 抛错，UI 显示重试，不伪装空历史 |
-| outline 缓存 version ≠ 3 | 视为无缓存 |
+| outline 文件 version < 3 / records 非法 | 视为无缓存 |
+| outline 文件 v3/v4 且合法 | 兼容读取；仍按 hash、产物 schema 和状态判断命中 |
 | 清数据 `type=all` | 清空列明的 json + `covers`/`cache`/`outlines` |
 
 ## 6. Wrong vs Correct
@@ -52,13 +62,14 @@
 #### Wrong
 
 ```typescript
-writeFileSync(join(process.env.APPDATA!, 'books.json'), JSON.stringify(books))
+writeFileSync(join(process.env.APPDATA!, 'library', 'books', `${book.id}.json`), JSON.stringify(book))
 ```
 
 #### Correct
 
 ```typescript
-saveJsonFile('books.json', books) // 内部走 getDataDir() + 原子写
+const storage = new LibraryStorage(getDataDir)
+storage.saveSingleBook(book) // 分片存储入口，书籍路径/索引/进度由 storage 负责
 ```
 
 ## 7. Tests

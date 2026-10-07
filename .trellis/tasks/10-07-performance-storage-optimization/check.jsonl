@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"主会话 inline 检查的自动门禁与真实路径验证要求。"}
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"核对真实落盘、目录不交叉覆盖、大纲兼容和数据安全。"}
+{"file":".trellis/tasks/10-07-performance-storage-optimization/research/evidence.md","reason":"对比同环境基线；区分 Node 微基准与 Electron 实际指标。"}

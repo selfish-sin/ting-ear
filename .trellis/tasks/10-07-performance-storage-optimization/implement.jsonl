@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/database-guidelines.md","reason":"分片库、目录边界、持久化与大纲兼容约束；供主会话 inline 实施读取。"}
+{"file":".trellis/spec/backend/reading-pipeline-contract.md","reason":"解析、全局句索引与阅读版本不变量；后台任务必须复用现有管线。"}
+{"file":".trellis/tasks/10-07-performance-storage-optimization/research/evidence.md","reason":"已复现存储问题、性能基线与需补真实路径证据。"}
