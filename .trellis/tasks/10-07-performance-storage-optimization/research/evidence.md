@@ -40,3 +40,10 @@
 - dataDirectory 通过真实 SettingsService/IPC handler 与临时 A/B 文件复现原热切根失败；修复后通过，包含待写进度/AI 历史、目标数据不覆盖及新实例读取配置。
 - settingsDeepMerge/aiHistory、typecheck/lint 通过；现有 aiHistory 测试原本删除临时目录时未 flush 所有防抖实例，已完善测试清理并消除 ENOENT 噪声（未改变生产历史行为）。
 - 目录 UI 的成功提示基于实际 IPC 结果，区分当前根与下次启动目标；真实 Electron 操作仍留到串联验收。
+
+## B1 验证
+
+- bookTasks 真实线程覆盖 read/save/三种 patch、同书顺序、非法/重复/越界/缺失、线程退出后重建、close 等待已接受写入及最新进度不回退；libraryStorage/dataDirectory 回归通过。
+- typecheck/lint/build/package:dir 通过；主进程构建有独立 out/main/bookWorker.js 及纯共享 chunk。
+- Electron 28.3.3 / Node 18.18.2 真实主进程 bootstrap smoke 通过：开发构建路径及 dist/win-unpacked/resources/app.asar/out/main/bookWorker.js 均能 save→patch→load，未使用 tsx。bootstrap/数据仅在系统 Temp，未接触真实库。
+- 当前隔离 worktree 无 .codegraph 索引（原 checkout 有）；CLI 已说明不可用，后续定点 rg/读取兜底，不重新索引。

@@ -74,7 +74,7 @@ export interface ShelfEntry {
 
 type ProgressMap = Record<string, BookProgressRecord>
 
-function atomicWrite(filePath: string, payload: string): void {
+export function atomicWrite(filePath: string, payload: string): void {
   const dir = join(filePath, '..')
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
   const tmp = `${filePath}.${randomUUID()}.tmp`
@@ -144,7 +144,7 @@ export function validateBooksForSave(books: unknown): asserts books is BookData[
   }
 }
 
-function toIndexEntry(book: BookData): LibraryIndexEntry {
+export function toIndexEntry(book: BookData): LibraryIndexEntry {
   return {
     id: book.id,
     title: book.title,
@@ -161,7 +161,7 @@ function toIndexEntry(book: BookData): LibraryIndexEntry {
   }
 }
 
-function stripProgress(book: BookData): BookData {
+export function stripProgress(book: BookData): BookData {
   // 单书文件不存高频进度，统一以 progress.json 为准（占位默认值满足类型）
   return {
     ...book,
@@ -174,7 +174,7 @@ function stripProgress(book: BookData): BookData {
   }
 }
 
-function applyProgress(book: BookData, progress: BookProgressRecord | undefined): BookData {
+export function applyProgress(book: BookData, progress: BookProgressRecord | undefined): BookData {
   if (!progress) return book
   return {
     ...book,
@@ -187,7 +187,7 @@ function applyProgress(book: BookData, progress: BookProgressRecord | undefined)
   }
 }
 
-function extractProgress(book: BookData): BookProgressRecord {
+export function extractProgress(book: BookData): BookProgressRecord {
   return {
     currentSentenceIndex: book.currentSentenceIndex ?? 0,
     currentChapterIndex: book.currentChapterIndex ?? 0,
@@ -254,6 +254,27 @@ export class LibraryStorage {
       fingerprint: e.contentFingerprint,
       sentenceCount: e.sentenceCount
     }))
+  }
+
+  /** 只读轻量上下文；全文规范化由后台任务处理。 */
+  getBookContext(bookId: string): { entry?: LibraryIndexEntry; progress?: BookProgressRecord } {
+    assertSafeBookId(bookId)
+    return { entry: this.loadIndex().find(e => e.id === bookId), progress: this.loadProgressMap()[bookId] }
+  }
+
+  /** worker 完成单书原子替换后，基于最新索引合并，禁止回写整库快照。 */
+  acceptWorkerBook(entry: LibraryIndexEntry, progress?: BookProgressRecord): void {
+    assertSafeBookId(entry.id)
+    const index = this.loadIndex()
+    const at = index.findIndex(e => e.id === entry.id)
+    if (at < 0) index.push(entry)
+    else index[at] = entry
+    this.saveIndex(index)
+    if (progress) {
+      const map = this.loadProgressMap()
+      // worker 运行期间可能又收到了播放进度；已有进度优先，不写回旧快照。
+      this.saveProgressMap({ ...map, [entry.id]: map[entry.id] ?? progress })
+    }
   }
 
   /** 轻量读章数（只走索引，不读全文）：全书会话大纲缺口占比判定用 */

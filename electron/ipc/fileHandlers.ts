@@ -20,6 +20,8 @@ import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import type { EngineManager } from '../services/tts-engines/engine-manager'
 import type { BookData, CustomAlbum } from '../../src/global'
+import type { BookPatch } from '../../src/global'
+import { BookTaskService } from '../services/book-task-service'
 import { validateAlbums } from '../../src/utils/albumUtils'
 import { PRESET_BACKGROUNDS } from '../../src/backgroundPresets'
 import {
@@ -78,6 +80,15 @@ let ingestSchedulerInstance: IngestScheduler | null = null
 
 /** 共享的书架存储实例（退出前 flush 进度用） */
 let libraryStorageInstance: LibraryStorage | null = null
+let bookTaskServiceInstance: BookTaskService | null = null
+
+export function getBookTaskService(): BookTaskService | null {
+  return bookTaskServiceInstance
+}
+
+export async function drainBookTasksOnQuit(): Promise<void> {
+  await bookTaskServiceInstance?.close()
+}
 
 /** 获取共享的 IngestScheduler（aiHandlers 等模块复用，避免再开一条无去重的裸上传线） */
 export function getIngestScheduler(): IngestScheduler | null {
@@ -305,6 +316,8 @@ export function registerFileHandlers(
 ): void {
   const libraryStorage = new LibraryStorage(getDataDir)
   libraryStorageInstance = libraryStorage
+  const bookTasks = new BookTaskService(libraryStorage, getDataDir())
+  bookTaskServiceInstance = bookTasks
   const nmem = new NmemBridge(() => mergeAiSettings(settingsService.get().ai).nmem)
   const ingestService = new IngestService(nmem)
 
@@ -628,7 +641,7 @@ export function registerFileHandlers(
   ipcMain.handle('file:loadBookData', async (_event, bookId: string) => {
     if (!isBookId(bookId)) return null
     try {
-      const book = libraryStorage.loadSingleBook(bookId)
+      const book = await bookTasks.load(bookId)
       if (!book) {
         logService.error('Storage', `加载书籍失败: ${bookId}`)
         return null
@@ -637,7 +650,27 @@ export function registerFileHandlers(
       return book
     } catch (error) {
       logService.error('Storage', `加载书籍失败 ${bookId}: ${String(error)}`)
-      return null
+      throw error
+    }
+  })
+
+  ipcMain.handle('book:save', async (_event, book: BookData) => {
+    try {
+      await bookTasks.save(book)
+      return { success: true }
+    } catch (error) {
+      logService.error('Storage', `保存书籍失败：${String(error)}`)
+      return { success: false, error: String(error) }
+    }
+  })
+
+  ipcMain.handle('book:patch', async (_event, bookId: string, patch: BookPatch) => {
+    try {
+      await bookTasks.patch(bookId, patch)
+      return { success: true }
+    } catch (error) {
+      logService.error('Storage', `修改书籍失败：${String(error)}`)
+      return { success: false, error: String(error) }
     }
   })
 

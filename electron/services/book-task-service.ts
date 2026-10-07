@@ -1,0 +1,113 @@
+import { Worker } from 'node:worker_threads'
+import { join } from 'node:path'
+import type { BookData, BookPatch } from '../../src/global'
+import { clampSentenceIndex, findChapterIndex } from '../../src/utils/bookData'
+import { applyProgress, assertSafeBookId } from './library-storage'
+import type { LibraryStorage } from './library-storage'
+import type { BookReadReceipt, BookWorkerJob, BookWriteReceipt } from './book-operations'
+
+export class BookTaskService {
+  private worker: Worker | null = null
+  private nextJobId = 0
+  private readonly pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>()
+  private readonly queues = new Map<string, Promise<unknown>>()
+  private stopping = false
+  private closePromise: Promise<void> | null = null
+
+  constructor(
+    private readonly storage: LibraryStorage,
+    private readonly dataDir: string,
+    private readonly options: { workerPath?: string } = {}
+  ) {}
+
+  private getWorker(): Worker {
+    if (this.worker) return this.worker
+    const worker = new Worker(this.options.workerPath ?? join(__dirname, 'bookWorker.js'))
+    this.worker = worker
+    const fail = (error: Error) => {
+      if (this.worker !== worker) return
+      this.worker = null
+      for (const pending of this.pending.values()) pending.reject(error)
+      this.pending.clear()
+      void worker.terminate()
+    }
+    worker.on('message', (reply: { jobId: number; result?: unknown; error?: string }) => {
+      const pending = this.pending.get(reply.jobId)
+      if (!pending) return
+      this.pending.delete(reply.jobId)
+      if (reply.error) pending.reject(new Error(reply.error))
+      else pending.resolve(reply.result)
+    })
+    worker.on('error', error => fail(new Error(`书籍后台线程异常：${error.message}`, { cause: error })))
+    worker.on('exit', code => fail(new Error(`书籍后台线程退出（${code}）`)))
+    return worker
+  }
+
+  private request<T>(job: BookWorkerJob): Promise<T> {
+    const worker = this.getWorker()
+    const jobId = ++this.nextJobId
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(jobId, { resolve: result => resolve(result as T), reject })
+      try { worker.postMessage({ jobId, job }) } catch (error) {
+        this.pending.delete(jobId)
+        reject(error)
+      }
+    })
+  }
+
+  private enqueue<T>(bookId: string, run: () => Promise<T>): Promise<T> {
+    if (this.stopping) return Promise.reject(new Error('应用正在退出，无法接受书籍任务'))
+    try { assertSafeBookId(bookId) } catch (error) { return Promise.reject(error) }
+    const previous = this.queues.get(bookId)
+    // 前次失败已通过其返回 promise 暴露；仅解除队列阻塞，让后续操作有机会重试。
+    const next = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(run)
+    this.queues.set(bookId, next)
+    void next.then(() => this.clearQueue(bookId, next), () => this.clearQueue(bookId, next))
+    return next
+  }
+
+  private clearQueue(bookId: string, promise: Promise<unknown>): void {
+    if (this.queues.get(bookId) === promise) this.queues.delete(bookId)
+  }
+
+  load(bookId: string): Promise<BookData | null> {
+    return this.enqueue(bookId, async () => {
+      const receipt = await this.request<BookReadReceipt>({ kind: 'load', dataDir: this.dataDir, bookId, context: this.storage.getBookContext(bookId) })
+      const book = receipt.book
+      if (!book) return null
+      if (receipt.healedEntry) this.storage.acceptWorkerBook(receipt.healedEntry)
+      // 只合并最新轻量进度，不在主线程重复扫描正文。
+      const merged = applyProgress(book, this.storage.getBookContext(bookId).progress)
+      merged.currentSentenceIndex = clampSentenceIndex(merged.currentSentenceIndex, merged.sentences.length)
+      merged.currentChapterIndex = findChapterIndex(merged.chapters, merged.currentSentenceIndex)
+      return merged
+    })
+  }
+
+  save(book: BookData): Promise<void> {
+    return this.enqueue(book?.id, async () => {
+      const receipt = await this.request<BookWriteReceipt>({ kind: 'save', dataDir: this.dataDir, book })
+      this.storage.acceptWorkerBook(receipt.entry, receipt.progress)
+    })
+  }
+
+  patch(bookId: string, patch: BookPatch): Promise<void> {
+    return this.enqueue(bookId, async () => {
+      const receipt = await this.request<BookWriteReceipt>({ kind: 'patch', dataDir: this.dataDir, bookId, patch, context: this.storage.getBookContext(bookId) })
+      this.storage.acceptWorkerBook(receipt.entry)
+    })
+  }
+
+  close(): Promise<void> {
+    if (this.closePromise) return this.closePromise
+    this.stopping = true
+    this.closePromise = (async () => {
+      await Promise.allSettled([...this.queues.values()])
+      const worker = this.worker
+      this.worker = null
+      if (worker) await worker.terminate()
+      this.storage.flushProgressSync()
+    })()
+    return this.closePromise
+  }
+}

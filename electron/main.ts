@@ -28,7 +28,7 @@ protocol.registerSchemesAsPrivileged([
 interface AppWithQuitFlag {
   isQuitting?: boolean
 }
-import { registerFileHandlers, setCustomDataDir, flushLibraryProgressOnQuit, getDataDir } from './ipc/fileHandlers'
+import { registerFileHandlers, setCustomDataDir, flushLibraryProgressOnQuit, drainBookTasksOnQuit, getDataDir } from './ipc/fileHandlers'
 import { registerTtsHandlers } from './ipc/ttsHandlers'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerBookmarkHandlers } from './ipc/bookmarkHandlers'
@@ -346,8 +346,20 @@ app.on('window-all-closed', () => {
   // if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => {
+let bookTasksDrained = false
+let bookTasksDraining = false
+app.on('before-quit', (event) => {
   ;(app as AppWithQuitFlag).isQuitting = true
+  if (bookTasksDrained) return
+  event.preventDefault()
+  if (bookTasksDraining) return
+  bookTasksDraining = true
+  void drainBookTasksOnQuit().catch(error => {
+    logService?.error('Storage', `退出前书籍任务失败：${String(error)}`)
+  }).finally(() => {
+    bookTasksDrained = true
+    app.quit()
+  })
 })
 
 app.on('will-quit', () => {

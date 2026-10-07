@@ -50,6 +50,8 @@ export interface Api {
   loadShelf: () => Promise<ShelfBook[] | null>
   /** 按需加载单书完整数据 */
   loadBookData: (bookId: string) => Promise<BookData | null>
+  bookSave: (book: BookData) => Promise<{ success: boolean; error?: string }>
+  bookPatch: (bookId: string, patch: BookPatch) => Promise<{ success: boolean; error?: string }>
   loadAlbums: () => Promise<CustomAlbum[] | null>
   saveAlbums: (albums: CustomAlbum[]) => Promise<{ success: boolean; error?: string }>
   saveSettings: (settings: AppSettings) => Promise<{ success: boolean; error?: string } | void>
@@ -763,6 +765,11 @@ export interface CustomAlbum {
   createdAt: string
   updatedAt: string
 }
+
+export type BookPatch =
+  | { kind: 'rename-book'; title: string }
+  | { kind: 'chapter-titles'; titles: Array<{ index: number; title: string }> }
+  | { kind: 'delete-edit-record'; recordId: string }
 
 export interface EditRecord {
   id: string

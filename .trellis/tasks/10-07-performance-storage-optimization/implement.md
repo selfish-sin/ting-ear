@@ -33,11 +33,11 @@
 
 文件：新增 book-task-service/book-operations/book-worker/tests/bookTasks.test.ts；修改构建配置、storage/fileHandlers、preload/global。
 
-- [ ] 用真实线程测 load/save/三种 patch、同书排队、非法/缺失、异常/退出拒绝与重建。
-- [ ] 定义 jobId 协议与惰性生命周期；独立构建入口，线程不 import Electron/handlers。
-- [ ] `npm run build`，用编译产物做 worker smoke；打包运行不依赖 tsx。
-- [ ] file:loadBookData、book:save、book:patch 接线程；原子写后最新索引合并，异常可见。
-- [ ] bookTasks/libraryStorage + typecheck/lint；commit：`feat(storage): 接入后台书籍任务与定点更新 IPC`。
+- [x] 用真实线程测 load/save/三种 patch、同书排队、非法/缺失、异常/退出拒绝与重建。
+- [x] 定义 jobId 协议与惰性生命周期；独立构建入口，线程不 import Electron/handlers。
+- [x] `npm run build`，用编译产物做 worker smoke；打包运行不依赖 tsx。
+- [x] file:loadBookData、book:save、book:patch 接线程；原子写后最新索引合并，异常可见。
+- [x] bookTasks/libraryStorage + typecheck/lint；commit：`feat(storage): 接入后台书籍任务与定点更新 IPC`。
 
 ## B2：导入/重处理/清洗后台执行
 

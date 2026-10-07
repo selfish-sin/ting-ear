@@ -63,6 +63,8 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `electron/services/ai/ai-history.ts` / `ai-config.ts` | `ai-history.json`；主进程 AI 配置入口 | 改历史或配置读取 |
 | `electron/ipc/ttsHandlers.ts` + `tts-engines/*` | 合成/引擎 CRUD；Edge/千问/HTTP | 改 TTS |
 | `electron/services/parsers/*` | 各格式解析、`structureBuilder`、`textPreprocessor`、mobi→Calibre | 改导入解析/清洗 |
+| `electron/services/library-storage.ts` | 分片索引/单书/进度、完整持久化摘要与 ingest 指纹分离、merge/stub 保护及 .bak | 改落盘/进度/兼容恢复 |
+| `electron/services/book-task-service.ts` / `book-operations.ts` / `electron/workers/book-worker.ts` | 惰性 worker、同书任务队列、线程异常/退出、读盘治愈、定点 save/patch；独立 bookWorker 构建产物 | 改后台书籍任务/单书编辑 IPC/退出 drain |
 | `electron/ipc/ocrHandlers.ts` + `ScreenshotOverlay.tsx` | RapidOCR 截区 | 改 OCR |
 | `docs/quality-performance-audit-2026-10-07.md` | 真实数据副本性能基准、存储缺陷复现、分阶段优化建议（尚未实施） | 改性能、存储判定、数据目录切换前 |
 
