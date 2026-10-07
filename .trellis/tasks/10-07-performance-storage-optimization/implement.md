@@ -25,9 +25,9 @@
 
 文件：fileHandlers/main/SystemSettingsPage、新增 tests/dataDirectory.test.ts。
 
-- [ ] 测 A 会话保存 B 不改变实际根；待写 progress/history 仍写 A；新实例使用 B；已有 A/B 文件完整。
-- [ ] 移除设置保存时热切目录；UI 显示实际根和下次启动目标，迁移失败不提示成功。
-- [ ] dataDirectory/settingsDeepMerge + typecheck/lint；commit：`fix(settings): 将数据目录切换延后到下次启动`。
+- [x] 测 A 会话保存 B 不改变实际根；待写 progress/history 仍写 A；新实例使用 B；已有 A/B 文件完整。
+- [x] 移除设置保存时热切目录；UI 显示实际根和下次启动目标，迁移失败不提示成功。
+- [x] dataDirectory/settingsDeepMerge + typecheck/lint；commit：`fix(settings): 将数据目录切换延后到下次启动`。
 
 ## B1：worker 与定点 save/patch/load
 

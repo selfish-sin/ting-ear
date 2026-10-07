@@ -70,7 +70,7 @@ function copyDirRecursive(src: string, dest: string): void {
   }
 }
 
-/** 自定义数据目录路径（由 settings.dataDir 设置，为空时回退到默认路径） */
+/** 当前会话的数据根，仅启动加载配置时设置；设置修改下次启动生效。 */
 let customDataDir: string | null = null
 
 /** 共享的知识库导入调度器实例（registerFileHandlers 时创建，供其它 handler 复用，统一去重入口） */
@@ -670,11 +670,8 @@ export function registerFileHandlers(
       }
       const partial = settings
       await settingsService.save(partial)
-      // 数据目录变更时立即生效（无需等重启再读 books 路径）
-      if (typeof partial.dataDir === 'string') {
-        setCustomDataDir(partial.dataDir || null)
-        logService.reloadFromDisk()
-      }
+      // 当前会话固定实际根，防止 progress/history 缓存与待写任务跨目录覆盖。
+      // main 下次启动读取已保存的 dataDir；此处只保存配置。
       return { success: true }
     } catch (error) {
       logService.error('Storage', `保存设置失败: ${String(error)}`)

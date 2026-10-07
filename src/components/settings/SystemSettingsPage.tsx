@@ -30,10 +30,11 @@ interface Props {
 }
 
 export default function SystemSettingsPage({ showToast }: Props) {
-  const { settings, setSettings, setShortcuts } = useSettingsStore()
+  const { settings, setShortcuts } = useSettingsStore()
 
   const [dataDir, setDataDir] = useState('')
   const [defaultDataDir, setDefaultDataDir] = useState('')
+  const nextDataDir = settings.dataDir || defaultDataDir
   const [editingDir, setEditingDir] = useState(false)
   const [dirInput, setDirInput] = useState('')
   const [dirValid, setDirValid] = useState<null | { valid: boolean; error?: string; path?: string }>(null)
@@ -149,7 +150,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
       return
     }
     const newPath = dirValid.path || dirInput
-    if (newPath === dataDir) {
+    if (newPath === nextDataDir) {
       showToast('info', '路径未变化')
       setEditingDir(false)
       return
@@ -157,20 +158,29 @@ export default function SystemSettingsPage({ showToast }: Props) {
     setDirMigrateTarget(newPath)
   }
 
-  /** 完成路径切换（迁移与否在打开弹窗前已定） */
+  /** 保存下次启动目标；当前实际根继续由主进程提供。 */
   const finishSaveDir = useCallback(
-    (newPath: string) => {
+    async (newPath: string) => {
       const oldPath = dataDir
       const history = [...(settings.dataDirHistory || []), oldPath].filter(Boolean)
-      setSettings({ dataDir: newPath, dataDirHistory: history })
-      setDataDir(newPath)
+      try {
+        const result = await window.api?.saveSettings({ ...useSettingsStore.getState().settings, dataDir: newPath, dataDirHistory: history })
+        if (!result?.success) {
+          showToast('error', result?.error || '数据目录设置保存失败')
+          return
+        }
+      } catch (error) {
+        showToast('error', `数据目录设置保存失败：${String(error)}`)
+        return
+      }
+      useSettingsStore.setState(state => ({ settings: { ...state.settings, dataDir: newPath, dataDirHistory: history } }))
       setDirHistory(history)
       setEditingDir(false)
       setDirInput('')
       setDirValid(null)
-      showToast('success', '数据目录已更新，重启应用后完全生效')
+      showToast('success', '已保存下次启动目录，当前会话仍使用原目录')
     },
-    [dataDir, settings.dataDirHistory, setSettings, showToast]
+    [dataDir, settings.dataDirHistory, showToast]
   )
 
   const handleDirMigrateConfirmed = async () => {
@@ -192,14 +202,14 @@ export default function SystemSettingsPage({ showToast }: Props) {
       return
     }
     setMigrating(false)
-    finishSaveDir(newPath)
+    await finishSaveDir(newPath)
   }
 
   const handleDirSwitchOnly = () => {
     if (!dirMigrateTarget) return
     const newPath = dirMigrateTarget
     setDirMigrateTarget(null)
-    finishSaveDir(newPath)
+    void finishSaveDir(newPath)
   }
 
   const dangerBtn =
@@ -392,6 +402,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs">
                 <Database className="h-4 w-4 shrink-0 text-gray-400" />
+                <span className="shrink-0 text-gray-400">当前使用</span>
                 <code
                   className="flex-1 cursor-pointer truncate rounded bg-gray-100 px-2 py-1.5 text-gray-600 hover:bg-gray-200 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800"
                   title={dataDir || '加载中...'}
@@ -411,7 +422,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
                   type="button"
                   onClick={() => {
                     setEditingDir(true)
-                    setDirInput(dataDir)
+                    setDirInput(nextDataDir || dataDir)
                     setDirValid(null)
                   }}
                   className="rounded px-2 py-1 text-xs text-primary hover:bg-primary/10"
@@ -419,6 +430,9 @@ export default function SystemSettingsPage({ showToast }: Props) {
                   更改
                 </button>
               </div>
+              {nextDataDir && dataDir && nextDataDir !== dataDir && (
+                <p className="break-all text-xs text-primary">下次启动使用：{nextDataDir}</p>
+              )}
               {dirHistory.length > 0 && (
                 <div>
                   <button

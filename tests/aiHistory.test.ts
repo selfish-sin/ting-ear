@@ -7,13 +7,19 @@ import { JsonAiHistoryRepository, polishTitleText } from '../electron/services/a
 console.log('\nAI history')
 
 const testDir = mkdtempSync(join(tmpdir(), 'ting-ear-ai-history-'))
+const repositories: JsonAiHistoryRepository[] = []
+function historyRepository(): JsonAiHistoryRepository {
+  const history = new JsonAiHistoryRepository(testDir)
+  repositories.push(history)
+  return history
+}
 
 function flush(history: JsonAiHistoryRepository): void {
   history.flushSync()
 }
 
 try {
-  const history = new JsonAiHistoryRepository(testDir)
+  const history = historyRepository()
   history.save('book-a', [
     { role: 'user', content: '问题 A' },
     {
@@ -37,7 +43,7 @@ try {
   history.save('book-b', [{ role: 'user', content: '问题 B' }])
   flush(history)
 
-  const reloaded = new JsonAiHistoryRepository(testDir)
+  const reloaded = historyRepository()
   const reloadedAnswer = reloaded.load('book-a').at(-1) as unknown as {
     content: string
     sources?: unknown[]
@@ -56,7 +62,7 @@ try {
   console.log('  ok clears only the requested book')
 
   // 多会话：写入会话 B 不应覆盖会话 A
-  const multi = new JsonAiHistoryRepository(testDir)
+  const multi = historyRepository()
   const convA = multi.createConversation('book-multi', '会话A')
   multi.saveConversation('book-multi', convA.id, [
     { id: 'u1', role: 'user', content: 'A-问' },
@@ -98,19 +104,19 @@ try {
   assert.equal('book-a' in raw, false)
   writeFileSync(historyPath, '{broken', 'utf8')
   assert.throws(
-    () => new JsonAiHistoryRepository(testDir).load('book-b'),
+    () => historyRepository().load('book-b'),
     /AI 对话历史文件损坏/
   )
   console.log('  ok reports a corrupted history file without overwriting it as empty history')
 
   writeFileSync(historyPath, JSON.stringify({ 'book-b': { role: 'user', content: '错误结构' } }), 'utf8')
   assert.throws(
-    () => new JsonAiHistoryRepository(testDir).load('book-b'),
+    () => historyRepository().load('book-b'),
     /AI 对话历史文件损坏/
   )
   writeFileSync(historyPath, JSON.stringify({ 'book-b': [{ role: 'user' }] }), 'utf8')
   assert.throws(
-    () => new JsonAiHistoryRepository(testDir).load('book-b'),
+    () => historyRepository().load('book-b'),
     /AI 对话历史文件损坏/
   )
   console.log('  ok rejects invalid book entries and malformed messages')
@@ -138,7 +144,7 @@ try {
   for (const message of invalidOptionalFields) {
     writeFileSync(historyPath, JSON.stringify({ 'book-b': [message] }), 'utf8')
     assert.throws(
-      () => new JsonAiHistoryRepository(testDir).load('book-b'),
+      () => historyRepository().load('book-b'),
       /AI 对话历史文件损坏/
     )
   }
@@ -159,12 +165,12 @@ try {
     }),
     'utf8'
   )
-  const migrated = new JsonAiHistoryRepository(testDir)
+  const migrated = historyRepository()
   assert.equal(migrated.load('book-v2')[0]?.content, '旧问题')
   assert.equal(migrated.listConversations('book-v2').activeId, 'c1')
   console.log('  ok migrates V2 conversation arrays to V3 book state')
 
-  const scoped = new JsonAiHistoryRepository(testDir)
+  const scoped = historyRepository()
   const ch3 = scoped.ensureActiveConversation('book-scope', {
     chapterKey: '2:10:20',
     chapterTitle: '第三章'
@@ -191,7 +197,7 @@ try {
   console.log('  ok chapter-scoped ensure does not share conversation across chapters')
 
   // 按章记忆：章 A 写入再 ensure 章 B 再 ensure 章 A，消息还在
-  const mem = new JsonAiHistoryRepository(testDir)
+  const mem = historyRepository()
   const memConvA = mem.ensureActiveConversation('book-mem', {
     chapterKey: '3:30:5',
     chapterTitle: '章A'
@@ -229,7 +235,7 @@ try {
 
   // 全书会话首等：该书某章无会话时，全书会话不被自动迁移成章会话——
 // 新建本章会话，全书会话保持 scope=book 留在列表（可手动切换）
-  const mig = new JsonAiHistoryRepository(testDir)
+  const mig = historyRepository()
   const bookConv = mig.createConversation('book-migrate', '全书问答', { scope: 'book' })
   mig.saveConversation('book-migrate', bookConv.id, [
     { id: 'um', role: 'user', content: '旧全书问题' },
@@ -261,7 +267,7 @@ try {
   console.log('  ok chapter conversation with messages is not pruned by ensure')
 
   // suggestions 落盘 round-trip：保存带建议的助手消息，重载后仍在（刷新不丢）
-  const sugRepo = new JsonAiHistoryRepository(testDir)
+  const sugRepo = historyRepository()
   const sugConv = sugRepo.ensureActiveConversation('book-sug', {
     chapterKey: '1:1:1',
     chapterTitle: '章S'
@@ -276,7 +282,7 @@ try {
     }
   ] as never)
   flush(sugRepo)
-  const sugReload = new JsonAiHistoryRepository(testDir)
+  const sugReload = historyRepository()
   const reloadedSug = sugReload
     .loadConversation('book-sug', sugConv.id)
     .at(-1) as unknown as { suggestions?: string[] }
@@ -298,7 +304,7 @@ try {
   console.log('  ok polishTitleText strips greetings and truncates at sentence/30 chars')
 
   // 全库对话（scope='global'，侧栏「对话」页）：__global__ 独立桶，ensure 建/复用/删除隔离书桶
-  const globalRepo = new JsonAiHistoryRepository(testDir)
+  const globalRepo = historyRepository()
   const g1 = globalRepo.ensureActiveConversation('__global__', { scope: 'global' })
   assert.equal(g1.scope, 'global')
   assert.equal(g1.title, '全库问答')
@@ -323,7 +329,7 @@ try {
 
   // 指定书（focusedBookIds）：仅 global 会话可设；去重；null/[] 清除；列表摘要带出
   {
-    const fr = new JsonAiHistoryRepository(testDir)
+    const fr = historyRepository()
     const conv = fr.ensureActiveConversation('__global__', { scope: 'global' })
     const set1 = fr.focusBooks('__global__', conv.id, ['b1', 'b2', 'b1'])
     assert.equal(set1.success, true)
@@ -347,5 +353,7 @@ try {
 
   console.log('AI history result: 17 passed')
 } finally {
+  // 先结束真实防抖任务，再移除临时目录；避免测试结束后的 ENOENT 噪声。
+  for (const history of repositories) history.flushSync()
   rmSync(testDir, { recursive: true, force: true })
 }

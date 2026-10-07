@@ -41,10 +41,10 @@
 - **ingest**：一书一源整本上传；旧按章状态视为过期，下次整本重传
 - **大纲**：按 `bookId + chapterKey + contentHash` 隔离；文件版本低于 3 或 records 损坏视为无缓存，禁止用 `version !== 4` 作废兼容文件。命中还需产物 `schemaVersion >= 3` 且状态为 generated/short_chapter。
 
-### 2026-10-07 已复现缺陷（待优化任务修复）
+### 2026-10-07 存储修复约束
 
-- `saveLibrary` 的 merge 实现会丢弃未列书的索引/进度；章标题与 editHistory 变更也可能被正文指纹误判为无需落盘。以任务真实读盘回归验证修复，不能当作当前已满足的契约。
-- 数据目录设置在 UI 声明重启生效，handler 却即时改根，缓存未同步切换。任务拟统一为下次启动生效；当前尚未修复。
+- `saveLibrary` 保留未列书的索引/进度；完整非进度字段使用 persistenceFingerprint 判断写盘，旧索引按需补摘要；stub 不覆盖已有元信息/全文。真实读盘测试覆盖章名和 editHistory 删除。
+- 数据目录设置仅保存下次启动目标；当前实际根不热切，旧 progress/history 缓存和待写任务继续写原根。UI 区分当前使用与下次启动使用。
 - `bookContentFingerprint` 供内容同步判断，不足以判断全部非进度数据是否需要持久化。
 
 ## 5. Validation & Error Matrix

@@ -34,3 +34,9 @@
 - bookStore/chapterTitleEditing/structureVersionMismatch 定向测试通过；typecheck/lint 通过。
 - 完整持久化摘要与 ingest 内容身份分离，旧索引兼容补字段；仅进度变化不重写正文。近期旧数据保留 .bak，损坏 JSON 的异常保留原因。
 - 实施隔离工作区 C:/Users/21886/.codex/worktrees/performance-storage/ting-ear，feat/performance-storage-optimization。尚未进行 Electron 串联验收。
+
+## A2 验证
+
+- dataDirectory 通过真实 SettingsService/IPC handler 与临时 A/B 文件复现原热切根失败；修复后通过，包含待写进度/AI 历史、目标数据不覆盖及新实例读取配置。
+- settingsDeepMerge/aiHistory、typecheck/lint 通过；现有 aiHistory 测试原本删除临时目录时未 flush 所有防抖实例，已完善测试清理并消除 ENOENT 噪声（未改变生产历史行为）。
+- 目录 UI 的成功提示基于实际 IPC 结果，区分当前根与下次启动目标；真实 Electron 操作仍留到串联验收。
