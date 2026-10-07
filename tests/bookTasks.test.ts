@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
+import { spawn } from 'node:child_process'
 import { LibraryStorage } from '../electron/services/library-storage'
 import { testBook } from './helpers/books'
 import { parseMarkdown } from '../electron/services/parsers/mdParser'
@@ -98,6 +99,45 @@ test('worker import and reprocess use the existing parsing/cleaning rules withou
     await service.close()
     if (previousNodePath === undefined) delete process.env.NODE_PATH
     else process.env.NODE_PATH = previousNodePath
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('worker tolerates a temporary Windows sharing lock and preserves the book when the lock persists', { skip: process.platform !== 'win32' }, async () => {
+  const { BookTaskService } = await import('../electron/services/book-task-service')
+  const root = mkdtempSync(join(tmpdir(), 'tingear-sharing-lock-'))
+  const workerPath = join(root, 'worker.cjs')
+  const storage = new LibraryStorage(() => root)
+  const service = new BookTaskService(storage, root, { workerPath })
+  const releasePath = join(root, 'release')
+  let releaseTimer: ReturnType<typeof setTimeout> | undefined
+  const lockBook = async () => {
+    const script = "$taskStream=[System.IO.File]::Open($env:TINGEAR_LOCK_BOOK,'Open','ReadWrite','ReadWrite'); try { Write-Output 'READY'; while (!(Test-Path -LiteralPath $env:TINGEAR_LOCK_RELEASE)) { Start-Sleep -Milliseconds 10 } } finally { $taskStream.Dispose() }"
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+      windowsHide: true, env: { ...process.env, TINGEAR_LOCK_BOOK: join(root, 'library/books/book-a.json'), TINGEAR_LOCK_RELEASE: releasePath }
+    })
+    const exited = new Promise<void>((resolve, reject) => { child.once('exit', code => code === 0 ? resolve() : reject(new Error(`lock fixture exit ${code}`))); child.once('error', reject) })
+    await new Promise<void>((resolve, reject) => { child.stdout.once('data', () => resolve()); child.once('error', reject); child.once('exit', () => reject(new Error('lock fixture exited before ready'))) })
+    return { child, exited }
+  }
+  let lock: Awaited<ReturnType<typeof lockBook>> | undefined
+  try {
+    await build({ entryPoints: [resolve('electron/workers/book-worker.ts')], outfile: workerPath, bundle: true, platform: 'node', format: 'cjs', packages: 'external' })
+    await service.save(testBook())
+    lock = await lockBook()
+    releaseTimer = setTimeout(() => writeFileSync(releasePath, 'release'), 120)
+    await service.patch('book-a', { kind: 'rename-book', title: '锁释放后保存成功' })
+    await lock.exited; lock = undefined
+    assert.equal((await service.load('book-a'))?.title, '锁释放后保存成功')
+    const { unlinkSync } = await import('node:fs')
+    unlinkSync(releasePath)
+    lock = await lockBook()
+    await assert.rejects(service.patch('book-a', { kind: 'rename-book', title: '不能覆盖旧书' }), /EPERM|EACCES|EBUSY/)
+    assert.equal((await service.load('book-a'))?.title, '锁释放后保存成功')
+  } finally {
+    if (releaseTimer) clearTimeout(releaseTimer)
+    if (lock) { writeFileSync(releasePath, 'release'); await lock.exited }
+    await service.close()
     rmSync(root, { recursive: true, force: true })
   }
 })

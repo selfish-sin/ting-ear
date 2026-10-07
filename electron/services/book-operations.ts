@@ -2,6 +2,7 @@ import { applyBookPatch } from '../../src/utils/bookPatches'
 export { applyBookPatch } from '../../src/utils/bookPatches'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
 import type { BookData, BookPatch } from '../../src/global'
 import type { CleanRule } from '../../src/cleanRules'
 import { enhancedClean, setActiveCleanRules } from './parsers/textPreprocessor'
@@ -63,6 +64,19 @@ export function writeBookDocument(dataDir: string, book: BookData): BookWriteRec
   return { entry: toIndexEntry(book), progress: extractProgress(book) }
 }
 
+/** Windows 的短暂共享锁可能拒绝原子替换；只在线程中等待，持久失败仍上抛。 */
+async function commitBookDocument(dataDir: string, book: BookData): Promise<BookWriteReceipt> {
+  const delays = [25, 75, 150]
+  for (let attempt = 0; ; attempt++) {
+    try { return writeBookDocument(dataDir, book) }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(code || '') || attempt >= delays.length) throw error
+      await wait(delays[attempt])
+    }
+  }
+}
+
 
 export async function executeBookJob(job: BookWorkerJob, progress: (phase: string, detail?: string) => void = () => {}): Promise<BookReadReceipt | BookWriteReceipt | BookImportReceipt | BookReprocessReceipt | BookCleanReceipt | ProofreadImportReceipt | ProofreadPreviewReceipt | ProofreadExportPreviewReceipt | ProofreadExportReceipt> {
   if (job.kind === 'proofread-import' || job.kind === 'proofread-preview' || job.kind === 'proofread-export' || job.kind === 'proofread-export-preview') {
@@ -76,7 +90,7 @@ export async function executeBookJob(job: BookWorkerJob, progress: (phase: strin
     const sentences = readProofreadSentences(job.filePath)
     if (job.kind === 'proofread-preview') return previewProofread(book, sentences)
     const result = importProofreadDocument(book, sentences)
-    return { ...result, ...writeBookDocument(job.dataDir, result.book) }
+    return { ...result, ...await commitBookDocument(job.dataDir, result.book) }
   }
   if (job.kind === 'clean' || job.kind === 'import' || job.kind === 'reprocess') {
     if (!Array.isArray(job.rules) || job.rules.some(r => !r || typeof r.pattern !== 'string' || typeof r.replacement !== 'string')) throw new Error('清洗规则无效')
@@ -92,12 +106,12 @@ export async function executeBookJob(job: BookWorkerJob, progress: (phase: strin
         const parsed = await parseBookFile(job.parsePath || job.filePath, job.parsePath ? 'epub' : job.ext, join(job.dataDir, 'cache'))
         const existing = job.existingId ? readBookDocument(job.dataDir, job.existingId, job.context) : null
         const book = prepareImportedBook(parsed, existing, job.filePath, job.ext, job.newId, job.dataDir, progress)
-        return { book, ...writeBookDocument(job.dataDir, book) }
+        return { book, ...await commitBookDocument(job.dataDir, book) }
       }
       const existing = readBookDocument(job.dataDir, job.bookId, job.context)
       if (!existing) throw new Error('书籍不存在')
       const result = reprocessBookDocument(existing, job.rules)
-      return { ...result, ...writeBookDocument(job.dataDir, result.book) }
+      return { ...result, ...await commitBookDocument(job.dataDir, result.book) }
     } finally {
       setActiveCleanRules(null)
     }
@@ -111,12 +125,12 @@ export async function executeBookJob(job: BookWorkerJob, progress: (phase: strin
     validateBooksForSave([job.book])
     const { book } = normalizeAndHealBook(job.book)
     if (!book || !book.sentences.length) throw new Error('书籍不包含有效正文')
-    return writeBookDocument(job.dataDir, book)
+    return commitBookDocument(job.dataDir, book)
   }
   if (job.kind === 'patch') {
     const book = readBookDocument(job.dataDir, job.bookId, job.context)
     if (!book) throw new Error('书籍不存在')
-    return writeBookDocument(job.dataDir, applyBookPatch(book, job.patch))
+    return commitBookDocument(job.dataDir, applyBookPatch(book, job.patch))
   }
   throw new Error('未知书籍任务')
 }
