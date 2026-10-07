@@ -29,6 +29,8 @@ interface RangeSelectorProps {
   bookId?: string
   /** 初始页：0=版本选择（默认），1=章节选择（跳过版本页直接选章） */
   initialPage?: 0 | 1
+  /** 阅读中重选范围时的会话版本；主本用 null。 */
+  initialRecordId?: string | null
   onConfirm: (
     range: { start: number; end: number } | null,
     activeChapters: Chapter[],
@@ -53,6 +55,7 @@ export default function RangeSelector({
   currentSentences,
   bookId,
   initialPage = 0,
+  initialRecordId,
   onConfirm,
   onCancel
 }: RangeSelectorProps) {
@@ -79,6 +82,9 @@ export default function RangeSelector({
     [sentenceCount, currentSentences, originalSentences])
 
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(() => {
+    if (initialRecordId !== undefined && versionSentenceCount(initialRecordId, prefBook) > 0) {
+      return initialRecordId === '__current__' ? null : initialRecordId
+    }
     if (pref.recordId !== undefined && validatePlayPref(pref, prefBook)) {
       return pref.recordId === '__current__' ? null : pref.recordId
     }
@@ -181,6 +187,7 @@ export default function RangeSelector({
     (list: Chapter[]): Set<number> => {
       const valid = validatePlayPref(pref, prefBook)
       if (!valid?.range) return new Set()
+      if ((valid.recordId === '__current__' ? null : valid.recordId ?? null) !== selectedRecordId) return new Set()
       if (versionSentenceCount(selectedRecordId, prefBook) !== valid.ver) return new Set()
       return chaptersInRange(list, valid.range)
     },

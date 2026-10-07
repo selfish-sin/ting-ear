@@ -330,7 +330,7 @@ export interface PlayPref {
   merged?: boolean
   /** 分章模式（v2：original/merged/smart/custom） */
   chapterMode?: ChapterMode
-  /** 上次阅读选择的版本：null = 原始版本，undefined = 无缓存 */
+  /** 上次阅读选择的版本：null = 当前正文，__original__ = 原文，undefined = 无缓存 */
   recordId?: string | null
   /** 上次确认的句子范围 */
   range?: { start: number; end: number }

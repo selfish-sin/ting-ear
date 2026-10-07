@@ -174,6 +174,8 @@ export function AiReaderContent({
   showToast,
   onOpenSettings
 }: AiReaderContentProps) {
+  const currentVersionId = useBookStore(s => s.currentVersionId)
+  const baseSentenceCount = useBookStore(s => s.books.find(book => book.id === currentBook?.id)?.sentences.length) || sentences.length
   const fullStructure = useMemo(
     () =>
       currentBook?.structure?.length
@@ -995,6 +997,18 @@ export function AiReaderContent({
                 >
                   <button
                     type="button"
+                    aria-pressed={currentVersionId === null}
+                    onClick={() => {
+                      setVersionDropdownOpen(false)
+                      onSelectVersion?.()
+                    }}
+                    className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5"
+                  >
+                    当前正文 · {baseSentenceCount}句
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={currentVersionId === '__original__'}
                     onClick={() => {
                       setVersionDropdownOpen(false)
                       onSelectVersion?.('__original__')

@@ -74,6 +74,7 @@ export default function App() {
   const [rangeSelectorData, setRangeSelectorData] = useState<{
     book: BookData
     initialPage?: 0 | 1
+    initialRecordId?: string | null
   } | null>(null)
   const [subtitleEnabled, setSubtitleEnabled] = useState(false)
 
@@ -291,7 +292,7 @@ export default function App() {
 
       // 主文本布局被治愈：后台写回瘦身后的 chapters/structure（不阻塞遮罩）。
       // 编辑记录版本 (versionId=uuid) 绝不落盘，避免把临时句子写进书库。
-      if (changed && (versionId === null || versionId === '__original__')) {
+      if (changed && versionId === null) {
         void updateBookAndPersist({
           ...book,
           currentSentenceIndex: sentenceIndex,
@@ -943,7 +944,7 @@ export default function App() {
       const requestedIndex = recordId
         ? (normalizedRange?.start ?? 0)
         : displayBook.currentSentenceIndex
-      activateReadingBook(displayBook, normalizedRange, requestedIndex, recordId || '__original__')
+      activateReadingBook(displayBook, normalizedRange, requestedIndex, recordId ?? null)
       // 关键：遮罩必须盖到真实正文容器挂载并完成首帧量高，而不是 loading 占位页
       await waitForReaderReady({ minMs: 0, frames: 3, startedAt, timeoutMs: 12000 })
       } finally {
@@ -991,6 +992,20 @@ export default function App() {
   )
 
   // === 每次启动进入书架页，不再自动恢复阅读位置 ===
+  const handleReselectReaderRange = useCallback(async (initialPage: 0 | 1 = 1) => {
+    const { currentBook: active, currentVersionId } = useBookStore.getState()
+    if (!active) return
+    // 展示中的原文/记录是临时本；重选必须从库内主本派生，不能持久化临时正文。
+    const base = await useBookStore.getState().loadFullBook(active.id)
+    if (!base) {
+      showToast('error', useBookStore.getState().persistenceError || '无法加载当前书籍')
+      return
+    }
+    const state = useBookStore.getState()
+    if (state.currentBook?.id !== active.id || state.currentVersionId !== currentVersionId) return
+    setRangeSelectorData({ book: base, initialPage, initialRecordId: currentVersionId })
+  }, [showToast])
+
   const autoResumedRef = useRef(false)
   useEffect(() => {
     if (autoResumedRef.current || booksLength === 0) return
@@ -1190,8 +1205,7 @@ export default function App() {
                   onPrevSentence={tts.prevSentence}
                   onNextSentence={tts.nextSentence}
                   onReselectRange={() => {
-                    const active = useBookStore.getState().currentBook
-                    if (active) setRangeSelectorData({ book: active, initialPage: 1 })
+                    void handleReselectReaderRange(1)
                   }}
                   onSelectVersion={(recordId) => {
                     const active = useBookStore.getState().currentBook
@@ -1217,8 +1231,7 @@ export default function App() {
                   }}
                   onReloadBook={(book) => activateReadingBook(book)}
                   onReselectRange={(initialPage) => {
-                    const active = useBookStore.getState().currentBook
-                    if (active) setRangeSelectorData({ book: active, initialPage })
+                    void handleReselectReaderRange(initialPage)
                   }}
                   onToggleSubtitle={handleToggleSubtitle}
                   subtitleEnabled={subtitleEnabled}
@@ -1309,6 +1322,7 @@ export default function App() {
           originalSentences={rangeSelectorData.book.originalSentences}
           currentSentences={rangeSelectorData.book.sentences}
           initialPage={rangeSelectorData.initialPage}
+          initialRecordId={rangeSelectorData.initialRecordId}
           onCancel={() => {
             setRangeSelectorData(null)
           }}

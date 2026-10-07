@@ -38,3 +38,11 @@ test('preference validation counts normalized versions without visiting every se
   assert.equal(versionSentenceCount('backup', { sentences, editHistory: [{ ...props.editHistory[0], sentences }] }), 2)
   assert.equal(reads, 0, 'version count is metadata; scanning normalized text blocks the reader unnecessarily')
 })
+
+test('reselecting chapters retains the active original or edit version instead of guessing a base snapshot', () => {
+  for (const [initialRecordId, label] of [['__original__', '原始版本'], ['backup', '导入校对稿前']]) {
+    const markup = renderToStaticMarkup(createElement(RangeSelector, { ...props, initialRecordId }))
+    const checkedLabel = markup.match(/<label[^>]*><input[^>]*checked=""[^>]*>[\s\S]*?<\/label>/)?.[0]
+    assert.ok(checkedLabel?.includes(label), `active ${initialRecordId} should remain selected on range reselect`)
+  }
+})

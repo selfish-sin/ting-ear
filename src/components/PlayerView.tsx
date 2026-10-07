@@ -208,6 +208,8 @@ export default function PlayerView({
   // selector 订阅：避免 timeMap/volume 等无关字段拖着整页重渲染
   const sentences = useBookStore((s) => s.sentences)
   const currentBook = useBookStore((s) => s.currentBook)
+  const currentVersionId = useBookStore(s => s.currentVersionId)
+  const baseSentenceCount = useBookStore(s => s.books.find(book => book.id === currentBook?.id)?.sentences.length) || sentences.length
   const sentenceRange = useBookStore((s) => s.sentenceRange)
   const loadBooks = useBookStore((s) => s.loadBooks)
   const getRangeBounds = useBookStore((s) => s.getRangeBounds)
@@ -802,6 +804,17 @@ export default function PlayerView({
                 align="right"
               >
                 <button
+                  aria-pressed={currentVersionId === null}
+                  onClick={() => {
+                    setVersionDropdownOpen(false)
+                    onSelectVersion?.()
+                  }}
+                  className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5"
+                >
+                  当前正文 · {baseSentenceCount}句
+                </button>
+                <button
+                  aria-pressed={currentVersionId === '__original__'}
                   onClick={() => {
                     setVersionDropdownOpen(false)
                     onSelectVersion?.('__original__')

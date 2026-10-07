@@ -121,3 +121,10 @@ Trellis check skill 未在本仓库安装，仅原目录有 trellis-check.toml�
 - 第二个 RED→GREEN：已确认 filePath 但窗口失焦时仍应处理文件并返回真实原因，无需再开对话框。取消/空内容/损坏异常经 IPC 原因和 Parser 日志可见。
 - 四个校对 IPC 契约保持；后台新增任务类型，无 renderer 接口扩张。bookTasks/proofreadText + typecheck/lint/build 通过。
 
+## F3 版本复核
+
+- 真实 Electron RED：没有“当前正文”返回入口；主本切分章被错误标记 transient；1000 句原文→4 句校对后回看原文，heal 将原文写回主本。均在副本复现。
+- 修复：只有 null 主本允许 heal 写回；主本改分章仍使用 null；两模式菜单补当前正文及 aria-pressed；重选范围从缓存主本派生并传递 active version。readerEntry 新增重选原文/记录测试 RED→GREEN；相关阅读测试、typecheck/lint/build 通过。
+- Electron `tingear-performance-electron-dLBhgi`：当前正文默认/原文往返、主本切分章、听书返回入口全通过、renderer errors=[]。大书 export preview 195.5ms，主进程 heartbeat max delay 6.64ms，仅返回 30 句抽样。
+- 1000 句回看及原文重选 `tingear-performance-electron-FGRxgX` 的文本隔离检查通过，但出现一次 Windows EPERM 原子 rename（错误已可见，不能计为全绿）。需额外验证文件占用与重试边界，再完成最终门禁。
+
