@@ -5,7 +5,7 @@
 import { ipcMain } from 'electron'
 import type { SettingsService } from '../services/settings-service'
 import type { LogService } from '../services/log-service'
-import { enhancedClean } from '../services/parsers/textPreprocessor'
+import { getBookTaskService } from './fileHandlers'
 
 export function registerTextCleanHandlers(
   settingsService: SettingsService,
@@ -14,7 +14,9 @@ export function registerTextCleanHandlers(
   ipcMain.handle('text:enhancedClean', async (_event, { text }: { text: string }) => {
     try {
       const raw = text || ''
-      const cleaned = enhancedClean(raw, settingsService.getCleanRules())
+      const tasks = getBookTaskService()
+      if (!tasks) throw new Error('书籍后台服务尚未就绪')
+      const { text: cleaned } = await tasks.clean(raw, settingsService.getCleanRules())
       logService.debug('TextClean', `规则清洗: ${raw.length} → ${cleaned.length} 字`)
       return {
         success: true,

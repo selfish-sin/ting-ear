@@ -43,10 +43,10 @@
 
 文件：fileHandlers/textCleanHandlers、worker/shared operations、必要纯解析分发；parserCompatibility/textPreprocessor/bookTasks。
 
-- [ ] 核对各 parser 线程依赖，文件选择、Calibre shell、Electron 边界仍由主进程编排。
-- [ ] 相同输入验证 worker 与原纯规则的 structure/hash/章节映射/规则统计一致。
-- [ ] 移动昂贵 parse/normalize/split/clean 执行；规则/路径快照合法性、错误/进度消息明确传播。
-- [ ] `npm test` + typecheck/lint/build；commit：`perf(import): 将书籍解析与清洗移出主进程`。
+- [x] 核对各 parser 线程依赖，文件选择、Calibre shell、Electron 边界仍由主进程编排。
+- [x] 相同输入验证 worker 与原纯规则的 structure/hash/章节映射/规则统计一致。
+- [x] 移动昂贵 parse/normalize/split/clean 执行；规则/路径快照合法性、错误/进度消息明确传播。
+- [x] `npm test` + typecheck/lint/build；commit：`perf(import): 将书籍解析与清洗移出主进程`。
 
 ## C1：知识库目标加载
 

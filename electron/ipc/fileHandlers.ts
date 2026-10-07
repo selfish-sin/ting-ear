@@ -3,19 +3,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, unlinkSync,
 import { writeFile, rename, copyFile, stat as fsStat } from 'fs/promises'
 import { join, resolve, isAbsolute, dirname } from 'path'
 import { app } from 'electron'
-import { v4 as uuidv4 } from 'uuid'
-import { parseEpub } from '../services/parsers/epubParser'
-import { parseTxt } from '../services/parsers/txtParser'
-import { parsePdf } from '../services/parsers/pdfParser'
-import { parseDocx } from '../services/parsers/docxParser'
-import { parseMarkdown } from '../services/parsers/mdParser'
-import { parseHtml } from '../services/parsers/htmlParser'
-import { parseMobi } from '../services/parsers/mobiParser'
-import {
-  preprocessText,
-  splitSentences,
-  setActiveCleanRules
-} from '../services/parsers/textPreprocessor'
+import { prepareMobi } from '../services/parsers/mobiParser'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import type { EngineManager } from '../services/tts-engines/engine-manager'
@@ -24,27 +12,6 @@ import type { BookPatch } from '../../src/global'
 import { BookTaskService } from '../services/book-task-service'
 import { validateAlbums } from '../../src/utils/albumUtils'
 import { PRESET_BACKGROUNDS } from '../../src/backgroundPresets'
-import {
-  buildSkeletonStructure,
-  healBookLayoutForReading,
-  isUnhealthyBookLayout,
-  mapChaptersToNewSentences,
-  MAX_STRUCTURE_BLOCKS_IN_MEMORY,
-  normalizeBookData,
-  normalizeChapters,
-  normalizeSentences
-} from '../../src/utils/bookData'
-import {
-  generatePseudoStructure,
-  regroupStructuredChapters,
-  validateStructure
-} from '../services/parsers/structureBuilder'
-import {
-  buildChaptersByMode,
-  chaptersToBoundaries,
-  type Boundary
-} from '../services/parsers/chapterBuilder'
-import { hashSentences } from '../../src/utils/contentHash'
 import { mergeAiSettings } from '../services/ai/ai-config'
 import { NmemBridge } from '../services/ai/nmem-bridge'
 import { IngestService } from '../services/ai/ingest-service'
@@ -242,73 +209,6 @@ async function saveJsonFile(filename: string, data: unknown, pretty = true): Pro
 
 const SUPPORTED_EXTENSIONS = ['epub', 'txt', 'pdf', 'docx', 'md', 'html', 'htm', 'mobi', 'azw', 'azw3', 'prc']
 
-interface ParsedBookFile {
-  title: string
-  author: string
-  sentences: string[]
-  chapters: Array<{ title: string; startIndex: number; sentenceCount: number }>
-  sourceBoundaries?: Boundary[]
-  epubCoverDataUrl?: string
-  structure?: import('../../src/global').StructuredChapter[]
-  structureMeta?: import('../../src/global').StructureMeta
-}
-
-/** 解析结果统一补全 sourceBoundaries + original 默认章节 */
-function finalizeParsedChapters(parsed: ParsedBookFile): ParsedBookFile {
-  const sentences = parsed.sentences || []
-  const sourceBoundaries: Boundary[] =
-    parsed.sourceBoundaries && parsed.sourceBoundaries.length > 0
-      ? parsed.sourceBoundaries
-      : chaptersToBoundaries(parsed.chapters || [])
-  const chapters = normalizeChapters(
-    buildChaptersByMode(sentences.length, sourceBoundaries, 'original'),
-    sentences.length
-  )
-  return { ...parsed, sentences, chapters, sourceBoundaries }
-}
-
-/** 按扩展名分发到对应 parser（file:import 与 book:reparse 共用） */
-async function parseBookFile(filePath: string, ext: string): Promise<ParsedBookFile> {
-  let parsed: ParsedBookFile
-  if (ext === 'epub') {
-    const r = await parseEpub(filePath, getCacheDir())
-    parsed = {
-      title: r.title,
-      author: r.author,
-      sentences: r.sentences,
-      chapters: r.chapters,
-      sourceBoundaries: r.sourceBoundaries,
-      epubCoverDataUrl: r.coverDataUrl,
-      structure: r.structure,
-      structureMeta: r.structureMeta
-    }
-  } else if (ext === 'txt') {
-    parsed = { ...parseTxt(filePath) }
-  } else if (ext === 'pdf') {
-    parsed = { ...(await parsePdf(filePath)) }
-  } else if (ext === 'docx') {
-    parsed = { ...(await parseDocx(filePath)) }
-  } else if (ext === 'md') {
-    const r = parseMarkdown(filePath)
-    parsed = {
-      title: r.title,
-      author: r.author,
-      sentences: r.sentences,
-      chapters: r.chapters,
-      sourceBoundaries: r.sourceBoundaries,
-      structure: r.structure,
-      structureMeta: r.structureMeta
-    }
-  } else if (ext === 'html' || ext === 'htm') {
-    parsed = { ...parseHtml(filePath) }
-  } else if (ext === 'mobi' || ext === 'azw' || ext === 'azw3' || ext === 'prc') {
-    parsed = { ...(await parseMobi(filePath, getCacheDir())) }
-  } else {
-    throw new Error(`不支持的格式: ${ext}`)
-  }
-  return finalizeParsedChapters(parsed)
-}
-
 export function registerFileHandlers(
   logService: LogService,
   settingsService: SettingsService,
@@ -388,147 +288,22 @@ export function registerFileHandlers(
     }
 
     const emitProgress = (phase: string, detail?: string) => {
+      if (phase === 'warning') logService.warn('Parser', detail || '书籍导入警告')
       if (!event.sender.isDestroyed()) {
         event.sender.send('file:import-progress', { filePath, phase, detail, format: ext })
       }
     }
 
-    // 导入时应用用户在「设置 → 清洗」中的规则（与手动清洗同一套）
-    setActiveCleanRules(settingsService.getCleanRules())
+    let converted: Awaited<ReturnType<typeof prepareMobi>> | undefined
     try {
-      emitProgress('parsing', `正在解析 ${ext.toUpperCase()}…`)
-      const parsed = await parseBookFile(filePath, ext)
-      const title = parsed.title
-      const author = parsed.author || '未知作者'
-      const epubCoverDataUrl = parsed.epubCoverDataUrl
-      const parsedStructure = parsed.structure
-      const parsedStructureMeta = parsed.structureMeta
-
-      emitProgress('normalizing', '正在分句与结构化…')
-      const sentences = normalizeSentences(parsed.sentences)
-      const chapters = normalizeChapters(parsed.chapters, sentences.length)
-      const sourceBoundaries = parsed.sourceBoundaries || chaptersToBoundaries(chapters)
-      if (sentences.length === 0) {
-        const emptyHint =
-          ext === 'pdf'
-            ? '无法提取文本内容。扫描版 PDF 仅有图片层，请先 OCR 或改用文字版 PDF/EPUB/TXT'
-            : '无法提取文本内容，请确认文件未损坏'
-        return { success: false, error: emptyHint }
+      if (['mobi', 'azw', 'azw3', 'prc'].includes(ext)) {
+        emitProgress('parsing', '正在调用 Calibre 转换…')
+        converted = await prepareMobi(filePath)
       }
-
-      // === 结构化处理 ===
-      // 有解析产出的 structure（MD/EPUB）先按 original 切开超长章；其他格式生成 pseudo
-      let finalStructure = parsedStructure
-      let finalStructureMeta = parsedStructureMeta
-      if (finalStructure?.length) {
-        const refined = regroupStructuredChapters(finalStructure, { mode: 'original' })
-        finalStructure = refined.structure
-        // 章表以 finalize 的 chapters 为准；若 structure 仍巨量 block 则改骨架入库
-        let blockCount = 0
-        for (const ch of finalStructure) blockCount += ch.blocks?.length || 0
-        if (blockCount > MAX_STRUCTURE_BLOCKS_IN_MEMORY) {
-          finalStructure = buildSkeletonStructure(chapters)
-          finalStructureMeta = finalStructureMeta
-            ? {
-                ...finalStructureMeta,
-                sourceFormat: `${finalStructureMeta.sourceFormat || 'import'}-skeleton`
-              }
-            : undefined
-        }
-      } else {
-        const pseudo = generatePseudoStructure(sentences, chapters)
-        finalStructure = pseudo.structure
-        finalStructureMeta = pseudo.structureMeta
-      }
-
-      // Check for existing book with same path（轻量查 index，不读全部书文件）
-      emitProgress('saving', '正在写入书架…')
-      const existingEntry = libraryStorage.findByFilePath(filePath)
-      // 仅在同路径已存在时才读旧书；新书跳过磁盘读
-      const existingBook = existingEntry ? libraryStorage.loadSingleBook(existingEntry.id) : null
-
-      // 哈希只算一次；旧书优先用 structureMeta.contentHash，避免再扫一遍全文
-      const incomingContentHash = hashSentences(sentences)
-      const existingStructureValid = existingBook ? validateStructure(existingBook) : false
-      const existingHash =
-        existingBook?.structureMeta?.contentHash ||
-        (existingBook ? hashSentences(existingBook.sentences) : null)
-
-      // 正文是否实质变化：比较全文稳定哈希，避免后文变化却错误沿用旧结构。
-      const contentChanged = !existingBook || existingHash !== incomingContentHash
-
-      const structureMetaForSave =
-        !contentChanged && existingStructureValid
-          ? existingBook?.structureMeta
-          : finalStructureMeta
-            ? { ...finalStructureMeta, contentHash: incomingContentHash, schemaVersion: 1 as const }
-            : {
-                schemaVersion: 1 as const,
-                contentHash: incomingContentHash,
-                sourceFormat: ext
-              }
-
-      // 传入已算 contentHash，避免 normalize 内再扫一遍全文
-      const book = normalizeBookData(
-        {
-          ...existingBook,
-          id: existingBook?.id || uuidv4(),
-          title: existingBook?.title || title,
-          originalTitle: title,
-          author,
-          filePath,
-          format: ext,
-          sentences,
-          chapters,
-          sourceBoundaries,
-          // 导入默认「原始」切法；用户在预选页可改合并并写库
-          chapterMode: 'original' as const,
-          currentChapterIndex: existingBook?.currentChapterIndex ?? 0,
-          currentSentenceIndex: existingBook?.currentSentenceIndex ?? 0,
-          progressPercent: existingBook?.progressPercent ?? 0,
-          isCompleted: existingBook?.isCompleted ?? false,
-          addedAt: existingBook?.addedAt || new Date().toISOString(),
-          lastReadAt: new Date().toISOString(),
-          bookmarks: existingBook?.bookmarks || [],
-          // 重导入且正文变了：用新正文作为原文，并丢弃失效的清洗版本
-          originalSentences: contentChanged ? sentences : (existingBook?.originalSentences ?? sentences),
-          editHistory: contentChanged ? undefined : existingBook?.editHistory,
-          timeMap: contentChanged ? undefined : existingBook?.timeMap,
-          // 结构化：内容未变且旧 structure 健康才沿用；病态旧数据绝不「修完又盖回去」
-          structure:
-            !contentChanged &&
-            existingStructureValid &&
-            existingBook &&
-            !isUnhealthyBookLayout(existingBook)
-              ? existingBook.structure
-              : finalStructure,
-          structureMeta: structureMetaForSave
-        },
-        { contentHash: incomingContentHash }
-      )
-
-      if (!book) {
-        return { success: false, error: '解析结果不包含可朗读的有效文本' }
-      }
-
-      // 入库关口：统一治愈超长章 / 巨 structure（与打开路径同一把尺子）
-      let bookToSave = healBookLayoutForReading(book).book
-
-      // 封面先写好再一次性落盘，避免 saveSingleBook 两次
-      if (epubCoverDataUrl && bookToSave.coverSource !== 'custom') {
-        try {
-          const coversDir = join(getDataDir(), 'covers')
-          if (!existsSync(coversDir)) mkdirSync(coversDir, { recursive: true })
-          const base64 = epubCoverDataUrl.replace(/^data:[^;]+;base64,/, '')
-          const coverPath = join(coversDir, `${bookToSave.id}.png`)
-          writeFileSync(coverPath, Buffer.from(base64, 'base64'))
-          bookToSave = { ...bookToSave, coverPath, coverSource: 'auto' }
-        } catch {
-          // 封面保存失败不影响导入
-        }
-      }
-
-      libraryStorage.saveSingleBook(bookToSave)
+      const imported = await bookTasks.importFile(filePath, ext, settingsService.getCleanRules(), converted?.epubPath, emitProgress)
+      const bookToSave = imported.book
+      const title = bookToSave.title
+      const sentences = bookToSave.sentences
       logService.info(
         'Parser',
         `成功导入书籍：《${title}》(${ext}, ${sentences.length}句, ${bookToSave.chapters.length}章)`
@@ -549,7 +324,7 @@ export function registerFileHandlers(
       logService.error('Parser', `导入失败: ${errMsg}`, errMsg)
       return { success: false, error: `解析失败：${errMsg}` }
     } finally {
-      setActiveCleanRules(null)
+      converted?.cleanup()
     }
   })
 
@@ -834,55 +609,16 @@ export function registerFileHandlers(
 
   // === Reprocess book text (re-run preprocessor on already-imported books) ===
   ipcMain.handle('book:reprocess', async (_event, bookId: string) => {
-    setActiveCleanRules(settingsService.getCleanRules())
     try {
-      const book = libraryStorage.loadSingleBook(bookId)
-      if (!book) return { success: false, error: '书籍不存在' }
-
-      const oldSentenceCount = book.sentences.length
-      // Join all sentences, preprocess, re-split
-      const joined = book.sentences.join('\n')
-      const { text, stats } = preprocessText(joined, settingsService.getCleanRules())
-      const newSentences = splitSentences(text)
-      if (newSentences.length === 0) {
-        return { success: false, error: '处理后没有可朗读文本，已保留原书内容' }
-      }
-
-      // Rebuild chapters: search for first sentence of each old chapter in new sentences.
-      // Fallback to proportional mapping if text not found.
-      const chapterList = mapChaptersToNewSentences(book.chapters, book.sentences, newSentences)
-      const chapters = normalizeChapters(chapterList, newSentences.length)
-      // 正文已变，structure 的 block.text 会过期（渲染端读 block.text），必须重建伪结构；
-      // 否则清洗后 AI 阅读正文仍是旧文本（与导入校对稿重建同规，contentHash 也随之更新，
-      // 否则 outline 缓存按旧 hash 命中错内容）
-      const pseudo = generatePseudoStructure(newSentences, chapters)
-
-      const updatedBook = normalizeBookData({
-        ...book,
-        sentences: newSentences,
-        chapters,
-        sourceBoundaries: chaptersToBoundaries(chapters),
-        structure: pseudo.structure,
-        structureMeta: {
-          schemaVersion: 1 as const,
-          contentHash: hashSentences(newSentences),
-          sourceFormat: 'reprocessed'
-        }
-      })
-      if (!updatedBook) {
-        return { success: false, error: '处理结果无效，已保留原书内容' }
-      }
-      libraryStorage.saveSingleBook(updatedBook)
-
+      const { book: updatedBook, stats, oldSentenceCount } = await bookTasks.reprocess(bookId, settingsService.getCleanRules())
       logService.info(
         'Parser',
-        `重新预处理：《${book.title}》(${oldSentenceCount}句 → ${newSentences.length}句，${stats.spacesRemoved}空格已消除)`
+        `重新预处理：《${updatedBook.title}》(${oldSentenceCount}句 → ${updatedBook.sentences.length}句，${stats.spacesRemoved}空格已消除)`
       )
       return { success: true, book: updatedBook, stats }
     } catch (error) {
+      logService.error('Parser', `重新预处理失败：${String(error)}`)
       return { success: false, error: String(error) }
-    } finally {
-      setActiveCleanRules(null)
     }
   })
 

@@ -47,3 +47,9 @@
 - typecheck/lint/build/package:dir 通过；主进程构建有独立 out/main/bookWorker.js 及纯共享 chunk。
 - Electron 28.3.3 / Node 18.18.2 真实主进程 bootstrap smoke 通过：开发构建路径及 dist/win-unpacked/resources/app.asar/out/main/bookWorker.js 均能 save→patch→load，未使用 tsx。bootstrap/数据仅在系统 Temp，未接触真实库。
 - 当前隔离 worktree 无 .codegraph 索引（原 checkout 有）；CLI 已说明不可用，后续定点 rg/读取兜底，不重新索引。
+
+## B2 验证
+
+- 原导入/重处理规则原样提取至 book-import；parser 没有 Electron 依赖。MOBI 的 prepareMobi 转换在 main，EPUB 解析进入 worker，现有 parseMobi 兼容入口复用转换函数。
+- bookTasks import/clean/reprocess 测试先因缺少 clean 方法失败；新增接口后通过。对比既有 parser 的句子/hash、清洗文本/统计；重导入保持用户书名/同 id，规则非法与未知格式可见失败。
+- typecheck/lint/build、全量 78 文件测试 0 失败；Electron 28.3.3 编译 worker 再次 smoke 通过。最终组合版本的 package:dir/Electron 场景验收继续保留在串联阶段。

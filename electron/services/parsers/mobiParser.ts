@@ -45,7 +45,7 @@ async function findEbookConvert(): Promise<string | null> {
 
 const MOBI_EXT_REGEX = /\.(mobi|azw3?|prc)$/i
 
-export async function parseMobi(filePath: string, cacheDir: string): Promise<ParseResult> {
+export async function prepareMobi(filePath: string): Promise<{ epubPath: string; cleanup: () => void }> {
   const converter = await findEbookConvert()
   if (!converter) {
     throw new Error(
@@ -55,6 +55,7 @@ export async function parseMobi(filePath: string, cacheDir: string): Promise<Par
 
   const tmpDir = mkdtempSync(join(tmpdir(), 'ting-ear-mobi-'))
   const epubPath = join(tmpDir, basename(filePath).replace(MOBI_EXT_REGEX, '') + '.epub')
+  const cleanup = () => rmSync(tmpDir, { recursive: true, force: true })
 
   try {
     // 转换可能较慢（大书），给 5 分钟
@@ -63,6 +64,7 @@ export async function parseMobi(filePath: string, cacheDir: string): Promise<Par
       maxBuffer: 16 * 1024 * 1024
     })
   } catch (e) {
+    cleanup()
     const msg = e instanceof Error ? e.message : String(e)
     if (/drm|encrypted|copyright/i.test(msg)) {
       throw new Error('该文件受 DRM 保护，无法直接转换。请先移除 DRM 或改用未加密的 EPUB。', { cause: e })
@@ -80,14 +82,14 @@ export async function parseMobi(filePath: string, cacheDir: string): Promise<Par
     throw new Error('MOBI 转换未生成 EPUB，文件可能已损坏或受 DRM 保护。')
   }
 
+  return { epubPath, cleanup }
+}
+
+export async function parseMobi(filePath: string, cacheDir: string): Promise<ParseResult> {
+  const converted = await prepareMobi(filePath)
   try {
-    return parseEpub(epubPath, cacheDir)
+    return await parseEpub(converted.epubPath, cacheDir)
   } finally {
-    // 解析成功/失败都删临时目录，避免系统 temp 持续累积 ting-ear-mobi-*
-    try {
-      rmSync(tmpDir, { recursive: true, force: true })
-    } catch {
-      /* ignore */
-    }
+    converted.cleanup()
   }
 }

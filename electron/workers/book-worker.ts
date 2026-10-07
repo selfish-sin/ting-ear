@@ -9,7 +9,7 @@ let sequence = Promise.resolve()
 port.on('message', (request: { jobId: number; job: BookWorkerJob }) => {
   sequence = sequence.then(async () => {
     try {
-      const result = await executeBookJob(request.job)
+      const result = await executeBookJob(request.job, (phase, detail) => port.postMessage({ jobId: request.jobId, progress: { phase, detail } }))
       port.postMessage({ jobId: request.jobId, result })
     } catch (error) {
       port.postMessage({ jobId: request.jobId, error: error instanceof Error ? error.message : String(error) })

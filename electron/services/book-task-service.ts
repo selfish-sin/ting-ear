@@ -1,15 +1,17 @@
 import { Worker } from 'node:worker_threads'
 import { join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
 import type { BookData, BookPatch } from '../../src/global'
+import type { CleanRule } from '../../src/cleanRules'
 import { clampSentenceIndex, findChapterIndex } from '../../src/utils/bookData'
 import { applyProgress, assertSafeBookId } from './library-storage'
 import type { LibraryStorage } from './library-storage'
-import type { BookReadReceipt, BookWorkerJob, BookWriteReceipt } from './book-operations'
+import type { BookCleanReceipt, BookImportReceipt, BookReadReceipt, BookReprocessReceipt, BookWorkerJob, BookWriteReceipt } from './book-operations'
 
 export class BookTaskService {
   private worker: Worker | null = null
   private nextJobId = 0
-  private readonly pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>()
+  private readonly pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void; progress?: (phase: string, detail?: string) => void }>()
   private readonly queues = new Map<string, Promise<unknown>>()
   private stopping = false
   private closePromise: Promise<void> | null = null
@@ -31,9 +33,13 @@ export class BookTaskService {
       this.pending.clear()
       void worker.terminate()
     }
-    worker.on('message', (reply: { jobId: number; result?: unknown; error?: string }) => {
+    worker.on('message', (reply: { jobId: number; result?: unknown; error?: string; progress?: { phase: string; detail?: string } }) => {
       const pending = this.pending.get(reply.jobId)
       if (!pending) return
+      if (reply.progress) {
+        pending.progress?.(reply.progress.phase, reply.progress.detail)
+        return
+      }
       this.pending.delete(reply.jobId)
       if (reply.error) pending.reject(new Error(reply.error))
       else pending.resolve(reply.result)
@@ -43,11 +49,11 @@ export class BookTaskService {
     return worker
   }
 
-  private request<T>(job: BookWorkerJob): Promise<T> {
+  private request<T>(job: BookWorkerJob, progress?: (phase: string, detail?: string) => void): Promise<T> {
     const worker = this.getWorker()
     const jobId = ++this.nextJobId
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(jobId, { resolve: result => resolve(result as T), reject })
+      this.pending.set(jobId, { resolve: result => resolve(result as T), reject, progress })
       try { worker.postMessage({ jobId, job }) } catch (error) {
         this.pending.delete(jobId)
         reject(error)
@@ -96,6 +102,33 @@ export class BookTaskService {
       const receipt = await this.request<BookWriteReceipt>({ kind: 'patch', dataDir: this.dataDir, bookId, patch, context: this.storage.getBookContext(bookId) })
       this.storage.acceptWorkerBook(receipt.entry)
     })
+  }
+
+  importFile(filePath: string, ext: string, rules: CleanRule[], parsePath?: string, progress?: (phase: string, detail?: string) => void): Promise<BookImportReceipt> {
+    const entry = this.storage.findByFilePath(filePath)
+    const queueKey = entry?.id ?? `import-${createHash('sha256').update(filePath).digest('hex')}`
+    return this.enqueue(queueKey, async () => {
+      const latest = this.storage.findByFilePath(filePath)
+      const receipt = await this.request<BookImportReceipt>({
+        kind: 'import', dataDir: this.dataDir, filePath, ext, parsePath, rules,
+        newId: latest?.id ?? randomUUID(), existingId: latest?.id,
+        context: latest ? this.storage.getBookContext(latest.id) : {}
+      }, progress)
+      this.storage.acceptWorkerBook(receipt.entry, receipt.progress)
+      return receipt
+    })
+  }
+
+  reprocess(bookId: string, rules: CleanRule[]): Promise<BookReprocessReceipt> {
+    return this.enqueue(bookId, async () => {
+      const receipt = await this.request<BookReprocessReceipt>({ kind: 'reprocess', dataDir: this.dataDir, bookId, rules, context: this.storage.getBookContext(bookId) })
+      this.storage.acceptWorkerBook(receipt.entry, receipt.progress)
+      return receipt
+    })
+  }
+
+  clean(text: string, rules: CleanRule[]): Promise<BookCleanReceipt> {
+    return this.enqueue('text-clean', () => this.request<BookCleanReceipt>({ kind: 'clean', dataDir: this.dataDir, text, rules }))
   }
 
   close(): Promise<void> {
