@@ -49,7 +49,7 @@ if (settingsService?.get().floatingBallEnabled && logService) {
 - 把 Electron GPU/utility/renderer 子进程当成重复 app 实例
 - 功能开关 = 立即创建 `BrowserWindow`
 - 切换 `readerMode` 时误重置 `currentSentenceIndex` 或清空 AI 历史
-- 信任 renderer 传来的章节正文做大纲（必须 `outline-input` 从 `books.json` 重载）
+- 信任 renderer 传来的章节正文做大纲（必须 `outline-input` 从分片书库重载）
 
 ---
 

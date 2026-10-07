@@ -1,6 +1,6 @@
 # 执行切片与检查点
 
-规划草案，待与 prd/design 一起确认；主会话 inline 执行，不委派 implement/check sub-agents。目标、接口与不做项以这两个工件为准。
+2026-10-07 已与 prd/design 一起获用户确认，开始实施；主会话 inline 执行，不委派 implement/check sub-agents。目标、接口与不做项以这两个工件为准。
 
 ## 全局约束
 

@@ -253,7 +253,7 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 
 ## 当前状态与边界
 
-- **优化任务规划中（2026-10-07）**：`.trellis/tasks/10-07-performance-storage-optimization/` 已获创建授权，M2 四切片=存储正确性→后台书籍任务→目标同步/有限全文缓存→AI/TTS；prd/design/implement 待确认，业务实现尚未开始。
+- **优化任务实施中（2026-10-07）**：`.trellis/tasks/10-07-performance-storage-optimization/` 的 prd/design/implement 已获确认，M2 四切片=存储正确性→后台书籍任务→目标同步/有限全文缓存→AI/TTS；按逻辑单元验证提交。
 - **质量/性能审计（2026-10-07，未修复）**：277 本/323.32MiB 副本中 `loadAll` 同步 3.36s；最大单书 25.98MiB/204795 句，`loadSingleBook` 166–195ms。仅为 Node 微基准，尚无 Electron 帧时间 trace；四项门禁通过（75 个测试文件）。详见审计报告。
 - **存储缺陷（2026-10-07 已复现，待修）**：`bookContentFingerprint` 被错误用作完整书持久化判据，正文不变的章节改名/版本记录删除会跳过写盘（真实 store→storage 路径返回成功但重新读盘丢改动）；不能因现有 mock 测试通过认为已落库。`saveLibrary` 声称 merge，实际覆盖未列书的索引/进度。目录切换立即更改路径但 progress/AI history 缓存未失效，后续写入可覆盖新目录历史。正文 ingest 身份与存储变更判定须分离。
 

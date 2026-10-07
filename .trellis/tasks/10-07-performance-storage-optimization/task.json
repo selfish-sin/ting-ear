@@ -3,7 +3,7 @@
   "name": "performance-storage-optimization",
   "title": "性能优化与存储正确性修复",
   "description": "基于 2026-10-07 审计，先修存储正确性，再消除全库同步读取与整库 IPC，并验证阅读、AI 和 TTS 响应性。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": "fullstack",
   "scope": "performance-storage",
   "package": null,
@@ -29,7 +29,7 @@
   "meta": {
     "risk_level": "M2",
     "task_creation_approved": true,
-    "implementation_approved": false,
+    "implementation_approved": true,
     "execution_mode": "inline",
     "slices": [
       "A-storage-correctness",
