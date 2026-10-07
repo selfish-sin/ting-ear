@@ -88,3 +88,23 @@
 - Electron 28.3.3 / Node 18.18.2，277 本副本；真实 App 选章/开始阅读后重开最大书籍（204795 句/512 章），缓存命中仍有 1 次 book:save，重开 674.9ms、renderer 长任务 639ms。原因是 handleChapterConfirm 每次重建 pseudo 并全书规范化/保存。
 - 正文/版本/分章未变的 cached base 直接 App 激活，保留全局范围；实际重开 86.7ms、最长任务 58ms、book:save 0 次。变更分章/版本仍走原校验路径。typecheck/lint/bookCache/modeSwitchPlayback 通过；实际 readerMounted/元数据 IPC 回读/本地 nmem 同步/WAV 播放/500 片段完整 SSE 均通过。
 - GUI 验证脚本仅 Temp，3 个早期验证脚本问题（executeJavaScript 返回函数不能 clone、隐藏窗口 rAF 不运行、测试引擎缺必填 timeoutMs）均修正，未当成产品通过项。最终隔离运行无 renderer error；OCR 预热码 2 为 bootstrap 资源路径不含 Python/模型，不纳入本轮 OCR 验收。
+
+## 最终门禁与理解层对应
+
+- 最终 HEAD 业务提交 0ec79d4。typecheck/lint 通过，完整 npm test 82 文件 0 失败，package:dir 含完整 build 通过。实际 Electron 的 out/main 和 app.asar/out/main bookWorker 保存→patch→读回通过。
+- 隔离 GUI 成功结果 Temp/tingear-performance-electron-trEI9d/results.json，原数据只读复制；最终无 renderer error。报告只保留统计，不提交书籍/个人配置/日志/trace。
+
+| 验收 | 对应实现 | 执行证据 |
+|---|---|---|
+| AC1/AC2 | library-storage.saveLibrary；bookPatches.applyBookPatch | libraryStorage 8 例，真实文件及 store 桥接；bookTasks 真实线程 patch/save/load |
+| AC3 | file:saveSettings；SystemSettingsPage 当前/下次目录 | dataDirectory 真实 SettingsService/handler 与 A/B 文件 |
+| AC4 | IngestScheduler.syncBooksById 目标 loader | targetedSync 3 例，ingestWholeBook/kbReconcile；Electron 单本同步本地协议服务 |
+| AC5 | BookTaskService；book-worker；book-import | bookTasks import/reprocess/clean 对照、崩溃重建、退出 drain；实际 build/asar worker smoke |
+| AC6 | bookStore.ts:132 reserveCacheSlot、143 persistPatch、524 loadFullBook | bookCache 3 例，5 本/引用/等待 pending/失败进度回滚；App 实际缓存重开 IPC 额外保存 0 |
+| AC7 | App 激活与 enterPlayerSession；暂存版本不覆盖 | bookCache/readerComponents/modeSwitchPlayback/structureVersionMismatch；实际阅读/模式切换。用户多版本组合手验待确认 |
+| AC8 | aiStore.ts:146 32ms；202 flushChunks；MessageRow memo | aiStreamBatch/aiStore/aiComponents/turnTimeline；实际本地 SSE 第 500 片段可见 |
+| AC9 | ttsAudio；audio-cache；useTTS.ts:312/562 | ttsAudio byte/base64/坏数据/真实本地 HTTP 缓存/Edge 流；ttsSession/ttsSkip；实际 WAV 播放。真实音色质量、raw 手感待用户 |
+| AC10 | 全部受影响包审查（仅 backend 层 spec） | typecheck/lint/test/build/package + 实际 GUI；用户亲测退出条件未满足 |
+| AC11 | 同运行时副本基准 + PerformanceObserver + heartbeat | 报告前后 cached reopen 674.9→86.7ms，639→58ms long task；旧 all 4.37s、新单本 IPC613ms 标明负载不同 |
+
+Trellis check skill 未在本仓库安装，仅原目录有 trellis-check.toml；遵守已确认 inline 路线，按其检查清单和 backend specs 内联审查，不委派。尚未取得用户亲自验收，task 不归档，未 push/发布。

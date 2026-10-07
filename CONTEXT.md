@@ -69,6 +69,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `electron/services/book-import.ts` | 从 fileHandlers 提取的解析分发、导入结构整合、重处理章节映射；由 worker 调用，Calibre 转换留主进程 | 改导入/重处理 CPU 路径 |
 | `electron/services/book-task-service.ts` / `book-operations.ts` / `electron/workers/book-worker.ts` | 惰性 worker、同书任务队列、线程异常/退出、读盘治愈、定点 save/patch；独立 bookWorker 构建产物 | 改后台书籍任务/单书编辑 IPC/退出 drain |
 | `electron/ipc/ocrHandlers.ts` + `ScreenshotOverlay.tsx` | RapidOCR 截区 | 改 OCR |
+| `docs/performance-optimization-results-2026-10-07.md` | 四切片成果、真实 Electron 重开 675→87ms、残余首次渲染瓶颈与亲验入口 | 看优化结果/验收/后续性能方向 |
 | `docs/quality-performance-audit-2026-10-07.md` | 真实数据副本性能基准、存储缺陷复现、分阶段优化建议（A–C 已实施，待串联验收） | 改性能、存储判定、数据目录切换前 |
 
 ## TTS 调用链
@@ -258,7 +259,7 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 
 ## 当前状态与边界
 
-- **优化任务实施中（2026-10-07）**：`.trellis/tasks/10-07-performance-storage-optimization/` 的 prd/design/implement 已获确认，M2 四切片=存储正确性→后台书籍任务→目标同步/有限全文缓存→AI/TTS；按逻辑单元验证提交；A/B/C/D 已提交：后台解析、按目标同步、最多 3 本全文 LRU、定点 save/patch，进度 IPC 无整库兜底。
+- **优化任务实施中（2026-10-07）**：`.trellis/tasks/10-07-performance-storage-optimization/` 的 prd/design/implement 已获确认，M2 四切片=存储正确性→后台书籍任务→目标同步/有限全文缓存→AI/TTS；按逻辑单元验证提交；A/B/C/D 已提交并通过 82 文件测试/本地打包/Electron 内测，待用户亲验：后台解析、按目标同步、最多 3 本全文 LRU、定点 save/patch，进度 IPC 无整库兜底。
 - **质量/性能审计（2026-10-07，基线）**：277 本/323.32MiB 副本中 `loadAll` 同步 3.36s；最大单书 25.98MiB/204795 句，`loadSingleBook` 166–195ms。仅为 Node 微基准，尚无 Electron 帧时间 trace；四项门禁通过（75 个测试文件）。详见审计报告。
 - **存储缺陷（2026-10-07 已修复 A1/A2，待 Electron 串联验收）**：`bookContentFingerprint` 被错误用作完整书持久化判据，正文不变的章节改名/版本记录删除会跳过写盘（真实 store→storage 路径返回成功但重新读盘丢改动）；不能因现有 mock 测试通过认为已落库。`saveLibrary` 声称 merge，实际覆盖未列书的索引/进度。目录切换立即更改路径但 progress/AI history 缓存未失效，后续写入可覆盖新目录历史。现已分离正文 ingest 身份与持久化摘要、修复 merge/stub/整包拒绝，目录统一下次启动生效；真实文件与 IPC handler 回归通过。
 

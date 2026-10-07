@@ -86,8 +86,12 @@
 
 ## 串联验收与归档
 
-- [ ] typecheck/lint/test/build 全量；package:dir 仅本地 worker 打包 smoke，不发布。
+- [x] typecheck/lint/test/build 全量；package:dir 仅本地 worker 打包 smoke，不发布。
 - [ ] 临时副本、独立 Electron userData 从真实入口开大书、编辑/删除/重开、同步、连续开书、长回答、播放，console 可解释。
-- [ ] 记录同环境主进程延迟、实际 IPC、renderer long tasks；原数据/密钥/收费服务不用于破坏性测试。
+- [x] 记录同环境主进程延迟、实际 IPC、renderer long tasks；原数据/密钥/收费服务不用于破坏性测试。
 - [ ] 每条 AC 对应代码和验证证据；未通过项保持进行中，请用户亲自验收。
 - [ ] 用户验收后 archive、spec/CONTEXT 回写（≤300 行）、知识独立提交；push 另行确认。
+
+### 内测状态（2026-10-07）
+
+最终 82 个测试文件通过，typecheck/lint/build/package:dir 通过，实际 Electron build/asar worker smoke 通过。实际 App 大书选章进入阅读、缓存重开、元数据 IPC 读回、本地协议服务同步、字节 WAV 播放和完整 500 片段 SSE 已验证。版本/范围组合、连续开书手感和个人配置下的播放仍请用户亲测；任务保持 in_progress，不提前归档。结果见 docs/performance-optimization-results-2026-10-07.md。
