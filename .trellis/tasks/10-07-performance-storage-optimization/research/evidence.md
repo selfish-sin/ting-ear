@@ -27,3 +27,10 @@
 ## 实施阶段必须补证据
 
 真实 worker 开发/打包路径；parser Electron/外部进程边界；真实 IPC 与 structuredClone 差异；main 延迟和 renderer long tasks；AI/TTS 取消/乱序/格式从生产入口验证。未核实项不算完成，超范围想法只进 backlog。
+
+## A1 验证
+
+- tests/libraryStorage.test.ts 原实现 4 项预期失败；修复后 7 项通过，含真实 store→storage→新 storage 读盘、版本删除、merge/stub、重复/非法整包拒绝、损坏索引和写失败保留。
+- bookStore/chapterTitleEditing/structureVersionMismatch 定向测试通过；typecheck/lint 通过。
+- 完整持久化摘要与 ingest 内容身份分离，旧索引兼容补字段；仅进度变化不重写正文。近期旧数据保留 .bak，损坏 JSON 的异常保留原因。
+- 实施隔离工作区 C:/Users/21886/.codex/worktrees/performance-storage/ting-ear，feat/performance-storage-optimization。尚未进行 Electron 串联验收。

@@ -14,12 +14,12 @@
 
 文件：library-storage、新增 tests/libraryStorage.test.ts、tests/bookStore.test.ts。
 
-- [ ] 写临时真实库测试：章节 title/customTitle/structure.title 重开有效、editHistory 删除有效、ingest 身份不误变。
-- [ ] 测 A/B 部分保存、stub、重复 id/非法 book 整包拒绝、失败保留原文件/.bak。
-- [ ] `npm run test:one -- tests/libraryStorage.test.ts` 确认原缺陷导致失败。
-- [ ] 修 merge 与完整持久化判定，替换 store 改名假成功桥接为真实保存并 reload。
-- [ ] 定向 libraryStorage/bookStore/chapterTitleEditing/structureVersionMismatch + typecheck/lint。
-- [ ] commit：`fix(storage): 保留书籍元数据并实现完整 merge 保存`。
+- [x] 写临时真实库测试：章节 title/customTitle/structure.title 重开有效、editHistory 删除有效、ingest 身份不误变。
+- [x] 测 A/B 部分保存、stub、重复 id/非法 book 整包拒绝、失败保留原文件/.bak。
+- [x] `npm run test:one -- tests/libraryStorage.test.ts` 确认原缺陷导致失败。
+- [x] 修 merge 与完整持久化判定，替换 store 改名假成功桥接为真实保存并 reload。
+- [x] 定向 libraryStorage/bookStore/chapterTitleEditing/structureVersionMismatch + typecheck/lint。
+- [x] commit：`fix(storage): 保留书籍元数据并实现完整 merge 保存`。
 
 ## A2：下次启动切目录
 

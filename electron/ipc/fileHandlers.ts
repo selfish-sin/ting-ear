@@ -556,9 +556,7 @@ export function registerFileHandlers(
         (b: unknown): b is BookData =>
           typeof b === 'object' && b !== null && typeof (b as BookData).id === 'string' && Array.isArray((b as BookData).sentences)
       )
-      if (validBooks.length !== data.length) {
-        logService.warn('Storage', `书架数据包含 ${data.length - validBooks.length} 本无效文章，已过滤`)
-      }
+      if (validBooks.length !== data.length) throw new Error('书架包含无效书籍，整次保存已拒绝')
       // 跳过 normalizeBookCollection：渲染层 persistBooks 传入的数据已规范化
       const result = libraryStorage.saveLibrary(validBooks, true)
       logService.info(

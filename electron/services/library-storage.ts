@@ -19,6 +19,7 @@ import {
 } from 'fs'
 import { writeFile, rename, mkdir } from 'fs/promises'
 import { join } from 'path'
+import { createHash, randomUUID } from 'crypto'
 import type { BookData } from '../../src/global'
 import {
   normalizeAndHealBook,
@@ -46,8 +47,10 @@ export interface LibraryIndexEntry {
   sentenceCount: number
   chapterCount: number
   addedAt: string
-  /** 内容指纹：变化才重写单书文件 */
+  /** 知识库内容身份；不能作为完整持久化的变更判据 */
   contentFingerprint: string
+  /** 全部非进度字段的持久化摘要；旧索引首次保存时补齐 */
+  persistenceFingerprint?: string
 }
 
 /** 书架卡片展示的最小数据集（不含 sentences/chapters 重数据） */
@@ -74,9 +77,14 @@ type ProgressMap = Record<string, BookProgressRecord>
 function atomicWrite(filePath: string, payload: string): void {
   const dir = join(filePath, '..')
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  const tmp = `${filePath}.tmp`
+  const tmp = `${filePath}.${randomUUID()}.tmp`
   writeFileSync(tmp, payload, 'utf-8')
-  renameSync(tmp, filePath)
+  try {
+    if (existsSync(filePath)) copyFileSync(filePath, `${filePath}.bak`)
+    renameSync(tmp, filePath)
+  } finally {
+    if (existsSync(tmp)) unlinkSync(tmp)
+  }
 }
 
 /** 异步原子写（tmp+rename），不阻塞主进程 event loop；供高频进度落盘用 */
@@ -92,8 +100,8 @@ function readJson<T>(filePath: string, fallback: T): T {
   try {
     if (!existsSync(filePath)) return fallback
     return JSON.parse(readFileSync(filePath, 'utf-8')) as T
-  } catch {
-    return fallback
+  } catch (error) {
+    throw new Error(`书架数据读取失败（${filePath}）：${String(error)}`, { cause: error })
   }
 }
 
@@ -108,6 +116,34 @@ export function bookContentFingerprint(book: BookData): string {
   return `${n}|${book.title}|${book.chapters?.length || 0}|${head}|${tail}|${book.editHistory?.length || 0}`
 }
 
+function persistenceFingerprint(book: BookData): string {
+  return createHash('sha256').update(JSON.stringify(stripProgress(book))).digest('hex')
+}
+
+export function assertSafeBookId(id: unknown): asserts id is string {
+  if (typeof id !== 'string' || !id.trim() || id !== id.trim() ||
+    id.length > 200 || /[\\/<>:"|?*]/.test(id) || [...id].some(c => c.charCodeAt(0) < 32) ||
+    id.includes('..') || /[. ]$/.test(id) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(id) ||
+    ['__proto__', 'constructor', 'prototype'].includes(id)) {
+    throw new Error('书籍 id 非法')
+  }
+}
+
+/** 在任何写入之前校验整包；trusted 仅跳过昂贵规范化，不能跳过边界校验。 */
+export function validateBooksForSave(books: unknown): asserts books is BookData[] {
+  if (!Array.isArray(books)) throw new Error('书架数据无效')
+  const ids = new Set<string>()
+  for (const book of books) {
+    if (!book || typeof book !== 'object') throw new Error('书籍数据无效')
+    assertSafeBookId(book.id)
+    if (ids.has(book.id)) throw new Error('书籍 id 重复')
+    ids.add(book.id)
+    if (!Array.isArray(book.sentences) || !book.sentences.every((s: unknown) => typeof s === 'string') ||
+      !Array.isArray(book.chapters) ||
+      typeof book.title !== 'string' || !book.title.trim()) throw new Error('书籍数据无效')
+  }
+}
+
 function toIndexEntry(book: BookData): LibraryIndexEntry {
   return {
     id: book.id,
@@ -120,7 +156,8 @@ function toIndexEntry(book: BookData): LibraryIndexEntry {
     sentenceCount: book.sentences?.length || 0,
     chapterCount: book.chapters?.length || 0,
     addedAt: book.addedAt,
-    contentFingerprint: bookContentFingerprint(book)
+    contentFingerprint: bookContentFingerprint(book),
+    persistenceFingerprint: persistenceFingerprint(book)
   }
 }
 
@@ -131,6 +168,8 @@ function stripProgress(book: BookData): BookData {
     currentSentenceIndex: 0,
     currentChapterIndex: 0,
     progressPercent: 0,
+    lastReadAt: new Date(0).toISOString(),
+    isCompleted: false,
     timeMap: undefined
   }
 }
@@ -186,6 +225,7 @@ export class LibraryStorage {
   }
 
   private bookPath(id: string): string {
+    assertSafeBookId(id)
     return join(this.booksDir(), `${id}.json`)
   }
 
@@ -252,6 +292,7 @@ export class LibraryStorage {
 
   /** 只保存/更新单本书（导入时用，避免遍历全部书籍） */
   saveSingleBook(book: BookData): void {
+    validateBooksForSave([book])
     this.ensureDirs()
     const index = this.loadIndex()
     const entry = toIndexEntry(book)
@@ -280,8 +321,8 @@ export class LibraryStorage {
   }
 
   saveProgressMap(map: ProgressMap): void {
-    this.progressCache = map
     atomicWrite(this.progressPath(), JSON.stringify(map))
+    this.progressCache = map
   }
 
   /**
@@ -382,7 +423,8 @@ export class LibraryStorage {
 
   private loadIndex(): LibraryIndexEntry[] {
     const raw = readJson<unknown>(this.indexPath(), [])
-    return Array.isArray(raw) ? (raw as LibraryIndexEntry[]) : []
+    if (!Array.isArray(raw)) throw new Error('书架索引损坏')
+    return raw as LibraryIndexEntry[]
   }
 
   private saveIndex(entries: LibraryIndexEntry[]): void {
@@ -549,7 +591,7 @@ export class LibraryStorage {
 
   /**
    * 保存整库（merge 语义，不删除未列书籍）。
-   * 进度永远写；单书文件仅在内容指纹变化时写。
+   * 进度永远写；单书文件仅在全部非进度字段变化时写。
    * Stub（sentences 为空）不覆盖磁盘上的已有单书文件；索引元信息沿用旧值。
    *
    * 注意：删除书籍请使用 deleteBook()，它也会从 index/progress 中移除。
@@ -557,14 +599,13 @@ export class LibraryStorage {
    * @param skipNormalize 跳过 normalizeBookCollection（调用方确保数据已规范化）
    */
   saveLibrary(books: BookData[], skipNormalize = false): { writtenBooks: number; skippedBooks: number } {
+    validateBooksForSave(books)
     const normalized = skipNormalize ? books : normalizeBookCollection(books)
     this.ensureDirs()
 
     const prevIndex = this.loadIndex()
-    const prevFp = new Map(prevIndex.map((e) => [e.id, e.contentFingerprint]))
-
-    const nextIndex: LibraryIndexEntry[] = []
-    const progress: ProgressMap = {}
+    const nextIndex = new Map(prevIndex.map((e) => [e.id, e]))
+    const progress: ProgressMap = { ...this.loadProgressMap() }
     let writtenBooks = 0
     let skippedBooks = 0
 
@@ -576,28 +617,23 @@ export class LibraryStorage {
       // Stub 保护：sentences 为空的占位书，不覆盖磁盘上已有的完整内容文件
       const isStub = book.sentences.length === 0 && fileExists
       if (isStub) {
-        const prev = prevIndex.find((e) => e.id === book.id)
+        const prev = nextIndex.get(book.id)
         if (prev) {
-          entry = {
-            ...entry,
-            sentenceCount: prev.sentenceCount,
-            chapterCount: prev.chapterCount,
-            contentFingerprint: prev.contentFingerprint
-          }
+          entry = prev
         }
         skippedBooks++
       } else {
-        if (prevFp.get(book.id) === entry.contentFingerprint && fileExists) {
+        if (nextIndex.get(book.id)?.persistenceFingerprint === entry.persistenceFingerprint && fileExists) {
           skippedBooks++
         } else {
           this.writeBookFile(book)
           writtenBooks++
         }
       }
-      nextIndex.push(entry)
+      nextIndex.set(book.id, entry)
     }
 
-    this.saveIndex(nextIndex)
+    this.saveIndex([...nextIndex.values()])
     this.saveProgressMap(progress)
     return { writtenBooks, skippedBooks }
   }
