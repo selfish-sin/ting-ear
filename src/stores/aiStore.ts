@@ -143,12 +143,16 @@ let listenerCleanups: Array<() => void> = []
 /** 期望的下一个 seq；乱序 chunk 先缓冲 */
 let nextSequence = 0
 const seqBuffer = new Map<number, { text?: string; reasoning?: string }>()
+const STREAM_COMMIT_MS = 32
+let chunkTimer: ReturnType<typeof setTimeout> | null = null
+let flushChunks: ((includeGaps?: boolean) => void) | null = null
 let initializationGeneration = 0
 let nextChatFocusRequestId = 0
 /** 会话切换代际：每次 switch/delete/new/换书都递增，加载完成的旧结果据此丢弃 */
 let conversationSwitchGeneration = 0
 
 function disposeListeners(): void {
+  flushChunks?.(true)
   for (const cleanup of listenerCleanups) cleanup()
   listenerCleanups = []
 }
@@ -178,6 +182,9 @@ function snapshotReadingContext(): {
 }
 
 function resetSeqState(): void {
+  flushChunks?.(true)
+  if (chunkTimer) clearTimeout(chunkTimer)
+  chunkTimer = null
   nextSequence = 0
   seqBuffer.clear()
 }
@@ -192,9 +199,45 @@ export const useAiStore = create<AiState>((set, get) => {
     disposeListeners()
     if (!window.api) return
 
+    flushChunks = (includeGaps = false) => {
+      if (chunkTimer) clearTimeout(chunkTimer)
+      chunkTimer = null
+      const requestId = get().currentRequestId
+      if (!requestId) { seqBuffer.clear(); return }
+      const ordered: Array<{ text?: string; reasoning?: string }> = []
+      if (includeGaps) {
+        for (const [, part] of [...seqBuffer].sort((a, b) => a[0] - b[0])) ordered.push(part)
+        const maxSequence = Math.max(nextSequence - 1, ...seqBuffer.keys())
+        nextSequence = maxSequence + 1
+        seqBuffer.clear()
+      } else {
+        while (seqBuffer.has(nextSequence)) {
+          ordered.push(seqBuffer.get(nextSequence)!)
+          seqBuffer.delete(nextSequence++)
+        }
+      }
+      if (!ordered.length) return
+      // Coalesce adjacent text/reasoning runs without moving them across tool boundaries.
+      const runs: Array<{ kind: 'text' | 'reasoning'; texts: string[] }> = []
+      for (const part of ordered) {
+        for (const kind of ['reasoning', 'text'] as const) {
+          if (!part[kind]) continue
+          const previous = runs[runs.length - 1]
+          if (previous?.kind === kind) previous.texts.push(part[kind]!)
+          else runs.push({ kind, texts: [part[kind]!] })
+        }
+      }
+      set(state => {
+        let messages = state.messages
+        for (const run of runs) messages = appendChunkPart(messages, requestId, { [run.kind]: run.texts.join('') })
+        return { messages }
+      })
+    }
+
     listenerCleanups = [
       window.api.onAiChatSources((event: AiChatSourcesEvent) => {
         if (event.requestId !== get().currentRequestId) return
+        flushChunks?.()
         set((state) => ({
           messages: updateAssistant(state.messages, event.requestId, (message) => ({
             ...message,
@@ -241,31 +284,10 @@ export const useAiStore = create<AiState>((set, get) => {
         // 与已缓冲的 seq 相同：新片覆盖旧的（主进程末轮重发过完整末段，
         // 丢弃它会把该轮 text 整体丢掉 → 工具循环后回答为空）
         seqBuffer.set(event.seq, { text: event.text, reasoning: event.reasoning })
-        set((state) => {
-          let messages = state.messages
-          while (seqBuffer.has(nextSequence)) {
-            const part = seqBuffer.get(nextSequence)!
-            seqBuffer.delete(nextSequence)
-            nextSequence += 1
-            messages = appendChunkPart(messages, event.requestId, part)
-          }
-          return { messages }
-        })
+        if (!chunkTimer) chunkTimer = setTimeout(() => flushChunks?.(), STREAM_COMMIT_MS)
       }),
       window.api.onAiChatDone((event: AiChatDoneEvent) => {
         if (event.requestId !== get().currentRequestId) return
-        // 冲刷缓冲区内剩余乱序 chunk（按 seq 升序）
-        if (seqBuffer.size > 0) {
-          const ordered = [...seqBuffer.entries()].sort((a, b) => a[0] - b[0])
-          seqBuffer.clear()
-          set((state) => {
-            let messages = state.messages
-            for (const [, part] of ordered) {
-              messages = appendChunkPart(messages, event.requestId, part)
-            }
-            return { messages }
-          })
-        }
         resetSeqState()
         set((state) => ({
           messages: updateAssistant(state.messages, event.requestId, (message) => ({
@@ -431,6 +453,7 @@ export const useAiStore = create<AiState>((set, get) => {
       }
       throw new Error(result.error || 'AI 请求未启动')
     } catch (error) {
+      resetSeqState()
       const message = error instanceof Error ? error.message : String(error)
       set((current) => ({
         messages: updateAssistant(current.messages, requestId, (item) => ({
@@ -760,6 +783,7 @@ export const useAiStore = create<AiState>((set, get) => {
           if (current?.scope === 'chapter' && current.chapterKey === chapterKey) return
         }
       }
+      flushChunks?.(true)
       // 切章前若当前会话有消息，先落盘，防 ensure 误判为空会话被清掉
       const prevConvId = get().activeConvId
       if (prevConvId && get().messages.length > 0) {
@@ -860,22 +884,17 @@ export const useAiStore = create<AiState>((set, get) => {
     },
 
     cancelStream: async () => {
+      flushChunks?.(true)
       const requestId = get().currentRequestId
       if (!requestId) return
-      // 乐观取消：立即退出「生成中」，让 UI 不再显示停止按钮/禁用态。
-      // 保留 currentRequestId：主进程的 done/error 事件仍需匹配到本次请求来
-      // 完成最终状态翻转（cancelled→complete、error→error）。若清掉 requestId，
-      // 迟到的 done/error 会被 guard 忽略，消息卡在 streaming 态。
-      // 若用户在 done 到达前发新消息，startGeneration 会设新 requestId 覆盖，
-      // 旧 requestId 的 done/error 自然被 guard 丢弃——安全。
-      set({ isStreaming: false })
-      // 停止"检索中…"假转圈：已收到的文本保留，等待 done 事件最终定状态
-      set((state) => ({
-        messages: updateAssistant(state.messages, requestId, (message) =>
-          message.status === 'streaming' && message.retrievalStatus === 'searching'
-            ? { ...message, retrievalStatus: 'skipped' }
-            : message
-        )
+      // Finalize locally so a new request cannot strand this message in streaming.
+      // Keep requestId for the main process's final done/error event.
+      set(state => ({
+        isStreaming: false,
+        messages: updateAssistant(state.messages, requestId, message => ({
+          ...message, status: 'complete', cancelled: true,
+          retrievalStatus: message.retrievalStatus === 'searching' ? 'skipped' : message.retrievalStatus
+        }))
       }))
       await window.api?.aiCancel(requestId)
     },

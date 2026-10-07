@@ -70,10 +70,10 @@
 
 文件：aiStore/aiMessageMapping/ChatMessages、必要 memo 消息行；aiStore/aiComponents/turnTimeline。
 
-- [ ] 500 连续 chunk 结果一致、提交数显著降低；乱序/done/error/cancel/切请求不丢字串流。
-- [ ] 实现 32ms 合并、收尾和 timer 清理；sources/tool 顺序不变。
-- [ ] memo 行与时间线复用，保留版本/动作/引用/历史展开。
-- [ ] AI/引用/工具/时间线测试 + typecheck/lint；commit：`perf(chat): 合并流式更新并复用历史消息行`。
+- [x] 500 连续 chunk 结果一致、提交数显著降低；乱序/done/error/cancel/切请求不丢字串流。
+- [x] 实现 32ms 合并、收尾和 timer 清理；sources/tool 顺序不变。
+- [x] memo 行与时间线复用，保留版本/动作/引用/历史展开。
+- [x] AI/引用/工具/时间线测试 + typecheck/lint；commit：`perf(chat): 合并流式更新并复用历史消息行`。
 
 ## D2：音频字节与异步缓存
 

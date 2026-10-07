@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownToLine,
   Bot,
@@ -200,183 +200,44 @@ function ActionButton({
   )
 }
 
-export default function ChatMessages({
-  messages,
-  isStreaming,
-  onNavigateSource = () => undefined,
-  onSpeakRaw,
-  onStopRaw,
-  onCopy,
-  onDelete,
-  onEdit,
-  onRegenerate,
-  onRetry,
-  onStarter,
-  onSuggestion,
-  onRegenerateSuggestions,
-  selectedVersionMap = {},
-  onSelectVersion,
-  variant = 'book'
-}: ChatMessagesProps) {
-  const endRef = useRef<HTMLDivElement>(null)
-  const scrollerRef = useRef<HTMLDivElement>(null)
-  const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null)
-  const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [editDraft, setEditDraft] = useState('')
-  const [showAllHistory, setShowAllHistory] = useState(false)
-  const [showScrollToLatest, setShowScrollToLatest] = useState(false)
-  // 全库变体「本轮涉及 N 本」小字：来源 bookId → 书架书名。
-  // 非订阅读取（getState）：书名低频变更，避免播放进度 1.2s 换引用的 books[] 让聊天列表白白重渲染。
-  const shelfBooks = useBookStore.getState().books
-  const shelfTitleById = new Map(shelfBooks.map((b) => [b.id, b.title]))
-  const hiddenCount =
-    !showAllHistory && messages.length > CHAT_INITIAL_VISIBLE
-      ? messages.length - CHAT_INITIAL_VISIBLE
-      : 0
-  const visibleMessages = hiddenCount > 0 ? messages.slice(-CHAT_INITIAL_VISIBLE) : messages
-  const lastMessageId = messages[messages.length - 1]?.id
-  const toggleSpeech = (messageId: string, content: string) => {
-    if (!onSpeakRaw) return
-    if (speakingMessageId === messageId) {
-      onStopRaw?.()
-      setSpeakingMessageId(null)
-      return
-    }
-    setSpeakingMessageId(messageId)
-    void onSpeakRaw(content).finally(() => {
-      setSpeakingMessageId((current) => (current === messageId ? null : current))
-    })
-  }
+const ignoreNavigation = () => undefined
 
-  const handleCopy = async (messageId: string, text?: string) => {
-    if (!onCopy) return
-    const ok = await onCopy(messageId, text)
-    if (ok) {
-      setCopiedId(messageId)
-      window.setTimeout(() => {
-        setCopiedId((current) => (current === messageId ? null : current))
-      }, 1500)
-    }
-  }
+type MessageRowProps = Pick<ChatMessagesProps,
+  'onNavigateSource' | 'onSpeakRaw' | 'onCopy' | 'onDelete' | 'onEdit' | 'onRegenerate' | 'onRetry' |
+  'onSuggestion' | 'onRegenerateSuggestions' | 'onSelectVersion'> & {
+  message: AiChatMessage
+  versionIndex: number
+  isStreaming: boolean
+  isLastAssistant: boolean
+  variant: 'book' | 'global'
+  shelfTitleById: Map<string, string>
+  isEditing: boolean
+  isCopied: boolean
+  isSpeaking: boolean
+  editDraft: string
+  setEditDraft: (text: string) => void
+  setEditingId: (id: string | null) => void
+  handleCopy: (id: string, text?: string) => Promise<void>
+  startEdit: (id: string, content: string) => void
+  submitEdit: (id: string) => Promise<void>
+  toggleSpeech: (id: string, content: string) => void
+}
 
-  const startEdit = (messageId: string, content: string) => {
-    setEditingId(messageId)
-    setEditDraft(content)
-  }
+const MessageRow = memo(function MessageRow({
+  message, versionIndex, isStreaming, isLastAssistant, variant, shelfTitleById,
+  isEditing, isCopied, isSpeaking, editDraft, setEditDraft, setEditingId,
+  handleCopy, startEdit, submitEdit, toggleSpeech,
+  onNavigateSource = ignoreNavigation, onSpeakRaw, onCopy, onDelete, onEdit,
+  onRegenerate, onRetry, onSuggestion, onRegenerateSuggestions, onSelectVersion
+}: MessageRowProps) {
 
-  const submitEdit = async (messageId: string) => {
-    if (!onEdit) return
-    const ok = await onEdit(messageId, editDraft)
-    if (ok) {
-      setEditingId(null)
-      setEditDraft('')
-    }
-  }
-
-  const scrollRafRef = useRef<number | null>(null)
-  useEffect(() => {
-    // 用户上滚回看历史时不强制拽底：仅当容器已贴近底部才自动跟随
-    const scroller = scrollerRef.current
-    if (scroller) {
-      const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 80
-      if (!atBottom) return
-    }
-    // 流式期间用即时滚动（behavior:'auto'），避免多个 smooth 动画互相追赶造成跳动；
-    // rAF 节流合并同一帧内的多次 chunk，减少滚动调用频率
-    if (scrollRafRef.current !== null) return
-    scrollRafRef.current = requestAnimationFrame(() => {
-      scrollRafRef.current = null
-      const sc = scrollerRef.current
-      if (sc) {
-        sc.scrollTop = sc.scrollHeight
-      } else {
-        endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
-      }
-    })
-    return () => {
-      if (scrollRafRef.current !== null) {
-        cancelAnimationFrame(scrollRafRef.current)
-        scrollRafRef.current = null
-      }
-    }
-  }, [messages, isStreaming])
-
-  // 离底超过一屏时显示右下「回到最新」；内容/滚动变化时重算
-  useEffect(() => {
-    const scroller = scrollerRef.current
-    if (!scroller) return
-    const updateScrollToLatest = () => {
-      const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
-      setShowScrollToLatest(distance > scroller.clientHeight)
-    }
-    scroller.addEventListener('scroll', updateScrollToLatest, { passive: true })
-    updateScrollToLatest()
-    return () => scroller.removeEventListener('scroll', updateScrollToLatest)
-  }, [messages, isStreaming, showAllHistory])
-
-  if (messages.length === 0) {
-    const isGlobal = variant === 'global'
-    return (
-      <div className="flex flex-1 items-center justify-center overflow-y-auto px-6">
-        <EmptyState
-          icon={
-            isGlobal ? (
-              <Library className="h-5 w-5" />
-            ) : (
-              <Bot className="h-5 w-5" />
-            )
-          }
-          title={isGlobal ? '全库问答' : '开始对话'}
-          description={
-            isGlobal
-              ? '向全部藏书提问，跨书检索作答；回答中的引用可点击跳回原书位置'
-              : '可提问当前章节、全书内容，或引用选中文字'
-          }
-          action={
-            onStarter ? (
-              <div className="flex flex-wrap justify-center gap-2">
-                {(isGlobal ? GLOBAL_STARTER_PROMPTS : STARTER_PROMPTS).map((text) => (
-                  <button
-                    key={text}
-                    type="button"
-                    onClick={() => onStarter(text)}
-                    className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-600 transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary dark:border-dark-border dark:bg-dark-surface dark:text-gray-300"
-                  >
-                    {text}
-                  </button>
-                ))}
-              </div>
-            ) : null
-          }
-        />
-      </div>
-    )
-  }
-
-  return (
-    <div ref={scrollerRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-4 pt-3">
-      <div className="space-y-4">
-        {hiddenCount > 0 ? (
-          <button
-            type="button"
-            data-chat-load-earlier="true"
-            onClick={() => setShowAllHistory(true)}
-            className="mx-auto block rounded-md px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-100 hover:text-primary dark:hover:bg-white/5"
-          >
-            显示更早的 {hiddenCount} 条
-          </button>
-        ) : null}
-        {visibleMessages.map((message) => {
           const content = message.parts.map((part) => part.text).join('')
           const isUser = message.role === 'user'
           // 版本展示：0=消息体（最新）；>=1 回看 versions[i-1]
-          const versionIndex =
-            message.role === 'assistant' ? selectedVersionMap[message.id] ?? 0 : 0
           const selectedVersion =
             versionIndex > 0 ? message.versions?.[versionIndex - 1] : undefined
           // 展示数据源：选中旧版本时用版本快照（正文/引用/思考链整体切），否则消息体
-          const display = selectedVersion
+          const display = useMemo(() => selectedVersion
             ? {
                 ...message,
                 parts: [{ type: 'text' as const, text: selectedVersion.content }],
@@ -393,13 +254,10 @@ export default function ChatMessages({
                 retrievalStatus: selectedVersion.retrievalStatus ?? 'done',
                 cancelled: selectedVersion.status === 'cancelled'
               }
-            : message
+            : message, [message, selectedVersion])
+          const timeline = useMemo(() => hydrateTurnSteps(display), [display])
           // 展示正文：随版本切换（用户消息无版本，display 即 message）
           const displayContent = display.parts.map((part) => part.text).join('')
-          const isLastAssistant =
-            !isUser &&
-            message.id === lastMessageId &&
-            message.role === 'assistant'
           const showActions =
             !isStreaming &&
             message.status !== 'streaming' &&
@@ -429,14 +287,14 @@ export default function ChatMessages({
                 className={cn(
                   'min-w-0 max-w-[92%] select-text text-sm leading-6',
                   isUser ? 'ml-auto' : 'mr-auto',
-                  isUser && editingId === message.id && 'w-[min(480px,92%)]',
+                  isUser && isEditing && 'w-[min(480px,92%)]',
                   isUser
                     ? 'rounded-lg bg-primary/10 px-3 py-2 text-gray-800 dark:text-gray-100'
                     : 'rounded-lg bg-black/[0.03] px-3 py-2 text-gray-700 shadow-sm dark:bg-white/5 dark:text-gray-200'
                 )}
               >
                 {isUser ? (
-                  editingId === message.id ? (
+                  isEditing ? (
                     <div className="space-y-2">
                       <textarea
                         value={editDraft}
@@ -533,7 +391,7 @@ export default function ChatMessages({
                       </p>
                     )}
                     <div className="space-y-2">
-                      {hydrateTurnSteps(display).map((step) => (
+                      {timeline.map((step) => (
                         <TimelineStep
                           key={step.id}
                           step={step}
@@ -565,10 +423,10 @@ export default function ChatMessages({
                   >
                     {onCopy && displayContent && message.status === 'complete' && (
                       <ActionButton
-                        label={copiedId === message.id ? '已复制' : '复制'}
+                        label={isCopied ? '已复制' : '复制'}
                         onClick={() => void handleCopy(message.id, displayContent)}
                       >
-                        {copiedId === message.id ? (
+                        {isCopied ? (
                           <Check className="h-3.5 w-3.5" />
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
@@ -576,7 +434,7 @@ export default function ChatMessages({
                       </ActionButton>
                     )}
 
-                    {isUser && onEdit && editingId !== message.id && (
+                    {isUser && onEdit && !isEditing && (
                       <ActionButton
                         label="编辑"
                         onClick={() => startEdit(message.id, content)}
@@ -587,10 +445,10 @@ export default function ChatMessages({
 
                     {!isUser && message.status === 'complete' && displayContent && onSpeakRaw && (
                       <ActionButton
-                        label={speakingMessageId === message.id ? '停止' : '朗读'}
+                        label={isSpeaking ? '停止' : '朗读'}
                         onClick={() => toggleSpeech(message.id, displayContent)}
                       >
-                        {speakingMessageId === message.id ? (
+                        {isSpeaking ? (
                           <Square className="h-3.5 w-3.5 fill-current" />
                         ) : (
                           <Volume2 className="h-3.5 w-3.5" />
@@ -682,7 +540,190 @@ export default function ChatMessages({
                 )}
             </div>
           )
-        })}
+
+})
+
+export default function ChatMessages({
+  messages,
+  isStreaming,
+  onNavigateSource = ignoreNavigation,
+  onSpeakRaw,
+  onStopRaw,
+  onCopy,
+  onDelete,
+  onEdit,
+  onRegenerate,
+  onRetry,
+  onStarter,
+  onSuggestion,
+  onRegenerateSuggestions,
+  selectedVersionMap = {},
+  onSelectVersion,
+  variant = 'book'
+}: ChatMessagesProps) {
+  const endRef = useRef<HTMLDivElement>(null)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editDraft, setEditDraft] = useState('')
+  const [showAllHistory, setShowAllHistory] = useState(false)
+  const [showScrollToLatest, setShowScrollToLatest] = useState(false)
+  // 全库变体「本轮涉及 N 本」小字：来源 bookId → 书架书名。
+  // 非订阅读取（getState）：书名低频变更，避免播放进度 1.2s 换引用的 books[] 让聊天列表白白重渲染。
+  const shelfBooks = useBookStore.getState().books
+  const shelfTitleById = useMemo(() => new Map(shelfBooks.map(b => [b.id, b.title])), [shelfBooks])
+  const hiddenCount =
+    !showAllHistory && messages.length > CHAT_INITIAL_VISIBLE
+      ? messages.length - CHAT_INITIAL_VISIBLE
+      : 0
+  const visibleMessages = hiddenCount > 0 ? messages.slice(-CHAT_INITIAL_VISIBLE) : messages
+  const lastMessageId = messages[messages.length - 1]?.id
+  const toggleSpeech = useCallback((messageId: string, content: string) => {
+    if (!onSpeakRaw) return
+    if (speakingMessageId === messageId) {
+      onStopRaw?.()
+      setSpeakingMessageId(null)
+      return
+    }
+    setSpeakingMessageId(messageId)
+    void onSpeakRaw(content).finally(() => {
+      setSpeakingMessageId((current) => (current === messageId ? null : current))
+    })
+  }, [onSpeakRaw, onStopRaw, speakingMessageId])
+
+  const handleCopy = useCallback(async (messageId: string, text?: string) => {
+    if (!onCopy) return
+    const ok = await onCopy(messageId, text)
+    if (ok) {
+      setCopiedId(messageId)
+      window.setTimeout(() => {
+        setCopiedId((current) => (current === messageId ? null : current))
+      }, 1500)
+    }
+  }, [onCopy])
+
+  const startEdit = useCallback((messageId: string, content: string) => {
+    setEditingId(messageId)
+    setEditDraft(content)
+  }, [])
+
+  const submitEdit = useCallback(async (messageId: string) => {
+    if (!onEdit) return
+    const ok = await onEdit(messageId, editDraft)
+    if (ok) {
+      setEditingId(null)
+      setEditDraft('')
+    }
+  }, [onEdit, editDraft])
+
+  const scrollRafRef = useRef<number | null>(null)
+  useEffect(() => {
+    // 用户上滚回看历史时不强制拽底：仅当容器已贴近底部才自动跟随
+    const scroller = scrollerRef.current
+    if (scroller) {
+      const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 80
+      if (!atBottom) return
+    }
+    // 流式期间用即时滚动（behavior:'auto'），避免多个 smooth 动画互相追赶造成跳动；
+    // rAF 节流合并同一帧内的多次 chunk，减少滚动调用频率
+    if (scrollRafRef.current !== null) return
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null
+      const sc = scrollerRef.current
+      if (sc) {
+        sc.scrollTop = sc.scrollHeight
+      } else {
+        endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
+      }
+    })
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current)
+        scrollRafRef.current = null
+      }
+    }
+  }, [messages, isStreaming])
+
+  // 离底超过一屏时显示右下「回到最新」；内容/滚动变化时重算
+  useEffect(() => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const updateScrollToLatest = () => {
+      const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+      setShowScrollToLatest(distance > scroller.clientHeight)
+    }
+    scroller.addEventListener('scroll', updateScrollToLatest, { passive: true })
+    updateScrollToLatest()
+    return () => scroller.removeEventListener('scroll', updateScrollToLatest)
+  }, [messages, isStreaming, showAllHistory])
+
+  if (messages.length === 0) {
+    const isGlobal = variant === 'global'
+    return (
+      <div className="flex flex-1 items-center justify-center overflow-y-auto px-6">
+        <EmptyState
+          icon={
+            isGlobal ? (
+              <Library className="h-5 w-5" />
+            ) : (
+              <Bot className="h-5 w-5" />
+            )
+          }
+          title={isGlobal ? '全库问答' : '开始对话'}
+          description={
+            isGlobal
+              ? '向全部藏书提问，跨书检索作答；回答中的引用可点击跳回原书位置'
+              : '可提问当前章节、全书内容，或引用选中文字'
+          }
+          action={
+            onStarter ? (
+              <div className="flex flex-wrap justify-center gap-2">
+                {(isGlobal ? GLOBAL_STARTER_PROMPTS : STARTER_PROMPTS).map((text) => (
+                  <button
+                    key={text}
+                    type="button"
+                    onClick={() => onStarter(text)}
+                    className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-600 transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary dark:border-dark-border dark:bg-dark-surface dark:text-gray-300"
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+            ) : null
+          }
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div ref={scrollerRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-4 pt-3">
+      <div className="space-y-4">
+        {hiddenCount > 0 ? (
+          <button
+            type="button"
+            data-chat-load-earlier="true"
+            onClick={() => setShowAllHistory(true)}
+            className="mx-auto block rounded-md px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-100 hover:text-primary dark:hover:bg-white/5"
+          >
+            显示更早的 {hiddenCount} 条
+          </button>
+        ) : null}
+        {visibleMessages.map(message => (
+          <MessageRow key={message.id} message={message}
+            versionIndex={selectedVersionMap[message.id] ?? 0}
+            isStreaming={isStreaming} isLastAssistant={message.id === lastMessageId && message.role === 'assistant'}
+            variant={variant} shelfTitleById={shelfTitleById}
+            isEditing={editingId === message.id} editDraft={editingId === message.id ? editDraft : ''}
+            isCopied={copiedId === message.id} isSpeaking={speakingMessageId === message.id}
+            setEditDraft={setEditDraft} setEditingId={setEditingId}
+            handleCopy={handleCopy} startEdit={startEdit} submitEdit={submitEdit} toggleSpeech={toggleSpeech}
+            onNavigateSource={onNavigateSource} onSpeakRaw={onSpeakRaw} onCopy={onCopy}
+            onDelete={onDelete} onEdit={onEdit} onRegenerate={onRegenerate} onRetry={onRetry}
+            onSuggestion={onSuggestion} onRegenerateSuggestions={onRegenerateSuggestions} onSelectVersion={onSelectVersion}
+          />
+        ))}
         <div ref={endRef} />
       </div>
       {showScrollToLatest && (

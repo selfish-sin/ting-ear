@@ -65,3 +65,9 @@
 - worktree 无 CodeGraph 索引/CLI，不创建索引；定点读取 bookStore/App/版本删除消费确认旧整库回写和重复 normalize。
 - bookCache 原实现 RED：元信息走整库 IPC、第四本不等待待写；新增进度与失败 patch 竞态也先 RED。现 3 项通过，保留最多 3 个全文主本，缓存命中引用复用、淘汰后重读、编辑版本不覆盖、失败只还原对应字段且保留后到进度。
 - bookStore/libraryStorage/bookTasks/modeSwitchPlayback/readerComponents 通过；typecheck、lint 通过。新增共享 bookPatches 为纯规则，主进程与 renderer 复用。背景保存失败保留 dirty 并经 App Toast 报错；显式失败回滚本书，取消进度整库兜底。
+
+## D1 验证（2026-10-07）
+
+- 500 chunk 原实现在同步 burst 产生 500 次消息提交（RED）；32ms 合并后产生 1 次，done/error/cancel/dispose 同步冲刷，seq 乱序及工具时间线保持。
+- 停止后立刻新请求可让旧消息永久 streaming，测试 RED 后改为取消时本地标记 complete/cancelled，仍接收该 request 最终事件。
+- MessageRow memo，展示版本与 hydrate 时间线 useMemo；稳定操作回调、逐行选中/编辑状态。aiStreamBatch/aiStore/aiComponents/turnTimeline、typecheck/lint 通过；实际渲染帧时间待串联测试。
