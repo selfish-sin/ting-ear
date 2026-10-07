@@ -71,3 +71,9 @@
 - 500 chunk 原实现在同步 burst 产生 500 次消息提交（RED）；32ms 合并后产生 1 次，done/error/cancel/dispose 同步冲刷，seq 乱序及工具时间线保持。
 - 停止后立刻新请求可让旧消息永久 streaming，测试 RED 后改为取消时本地标记 complete/cancelled，仍接收该 request 最终事件。
 - MessageRow memo，展示版本与 hydrate 时间线 useMemo；稳定操作回调、逐行选中/编辑状态。aiStreamBatch/aiStore/aiComponents/turnTimeline、typecheck/lint 通过；实际渲染帧时间待串联测试。
+
+## D2 验证（2026-10-07）
+
+- TTSResult 单点定义，新增可选 audioBytes；Edge/HTTP 异步缓存唯一临时文件原子替换，缓存异常经 TTS logs 可见，写失败不丢本次音频。
+- ttsAudio 新测试先因缺实现 RED；byte/legacy base64 对齐、MP3/WAV 魔数与坏数据、HTTP binary/base64/URL 本地真实请求+缓存、写失败、空缓存重建、Edge 合成流 fixture+缓存通过。
+- 书籍/raw/音色试听复用一次解码，预取上限 50/并发 2、世代保护不变；试听 Blob URL 在结束/错误/替换/卸载释放。ttsSession/ttsSkip/engineImport/typecheck/lint 通过。

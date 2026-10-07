@@ -13,7 +13,7 @@
 import axios from 'axios'
 import { createHash } from 'crypto'
 import { join } from 'path'
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
+import { readCachedAudio, writeCachedAudio } from './audio-cache'
 import type { ITTSAdapter, TTSResult, TTSVoice, TTSEngineConfig } from './adapter'
 import { getProviderVoices, mergeVoices } from './provider-voices'
 import { getDataDir } from '../../ipc/fileHandlers'
@@ -31,9 +31,6 @@ export class HttpAdapter implements ITTSAdapter {
     this.engineName = config.name
 
     this.cacheDir = join(getDataDir(), `cache_${config.id}`)
-    if (!existsSync(this.cacheDir)) {
-      mkdirSync(this.cacheDir, { recursive: true })
-    }
   }
 
   private getCacheKey(text: string, voice: string, speed: number): string {
@@ -54,23 +51,16 @@ export class HttpAdapter implements ITTSAdapter {
     const cacheKey = this.getCacheKey(text, voiceId, speed)
     const configuredFormat = this.getConfiguredAudioFormat()
     const cachePath = join(this.cacheDir, `${cacheKey}.${configuredFormat}`)
-    if (existsSync(cachePath)) {
-      try {
-        const buf = readFileSync(cachePath)
-        console.info(`[HttpAdapter:${this.engineId}] cache hit`)
-        return { success: true, audio: buf.toString('base64'), audioFormat: configuredFormat }
-      } catch {
-        // corrupted → fall through
-      }
-    }
+    const cached = await readCachedAudio(cachePath)
+    if (cached) return { success: true, audioBytes: cached, audioFormat: configuredFormat }
 
     const voice = voiceId || this.config.voices?.[0]?.id || 'alloy'
 
     try {
       if (this.config.type === 'openai') {
-        return this.synthesizeOpenAI(text, voice, speed, apiUrl, apiKey, cachePath)
+        return await this.synthesizeOpenAI(text, voice, speed, apiUrl, apiKey, cachePath)
       }
-      return this.synthesizeGeneric(text, voice, speed, apiUrl, apiKey, cachePath)
+      return await this.synthesizeGeneric(text, voice, speed, apiUrl, apiKey, cachePath)
     } catch (error: unknown) {
       const msg = this.formatError(error)
       console.error(`[HttpAdapter:${this.engineId}] synthesize error:`, msg)
@@ -124,8 +114,8 @@ export class HttpAdapter implements ITTSAdapter {
       return { success: false, error: 'API 返回了非音频数据', fallback: true }
     }
 
-    try { writeFileSync(cachePath, audioBuffer) } catch { /* ignore */ }
-    return { success: true, audio: audioBuffer.toString('base64'), audioFormat: 'mp3' }
+    await writeCachedAudio(cachePath, audioBuffer)
+    return { success: true, audioBytes: Uint8Array.from(audioBuffer), audioFormat: 'mp3' }
   }
 
   /** Generic HTTP: configurable request/response format */
@@ -208,10 +198,10 @@ export class HttpAdapter implements ITTSAdapter {
       return { success: false, error: 'API 返回数据过短', fallback: true }
     }
 
-    try { writeFileSync(cachePath, audioBuffer) } catch { /* ignore */ }
+    await writeCachedAudio(cachePath, audioBuffer)
     return {
       success: true,
-      audio: audioBuffer.toString('base64'),
+      audioBytes: Uint8Array.from(audioBuffer),
       audioFormat: this.detectAudioFormat(audioBuffer) || this.getConfiguredAudioFormat()
     }
   }

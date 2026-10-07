@@ -1404,7 +1404,8 @@ export interface ImportResult {
 
 export interface TTSResult {
   success: boolean
-  audio?: string // base64-encoded MP3 or WAV
+  audioBytes?: Uint8Array // preferred byte IPC
+  audio?: string // legacy base64-encoded MP3 or WAV
   audioFormat?: 'mp3' | 'wav' // v5: for correct MIME type selection
   error?: string
   fallback?: boolean // whether renderer should fall back to system TTS

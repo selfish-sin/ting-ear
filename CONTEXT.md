@@ -33,6 +33,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `electron/services/ai/turn-timeline.ts` | 主进程按发生顺序攒思考/工具/正文 | 改 agent 流式时间线 |
 | `src/components/settings/AiSettingsPanel.tsx` / `src/components/settings/ai/*` / `src/aiSettings.ts` | AI 表单已按页拆：`AiSettingsPanel` 是路由薄壳（section prop 分发），`ai/ModelsSection`（引擎+任务分配+嵌入）/`ai/ToolsSection`（MCP+网页/论文）/`ai/ChatSection`（工具模式+检索参数+提示词）/`ai/KbSection`（书内检索+NMEM）/`ai/shared`（卡片样式+引擎命名+状态小字）；默认值与深合并/路由正则仍走 `src/aiSettings.ts`；嵌入区块顶部「当前嵌入模型」选择器（`taskAssignment.embedding`）+ 每卡「设为当前」，编辑卡支持远程 API / 本地模型两种模式（`local`/`modelPath` 字段），本地「测试连接」走 `aiEmbedTest`；任务分配两格（对话 `taskAssignment.chat` / **辅助任务** `taskAssignment.aux`，默认 `'auto'` 跟随对话引擎；大纲生成、AI 章节名、推荐追问、标题精修、网页综合**统一走 aux**，已无独立 outline 分配，遗留 `taskAssignment.outline` 在深合并时按白名单丢弃）；对话页「标题自动精修」开关（`chat.titlePolish`，走 aux 引擎） | 改 AI 配置或 prompt |
 | `src/hooks/useTTS.ts` | 书籍播放、ttsSkip、唯一 Audio、`speakRaw`/`stopRaw`、系统兜底 | 改 TTS 生命周期 |
+| `src/utils/ttsAudio.ts` / `electron/services/tts-engines/audio-cache.ts` | MP3/WAV 字节优先、旧 base64 单次解码、异步缓存原子写与降级日志 | 改播放/朗读/试听音频或缓存 |
 | `src/utils/audioOutput.ts` / `ttsSkip.ts` / `ttsSession.ts` / `contentHash.ts` / `uiReady.ts` | GainNode、跳过导航、raw 互斥、SHA-256 前 16 位、`waitForReaderReady` | 改音量/跳过/哈希/打开就绪 |
 | `src/utils/bookData.ts` | 分句/章节/structure 校验/pseudo 重建/PlayPref/`healBookLayoutForReading`/`normalizeAndHealBook`/`mapChaptersToNewSentences`（文本替换后按首句 20 字前缀匹配重建章节，比例兜底，供切除空格/导入校对稿复用）；`collectAiChapterTitleTargets`=AI 章节名目标收集单点（阅读页/书架共用） | 改文本数据或结构一致性 |
 | `src/stores/playerStore.ts` / `bookStore.ts` / `settingsStore.ts` / `aiStore.ts` / `aiMessageMapping.ts` | 播放（`prepareForBook`）、书籍（`enterPlayerSession`）、`readerMode`、AI 流状态（32ms chunk 合并、收尾冲刷）；`bookStore` 含 `renameChaptersBatch`（AI 章节名批量落库：customTitle 语义+structure 同步，一次 persist）；`aiStore` 含 `GLOBAL_CHAT_BOOK_ID='__global__'` 全库历史桶与 `initialize(bookId,bookTitle,chapter?,scope?)` 三态 scope；`aiMessageMapping`=消息↔历史纯映射（`toHistoryMessages`/`toChatMessage`/`appendChunkPart` 等） | 改状态默认值 |
@@ -257,7 +258,7 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 
 ## 当前状态与边界
 
-- **优化任务实施中（2026-10-07）**：`.trellis/tasks/10-07-performance-storage-optimization/` 的 prd/design/implement 已获确认，M2 四切片=存储正确性→后台书籍任务→目标同步/有限全文缓存→AI/TTS；按逻辑单元验证提交；A/B/C/D1 已提交：后台解析、按目标同步、最多 3 本全文 LRU、定点 save/patch，进度 IPC 无整库兜底。
+- **优化任务实施中（2026-10-07）**：`.trellis/tasks/10-07-performance-storage-optimization/` 的 prd/design/implement 已获确认，M2 四切片=存储正确性→后台书籍任务→目标同步/有限全文缓存→AI/TTS；按逻辑单元验证提交；A/B/C/D 已提交：后台解析、按目标同步、最多 3 本全文 LRU、定点 save/patch，进度 IPC 无整库兜底。
 - **质量/性能审计（2026-10-07，基线）**：277 本/323.32MiB 副本中 `loadAll` 同步 3.36s；最大单书 25.98MiB/204795 句，`loadSingleBook` 166–195ms。仅为 Node 微基准，尚无 Electron 帧时间 trace；四项门禁通过（75 个测试文件）。详见审计报告。
 - **存储缺陷（2026-10-07 已修复 A1/A2，待 Electron 串联验收）**：`bookContentFingerprint` 被错误用作完整书持久化判据，正文不变的章节改名/版本记录删除会跳过写盘（真实 store→storage 路径返回成功但重新读盘丢改动）；不能因现有 mock 测试通过认为已落库。`saveLibrary` 声称 merge，实际覆盖未列书的索引/进度。目录切换立即更改路径但 progress/AI history 缓存未失效，后续写入可覆盖新目录历史。现已分离正文 ingest 身份与持久化摘要、修复 merge/stub/整包拒绝，目录统一下次启动生效；真实文件与 IPC handler 回归通过。
 

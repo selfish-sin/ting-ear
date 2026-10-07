@@ -1,3 +1,4 @@
+import { setAudioCacheLogger } from '../services/tts-engines/audio-cache'
 import { ipcMain } from 'electron'
 import type { LogService } from '../services/log-service'
 import type { EngineManager } from '../services/tts-engines/engine-manager'
@@ -6,6 +7,7 @@ export function registerTtsHandlers(
   logService: LogService,
   engineManager: EngineManager
 ): void {
+  setAudioCacheLogger((message, error) => logService.warn('TTS', message, error instanceof Error ? error.message : String(error)))
   // Synthesize text using the active TTS engine (with fallback chain)
   // 第 5 个可选参数 engineId 用于显式指定引擎（音色试听 / 渲染层匹配音色所属引擎）
   ipcMain.handle(
@@ -41,7 +43,7 @@ export function registerTtsHandlers(
     }
   )
 
-  // 试听某引擎+音色：合成一句固定的中文示例文本，返回 base64 音频
+  // 试听某引擎+音色：合成一句固定的中文示例文本，返回字节音频（兼容 base64）
   ipcMain.handle('tts:previewVoice', async (_event, engineId: string, voiceId: string) => {
     const sampleText = '你好，这是听伴的音色试听示例。'
     try {

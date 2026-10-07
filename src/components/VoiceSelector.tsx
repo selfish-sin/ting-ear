@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { ChevronDown, Volume2, Loader2, Check } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useSettingsStore } from '../stores/settingsStore'
-import { detectAudioKind } from '../hooks/useTTS'
+import { createTtsAudioBlob } from '../utils/ttsAudio'
 import type { TTSVoice, TTSEngineConfig, ToastItem } from '../global'
 
 interface VoiceSelectorProps {
@@ -60,6 +60,20 @@ export default function VoiceSelector({
   const [loading, setLoading] = useState(true)
   const [previewingId, setPreviewingId] = useState<string | null>(null)
   const previewAudioRef = useRef<HTMLAudioElement | null>(null)
+  const previewUrlRef = useRef<string | null>(null)
+  const releasePreviewAudio = useCallback(() => {
+    if (previewAudioRef.current) {
+      previewAudioRef.current.onended = null
+      previewAudioRef.current.onerror = null
+      previewAudioRef.current.pause()
+      previewAudioRef.current.src = ''
+      previewAudioRef.current = null
+    }
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current)
+      previewUrlRef.current = null
+    }
+  }, [])
   // 预览代际：快速连点试听时丢弃过期结果，避免新旧试听重叠/状态互串
   const previewTokenRef = useRef(0)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
@@ -102,15 +116,10 @@ export default function VoiceSelector({
     return () => onOpenChange?.(false)
   }, [onOpenChange])
 
-  // 卸载时停止试听
-  useEffect(() => {
-    return () => {
-      if (previewAudioRef.current) {
-        previewAudioRef.current.pause()
-        previewAudioRef.current.src = ''
-      }
-    }
-  }, [])
+  useEffect(() => () => {
+    previewTokenRef.current++
+    releasePreviewAudio()
+  }, [releasePreviewAudio])
 
   // 当前选中的音色对象（用于触发按钮显示）
   const currentVoice: TTSVoice | null = (() => {
@@ -160,31 +169,32 @@ export default function VoiceSelector({
     async (engine: TTSEngineConfig, voice: TTSVoice, e: React.MouseEvent) => {
       e.stopPropagation()
       const token = ++previewTokenRef.current
-      // 停止上一个试听（无论它在等待 IPC 还是正在播放）
-      if (previewAudioRef.current) {
-        previewAudioRef.current.pause()
-        previewAudioRef.current.src = ''
-        previewAudioRef.current = null
-      }
+      releasePreviewAudio()
       setPreviewingId(voice.id)
       try {
         const result = await window.api?.ttsPreviewVoice(engine.id, voice.id)
         // 过期结果（期间又点了别的试听）直接丢弃
         if (token !== previewTokenRef.current) return
-        if (result?.success && result.audio) {
-          const mime = detectAudioKind(result.audio) === 'wav' ? 'audio/wav' : 'audio/mp3'
-          const audio = new Audio(`data:${mime};base64,${result.audio}`)
+        if (result?.success && (result.audioBytes || result.audio)) {
+          const url = URL.createObjectURL(createTtsAudioBlob(result))
+          previewUrlRef.current = url
+          const audio = new Audio(url)
           previewAudioRef.current = audio
           audio.onended = () => {
-            if (token === previewTokenRef.current) setPreviewingId(null)
+            if (token === previewTokenRef.current) {
+              releasePreviewAudio()
+              setPreviewingId(null)
+            }
           }
           audio.onerror = () => {
             if (token !== previewTokenRef.current) return
+            releasePreviewAudio()
             setPreviewingId(null)
             showToast('error', '试听失败')
           }
           await audio.play().catch(() => {
             if (token !== previewTokenRef.current) return
+            releasePreviewAudio()
             setPreviewingId(null)
             showToast('warning', '试听播放失败')
           })
@@ -198,7 +208,7 @@ export default function VoiceSelector({
         showToast('error', `试听失败: ${String(err)}`)
       }
     },
-    [showToast]
+    [showToast, releasePreviewAudio]
   )
 
   if (loading) {

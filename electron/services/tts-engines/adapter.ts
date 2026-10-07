@@ -3,13 +3,8 @@
  * All TTS engines implement this interface to support plug-in replacement.
  */
 
-export interface TTSResult {
-  success: boolean
-  audio?: string   // base64-encoded audio data
-  audioFormat?: 'mp3' | 'wav'  // v5: for correct MIME type selection
-  error?: string
-  fallback?: boolean
-}
+import type { TTSResult } from '../../../src/global'
+export type { TTSResult } from '../../../src/global'
 
 export interface TTSVoice {
   id: string
@@ -52,7 +47,7 @@ export interface ITTSAdapter {
   readonly engineId: string
   readonly engineName: string
 
-  /** Synthesize text to audio. Returns base64-encoded audio. */
+  /** Synthesize text to audio. Returns byte audio (legacy base64 is supported). */
   synthesize(text: string, voiceId: string, speed: number, volume: number): Promise<TTSResult>
 
   /** Fetch available voices for this engine. */

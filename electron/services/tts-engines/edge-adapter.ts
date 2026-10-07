@@ -13,7 +13,8 @@ if (!globalThis.crypto?.subtle) {
 setDefaultResultOrder('ipv4first')
 
 import { join } from 'path'
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'fs'
+import { readdir, stat, unlink } from 'node:fs/promises'
+import { readCachedAudio, writeCachedAudio } from './audio-cache'
 import type { ITTSAdapter, TTSResult, TTSVoice } from './adapter'
 import { getDataDir } from '../../ipc/fileHandlers'
 
@@ -81,30 +82,30 @@ export class EdgeAdapter implements ITTSAdapter {
   constructor() {
     try {
       this.cacheDir = join(getDataDir(), 'edge_cache')
-      if (!existsSync(this.cacheDir)) {
-        mkdirSync(this.cacheDir, { recursive: true })
-      }
-    } catch {
+
+    } catch (error) {
+      console.warn('[Edge] 缓存目录不可用，改用临时目录:', error)
       // Fallback: use a temp directory if userData path fails
       this.cacheDir = join(require('os').tmpdir(), 'ting-ear-edge-cache')
-      try { mkdirSync(this.cacheDir, { recursive: true }) } catch { /* give up on caching */ }
+
     }
   }
 
   /** 清理超过 10 天的缓存文件（启动时调用） */
-  static cleanupCache(): void {
+  static async cleanupCache(): Promise<void> {
     try {
       const dir = join(getDataDir(), 'edge_cache')
-      if (!existsSync(dir)) return
       const cutoff = Date.now() - 10 * 86400000
-      for (const f of readdirSync(dir)) {
+      for (const f of await readdir(dir)) {
         const fp = join(dir, f)
-        if (statSync(fp).mtimeMs < cutoff) {
-          unlinkSync(fp)
+        if ((await stat(fp)).mtimeMs < cutoff) {
+          await unlink(fp)
           console.info(`[Edge] cache cleaned: ${f}`)
         }
       }
-    } catch { /* ignore */ }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[Edge] 缓存清理失败:', error)
+    }
   }
 
   private getCacheKey(text: string, voice: string, speed: number): string {
@@ -122,14 +123,8 @@ export class EdgeAdapter implements ITTSAdapter {
     // === 检查本地缓存 ===
     const cacheKey = this.getCacheKey(text, voice, speed)
     const cachePath = join(this.cacheDir, `${cacheKey}.mp3`)
-    if (existsSync(cachePath)) {
-      try {
-        const buf = readFileSync(cachePath)
-        return { success: true, audio: buf.toString('base64') }
-      } catch {
-        // cache file corrupted → fall through to live synthesis
-      }
-    }
+    const cached = await readCachedAudio(cachePath)
+    if (cached) return { success: true, audioBytes: cached, audioFormat: 'mp3' }
 
     // === 实时合成（带超时重试） ===
     let lastError: unknown
@@ -186,9 +181,9 @@ export class EdgeAdapter implements ITTSAdapter {
 
         // === 写入缓存 ===
         const audioBuffer = Buffer.concat(chunks)
-        try { writeFileSync(cachePath, audioBuffer) } catch { /* ignore */ }
+        await writeCachedAudio(cachePath, audioBuffer)
 
-        return { success: true, audio: audioBuffer.toString('base64') }
+        return { success: true, audioBytes: Uint8Array.from(audioBuffer), audioFormat: 'mp3' }
       } catch (error) {
         lastError = error
         const msg = String(error instanceof Error ? error.message : error)

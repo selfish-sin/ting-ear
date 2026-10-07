@@ -21,7 +21,9 @@ import {
   waitForCurrentTtsGeneration,
   type RawResumePoint
 } from '../utils/ttsSession'
-import type { ToastItem } from '../global'
+import { createTtsAudioBlob } from '../utils/ttsAudio'
+export { detectAudioKind } from '../utils/ttsAudio'
+import type { TTSResult, ToastItem } from '../global'
 
 // TTS 错误码
 enum TTSError {
@@ -40,37 +42,8 @@ export function normalizeRawSpeechText(text: string): string {
     .trim()
 }
 
-/**
- * 用字节魔数判断音频真实格式（RIFF/WAVE → wav，否则 mp3）。
- * 自定义 HTTP 引擎可能把 WAV 缓存标成 mp3（http-adapter 缓存命中分支用配置扩展名），
- * 按错误的 MIME 建 Blob 会永久解码失败；这里不信 result.audioFormat，以字节为准。
- */
-export function detectAudioKind(base64: string): 'wav' | 'mp3' {
-  try {
-    const raw = atob(base64)
-    if (
-      raw.length >= 12 &&
-      raw.charCodeAt(0) === 0x52 /* R */ &&
-      raw.charCodeAt(1) === 0x49 /* I */
-    ) {
-      return 'wav'
-    }
-  } catch {
-    /* 解码失败走 mp3，后续自然报错兜底 */
-  }
-  return 'mp3'
-}
-
 interface UseTTSOptions {
   showToast: (type: ToastItem['type'], message: string) => void
-}
-
-interface TTSResult {
-  success: boolean
-  audio?: string // base64 mp3 or wav
-  audioFormat?: 'mp3' | 'wav'  // v5: for correct MIME type selection
-  error?: string
-  fallback?: boolean // whether to fall back to system TTS
 }
 
 /**
@@ -126,7 +99,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
   const prefetchSet = useRef(new Set<number>())
   // 内存级预取缓存：idx → { audio, audioFormat }，播放时直接取用跳过 IPC
   // Map 按插入序迭代，超出上限时删最旧条目（简易 LRU）
-  const prefetchCache = useRef(new Map<number, { audio: string; audioFormat?: string }>())
+  const prefetchCache = useRef(new Map<number, Pick<TTSResult, 'audio' | 'audioBytes' | 'audioFormat'>>())
   const PREFETCH_CACHE_MAX = 50
   // 当前 blob URL（切换 src 时释放旧的）
   const currentBlobUrl = useRef<string | null>(null)
@@ -138,7 +111,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
   /** 预取世代：仅在清空预取时递增，句间 genId 变化不影响已在途的预取写入 */
   const prefetchEpochRef = useRef(0)
 
-  const setPrefetchCacheEntry = useCallback((idx: number, value: { audio: string; audioFormat?: string }) => {
+  const setPrefetchCacheEntry = useCallback((idx: number, value: Pick<TTSResult, 'audio' | 'audioBytes' | 'audioFormat'>) => {
     const cache = prefetchCache.current
     if (cache.has(idx)) cache.delete(idx)
     cache.set(idx, value)
@@ -321,7 +294,7 @@ export function useTTS({ showToast }: UseTTSOptions) {
           if (cached) {
             prefetchCache.current.delete(sentIndex)
             prefetchSet.current.delete(sentIndex)
-            result = { success: true, audio: cached.audio, audioFormat: cached.audioFormat as 'mp3' | 'wav' }
+            result = { success: true, ...cached }
           } else {
             result = (await window.api?.ttsSynthesize(
               text,
@@ -335,21 +308,8 @@ export function useTTS({ showToast }: UseTTSOptions) {
           // Discard stale result (user has moved on)
           if (myGen !== genIdRef.current) return
 
-          if (result?.success && result.audio) {
-            // 按真实字节判定格式（不信主进程标注，见 detectAudioKind 注释）
-            const mime = detectAudioKind(result.audio) === 'wav' ? 'audio/wav' : 'audio/mp3'
-            // 快速 base64 → Uint8Array（分块处理避免主线程长时间阻塞）
-            const binaryStr = atob(result.audio)
-            const len = binaryStr.length
-            const bytes = new Uint8Array(len)
-            for (let i = 0; i < len; i += 8192) {
-              const end = Math.min(i + 8192, len)
-              for (let j = i; j < end; j++) {
-                bytes[j] = binaryStr.charCodeAt(j)
-              }
-            }
-            const blob = new Blob([bytes], { type: mime })
-            const blobUrl = URL.createObjectURL(blob)
+          if (result?.success && (result.audioBytes || result.audio)) {
+            const blobUrl = URL.createObjectURL(createTtsAudioBlob(result))
 
             // 释放上一个 blob URL
             if (currentBlobUrl.current) {
@@ -399,8 +359,8 @@ export function useTTS({ showToast }: UseTTSOptions) {
                   engineIdRef.current
                 ).then((r: TTSResult) => {
                   // 用 prefetchEpoch 而非 genId：句间前进会 bump genId，但预取应继续写入
-                  if (r?.success && r.audio && prefetchEpoch === prefetchEpochRef.current) {
-                    setPrefetchCacheEntry(idx, { audio: r.audio, audioFormat: r.audioFormat })
+                  if (r?.success && (r.audioBytes || r.audio) && prefetchEpoch === prefetchEpochRef.current) {
+                    setPrefetchCacheEntry(idx, { audio: r.audio, audioBytes: r.audioBytes, audioFormat: r.audioFormat })
                   } else {
                     prefetchSet.current.delete(idx)
                   }
@@ -594,23 +554,12 @@ export function useTTS({ showToast }: UseTTSOptions) {
           result === TTS_OPERATION_CANCELLED ||
           token !== rawTokenRef.current ||
           !result?.success ||
-          !result.audio
+          !(result.audioBytes || result.audio)
         ) {
           return false
         }
 
-        const binary = atob(result.audio)
-        const len = binary.length
-        const bytes = new Uint8Array(len)
-        for (let i = 0; i < len; i += 8192) {
-          const end = Math.min(i + 8192, len)
-          for (let j = i; j < end; j++) bytes[j] = binary.charCodeAt(j)
-        }
-        const blobUrl = URL.createObjectURL(
-          new Blob([bytes], {
-            type: detectAudioKind(result.audio) === 'wav' ? 'audio/wav' : 'audio/mp3'
-          })
-        )
+        const blobUrl = URL.createObjectURL(createTtsAudioBlob(result))
         const resumed = await waitForRawOperation(resumeAudioContext())
         if (resumed === TTS_OPERATION_CANCELLED || token !== rawTokenRef.current) {
           URL.revokeObjectURL(blobUrl)

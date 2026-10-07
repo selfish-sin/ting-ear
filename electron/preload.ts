@@ -54,7 +54,7 @@ const api = {
   ttsAddEngine: (config: unknown) => ipcRenderer.invoke('tts:addEngine', config),
   ttsUpdateEngine: (config: unknown) => ipcRenderer.invoke('tts:updateEngine', config),
   ttsDeleteEngine: (engineId: string) => ipcRenderer.invoke('tts:deleteEngine', engineId),
-  /** 试听：用指定引擎+音色合成一句示例文本，返回 base64 mp3 */
+  /** 试听：用指定引擎+音色合成一句示例文本，返回字节音频（兼容 base64） */
   ttsPreviewVoice: (engineId: string, voiceId: string) =>
     ipcRenderer.invoke('tts:previewVoice', engineId, voiceId),
   /** 从未保存的引擎表单配置自动发现音色列表 */

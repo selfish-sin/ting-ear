@@ -79,10 +79,10 @@
 
 文件：TTS adapters/types、preload/global、useTTS、统一音频 helper、新增 tests/ttsAudio.test.ts。
 
-- [ ] MP3/WAV 的 Uint8Array/base64 两路结果一致，坏数据可见，缓存命中/写失败语义正确。
-- [ ] 异步缓存与 audioBytes 优先；不改引擎选择、请求成本、预取上限/并发。
-- [ ] 播放/raw 共用一次解码/识别；测 URL 释放、暂停、世代取消和临时系统兜底。
-- [ ] ttsAudio/ttsSession/ttsSkip + typecheck/lint；commit：`perf(tts): 使用字节音频传输与异步缓存`。
+- [x] MP3/WAV 的 Uint8Array/base64 两路结果一致，坏数据可见，缓存命中/写失败语义正确。
+- [x] 异步缓存与 audioBytes 优先；不改引擎选择、请求成本、预取上限/并发。
+- [x] 播放/raw 共用一次解码/识别；测 URL 释放、暂停、世代取消和临时系统兜底。
+- [x] ttsAudio/ttsSession/ttsSkip + typecheck/lint；commit：`perf(tts): 使用字节音频传输与异步缓存`。
 
 ## 串联验收与归档
 
