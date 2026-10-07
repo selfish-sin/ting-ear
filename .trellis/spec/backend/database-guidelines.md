@@ -46,6 +46,10 @@
 - `saveLibrary` 保留未列书的索引/进度；完整非进度字段使用 persistenceFingerprint 判断写盘，旧索引按需补摘要；stub 不覆盖已有元信息/全文。真实读盘测试覆盖章名和 editHistory 删除。
 - 数据目录设置仅保存下次启动目标；当前实际根不热切，旧 progress/history 缓存和待写任务继续写原根。UI 区分当前使用与下次启动使用。
 - `bookContentFingerprint` 供内容同步判断，不足以判断全部非进度数据是否需要持久化。
+- 正常 GUI 全文 load/save/patch/import/reprocess 和四个校对入口由 BookTaskService 线程队列处理；校对文件选择在主进程，选择完成后按同书队列读取最新主本，原子保存前的 external 记录是最新正文备份。同步 LibraryStorage 入口仅保留兼容/诊断用途。
+- 完整主本 renderer 缓存最多 3 本，当前/待写本不可淘汰；目标同步逐本读取，不使用 loadAll 取目标全文。元信息 patch 不带正文，完整修改只发送目标本。
+- progress 异步写的 revision 检查与最终 rename 必须同一 event-loop turn，旧异步 snapshot 不得覆盖新同步保存。worker receipt 合并最新索引/进度，不重放旧进度。
+- Windows worker mutation 原子替换遇到 EPERM/EACCES/EBUSY，仅允许有界异步等待（25/75/150ms），不阻塞主进程、不重复内容变换。持续失败保留原文件/原因并传回，不删除目标绕过共享锁。
 
 ## 5. Validation & Error Matrix
 

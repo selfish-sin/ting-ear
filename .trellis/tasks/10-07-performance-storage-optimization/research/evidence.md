@@ -129,3 +129,10 @@ Trellis check skill 未在本仓库安装，仅原目录有 trellis-check.toml�
 - 1000 句回看及原文重选 `tingear-performance-electron-FGRxgX` 的文本隔离检查通过，但出现一次 Windows EPERM 原子 rename（错误已可见，不能计为全绿）。需额外验证文件占用与重试边界，再完成最终门禁。
 - Windows 共享锁已用真实 PowerShell FileStream（允许读写、不允许删除）在 bookTasks 复现 EPERM，RED→GREEN：后台修改在 25/75/150ms 的有界异步等待后恢复，持续锁拒绝且旧正文保留。仅 worker mutation 使用该等待，不阻塞主进程、不重放内容变换、不改进度 revision 原子边界。
 
+## 后续最终门禁
+
+- d0a2bc4：typecheck/lint/build/package:dir 全部通过；再次全量 84 个测试文件、0 failed（`tingear-followup-final-verified-tests.log`）。实际 Electron 构建和 asar worker 均通过 save/patch/load/proofread-preview/import（临时数据，无真实服务）。
+- 严格 errors=[] 的最终 GUI `tingear-performance-electron-FZcfek`：原文 1000 句→校对 4 句，回看/原文重选不覆盖磁盘主本；当前正文返回、主本分章身份、实际可见的听书菜单入口全部通过。首次加载 610.4ms/长任务184ms，正文长任务74ms，缓存重开42.9ms/无长任务/无全文保存；校对预览177.5ms，主进程心跳超时7.48ms。
+- 保留通用 `scripts/verify-performance.cjs`，传 workspace/dataDir，不含本机路径/真实配置/密钥；来源数据只复制 library/progress，实际测试数据写临时库。脚本 smoke `tingear-performance-electron-T7BbEq` 全部通过、errors=[]；缓存重开45.3ms，首次加载长任务157ms。OCR 预热资源缺失警告按原边界解释。
+- 项目 backend specs 的质量/错误/数据/IPC/日志检查内联完成，无新依赖/迁移/分句规则变化；CONTEXT 297 行。未获个人验收，任务保持 in_progress，无 push/发布。
+

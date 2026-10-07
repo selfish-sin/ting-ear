@@ -25,12 +25,15 @@
     "CONTEXT.md",
     ".trellis/spec/backend/database-guidelines.md"
   ],
-  "notes": "",
+  "notes": "四切片及用户授权后续已提交，84 文件自动门禁与真实 Electron 内测通过；个人验收未确认，保持 in_progress。结果见 docs/performance-optimization-results-2026-10-07.md。无 push/发布。",
   "meta": {
     "risk_level": "M2",
     "task_creation_approved": true,
     "implementation_approved": true,
     "execution_mode": "inline",
+    "follow_up_authorized": true,
+    "automated_verified": true,
+    "user_acceptance": false,
     "slices": [
       "A-storage-correctness",
       "B-book-worker",

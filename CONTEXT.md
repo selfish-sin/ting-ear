@@ -38,6 +38,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/utils/bookData.ts` | 分句/章节/structure 校验/pseudo 重建/PlayPref/`healBookLayoutForReading`/`normalizeAndHealBook`/`mapChaptersToNewSentences`（文本替换后按首句 20 字前缀匹配重建章节，比例兜底，供切除空格/导入校对稿复用）；`collectAiChapterTitleTargets`=AI 章节名目标收集单点（阅读页/书架共用） | 改文本数据或结构一致性 |
 | `src/stores/playerStore.ts` / `bookStore.ts` / `settingsStore.ts` / `aiStore.ts` / `aiMessageMapping.ts` | 播放（`prepareForBook`）、书籍（`enterPlayerSession`）、`readerMode`、AI 流状态（32ms chunk 合并、收尾冲刷）；`bookStore` 含 `renameChaptersBatch`（AI 章节名批量落库：customTitle 语义+structure 同步，一次 persist）；`aiStore` 含 `GLOBAL_CHAT_BOOK_ID='__global__'` 全库历史桶与 `initialize(bookId,bookTitle,chapter?,scope?)` 三态 scope；`aiMessageMapping`=消息↔历史纯映射（`toHistoryMessages`/`toChatMessage`/`appendChunkPart` 等） | 改状态默认值 |
 | `src/utils/fullBookCache.ts` / `bookPatches.ts` | 全文主本缓存上限 3、stub 保留句章计数；共享书名/章节名/版本删除规则 | 改缓存淘汰或元信息 patch |
+| `scripts/verify-performance.cjs` | 独立临时副本的 Electron 端到端/长任务/校对版本/播放/流式验证，本地协议 fixture | 改性能路径后做真实运行复核 |
 | `src/cleanRules.ts` / `src/shortcuts.ts` | 默认清洗规则；快捷键定义 | 改规则或键位 |
 | `src/backgroundPresets.ts` / `src/panelSurface.ts` / `src/components/AppBackground.tsx` | 底图预设；组件不透明度+毛玻璃；根层=纯色+图（`useIsDark` 在 `src/hooks/useIsDark.ts`） | 改背景三层 |
 | `src/utils/extractImageColor.ts` | 从底图取样；底层色 resolve | 改底层纯色 |
@@ -45,7 +46,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/styles/globals.css` | 全局样式 + `data-panel-on` 统一半透明面板（fx 仅 `plain|frost`）；主题色固定太古蓝（静态变量，无 `--on-primary-rgb` 引用） | 改背景叠层样式/主色 |
 | `electron/main.ts` / `preload.ts` | 启动、托盘、`window.api` | 改主进程或桥接 |
 | `electron/ipc/aiHandlers.ts` | `ai:chat/*`（含 `ai:chat:suggestions:regenerate` 换一批）、`ai:nmem:*`、`ai:outline:*`、`ai:chapter-title:generate`（AI 章节名，服务在 `chapter-title.ts`）、`ai:embed:test`；`localIngestRunning` 模块级导出供 kbHandlers 共享；全库检索依赖 `retrieveGlobal`（`globalRetrieve` closure：nmemEnabled/embedReady/embedText/getDataDir/expectedModel 装配）在此接线 | 改 AI/大纲 IPC |
-| `electron/ipc/fileHandlers.ts` / `proofreadHandlers.ts` | 导入/导出、JSON 读写、`getDataDir`（自动 ingest 已移除，同步走手动入口）、`file:show-in-folder`（书架右键「在文件夹中打开」，文件缺失回退打开所在文件夹）、`book:reprocess`（「切除空格」：用户规则重洗 + 重建 structure/contentHash，`structureMeta.sourceFormat='reprocessed'`）、`text:enhancedClean`（快速文本「工整化」与应用清洗规则共用入口）；**校对通道已拆 `proofreadHandlers.ts`**（`registerProofreadHandlers(libraryStorage, logService)`）：`file:exportProofreadPreview`/`file:exportProofread`/`file:proofreadPreview`/`file:importProofread`（**外部 Agent 校对通道**：导出前确认页=`exportProofreadPreview` 读句数/字符数/抽样（不落盘）；导出=当前文本为每句一行 TXT；预览=选文件→剥标记+分句→统计/抽样不落盘；导入=剥标记（外部 MD 的 `<a id>` 锚点等）→同一套分句重切、首句匹配重建章节、导入前文本备份为 `external` 版本记录、重建伪 structure，进度按 clamp 保留；import 可带预览确认的 filePath） | 改导入/持久化 |
+| `electron/ipc/fileHandlers.ts` / `proofreadHandlers.ts` | 导入/导出、JSON 读写、`getDataDir`（自动 ingest 已移除，同步走手动入口）、`file:show-in-folder`（书架右键「在文件夹中打开」，文件缺失回退打开所在文件夹）、`book:reprocess`（「切除空格」：用户规则重洗 + 重建 structure/contentHash，`structureMeta.sourceFormat='reprocessed'`）、`text:enhancedClean`（快速文本「工整化」与应用清洗规则共用入口）；**校对通道已拆 `proofreadHandlers.ts`**（`registerProofreadHandlers({ libraryStorage, bookTasks, logService })`）：`file:exportProofreadPreview`/`file:exportProofread`/`file:proofreadPreview`/`file:importProofread`（**外部 Agent 校对通道**：导出前确认页=`exportProofreadPreview` 读句数/字符数/抽样（不落盘）；导出=当前文本为每句一行 TXT；预览=选文件→剥标记+分句→统计/抽样不落盘；导入=剥标记（外部 MD 的 `<a id>` 锚点等）→同一套分句重切、首句匹配重建章节、导入前文本备份为 `external` 版本记录、重建伪 structure，进度按 clamp 保留；import 可带预览确认的 filePath） | 改导入/持久化 |
 | `electron/utils/proofreadText.ts` | `stripProofreadMarkup`（HTML 注释/全部标签/pandoc `{#id}`）、`diffSentenceStats`（句子多重集求交统计）——主进程纯函数 | 改校对稿剥标记或预览统计 |
 | `electron/ipc/kbHandlers.ts` | **知识库手动同步**：`kb:reconcile`（远程对账）/`kb:overview`（本地即时总览，不打网络）/`kb:sync-books`（含 skipped 语义）/`remove-book/delete-sources/vec-ingest` + `kb:sync-progress` 事件 | 改知识库同步/对账入口 |
 | `electron/services/ai/llm-caller.ts` / `ai-service.ts` / `chat-prompt.ts` / `tool-trace-utils.ts` / `suggestions-parser.ts` | SSE、错误分类、路由；`ai-service`=AiService 编排类（re-export 兼容旧导入）；`chat-prompt`=纯函数区（问题分类/force caps/`buildPromptMessages` 预算守卫/检索词/全书大纲层）；`tool-trace-utils`=工具痕迹格式化与 sources 合并；RAG 编排（含 **scope=global 全库分支**：`prefetchEvidence` 走 `retrieveGlobal` 互斥于书内检索、工具池过滤 search_book、`buildRetrievalQuery`/建议追问对 global 去书化）、模型请求传输自动路由（proxy↔直连，见「当前状态与边界」）、智谱别名；推荐追问健壮解析（`parseSuggestionList`：拆行/单行编号/问句切分/句读切分/前缀清理/去重）+ 兜底补位；`resolveEngine(settings, 'aux')` 取辅助任务引擎 | 改模型请求/检索编排 |
@@ -229,11 +230,11 @@ npm run build / typecheck / lint / test
 
 ## 断点恢复（autoResume）
 
-1. **启动**：`lastReadAt` 最近且未完成、进度>0 → `handleOpenBook`（`autoResumedRef` 一次）
+1. **启动**：当前实现始终进入书架；`autoResumedRef` 仅保留启动标记，不自动开书。
 2. **书架「继续阅读」**：全部书籍视图顶部卡片
 3. **历史**：`HistoryView` 跳到 `endSentenceIndex`
 
-`AppSettings.autoResume` 默认 true；`=== false` 才关闭。
+`AppSettings.autoResume` 默认值保留为 true，当前启动流程不消费它；书架继续阅读和历史跳转保持。
 
 ## 测试（`npm test`）
 
@@ -260,7 +261,7 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 ## 当前状态与边界
 
 - **优化任务实施中（2026-10-07）**：`.trellis/tasks/10-07-performance-storage-optimization/` 的 prd/design/implement 已获确认，M2 四切片=存储正确性→后台书籍任务→目标同步/有限全文缓存→AI/TTS；按逻辑单元验证提交；A/B/C/D 已提交并通过 82 文件测试/本地打包/Electron 内测，待用户亲验：后台解析、按目标同步、最多 3 本全文 LRU、定点 save/patch，进度 IPC 无整库兜底。
-- **性能优化内测（2026-10-07）**：定点 worker、3 本全文主本缓存、手动同步逐目标读取、32ms AI chunk 合并、TTS 字节传输/异步缓存已完成；82 个测试文件及 build/package 通过。真实 Electron 缓存重开 675→87ms（长任务 639→58ms），首次大书仍有 ~675ms 激活长任务。结果见 `docs/performance-optimization-results-2026-10-07.md`；用户授权继续修首次阅读和校对事务，见 active task `follow-up.md`，个人验收待完成。
+- **性能优化内测（2026-10-07）**：定点 worker、3 本全文主本缓存、目标同步、32ms AI chunk 合并、TTS 字节/异步缓存及校对后台事务已完成；84 个测试文件与 build/package 通过。真实 Electron 缓存重开 675→43–45ms（无 ≥50ms 长任务），首次正文长任务 675→74ms；首次加载仍有 157–184ms 复制长任务。原文回看/范围重选不覆盖主本，当前正文入口两模式均可用，Windows 暂时共享锁有界重试。详见 `docs/performance-optimization-results-2026-10-07.md`；个人验收待完成。
 - **存储缺陷（2026-10-07 已修复 A1/A2，待 Electron 串联验收）**：`bookContentFingerprint` 被错误用作完整书持久化判据，正文不变的章节改名/版本记录删除会跳过写盘（真实 store→storage 路径返回成功但重新读盘丢改动）；不能因现有 mock 测试通过认为已落库。`saveLibrary` 声称 merge，实际覆盖未列书的索引/进度。目录切换立即更改路径但 progress/AI history 缓存未失效，后续写入可覆盖新目录历史。现已分离正文 ingest 身份与持久化摘要、修复 merge/stub/整包拒绝，目录统一下次启动生效；真实文件与 IPC handler 回归通过。
 
 - 在线 Edge/千问/HTTP + 系统 Web Speech 临时兜底；引擎管理与导入导出可用
@@ -292,5 +293,5 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 - 主题色设置已移除：固定太古蓝 `#4F6EF7`（`globals.css` 静态变量；旧 `settings.themeColor` 读入即丢弃）。实心 `bg-primary` 按钮图标/文字统一 `text-white`（旧 `--on-primary-rgb` 变量已无引用）；侧栏选中态 `nav-item-active` 本身是 `text-primary`，图标随 `currentColor`
 - **性能首批已落地（`a0f9829`）**：大纲输入改单本读（`loadSingleBook`，消除 `loadAll()` 全库同步读）、`ContentCards`/`AiChatPanel` 等 memo、`VoiceSelector` 改字段 selector。
 - **性能第二批（2026-10-04，针对「经常卡顿」）**：① 知识库对账书名走轻量索引（消除周期性 394MB 全库读，详见「知识库手动同步与对账」坑点）② `BookGridCard`/`BookListRow` 加 `memo` + `BookShelf` 的 `handleContextMenu`/`handleMenuButtonClick`/`handleBookCardKeyDown` 改 `useCallback`——**回调引用不稳定时卡片 memo 完全失效**（播放进度每 1.2s 换 `books` 引用，可见卡会全量重渲染）③ 知识库看板轮询 `document.hidden` 时跳过。
-- **剩余性能检查**：校对稿同步读取/重建和大书首次选章已进入授权后续；outline/vector/history 的同步热点和 `BookPickerDialog` 虚拟化按证据安排。历史 62MB 病态书（d26024e7）当前 25.98MiB，不能沿用旧大小。
+- **剩余性能检查**：超大书首次全文 IPC 复制、outline/vector/history 同步热点和 `BookPickerDialog` 虚拟化按证据安排。历史 62MB 病态书（d26024e7）当前 25.98MiB，不能沿用旧大小。
 - MOBI 依赖本机 Calibre；**PDF 仅文字层**（扫描版需 OCR，导入会提示）；不要把书籍/API Key/日志/缓存提交 Git
