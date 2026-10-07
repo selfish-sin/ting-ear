@@ -1,3 +1,4 @@
+import { createScheduler } from './helpers/ingestScheduler'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,7 +8,6 @@ import {
   computeLedgerCorrections,
   type ReconcileInput
 } from '../electron/services/ai/kb-reconcile'
-import { IngestScheduler } from '../electron/services/ai/ingest-scheduler'
 import { IngestService } from '../electron/services/ai/ingest-service'
 import type { NmemBridge, NmemSourceInfo, NmemIngestResult } from '../electron/services/ai/nmem-bridge'
 import type { BookSyncState } from '../electron/services/ai/ingest-service'
@@ -307,7 +307,7 @@ async function main(): Promise<void> {
       const nmem = new FakeNmem()
       const ingest = new IngestService(nmem as unknown as NmemBridge)
       const book = makeBook()
-      const scheduler = new IngestScheduler(
+      const scheduler = createScheduler(
         () => root,
         nmem as unknown as NmemBridge,
         ingest,
@@ -366,7 +366,7 @@ async function main(): Promise<void> {
       const nmem = new FakeNmem()
       const ingest = new IngestService(nmem as unknown as NmemBridge)
       const book = makeBook()
-      const scheduler = new IngestScheduler(
+      const scheduler = createScheduler(
         () => root,
         nmem as unknown as NmemBridge,
         ingest,
@@ -399,7 +399,7 @@ async function main(): Promise<void> {
 
       // 内容变更 → 真上传（不 skipped）
       const changed = makeBook({ sentences: [...(book.sentences ?? []), '新增一句关于市场。'] })
-      const changedScheduler = new IngestScheduler(
+      const changedScheduler = createScheduler(
         () => root,
         nmem as unknown as NmemBridge,
         ingest,
@@ -423,7 +423,7 @@ async function main(): Promise<void> {
       const nmem = new FakeNmem()
       const ingest = new IngestService(nmem as unknown as NmemBridge)
       const book = makeBook()
-      const scheduler = new IngestScheduler(
+      const scheduler = createScheduler(
         () => root,
         nmem as unknown as NmemBridge,
         ingest,
@@ -483,7 +483,7 @@ async function main(): Promise<void> {
       nmem.sources.set('src-1', { id: 'src-1', name: '测试书 [bookId=book-1]', status: 'ready', version: 1 })
       const ingest = new IngestService(nmem as unknown as NmemBridge)
       const book = makeBook()
-      const scheduler = new IngestScheduler(
+      const scheduler = createScheduler(
         () => root,
         nmem as unknown as NmemBridge,
         ingest,
@@ -522,7 +522,7 @@ async function main(): Promise<void> {
     try {
       const nmem = new FakeNmem()
       const ingest = new IngestService(nmem as unknown as NmemBridge)
-      const scheduler = new IngestScheduler(
+      const scheduler = createScheduler(
         () => root,
         nmem as unknown as NmemBridge,
         ingest,

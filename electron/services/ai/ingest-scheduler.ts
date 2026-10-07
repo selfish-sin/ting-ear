@@ -126,13 +126,13 @@ export class IngestScheduler {
     private readonly getDataDir: () => string,
     private readonly nmem: NmemBridge,
     private readonly ingest: IngestService,
-    private readonly getBooks: () => BookData[],
+    private readonly loadBookById: (bookId: string) => Promise<BookData | null>,
     private readonly log: (level: 'info' | 'error', msg: string) => void,
     /**
-     * 可选：轻量书架索引（不含全文）。reconcile 对账用它做「内容已变更」指纹对比，
+     * 轻量书架索引（不含全文）。reconcile 对账用它做「内容已变更」指纹对比，
      * 避免为对账加载全部书全文。返回 { id, title, fingerprint, sentenceCount }[]。
      */
-    private readonly getBookIndex?: () => Array<{ id: string; title: string; fingerprint: string; sentenceCount: number }>
+    private readonly getBookIndex: () => Array<{ id: string; title: string; fingerprint: string; sentenceCount: number }>
   ) {}
 
   private statusPath(): string {
@@ -438,29 +438,8 @@ export class IngestScheduler {
    * - 不自动去重（去重单独由「去重知识库」按钮触发，避免误删本地记录的 source）
    */
   async syncAll(options: { force?: boolean } = {}): Promise<{ synced: number; failed: number; skipped: number }> {
-    const books = this.getBooks().filter((b) => bookFullContent(b))
-    let synced = 0
-    let failed = 0
-    let skipped = 0
-    const status = await this.loadStatus()
-
-    for (const book of books) {
-      try {
-        if (!options.force && !this.bookNeedsSync(book, status[book.id])) {
-          skipped++
-          continue
-        }
-        const bookState = await this.syncBook(book, { force: options.force })
-        await this.updateBookStatus(book.id, bookState)
-        // 本地快照也更新，避免同一次 syncAll 内后续判断用旧状态
-        status[book.id] = bookState
-        if (bookState.status === 'failed') failed++
-        else synced++
-      } catch {
-        failed++
-      }
-    }
-
+    const ids = this.getBookIndex().filter(entry => entry.sentenceCount > 0).map(entry => entry.id)
+    const { synced, failed, skipped } = await this.syncBooksById(ids, options)
     return { synced, failed, skipped }
   }
 
@@ -543,7 +522,7 @@ export class IngestScheduler {
       vector: VectorMeta
     }>
   }> {
-    const bookIndex = this.getBookIndex ? this.getBookIndex() : []
+    const bookIndex = this.getBookIndex()
     const status = await this.loadStatus()
     // 书名只走轻量索引：绝不为拿书名加载全部书全文（394MB 同步读，看板 10s 轮询会放大成周期性主进程阻塞）
     const bookTitles = new Map<string, string>()
@@ -574,7 +553,7 @@ export class IngestScheduler {
    * nmem 离线时返回 { online: false } 并附本地账本参考。
    */
   async reconcile(): Promise<KbReconcileResult> {
-    const bookIndex = this.getBookIndex ? this.getBookIndex() : []
+    const bookIndex = this.getBookIndex()
     const status = await this.loadStatus()
     // 书名只走轻量索引：绝不为拿书名加载全部书全文（394MB 同步读，看板 10s 轮询会放大成周期性主进程阻塞）
     const bookTitles = new Map<string, string>()
@@ -699,54 +678,66 @@ export class IngestScheduler {
     options: { force?: boolean } = {},
     onProgress?: (done: number, total: number, bookId: string, title: string, ok: boolean) => void
   ): Promise<{ synced: number; failed: number; skipped: number; results: Array<{ bookId: string; title: string; ok: boolean; skipped?: boolean; error?: string }> }> {
-    const allBooks = this.getBooks()
-    const bookMap = new Map(allBooks.map((b) => [b.id, b]))
+    const ids = [...new Set(bookIds)]
+    const index = new Map(this.getBookIndex().map(entry => [entry.id, entry]))
     const results: Array<{ bookId: string; title: string; ok: boolean; skipped?: boolean; error?: string }> = []
     let synced = 0
     let failed = 0
     let skipped = 0
     const status = await this.loadStatus()
 
-    for (let i = 0; i < bookIds.length; i++) {
-      const bookId = bookIds[i]
-      const book = bookMap.get(bookId)
-      if (!book) {
-        results.push({ bookId, title: '(未找到)', ok: false, error: '书籍不存在' })
+    for (let i = 0; i < ids.length; i++) {
+      const bookId = ids[i]
+      const entry = index.get(bookId)
+      let title = entry?.title || '(未找到)'
+      if (!entry) {
+        results.push({ bookId, title, ok: false, error: '书籍不存在' })
         failed++
-        onProgress?.(i + 1, bookIds.length, bookId, '(未找到)', false)
+        onProgress?.(i + 1, ids.length, bookId, title, false)
         continue
       }
-
-      // 预判：内容未变且本地状态有效 → 明确标记 skipped，不再假装「同步成功」
-      if (!options.force && !this.bookNeedsSync(book, this.getBookState(status, bookId))) {
-        results.push({ bookId, title: book.title, ok: true, skipped: true })
+      const state = this.getBookState(status, bookId)
+      const indexedHash = entry.fingerprint.match(/^([a-f0-9]{16})\|/)?.[1]
+      // 完整匹配的轻量身份可直接跳过；旧记录缺 fingerprint 时读目标书复核正文 hash。
+      if (!options.force && entry.sentenceCount > 0 && state?.sourceId &&
+        state.status !== 'failed' && !isLegacyChapterState(state) &&
+        indexedHash && state.contentHash === indexedHash &&
+        state.fingerprint && state.fingerprint === entry.fingerprint) {
+        results.push({ bookId, title, ok: true, skipped: true })
         skipped++
-        onProgress?.(i + 1, bookIds.length, bookId, book.title, true)
+        onProgress?.(i + 1, ids.length, bookId, title, true)
         continue
       }
-
       try {
-        const state = await this.syncBook(book, { force: options.force })
-        await this.updateBookStatus(book.id, state)
-        const ok = state.status !== 'failed'
-        results.push({
-          bookId,
-          title: book.title,
-          ok,
-          error: ok ? undefined : state.error
-        })
+        // 每次仅保留一本全文；本轮结束后释放引用，未选书完全不读。
+        const book = await this.loadBookById(bookId)
+        if (!book) throw new Error('书籍文件不存在')
+        title = book.title
+        if (!options.force && !this.bookNeedsSync(book, state)) {
+          results.push({ bookId, title, ok: true, skipped: true })
+          skipped++
+          onProgress?.(i + 1, ids.length, bookId, title, true)
+          continue
+        }
+        const bookState = await this.syncBook(book, { force: options.force })
+        await this.updateBookStatus(book.id, bookState)
+        status[book.id] = bookState
+        const ok = bookState.status !== 'failed'
+        results.push({ bookId, title, ok, error: ok ? undefined : bookState.error })
         if (ok) synced++
         else failed++
-        onProgress?.(i + 1, bookIds.length, bookId, book.title, ok)
-      } catch (e) {
-        results.push({
-          bookId,
-          title: book.title,
-          ok: false,
-          error: e instanceof Error ? e.message : String(e)
-        })
+        onProgress?.(i + 1, ids.length, bookId, title, ok)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        this.log('error', `知识库同步失败 ${bookId}：${message}`)
+        await this.updateBookStatus(bookId, {
+          sourceId: state?.sourceId ?? '', contentHash: state?.contentHash ?? '',
+          status: 'failed', error: message, updatedAt: new Date().toISOString(),
+          fingerprint: entry.fingerprint
+        }).catch(ledgerError => this.log('error', `同步失败状态落盘失败 ${bookId}：${String(ledgerError)}`))
+        results.push({ bookId, title, ok: false, error: message })
         failed++
-        onProgress?.(i + 1, bookIds.length, bookId, book.title, false)
+        onProgress?.(i + 1, ids.length, bookId, title, false)
       }
     }
 

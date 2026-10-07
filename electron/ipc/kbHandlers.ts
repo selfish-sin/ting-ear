@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
-import { getDataDir, getIngestScheduler, getLibraryStorage } from './fileHandlers'
+import { getDataDir, getIngestScheduler, getBookTaskService } from './fileHandlers'
 import { mergeAiSettings } from '../services/ai/ai-config'
 import { localIngestRunning } from './aiHandlers'
 import { ingestBookLocal } from '../services/ai/local-ingest'
@@ -116,10 +116,10 @@ export function registerKbHandlers(settingsService: SettingsService, logService:
   // 向量库建立/重建（主进程加载全文，渲染层不传整书）
   ipcMain.handle('kb:vec-ingest', async (event, payload: { bookIds: string[] }) => {
     const sched = scheduler()
-    const lib = getLibraryStorage()
-    if (!sched || !lib) return { success: false, error: '调度器或书架未初始化' }
+    const tasks = getBookTaskService()
+    if (!sched || !tasks) return { success: false, error: '调度器或书架未初始化' }
 
-    const bookIds = Array.isArray(payload?.bookIds) ? payload.bookIds.filter(isBookId) : []
+    const bookIds = Array.isArray(payload?.bookIds) ? [...new Set(payload.bookIds.filter(isBookId))] : []
     if (bookIds.length === 0) return { success: false, error: '无有效 bookId' }
 
     const aiSettings = mergeAiSettings(settingsService.get().ai)
@@ -139,7 +139,15 @@ export function registerKbHandlers(settingsService: SettingsService, logService:
         continue
       }
 
-      const book = lib.loadSingleBook(bookId)
+      let book: BookData | null
+      try {
+        book = await tasks.load(bookId)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        logService.error('AI', `向量同步读取失败 ${bookId}：${message}`)
+        results.push({ bookId, title: '(读取失败)', ok: false, error: message })
+        continue
+      }
       if (!book) {
         results.push({ bookId, title: '(未找到)', ok: false, error: '书籍不存在' })
         continue

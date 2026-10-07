@@ -52,9 +52,9 @@
 
 文件：scheduler/fileHandlers/kbHandlers、ingestWholeBook/kbReconcile 测试。
 
-- [ ] getBooks/loadAll 在测试中抛错，指定 A 仍成功，B 读取 0；重复/缺失/最新/force/失败继续与计数正确。
-- [ ] 注入轻量 index + async loadBookById，指定与全部同步逐本加载释放。
-- [ ] ingestWholeBook/kbReconcile/nmemContract + typecheck/lint；commit：`perf(kb): 按目标逐本加载知识库同步数据`。
+- [x] getBooks/loadAll 在测试中抛错，指定 A 仍成功，B 读取 0；重复/缺失/最新/force/失败继续与计数正确。
+- [x] 注入轻量 index + async loadBookById，指定与全部同步逐本加载释放。
+- [x] ingestWholeBook/kbReconcile/nmemContract + typecheck/lint；commit：`perf(kb): 按目标逐本加载知识库同步数据`。
 
 ## C2：renderer 定点保存与完整书缓存
 

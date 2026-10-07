@@ -1,3 +1,4 @@
+import { createScheduler } from './helpers/ingestScheduler'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,7 +13,6 @@ import {
   isLegacyChapterState
 } from '../electron/services/ai/ingest-service'
 import {
-  IngestScheduler,
   parseBookIdFromSourceName,
   pickPreferredSource
 } from '../electron/services/ai/ingest-scheduler'
@@ -127,7 +127,7 @@ async function main(): Promise<void> {
       const nmem = new FakeNmem()
       const ingest = new IngestService(nmem as unknown as NmemBridge)
       const logs: string[] = []
-      const scheduler = new IngestScheduler(
+      const scheduler = createScheduler(
         () => root,
         nmem as unknown as NmemBridge,
         ingest,
@@ -202,7 +202,7 @@ async function main(): Promise<void> {
       )
       const nmem = new FakeNmem()
       const ingest = new IngestService(nmem as unknown as NmemBridge)
-      const scheduler = new IngestScheduler(
+      const scheduler = createScheduler(
         () => root,
         nmem as unknown as NmemBridge,
         ingest,
@@ -226,7 +226,7 @@ async function main(): Promise<void> {
     try {
       const nmem = new FakeNmem()
       const ingest = new IngestService(nmem as unknown as NmemBridge)
-      const scheduler = new IngestScheduler(
+      const scheduler = createScheduler(
         () => root,
         nmem as unknown as NmemBridge,
         ingest,
@@ -264,7 +264,7 @@ async function main(): Promise<void> {
     try {
       const nmem = new FakeNmem()
       const ingest = new IngestService(nmem as unknown as NmemBridge)
-      const scheduler = new IngestScheduler(
+      const scheduler = createScheduler(
         () => root,
         nmem as unknown as NmemBridge,
         ingest,
@@ -315,7 +315,7 @@ async function main(): Promise<void> {
     try {
       const nmem = new FakeNmem()
       const ingest = new IngestService(nmem as unknown as NmemBridge)
-      const scheduler = new IngestScheduler(
+      const scheduler = createScheduler(
         () => root,
         nmem as unknown as NmemBridge,
         ingest,
@@ -355,7 +355,7 @@ async function main(): Promise<void> {
         releaseGate = resolve
       })
       const ingest = new IngestService(nmem as unknown as NmemBridge)
-      const scheduler = new IngestScheduler(
+      const scheduler = createScheduler(
         () => root,
         nmem as unknown as NmemBridge,
         ingest,

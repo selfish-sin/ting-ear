@@ -221,12 +221,12 @@ export function registerFileHandlers(
   const nmem = new NmemBridge(() => mergeAiSettings(settingsService.get().ai).nmem)
   const ingestService = new IngestService(nmem)
 
-  // 从分片书架加载全部书（供知识库手动同步使用）
+  // 手动同步按目标逐本加载，禁止筛选前 loadAll。
   ingestSchedulerInstance = new IngestScheduler(
     getDataDir,
     nmem,
     ingestService,
-    () => libraryStorage.loadAll(),
+    (bookId) => bookTasks.load(bookId),
     (level, msg) => level === 'info' ? logService.info('AI', msg) : logService.error('AI', msg),
     // 轻量索引：reconcile 对账做「内容已变更」指纹对比，避免加载全部书全文
     () => libraryStorage.loadBookIndex()

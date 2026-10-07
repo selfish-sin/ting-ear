@@ -53,3 +53,9 @@
 - 原导入/重处理规则原样提取至 book-import；parser 没有 Electron 依赖。MOBI 的 prepareMobi 转换在 main，EPUB 解析进入 worker，现有 parseMobi 兼容入口复用转换函数。
 - bookTasks import/clean/reprocess 测试先因缺少 clean 方法失败；新增接口后通过。对比既有 parser 的句子/hash、清洗文本/统计；重导入保持用户书名/同 id，规则非法与未知格式可见失败。
 - typecheck/lint/build、全量 78 文件测试 0 失败；Electron 28.3.3 编译 worker 再次 smoke 通过。最终组合版本的 package:dir/Electron 场景验收继续保留在串联阶段。
+
+## C1 验证
+
+- 原 targetedSync 用异步单书 loader 时失败在旧 allBooks.map；改造后 3 项通过，验证重复 id 去重、未选书 0 读取、可靠 hash+fingerprint 命中 0 全文读取、force、缺失/损坏继续并保留账本原因，以及旧首尾指纹不能掩盖中部正文变化。
+- ingestWholeBook/kbReconcile/nmemContract、typecheck/lint 通过。原测试夹具通过 helper 提供新 loader/index 接口，生产不保留全库读取回退。
+- fileHandlers 不再向 scheduler 注入 loadAll；syncAll 也委托逐目标同步。知识库向量入口改后台单书 load，读取失败行内保留原因。
