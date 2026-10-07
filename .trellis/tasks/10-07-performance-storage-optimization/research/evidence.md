@@ -108,3 +108,10 @@
 | AC11 | 同运行时副本基准 + PerformanceObserver + heartbeat | 报告前后 cached reopen 674.9→86.7ms，639→58ms long task；旧 all 4.37s、新单本 IPC613ms 标明负载不同 |
 
 Trellis check skill 未在本仓库安装，仅原目录有 trellis-check.toml；遵守已确认 inline 路线，按其检查清单和 backend specs 内联审查，不委派。尚未取得用户亲自验收，task 不归档，未 push/发布。
+# 用户授权后续 F1（2026-10-07）
+
+- 新回归 `tests/readerEntry.test.ts` 三项在旧实现预期失败（默认备份、章名丢失、逐句扫描），修复后通过；bookData/modeSwitchPlayback/structureVersionMismatch/chapterTitleEditing + typecheck/lint/build 通过。
+- 同一真实 Electron bootstrap 和 277 本副本：首次确认进入正文最大长任务由上一轮 ~675ms 降至 71ms；缓存重开 46ms、无 ≥50ms 长任务、fullBookSaves=0。加载/selector 阶段仍有 179ms 长任务；最大单书 IPC 657ms、主线程 heartbeat 最大延迟 155ms，结构化复制成本仍存在。
+- Temp 证据 `tingear-performance-electron-Ml0m21/results.json`：真实阅读、patch/reload、单书同步、WAV 播放、500 SSE 片段全部通过，renderer errors=[]。OCR 临时环境缺资源的预热警告保持单独解释。
+- 当前正文默认不再以最后一条记录冒充；`__current__` 归为 base null，原文/记录回看保持 transient。选章页复用当前模式的已治愈章节，仅计算选中模式。
+

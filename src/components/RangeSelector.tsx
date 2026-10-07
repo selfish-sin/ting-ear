@@ -23,6 +23,8 @@ interface RangeSelectorProps {
   sentenceCount?: number
   /** 导入时的真·原文（选「原始版本」时使用） */
   originalSentences?: string[]
+  /** 已规范化的当前正文；用于识别同句数的校对/编辑和按当前文本智能分章。 */
+  currentSentences?: string[]
   /** 当前书 id：用于按书持久化预选偏好（模式/版本/章节范围） */
   bookId?: string
   /** 初始页：0=版本选择（默认），1=章节选择（跳过版本页直接选章） */
@@ -48,6 +50,7 @@ export default function RangeSelector({
   editHistory,
   sentenceCount,
   originalSentences,
+  currentSentences,
   bookId,
   initialPage = 0,
   onConfirm,
@@ -69,20 +72,18 @@ export default function RangeSelector({
 
   // 当前正文与「首次导入原文」锚点不同（导入校对稿/重新处理/清洗后）时，
   // 版本列表需要独立的「当前正文」项——否则新正文无法被选中，重开书会退回旧文本
-  const currentDiffersFromOriginal =
-    sentenceCount !== (originalSentences?.length ?? sentenceCount)
+  const currentDiffersFromOriginal = useMemo(() =>
+    sentenceCount !== (originalSentences?.length ?? sentenceCount) ||
+    !!(currentSentences && originalSentences && currentSentences !== originalSentences &&
+      currentSentences.some((sentence, index) => sentence !== originalSentences[index])),
+    [sentenceCount, currentSentences, originalSentences])
 
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(() => {
-    if (pref.recordId !== undefined && validatePlayPref(pref, prefBook)) return pref.recordId
-    // 无有效预选：
-    //  - 当前正文与原文锚点不同（导入校对稿/重新处理）→ 默认「当前正文」，绝不能退回旧备份/原文
-    //  - 否则当前正文 == 原始版本（未清洗书）；若存在编辑记录（清洗过但句数未变）→
-    //    当前正文 == 最后一条记录，取记录等价且版本菜单可标识
-    return currentDiffersFromOriginal
-      ? '__current__'
-      : editHistory && editHistory.length > 0
-        ? editHistory[editHistory.length - 1].id
-        : null
+    if (pref.recordId !== undefined && validatePlayPref(pref, prefBook)) {
+      return pref.recordId === '__current__' ? null : pref.recordId
+    }
+    // 记录可能是导入前备份，不能按句数猜测它与当前正文等价。
+    return null
   })
 
   const recordItems = useMemo(() => {
@@ -129,9 +130,12 @@ export default function RangeSelector({
   const activeRecord = editHistory?.find((r) => r.id === selectedRecordId) || null
   const activeSentenceCount = activeRecord
     ? activeRecord.sentenceCount || activeRecord.sentences.length
-    : selectedRecordId === '__current__'
-      ? sentenceCount || 0
-      : originalSentences?.length || sentenceCount || 0
+    : selectedRecordId === '__original__'
+      ? originalSentences?.length || sentenceCount || 0
+      : sentenceCount || currentSentences?.length || originalSentences?.length || 0
+  const usingCurrent = !selectedRecordId || selectedRecordId === '__current__'
+  const activeSentences = activeRecord?.sentences ||
+    (usingCurrent ? currentSentences : originalSentences)
 
   const boundaries = useMemo(
     () => resolveSourceBoundaries({ sourceBoundaries, chapters }),
@@ -154,51 +158,24 @@ export default function RangeSelector({
   const [savedPlans, setSavedPlans] = useState<CustomMergePlan[]>(() => pref.customPlans || [])
   const [activePlanName, setActivePlanName] = useState<string | undefined>(pref.activeCustomPlan)
 
-  /**
-   * 一次算好 original + merged + smart，切换模式只换指针，不再同步重算。
-   * 大书首次进入章节页时算一次；编辑记录版本另算。
-   */
-  const chapterSets = useMemo(() => {
-    if (activeRecord) {
-      const pseudo = buildPseudoChapters(activeRecord.sentences)
-      const merged = buildDisplayChapters(
-        activeSentenceCount,
-        pseudo.map((c) => ({ title: c.title, sentenceIndex: c.startIndex })),
-        'merged'
-      )
-      const smart = buildDisplayChapters(
-        activeSentenceCount,
-        pseudo.map((c) => ({ title: c.title, sentenceIndex: c.startIndex })),
-        'smart',
-        activeRecord.sentences
-      )
-      return { original: pseudo, merged, smart }
-    }
-    return {
-      original: buildDisplayChapters(activeSentenceCount, boundaries, 'original'),
-      merged: buildDisplayChapters(activeSentenceCount, boundaries, 'merged', originalSentences),
-      smart: buildDisplayChapters(activeSentenceCount, boundaries, 'smart', originalSentences)
-    }
-  }, [activeRecord, activeSentenceCount, boundaries, originalSentences])
+  // 版本页不计算分章；章节页仅计算正在使用的模式。
+  const originalChapters = useMemo(() => {
+    if (page === 0) return []
+    if (activeRecord) return buildPseudoChapters(activeRecord.sentences)
+    if (usingCurrent && (!chapterMode || chapterMode === 'original')) return chapters
+    return buildDisplayChapters(activeSentenceCount, boundaries, 'original')
+  }, [page, activeRecord, usingCurrent, chapterMode, chapters, activeSentenceCount, boundaries])
 
-  // custom 模式：在 original 基础上应用手动合并
-  const customChapters = useMemo(() => {
-    if (customMerges.length === 0) return chapterSets.original
-    return buildDisplayChapters(
-      activeSentenceCount,
-      boundaries,
-      'custom',
-      originalSentences,
-      { customMerges }
-    )
-  }, [chapterSets.original, customMerges, activeSentenceCount, boundaries, originalSentences])
-
-  const displayChapters =
-    mode === 'original' ? chapterSets.original :
-    mode === 'merged' ? chapterSets.merged :
-    mode === 'smart' ? chapterSets.smart :
-    customChapters
-  const originalCount = chapterSets.original.length
+  const displayChapters = useMemo(() => {
+    if (page === 0) return []
+    if (usingCurrent && mode === (chapterMode || 'original') && customMerges.length === 0) return chapters
+    if (mode === 'original' || (mode === 'custom' && customMerges.length === 0)) return originalChapters
+    const modeBoundaries = activeRecord
+      ? originalChapters.map(c => ({ title: c.title, sentenceIndex: c.startIndex }))
+      : boundaries
+    return buildDisplayChapters(activeSentenceCount, modeBoundaries, mode, activeSentences, { customMerges })
+  }, [page, usingCurrent, mode, chapterMode, customMerges, chapters, originalChapters, activeRecord, boundaries, activeSentenceCount, activeSentences])
+  const originalCount = originalChapters.length
 
   const restoreFromPref = useCallback(
     (list: Chapter[]): Set<number> => {
@@ -234,12 +211,8 @@ export default function RangeSelector({
   }
 
   const goToChapters = () => {
-    const list =
-      mode === 'original' ? chapterSets.original :
-      mode === 'merged' ? chapterSets.merged :
-      mode === 'smart' ? chapterSets.smart :
-      customChapters
-    setSelectedChapters(restoreFromPref(list))
+    // 切页后 effect 会按刚生成的章节恢复偏好。
+    setSelectedChapters(new Set())
     setScrollTop(0)
     setPage(1)
   }
@@ -404,7 +377,7 @@ export default function RangeSelector({
                 key={item.key}
                 className={`flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-colors ${
                   selectedRecordId === item.key ||
-                  (!selectedRecordId && item.key === '__original__')
+                  (!selectedRecordId && item.key === (currentDiffersFromOriginal ? '__current__' : '__original__'))
                     ? 'bg-primary/5 border border-primary/20'
                     : 'hover:bg-gray-50 dark:hover:bg-gray-700/50 border border-transparent'
                 }`}
@@ -414,9 +387,9 @@ export default function RangeSelector({
                   name="editRecord"
                   checked={
                     selectedRecordId === item.key ||
-                    (!selectedRecordId && item.key === '__original__')
+                    (!selectedRecordId && item.key === (currentDiffersFromOriginal ? '__current__' : '__original__'))
                   }
-                  onChange={() => setSelectedRecordId(item.key)}
+                  onChange={() => setSelectedRecordId(item.key === '__current__' ? null : item.key)}
                   className="w-3.5 h-3.5 text-primary"
                 />
                 <div className="flex-1 min-w-0">
@@ -437,7 +410,11 @@ export default function RangeSelector({
                           ? '空格'
                           : item.type === 'manual'
                             ? '手动'
-                            : '原文'}
+                            : item.type === 'current'
+                              ? '正文'
+                              : item.type === 'external'
+                                ? '备份'
+                                : '原文'}
                     </span>
                   </div>
                   <p className="text-xs text-gray-400 mt-0.5">{item.extra}</p>

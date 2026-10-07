@@ -380,13 +380,11 @@ export function versionSentenceCount(
       return book.originalSentences?.length || book.sentences.length
     }
     const rec = book.editHistory?.find((r) => r.id === recordId)
-    return rec ? normalizeSentences(rec.sentences).length : 0
+    return rec?.sentences.length ?? 0
   }
   // 当前正文：直接读 .length——RangeSelector 的 prefBook 是 {length} 假对象
   // （只做轻量校验，绝不 new Array(sentenceCount)），normalizeSentences 对非数组会返回 [] 得 0
-  return Array.isArray(book.sentences)
-    ? normalizeSentences(book.sentences).length
-    : (book.sentences as { length?: number }).length || 0
+  return book.sentences.length || 0
 }
 
 /**

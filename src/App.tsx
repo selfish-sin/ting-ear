@@ -827,10 +827,11 @@ export default function App() {
         setLoading(true, '正在准备阅读界面…')
       }
       try {
+      if (recordId === '__current__') recordId = undefined
       // Unchanged base text/chapters are already normalized and healed by the worker.
       // A remembered range must not rebuild all blocks or save the full book again.
       if (!recordId && (!activeChapters || activeChapters === book.chapters) &&
-          (!chapterMode || chapterMode === book.chapterMode)) {
+          (!chapterMode || chapterMode === (book.chapterMode || 'original'))) {
         activateReadingBook(book, range, book.currentSentenceIndex, null)
         await waitForReaderReady({ minMs: 0, frames: 3, startedAt, timeoutMs: 12000 })
         return
@@ -1306,6 +1307,7 @@ export default function App() {
           editHistory={rangeSelectorData.book.editHistory}
           sentenceCount={rangeSelectorData.book.sentences.length}
           originalSentences={rangeSelectorData.book.originalSentences}
+          currentSentences={rangeSelectorData.book.sentences}
           initialPage={rangeSelectorData.initialPage}
           onCancel={() => {
             setRangeSelectorData(null)
