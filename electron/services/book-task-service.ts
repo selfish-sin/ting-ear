@@ -139,6 +139,7 @@ export class BookTaskService {
       const worker = this.worker
       this.worker = null
       if (worker) await worker.terminate()
+      await this.storage.flushProgress()
       this.storage.flushProgressSync()
     })()
     return this.closePromise

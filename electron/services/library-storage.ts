@@ -17,7 +17,7 @@ import {
   statSync,
   copyFileSync
 } from 'fs'
-import { writeFile, rename, mkdir } from 'fs/promises'
+import { writeFile, unlink, mkdir } from 'fs/promises'
 import { join } from 'path'
 import { createHash, randomUUID } from 'crypto'
 import type { BookData } from '../../src/global'
@@ -88,12 +88,22 @@ export function atomicWrite(filePath: string, payload: string): void {
 }
 
 /** 异步原子写（tmp+rename），不阻塞主进程 event loop；供高频进度落盘用 */
-async function atomicWriteAsync(filePath: string, payload: string): Promise<void> {
+async function atomicWriteAsync(filePath: string, payload: string, isCurrent: () => boolean): Promise<void> {
   const dir = join(filePath, '..')
   if (!existsSync(dir)) await mkdir(dir, { recursive: true })
-  const tmp = `${filePath}.tmp`
-  await writeFile(tmp, payload, 'utf-8')
-  await rename(tmp, filePath)
+  const tmp = `${filePath}.${randomUUID()}.tmp`
+  try {
+    await writeFile(tmp, payload, 'utf-8')
+    // Keep revision check and rename in one event-loop turn. An async rename can
+    // complete after a newer synchronous quit/save and clobber its snapshot.
+    if (!isCurrent()) return
+    if (existsSync(filePath)) copyFileSync(filePath, `${filePath}.bak`)
+    renameSync(tmp, filePath)
+  } finally {
+    try { await unlink(tmp) } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error('[Storage] 进度临时文件清理失败:', error)
+    }
+  }
 }
 
 function readJson<T>(filePath: string, fallback: T): T {
@@ -204,6 +214,7 @@ export class LibraryStorage {
   /** 进度内存缓存：高频路径只改内存，防抖后异步落盘，避免每次同步整表读写 */
   private progressCache: ProgressMap | null = null
   private progressDirty = false
+  private progressRevision = 0
   private progressFlushTimer: ReturnType<typeof setTimeout> | null = null
   private progressWriteInFlight: Promise<void> | null = null
   private static readonly PROGRESS_FLUSH_MS = 1500
@@ -344,6 +355,8 @@ export class LibraryStorage {
   saveProgressMap(map: ProgressMap): void {
     atomicWrite(this.progressPath(), JSON.stringify(map))
     this.progressCache = map
+    this.progressRevision++
+    this.progressDirty = false
   }
 
   /**
@@ -351,11 +364,12 @@ export class LibraryStorage {
    * 连续高频变化只触发一次真实写盘，且不阻塞主进程。
    */
   private scheduleProgressFlush(): void {
+    this.progressRevision++
     this.progressDirty = true
     if (this.progressFlushTimer) return
     this.progressFlushTimer = setTimeout(() => {
       this.progressFlushTimer = null
-      void this.flushProgress()
+      void this.flushProgress().catch(error => console.error('[Storage] 阅读进度保存失败:', error))
     }, LibraryStorage.PROGRESS_FLUSH_MS)
   }
 
@@ -368,19 +382,23 @@ export class LibraryStorage {
       clearTimeout(this.progressFlushTimer)
       this.progressFlushTimer = null
     }
+    if (this.progressWriteInFlight) {
+      await this.progressWriteInFlight
+      if (this.progressDirty) return this.flushProgress()
+      return
+    }
     if (!this.progressDirty || !this.progressCache) return
-    if (this.progressWriteInFlight) return this.progressWriteInFlight
+    const revision = this.progressRevision
     const payload = JSON.stringify(this.progressCache)
     this.progressDirty = false
-    this.progressWriteInFlight = atomicWriteAsync(this.progressPath(), payload)
-      .catch(() => {
-        // 写失败：标回 dirty，下次 flush 重试，不丢数据
+    this.progressWriteInFlight = atomicWriteAsync(this.progressPath(), payload, () => revision === this.progressRevision)
+      .catch(error => {
         this.progressDirty = true
+        throw error
       })
-      .finally(() => {
-        this.progressWriteInFlight = null
-      })
-    return this.progressWriteInFlight
+      .finally(() => { this.progressWriteInFlight = null })
+    await this.progressWriteInFlight
+    if (this.progressDirty) await this.flushProgress()
   }
 
   /**
@@ -391,13 +409,10 @@ export class LibraryStorage {
       clearTimeout(this.progressFlushTimer)
       this.progressFlushTimer = null
     }
-    if (!this.progressDirty || !this.progressCache) return
-    try {
-      atomicWrite(this.progressPath(), JSON.stringify(this.progressCache))
-      this.progressDirty = false
-    } catch {
-      // 退出时失败无法补救，静默
-    }
+    if ((!this.progressDirty && !this.progressWriteInFlight) || !this.progressCache) return
+    atomicWrite(this.progressPath(), JSON.stringify(this.progressCache))
+    this.progressRevision++
+    this.progressDirty = false
   }
 
   /** 仅更新进度（高频路径，毫秒级）。整表覆盖——调用方须传完整书架进度。 */

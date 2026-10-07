@@ -3,10 +3,39 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, mkdirSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { createRequire } from 'node:module'
 import { LibraryStorage, bookContentFingerprint } from '../electron/services/library-storage'
 import { useBookStore } from '../src/stores/bookStore'
 import { applyBookPatch } from '../src/utils/bookPatches'
 import { testBook } from './helpers/books'
+
+test('older asynchronous progress writes cannot overwrite a newer synchronous flush', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'tingear-progress-race-'))
+  const storage = new LibraryStorage(() => root)
+  const fs = createRequire(import.meta.url)('fs/promises')
+  const originalWrite = fs.writeFile
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let entered!: () => void
+  const writing = new Promise<void>(resolve => { entered = resolve })
+  fs.writeFile = async (...args: unknown[]) => { entered(); await gate; return originalWrite(...args) }
+  try {
+    storage.saveSingleBook(testBook('progress-race'))
+    storage.mergeBooksProgress([{ id: 'progress-race', progressPercent: 30 }])
+    const oldFlush = storage.flushProgress()
+    await writing
+    storage.mergeBooksProgress([{ id: 'progress-race', progressPercent: 80 }])
+    storage.flushProgressSync()
+    release()
+    await oldFlush
+    assert.equal(new LibraryStorage(() => root).loadShelf()[0].progressPercent, 80)
+    assert.ok(existsSync(join(root, 'progress.json.bak')))
+  } finally {
+    release(); fs.writeFile = originalWrite
+    storage.flushProgressSync()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 
 function temporaryLibrary(run: (storage: LibraryStorage, root: string) => void) {
   const root = mkdtempSync(join(tmpdir(), 'tingear-storage-'))

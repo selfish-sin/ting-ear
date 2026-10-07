@@ -77,3 +77,8 @@
 - TTSResult 单点定义，新增可选 audioBytes；Edge/HTTP 异步缓存唯一临时文件原子替换，缓存异常经 TTS logs 可见，写失败不丢本次音频。
 - ttsAudio 新测试先因缺实现 RED；byte/legacy base64 对齐、MP3/WAV 魔数与坏数据、HTTP binary/base64/URL 本地真实请求+缓存、写失败、空缓存重建、Edge 合成流 fixture+缓存通过。
 - 书籍/raw/音色试听复用一次解码，预取上限 50/并发 2、世代保护不变；试听 Blob URL 在结束/错误/替换/卸载释放。ttsSession/ttsSkip/engineImport/typecheck/lint 通过。
+
+## 串联审查：进度写竞态
+
+- 延迟 fs/promises.writeFile，先开始 30% 异步 flush，再同步保存 80%，原实现读回 30%（RED）。
+- 进度 snapshot 增加 revision，异步只准备唯一临时文件，最终 revision 检查+原子 rename 在同一 event-loop turn；同步 flush 使旧 snapshot 失效。退出 drain 先 await async flush，失败抛出保留 dirty，main 退出日志可见。定向 libraryStorage/bookTasks/typecheck/lint 通过。
