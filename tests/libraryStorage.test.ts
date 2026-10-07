@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { LibraryStorage, bookContentFingerprint } from '../electron/services/library-storage'
 import { useBookStore } from '../src/stores/bookStore'
+import { applyBookPatch } from '../src/utils/bookPatches'
 import { testBook } from './helpers/books'
 
 function temporaryLibrary(run: (storage: LibraryStorage, root: string) => void) {
@@ -87,7 +88,8 @@ test('real store save bridge persists batch chapter titles across restart', asyn
     storage.saveSingleBook(book)
     Object.assign(globalThis, { window: { api: {
       loadShelf: async () => storage.loadShelf(),
-      saveProgress: async (books: never) => { storage.saveLibrary(books, true); return { success: true } }
+      bookSave: async (book: never) => { storage.saveSingleBook(book); return { success: true } },
+      bookPatch: async (id: string, patch: never) => { storage.saveSingleBook(applyBookPatch(storage.loadSingleBook(id)!, patch)); return { success: true } }
     } } })
     await useBookStore.getState().loadBooks()
     useBookStore.getState().setBooks([book])

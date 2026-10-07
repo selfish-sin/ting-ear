@@ -60,11 +60,11 @@
 
 文件：bookStore/App/阅读版本删除/useShelf*，必要 fullBookCache helper；bookStore/modeSwitchPlayback/readerComponents。
 
-- [ ] 捕获 IPC：元信息 patch 无正文，全文仅目标书，progress 仍轻量。
-- [ ] 开 ≥5 本后完整主本 ≤3；当前/待写不丢；淘汰 reload 与原文/记录/range/autoResume 索引正确。
-- [ ] add/update/rename/record-delete 回写迁移到 save/patch；失败回滚对应操作，保留 dirty/原因。
-- [ ] stub 保留书架计数/封面/进度，复用可信 worker 数据，避免重复全书规范化。
-- [ ] 播放/书籍测试 + typecheck/lint；commit：`perf(reader): 限制完整书缓存并移除整库保存 IPC`。
+- [x] 捕获 IPC：元信息 patch 无正文，全文仅目标书，progress 仍轻量。
+- [x] 开 ≥5 本后完整主本 ≤3；当前/待写不丢；淘汰 reload 与原文/记录/range/autoResume 索引正确。
+- [x] add/update/rename/record-delete 回写迁移到 save/patch；失败回滚对应操作，保留 dirty/原因。
+- [x] stub 保留书架计数/封面/进度，复用可信 worker 数据，避免重复全书规范化。
+- [x] 播放/书籍测试 + typecheck/lint；commit：`perf(reader): 限制完整书缓存并移除整库保存 IPC`。
 
 ## D1：流式状态与稳定消息行
 

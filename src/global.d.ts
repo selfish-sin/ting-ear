@@ -721,6 +721,7 @@ export interface BookData {
   sentences: string[]
   /** 句子总数（启动时从 index 读取，无需加载完整 sentences 数组） */
   sentenceCount?: number
+  chapterCount?: number
   chapters: Chapter[]
   /**
    * 书签/目录原料边界。预选页「原始/合并」都从此派生；

@@ -56,7 +56,7 @@ void (async () => {
     globalRef.window = {
       api: {
         loadShelf: async () => [],
-        saveProgress: async () => {
+        bookPatch: async () => {
           saveProgressCalls++
           return { success: true }
         }

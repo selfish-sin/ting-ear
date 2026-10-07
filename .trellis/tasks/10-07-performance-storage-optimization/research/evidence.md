@@ -59,3 +59,9 @@
 - 原 targetedSync 用异步单书 loader 时失败在旧 allBooks.map；改造后 3 项通过，验证重复 id 去重、未选书 0 读取、可靠 hash+fingerprint 命中 0 全文读取、force、缺失/损坏继续并保留账本原因，以及旧首尾指纹不能掩盖中部正文变化。
 - ingestWholeBook/kbReconcile/nmemContract、typecheck/lint 通过。原测试夹具通过 helper 提供新 loader/index 接口，生产不保留全库读取回退。
 - fileHandlers 不再向 scheduler 注入 loadAll；syncAll 也委托逐目标同步。知识库向量入口改后台单书 load，读取失败行内保留原因。
+
+## C2 验证（2026-10-07）
+
+- worktree 无 CodeGraph 索引/CLI，不创建索引；定点读取 bookStore/App/版本删除消费确认旧整库回写和重复 normalize。
+- bookCache 原实现 RED：元信息走整库 IPC、第四本不等待待写；新增进度与失败 patch 竞态也先 RED。现 3 项通过，保留最多 3 个全文主本，缓存命中引用复用、淘汰后重读、编辑版本不覆盖、失败只还原对应字段且保留后到进度。
+- bookStore/libraryStorage/bookTasks/modeSwitchPlayback/readerComponents 通过；typecheck、lint 通过。新增共享 bookPatches 为纯规则，主进程与 renderer 复用。背景保存失败保留 dirty 并经 App Toast 报错；显式失败回滚本书，取消进度整库兜底。

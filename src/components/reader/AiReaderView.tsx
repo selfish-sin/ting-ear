@@ -836,10 +836,9 @@ export function AiReaderContent({
     if (!bookId) return
     const book = useBookStore.getState().books.find((b) => b.id === bookId)
     if (!book) return
-    const history = (book.editHistory || []).filter((r) => r.id !== record.id)
     const saved = await useBookStore
       .getState()
-      .updateBookAndPersist({ ...book, editHistory: history })
+      .deleteEditRecord(book.id, record.id)
     if (!saved) {
       console.error(`删除版本记录失败：${record.label}`)
     }

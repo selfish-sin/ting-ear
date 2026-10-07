@@ -1,9 +1,8 @@
 import { create } from 'zustand'
-import type { BookData, Chapter } from '../global'
+import type { BookData, BookPatch, Chapter } from '../global'
 import {
   clampSentenceIndex,
   findChapterIndex,
-  healBookLayoutForReading,
   normalizeBookCollection,
   normalizeBookData,
   normalizeBookTitle,
@@ -11,6 +10,9 @@ import {
   normalizeSentenceRange,
   normalizeSentences
 } from '../utils/bookData'
+
+import { applyBookPatch } from '../utils/bookPatches'
+import { bookStub, FULL_BOOK_CACHE_LIMIT } from '../utils/fullBookCache'
 
 interface BookState {
   // All books in the library
@@ -31,12 +33,13 @@ interface BookState {
   currentView: 'shelf' | 'chat' | 'player' | 'bookmarks' | 'history' | 'logs' | 'quicktext'
   isLoading: boolean
   loadingMessage: string
+  persistenceError: string | null
 
   // Actions
   setBooks: (books: BookData[]) => void
   addBook: (book: BookData) => void
   updateBook: (book: BookData) => void
-  updateBookAndPersist: (book: BookData) => Promise<boolean>
+  updateBookAndPersist: (book: BookData, retainDirtyOnFailure?: boolean) => Promise<boolean>
   updateBookProgress: (
     bookId: string,
     progress: Pick<
@@ -53,6 +56,7 @@ interface BookState {
    */
   renameChaptersBatch: (bookId: string, titles: Map<number, string>) => Promise<boolean>
   restoreChapterTitle: (bookId: string, chapterIndex: number) => Promise<boolean>
+  deleteEditRecord: (bookId: string, recordId: string) => Promise<boolean>
   removeBook: (bookId: string) => void
   setCurrentBook: (book: BookData | null) => void
   setSentences: (sentences: string[]) => void
@@ -92,6 +96,99 @@ let _storeRef: {
 let _persistInFlight: Promise<boolean> | null = null
 /** 是否已完成至少一次 loadBooks；未 hydrate 前禁止任何写盘，防止空数组覆盖真书架 */
 let booksHydrated = false
+
+// Full base books only; transient reading versions remain owned by currentBook.
+const lastUse = new Map<string, number>()
+let useSequence = 0
+const dirtyBooks = new Map<string, BookData>()
+const pendingWrites = new Map<string, Promise<boolean>>()
+let loadQueue: Promise<unknown> = Promise.resolve()
+
+function reportPersistenceError(error: unknown) {
+  const reason = error instanceof Error ? error.message : String(error)
+  console.error('[bookStore]', reason)
+  useBookStore.setState({ persistenceError: reason })
+}
+
+function queueBookWrite(id: string, write: () => Promise<boolean>): Promise<boolean> {
+  const previous = pendingWrites.get(id)
+  const pending = (previous ? previous.then(write, write) : Promise.resolve().then(write))
+    .finally(() => { if (pendingWrites.get(id) === pending) pendingWrites.delete(id) })
+  pendingWrites.set(id, pending)
+  return pending
+}
+
+function evictionCandidate(): BookData | undefined {
+  const state = useBookStore.getState()
+  return state.books.filter(b => b.sentences.length && b.id !== state.currentBook?.id && !pendingWrites.has(b.id) && !dirtyBooks.has(b.id))
+    .sort((a, b) => (lastUse.get(a.id) ?? 0) - (lastUse.get(b.id) ?? 0))[0]
+}
+
+function evict(book: BookData) {
+  useBookStore.setState(state => ({ books: state.books.map(b => b.id === book.id ? bookStub(b) : b) }))
+  lastUse.delete(book.id)
+}
+
+async function reserveCacheSlot() {
+  while (useBookStore.getState().books.filter(b => b.sentences.length).length >= FULL_BOOK_CACHE_LIMIT) {
+    const candidate = evictionCandidate()
+    if (candidate) { evict(candidate); continue }
+    const currentId = useBookStore.getState().currentBook?.id
+    const pending = [...pendingWrites].filter(([id]) => id !== currentId).map(([, promise]) => promise)
+    if (!pending.length) throw new Error('全文缓存等待保存失败的书籍，请先重试保存')
+    await Promise.race(pending)
+  }
+}
+
+async function persistPatch(bookId: string, patch: BookPatch): Promise<boolean> {
+  return queueBookWrite(bookId, async () => {
+    const state = useBookStore.getState()
+    const previous = state.books.find(b => b.id === bookId)
+    if (!previous) return false
+    let updated: BookData
+    try { updated = applyBookPatch(previous, patch) } catch (error) { reportPersistenceError(error); return false }
+    const previousCurrent = state.currentBook?.id === bookId ? state.currentBook : null
+    // Apply only metadata to active versions; never replace their sentences/range/timeMap.
+    const active = previousCurrent ? {
+      ...previousCurrent,
+      ...(patch.kind === 'rename-book' ? { title: updated.title } : {}),
+      ...(patch.kind === 'delete-edit-record' ? { editHistory: updated.editHistory } : {}),
+      ...(patch.kind === 'chapter-titles' ? {
+        chapters: previousCurrent.chapters.map((chapter, index) => {
+          const title = patch.titles.find(item => item.index === index)?.title
+          const originalTitle = chapter.originalTitle || chapter.title
+          return title ? { ...chapter, title, originalTitle, customTitle: title === originalTitle ? undefined : title } : chapter
+        }),
+        structure: previousCurrent.structure?.map((chapter, index) => {
+          const title = patch.titles.find(item => item.index === index)?.title
+          return title ? { ...chapter, title } : chapter
+        })
+      } : {})
+    } : null
+    useBookStore.setState(s => ({ books: s.books.map(b => b.id === bookId ? updated : b),
+      ...(active ? { currentBook: active, chapters: active.chapters } : {}) }))
+    try {
+      const result = await window.api?.bookPatch(bookId, patch)
+      if (!result?.success) throw new Error(result?.error || '书籍修改未保存')
+      return true
+    } catch (error) {
+      reportPersistenceError(error)
+      const restoreMetadata = (latest: BookData, original: BookData): BookData => ({
+        ...latest,
+        ...(patch.kind === 'rename-book' ? { title: original.title } : {}),
+        ...(patch.kind === 'delete-edit-record' ? { editHistory: original.editHistory } : {}),
+        ...(patch.kind === 'chapter-titles' ? { chapters: original.chapters, structure: original.structure } : {})
+      })
+      useBookStore.setState(s => {
+        const currentBook = s.currentBook?.id === bookId && previousCurrent
+          ? restoreMetadata(s.currentBook, previousCurrent) : s.currentBook
+        return { books: s.books.map(b => b.id === bookId ? restoreMetadata(b, previous) : b),
+          currentBook, chapters: currentBook?.chapters || s.chapters }
+      })
+      return false
+    }
+  })
+}
 
 // timeMap 合并进 books[] 的待写入缓冲（flush 前必须落地）
 let timeMapMergeTimer: ReturnType<typeof setTimeout> | null = null
@@ -148,39 +245,61 @@ export const useBookStore = create<BookState>((set, get) => ({
   currentView: 'shelf',
   isLoading: false,
   loadingMessage: '',
+  persistenceError: null,
 
   setBooks: (books) => set({ books: normalizeBookCollection(books) }),
 
   addBook: (book) => {
-    // 导入返回的书已被主进程 normalizeBookData 规范化过，跳过重复规范化。
-    // 主进程 file:import 已 saveSingleBook 落盘，这里只更新内存，禁止再整库 IPC 写盘
-    //（批量导入时每本都 persistBooks 会把已导入全文反复过 IPC，遮罩久不消失）。
-    set((s) => ({ books: [...s.books.filter((item) => item.id !== book.id), book] }))
+    // Import already persisted in the worker. Keep memory bounded even during a batch.
+    const existing = get().books.find(b => b.id === book.id)
+    if (!existing?.sentences.length && get().books.filter(b => b.sentences.length).length >= FULL_BOOK_CACHE_LIMIT) {
+      const candidate = evictionCandidate()
+      if (candidate) evict(candidate)
+      else { set(s => ({ books: [...s.books.filter(b => b.id !== book.id), bookStub(book)] })); return }
+    }
+    lastUse.set(book.id, ++useSequence)
+    set(s => ({ books: [...s.books.filter(b => b.id !== book.id), book] }))
   },
 
   updateBook: (book) => {
-    const normalized = normalizeBookData(book)
-    if (!normalized) return
-    set((s) => ({
-      books: s.books.map((b) => (b.id === normalized.id ? normalized : b)),
-      currentBook: s.currentBook?.id === normalized.id ? normalized : s.currentBook
-    }))
-    void get().persistBooks()
+    // Cover IPC has already saved lightweight metadata for unloaded books.
+    if (!book.sentences.length) {
+      set(s => ({ books: s.books.map(b => b.id === book.id ? book : b) }))
+      return
+    }
+    void get().updateBookAndPersist(book, true)
   },
 
-  updateBookAndPersist: async (book) => {
+  updateBookAndPersist: (book, retainDirtyOnFailure = false) => queueBookWrite(book.id, async () => {
     const normalized = normalizeBookData(book)
-    if (!normalized) return false
-    const previousBooks = get().books
-    const previousCurrentBook = get().currentBook
-    set((state) => ({
-      books: state.books.map((item) => (item.id === normalized.id ? normalized : item)),
-      currentBook: state.currentBook?.id === normalized.id ? normalized : state.currentBook
-    }))
-    if (await get().persistBooks()) return true
-    set({ books: previousBooks, currentBook: previousCurrentBook })
-    return false
-  },
+    if (!normalized || !normalized.sentences.length || !booksHydrated) return false
+    const previous = get().books.find(b => b.id === book.id)
+    const previousDirty = dirtyBooks.get(book.id)
+    const previousCurrent = get().currentBook
+    dirtyBooks.set(book.id, normalized)
+    let replacement = normalized
+    if (!previous?.sentences.length && get().books.filter(b => b.sentences.length).length >= FULL_BOOK_CACHE_LIMIT) {
+      const candidate = evictionCandidate()
+      if (candidate) evict(candidate)
+      else replacement = bookStub(normalized)
+    }
+    set(state => ({ books: state.books.map(b => b.id === book.id ? replacement : b),
+      currentBook: state.currentBook?.id === book.id && state.currentVersionId === null ? normalized : state.currentBook }))
+    try {
+      const result = await window.api?.bookSave(normalized)
+      if (!result?.success) throw new Error(result?.error || '书籍未保存')
+      if (dirtyBooks.get(book.id) === normalized) dirtyBooks.delete(book.id)
+      return true
+    } catch (error) {
+      reportPersistenceError(error)
+      if (retainDirtyOnFailure) return false
+      if (previousDirty) dirtyBooks.set(book.id, previousDirty)
+      else dirtyBooks.delete(book.id)
+      set(state => ({ books: state.books.map(b => b.id === book.id && previous ? { ...previous, currentSentenceIndex: b.currentSentenceIndex, currentChapterIndex: b.currentChapterIndex, progressPercent: b.progressPercent, lastReadAt: b.lastReadAt, timeMap: b.timeMap } : b),
+        currentBook: state.currentBook === normalized ? previousCurrent : state.currentBook }))
+      return false
+    }
+  }),
 
   updateBookProgress: (bookId, progress) => {
     // 编辑记录版本（非 null、非「原始」）：句数/索引与主书 books.json 可能完全不同，
@@ -239,87 +358,31 @@ export const useBookStore = create<BookState>((set, get) => ({
 
   renameBook: async (bookId, value) => {
     const title = normalizeBookTitle(value)
-    if (!title) return false
-    const previous = get().books.find((book) => book.id === bookId)
-    if (!previous) return false
-    const renamed = { ...previous, title }
-    set((state) => ({
-      books: state.books.map((book) => (book.id === bookId ? renamed : book)),
-      currentBook:
-        state.currentBook?.id === bookId ? { ...state.currentBook, title } : state.currentBook
-    }))
-    if (await get().persistBooks()) return true
-    set((state) => ({
-      books: state.books.map((book) => (book.id === bookId ? previous : book)),
-      currentBook:
-        state.currentBook?.id === bookId
-          ? { ...state.currentBook, title: previous.title }
-          : state.currentBook
-    }))
-    return false
+    return title ? persistPatch(bookId, { kind: 'rename-book', title }) : false
   },
 
-  renameChapter: async (bookId, chapterIndex, value) => {
-    const title = normalizeBookTitle(value)
-    const previous = get().books.find((book) => book.id === bookId)
-    const chapter = previous?.chapters[chapterIndex]
-    if (!title || !previous || !chapter) return false
-    const originalTitle = chapter.originalTitle || chapter.title
-    const chapters = previous.chapters.map((item, index) =>
-      index === chapterIndex ? { ...item, title, originalTitle, customTitle: title === originalTitle ? undefined : title } : item
-    )
-    const structure = previous.structure?.map((item, index) =>
-      index === chapterIndex ? { ...item, title } : item
-    )
-    return get().updateBookAndPersist({ ...previous, chapters, structure })
-  },
+  renameChapter: (bookId, chapterIndex, title) => get().renameChaptersBatch(bookId, new Map([[chapterIndex, title]])),
 
   renameChaptersBatch: async (bookId, titles) => {
-    if (!titles || titles.size === 0) return false
-    const previous = get().books.find((book) => book.id === bookId)
+    if (!titles?.size) return false
+    let previous = get().books.find(b => b.id === bookId)
+    if (previous && !previous.sentences.length) previous = await get().loadFullBook(bookId) ?? undefined
     if (!previous) return false
-    // 规整标题并过滤越界 index；无效项跳过（该章节保持原样）
-    const applied = new Map<number, string>()
-    for (const [chapterIndex, raw] of titles) {
-      if (!Number.isInteger(chapterIndex) || chapterIndex < 0) continue
-      const chapter = previous.chapters[chapterIndex]
-      if (!chapter) continue
-      const title = normalizeBookTitle(raw)
-      if (!title) continue
-      applied.set(chapterIndex, title)
-    }
-    if (applied.size === 0) return false
-    const chapters = previous.chapters.map((item, index) => {
-      const title = applied.get(index)
-      if (title === undefined) return item
-      const originalTitle = item.originalTitle || item.title
-      return {
-        ...item,
-        title,
-        originalTitle,
-        customTitle: title === originalTitle ? undefined : title
-      }
+    const applied = [...titles].flatMap(([index, value]) => {
+      const title = normalizeBookTitle(value)
+      return Number.isInteger(index) && index >= 0 && previous.chapters[index] && title ? [{ index, title }] : []
     })
-    const structure = previous.structure?.map((item, index) => {
-      const title = applied.get(index)
-      return title === undefined ? item : { ...item, title }
-    })
-    return get().updateBookAndPersist({ ...previous, chapters, structure })
+    return applied.length ? persistPatch(bookId, { kind: 'chapter-titles', titles: applied }) : false
   },
 
   restoreChapterTitle: async (bookId, chapterIndex) => {
-    const previous = get().books.find((book) => book.id === bookId)
+    let previous = get().books.find(b => b.id === bookId)
+    if (previous && !previous.sentences.length) previous = await get().loadFullBook(bookId) ?? undefined
     const chapter = previous?.chapters[chapterIndex]
-    if (!previous || !chapter) return false
-    const title = chapter.originalTitle || chapter.title
-    const chapters = previous.chapters.map((item, index) =>
-      index === chapterIndex ? { ...item, title, originalTitle: title, customTitle: undefined } : item
-    )
-    const structure = previous.structure?.map((item, index) =>
-      index === chapterIndex ? { ...item, title } : item
-    )
-    return get().updateBookAndPersist({ ...previous, chapters, structure })
+    return chapter ? get().renameChapter(bookId, chapterIndex, chapter.originalTitle || chapter.title) : false
   },
+
+  deleteEditRecord: (bookId, recordId) => persistPatch(bookId, { kind: 'delete-edit-record', recordId }),
 
   removeBook: (bookId) => {
     set((s) => ({
@@ -330,8 +393,15 @@ export const useBookStore = create<BookState>((set, get) => ({
       sentenceRange: s.currentBook?.id === bookId ? null : s.sentenceRange,
       currentVersionId: s.currentBook?.id === bookId ? null : s.currentVersionId
     }))
-    void window.api?.deleteBook(bookId)
-    void get().persistBooks()
+    dirtyBooks.delete(bookId)
+    lastUse.delete(bookId)
+    void queueBookWrite(bookId, async () => {
+      try {
+        const result = await window.api?.deleteBook(bookId)
+        if (!result?.success) throw new Error(result?.error || '删除书籍失败')
+        return true
+      } catch (error) { reportPersistenceError(error); return false }
+    })
   },
 
   setCurrentBook: (book) => {
@@ -426,6 +496,8 @@ export const useBookStore = create<BookState>((set, get) => ({
           coverSource: sb.coverSource ?? undefined,
           filePath: sb.filePath,
           format: sb.format,
+          sentenceCount: sb.sentenceCount,
+          chapterCount: sb.chapterCount,
           sentences: [], // stub: 按需加载
           chapters: [],
           currentChapterIndex: sb.currentChapterIndex ?? 0,
@@ -436,56 +508,42 @@ export const useBookStore = create<BookState>((set, get) => ({
           lastReadAt: sb.lastReadAt || sb.addedAt || now,
           originalSentences: [],
           editHistory: [],
-          bookmarks: [],
-          timeMap: []
+          bookmarks: []
         }))
-        set({ books: stubBooks })
+        dirtyBooks.clear()
+        lastUse.clear()
+        set({ books: stubBooks, persistenceError: null })
       }
-    } catch {
-      // ignore
+    } catch (error) {
+      reportPersistenceError(error)
     } finally {
       booksHydrated = true
     }
   },
 
-  loadFullBook: async (bookId) => {
-    try {
-      const data = await window.api?.loadBookData(bookId)
-      if (!data) return null
-      // 主进程 loadSingleBook 已 heal；渲染侧再 trusted+heal 兜底（防旧主进程/热更新）
-      const contentHash =
-        data &&
-        typeof data === 'object' &&
-        data !== null &&
-        'structureMeta' in data &&
-        (data as { structureMeta?: { contentHash?: string } }).structureMeta?.contentHash
-      const normalized = normalizeBookData(data, {
-        trusted: true,
-        ...(typeof contentHash === 'string' ? { contentHash } : {})
-      })
-      if (!normalized) return null
-      const { book } = healBookLayoutForReading(normalized)
-      // 替换内存中的 stub（必须用治愈后的，禁止把 19 万 block 塞进 books[]）
-      set((s) => ({
-        books: s.books.map((b) => (b.id === bookId ? book : b)),
-        currentBook: s.currentBook?.id === bookId ? book : s.currentBook
-      }))
-      return book
-    } catch {
-      return null
+  loadFullBook: (bookId) => {
+    const load = async (): Promise<BookData | null> => {
+      const cached = get().books.find(b => b.id === bookId && b.sentences.length)
+      if (cached) { lastUse.set(bookId, ++useSequence); return cached }
+      try {
+        await reserveCacheSlot()
+        const book = await window.api?.loadBookData(bookId)
+        if (!book) return null
+        // Worker has already normalized and healed the base. App owns activation.
+        lastUse.set(bookId, ++useSequence)
+        set(s => ({ books: s.books.map(b => b.id === bookId ? book : b) }))
+        return book
+      } catch (error) { reportPersistenceError(error); return null }
     }
+    const pending = loadQueue.then(load, load)
+    loadQueue = pending
+    return pending
   },
 
   persistBooks: async () => {
-    // 未加载完成前绝不写盘（曾导致 dev/HMR 用空数组覆盖 60MB 书架）
     if (!booksHydrated) return false
-    try {
-      // 内容变更路径：发送全部书籍（含 stub）；后端 saveLibrary 跳过空内容书
-      const result = await window.api?.saveProgress(get().books)
-      return result?.success === true
-    } catch {
-      return false
-    }
+    const results = await Promise.all([...dirtyBooks.values()].map(book => get().updateBookAndPersist(book, true)))
+    return results.every(Boolean)
   },
 
   flushPersist: () => flushBookPersist(),
@@ -522,14 +580,10 @@ _storeRef = {
         timeMap: b.timeMap
       }))
       const result = await window.api?.saveProgressOnly?.(payload)
-      // 旧版 preload 无 saveProgressOnly 时回退（不应走整库，尽量只写有内容的书会很重）
-      if (!result && window.api?.saveProgress) {
-        // 回退仍用 saveProgress，但只在 API 缺失时
-        const full = await window.api.saveProgress(books)
-        return full?.success === true
-      }
-      return result?.success === true
-    } catch {
+      if (!result?.success) throw new Error(result?.error || '阅读进度未保存')
+      return true
+    } catch (error) {
+      reportPersistenceError(error)
       return false
     }
   },

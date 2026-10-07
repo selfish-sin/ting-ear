@@ -243,6 +243,12 @@ export default function App() {
     }
   }, [settings.background, settings.theme])
 
+  useEffect(() => useBookStore.subscribe((state, previous) => {
+    if (state.persistenceError && state.persistenceError !== previous.persistenceError) {
+      showToast('error', state.persistenceError)
+    }
+  }), [showToast])
+
   // === TTS hook ===
   const tts = useTTS({ showToast })
 
@@ -253,18 +259,15 @@ export default function App() {
       requestedIndex?: number,
       versionId: string | null = null
     ) => {
-      // trusted：跳过全文 hash / 全量 structure 校验（打开热路径）
-      const normalized = normalizeBookData(candidate, {
-        trusted: true,
-        contentHash: candidate.structureMeta?.contentHash
+      const cached = useBookStore.getState().books.some(book => book === candidate)
+      const normalized = cached ? candidate : normalizeBookData(candidate, {
+        trusted: true, contentHash: candidate.structureMeta?.contentHash
       })
       if (!normalized) {
         showToast('error', '该文章没有可朗读的有效内容')
         return false
       }
-
-      // 治愈单章巨书 / 病态 structure（如 1 章 × 19 万 block），再进阅读器
-      const { book, changed } = healBookLayoutForReading(normalized)
+      const { book, changed } = cached ? { book: normalized, changed: false } : healBookLayoutForReading(normalized)
 
       tts.stop()
       const normalizedRange = normalizeSentenceRange(range, book.sentences.length)
@@ -765,12 +768,8 @@ export default function App() {
         }
 
         if (result?.success && result.book) {
-          const newBook = normalizeBookData({
-            ...result.book,
-            // 固定保存真·原文，供「原始版本」回看，不被清洗/自动保存覆盖
-            originalSentences: result.book.originalSentences ?? result.book.sentences
-          })
-          if (!newBook) {
+          const newBook = result.book
+          if (!newBook.sentences.length) {
             showToast('error', '导入结果不包含可朗读文本')
             return null
           }
@@ -951,22 +950,10 @@ export default function App() {
       const startedAt = performance.now()
       setLoading(true, book.sentences.length === 0 ? '正在打开书籍…' : '正在准备阅读…')
       try {
-        let normalized: BookData | null
-        if (book.sentences.length === 0) {
-          normalized = await useBookStore.getState().loadFullBook(book.id)
-          if (!normalized) {
-            showToast('error', '加载书籍数据失败')
-            return
-          }
-        } else {
-          normalized = normalizeBookData(book, {
-            trusted: true,
-            contentHash: book.structureMeta?.contentHash
-          })
-          if (!normalized) {
-            showToast('error', '该文章没有可朗读的有效内容')
-            return
-          }
+        const normalized = await useBookStore.getState().loadFullBook(book.id)
+        if (!normalized) {
+          showToast('error', useBookStore.getState().persistenceError || '加载书籍数据失败')
+          return
         }
         const pref = opts?.forceSelector
           ? null
@@ -1169,10 +1156,7 @@ export default function App() {
               onImportFile={handleImportFile}
               onOpenBook={handleOpenBook}
               onSelectChapters={async (book) => {
-                let normalized = book.sentences.length > 0 ? normalizeBookData(book) : null
-                if (!normalized) {
-                  normalized = await useBookStore.getState().loadFullBook(book.id)
-                }
+                const normalized = await useBookStore.getState().loadFullBook(book.id)
                 if (!normalized) {
                   showToast('error', '该文章没有可朗读的有效内容')
                   return
