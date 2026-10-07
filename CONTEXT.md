@@ -67,7 +67,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `electron/services/parsers/*` | 各格式解析、`structureBuilder`、`textPreprocessor`、mobi→Calibre | 改导入解析/清洗 |
 | `electron/services/library-storage.ts` | 分片索引/单书/进度、完整持久化摘要与 ingest 指纹分离、merge/stub 保护及 .bak | 改落盘/进度/兼容恢复 |
 | `electron/services/book-import.ts` | 从 fileHandlers 提取的解析分发、导入结构整合、重处理章节映射；由 worker 调用，Calibre 转换留主进程 | 改导入/重处理 CPU 路径 |
-| `electron/services/book-task-service.ts` / `book-operations.ts` / `electron/workers/book-worker.ts` | 惰性 worker、同书任务队列、线程异常/退出、读盘治愈、定点 save/patch；独立 bookWorker 构建产物 | 改后台书籍任务/单书编辑 IPC/退出 drain |
+| `electron/services/book-task-service.ts` / `book-operations.ts` / `book-proofread.ts` / `electron/workers/book-worker.ts` | 惰性 worker、同书任务队列、线程异常/退出、读盘治愈、定点 save/patch；校对导出/预览/导入同书事务；独立 bookWorker 构建产物 | 改后台书籍任务/校对/单书编辑 IPC/退出 drain |
 | `electron/ipc/ocrHandlers.ts` + `ScreenshotOverlay.tsx` | RapidOCR 截区 | 改 OCR |
 | `docs/performance-optimization-results-2026-10-07.md` | 四切片成果、真实 Electron 重开 675→87ms、残余首次渲染瓶颈与亲验入口 | 看优化结果/验收/后续性能方向 |
 | `docs/quality-performance-audit-2026-10-07.md` | 真实数据副本性能基准、存储缺陷复现、分阶段优化建议（A–C 已实施，待串联验收） | 改性能、存储判定、数据目录切换前 |

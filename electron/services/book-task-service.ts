@@ -7,6 +7,7 @@ import { clampSentenceIndex, findChapterIndex } from '../../src/utils/bookData'
 import { applyProgress, assertSafeBookId } from './library-storage'
 import type { LibraryStorage } from './library-storage'
 import type { BookCleanReceipt, BookImportReceipt, BookReadReceipt, BookReprocessReceipt, BookWorkerJob, BookWriteReceipt } from './book-operations'
+import type { ProofreadImportReceipt, ProofreadPreviewReceipt, ProofreadExportPreviewReceipt, ProofreadExportReceipt } from './book-operations'
 
 export class BookTaskService {
   private worker: Worker | null = null
@@ -129,6 +130,29 @@ export class BookTaskService {
 
   clean(text: string, rules: CleanRule[]): Promise<BookCleanReceipt> {
     return this.enqueue('text-clean', () => this.request<BookCleanReceipt>({ kind: 'clean', dataDir: this.dataDir, text, rules }))
+  }
+
+  importProofread(bookId: string, filePath: string): Promise<ProofreadImportReceipt> {
+    return this.enqueue(bookId, async () => {
+      const receipt = await this.request<ProofreadImportReceipt>({ kind: 'proofread-import', dataDir: this.dataDir, bookId, filePath, context: this.storage.getBookContext(bookId) })
+      this.storage.acceptWorkerBook(receipt.entry, receipt.progress)
+      const book = applyProgress(receipt.book, this.storage.getBookContext(bookId).progress)
+      book.currentSentenceIndex = clampSentenceIndex(book.currentSentenceIndex, book.sentences.length)
+      book.currentChapterIndex = findChapterIndex(book.chapters, book.currentSentenceIndex)
+      return { ...receipt, book }
+    })
+  }
+
+  previewProofread(bookId: string, filePath: string): Promise<ProofreadPreviewReceipt> {
+    return this.enqueue(bookId, () => this.request<ProofreadPreviewReceipt>({ kind: 'proofread-preview', dataDir: this.dataDir, bookId, filePath, context: this.storage.getBookContext(bookId) }))
+  }
+
+  previewProofreadExport(bookId: string): Promise<ProofreadExportPreviewReceipt> {
+    return this.enqueue(bookId, () => this.request<ProofreadExportPreviewReceipt>({ kind: 'proofread-export-preview', dataDir: this.dataDir, bookId, context: this.storage.getBookContext(bookId) }))
+  }
+
+  exportProofread(bookId: string, filePath: string): Promise<ProofreadExportReceipt> {
+    return this.enqueue(bookId, () => this.request<ProofreadExportReceipt>({ kind: 'proofread-export', dataDir: this.dataDir, bookId, filePath, context: this.storage.getBookContext(bookId) }))
   }
 
   close(): Promise<void> {

@@ -115,3 +115,9 @@ Trellis check skill 未在本仓库安装，仅原目录有 trellis-check.toml�
 - Temp 证据 `tingear-performance-electron-Ml0m21/results.json`：真实阅读、patch/reload、单书同步、WAV 播放、500 SSE 片段全部通过，renderer errors=[]。OCR 临时环境缺资源的预热警告保持单独解释。
 - 当前正文默认不再以最后一条记录冒充；`__current__` 归为 base null，原文/记录回看保持 transient。选章页复用当前模式的已治愈章节，仅计算选中模式。
 
+## F2 校对稿后台事务
+
+- `tests/proofreadWorker.test.ts` 使用真实 worker/临时书库和原 IPC handler；旧实现因主线程全文读取禁止而失败，修复后通过。文件选择等待期间完成正文保存/章名修改，再确认导入：external 备份含最新编辑，最新书名/章名/进度不被旧快照覆盖；原文保留、正文/结构更新、`.bak` 可读、预览不写、空文件失败保留原文件。
+- 第二个 RED→GREEN：已确认 filePath 但窗口失焦时仍应处理文件并返回真实原因，无需再开对话框。取消/空内容/损坏异常经 IPC 原因和 Parser 日志可见。
+- 四个校对 IPC 契约保持；后台新增任务类型，无 renderer 接口扩张。bookTasks/proofreadText + typecheck/lint/build 通过。
+

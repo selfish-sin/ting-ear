@@ -7,6 +7,7 @@ import type { CleanRule } from '../../src/cleanRules'
 import { enhancedClean, setActiveCleanRules } from './parsers/textPreprocessor'
 import { parseBookFile, prepareImportedBook, reprocessBookDocument } from './book-import'
 import { normalizeAndHealBook } from '../../src/utils/bookData'
+import { importProofreadDocument, previewProofread, previewProofreadExport, readProofreadSentences } from './book-proofread'
 import {
   applyProgress, assertSafeBookId, atomicWrite, extractProgress, stripProgress,
   toIndexEntry, validateBooksForSave
@@ -19,6 +20,10 @@ export type BookReadReceipt = { book: BookData | null; healedEntry?: LibraryInde
 export type BookImportReceipt = BookWriteReceipt & { book: BookData }
 export type BookReprocessReceipt = BookWriteReceipt & ReturnType<typeof reprocessBookDocument>
 export type BookCleanReceipt = { text: string; originalLength: number; cleanedLength: number }
+export type ProofreadImportReceipt = BookWriteReceipt & ReturnType<typeof importProofreadDocument>
+export type ProofreadPreviewReceipt = ReturnType<typeof previewProofread>
+export type ProofreadExportPreviewReceipt = ReturnType<typeof previewProofreadExport>
+export type ProofreadExportReceipt = { title: string; sentenceCount: number }
 export type BookWorkerJob =
   | { kind: 'load'; dataDir: string; bookId: string; context: BookFileContext }
   | { kind: 'save'; dataDir: string; book: BookData }
@@ -26,6 +31,8 @@ export type BookWorkerJob =
   | { kind: 'import'; dataDir: string; filePath: string; ext: string; newId: string; rules: CleanRule[]; parsePath?: string; existingId?: string; context: BookFileContext }
   | { kind: 'reprocess'; dataDir: string; bookId: string; rules: CleanRule[]; context: BookFileContext }
   | { kind: 'clean'; dataDir: string; text: string; rules: CleanRule[] }
+  | { kind: 'proofread-import' | 'proofread-preview' | 'proofread-export'; dataDir: string; bookId: string; filePath: string; context: BookFileContext }
+  | { kind: 'proofread-export-preview'; dataDir: string; bookId: string; context: BookFileContext }
 
 function pathForBook(dataDir: string, bookId: string): string {
   assertSafeBookId(bookId)
@@ -57,7 +64,20 @@ export function writeBookDocument(dataDir: string, book: BookData): BookWriteRec
 }
 
 
-export async function executeBookJob(job: BookWorkerJob, progress: (phase: string, detail?: string) => void = () => {}): Promise<BookReadReceipt | BookWriteReceipt | BookImportReceipt | BookReprocessReceipt | BookCleanReceipt> {
+export async function executeBookJob(job: BookWorkerJob, progress: (phase: string, detail?: string) => void = () => {}): Promise<BookReadReceipt | BookWriteReceipt | BookImportReceipt | BookReprocessReceipt | BookCleanReceipt | ProofreadImportReceipt | ProofreadPreviewReceipt | ProofreadExportPreviewReceipt | ProofreadExportReceipt> {
+  if (job.kind === 'proofread-import' || job.kind === 'proofread-preview' || job.kind === 'proofread-export' || job.kind === 'proofread-export-preview') {
+    const book = readBookDocument(job.dataDir, job.bookId, job.context)
+    if (!book) throw new Error('书籍不存在')
+    if (job.kind === 'proofread-export-preview') return previewProofreadExport(book)
+    if (job.kind === 'proofread-export') {
+      atomicWrite(job.filePath, book.sentences.join('\n'))
+      return { title: book.title, sentenceCount: book.sentences.length }
+    }
+    const sentences = readProofreadSentences(job.filePath)
+    if (job.kind === 'proofread-preview') return previewProofread(book, sentences)
+    const result = importProofreadDocument(book, sentences)
+    return { ...result, ...writeBookDocument(job.dataDir, result.book) }
+  }
   if (job.kind === 'clean' || job.kind === 'import' || job.kind === 'reprocess') {
     if (!Array.isArray(job.rules) || job.rules.some(r => !r || typeof r.pattern !== 'string' || typeof r.replacement !== 'string')) throw new Error('清洗规则无效')
     setActiveCleanRules(job.rules)

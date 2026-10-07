@@ -623,7 +623,7 @@ export function registerFileHandlers(
   })
 
   // === 校对稿导出/导入（外部 Agent 校对通道）→ 独立模块 proofreadHandlers.ts ===
-  registerProofreadHandlers({ libraryStorage, logService })
+  registerProofreadHandlers({ libraryStorage, bookTasks, logService })
 
   function getCoversDir(): string {
     const coversDir = join(getDataDir(), 'covers')
