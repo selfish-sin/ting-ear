@@ -260,7 +260,7 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 ## 当前状态与边界
 
 - **优化任务实施中（2026-10-07）**：`.trellis/tasks/10-07-performance-storage-optimization/` 的 prd/design/implement 已获确认，M2 四切片=存储正确性→后台书籍任务→目标同步/有限全文缓存→AI/TTS；按逻辑单元验证提交；A/B/C/D 已提交并通过 82 文件测试/本地打包/Electron 内测，待用户亲验：后台解析、按目标同步、最多 3 本全文 LRU、定点 save/patch，进度 IPC 无整库兜底。
-- **质量/性能审计（2026-10-07，基线）**：277 本/323.32MiB 副本中 `loadAll` 同步 3.36s；最大单书 25.98MiB/204795 句，`loadSingleBook` 166–195ms。仅为 Node 微基准，尚无 Electron 帧时间 trace；四项门禁通过（75 个测试文件）。详见审计报告。
+- **性能优化内测（2026-10-07）**：定点 worker、3 本全文主本缓存、手动同步逐目标读取、32ms AI chunk 合并、TTS 字节传输/异步缓存已完成；82 个测试文件及 build/package 通过。真实 Electron 缓存重开 675→87ms（长任务 639→58ms），首次大书仍有 ~675ms 激活长任务。结果见 `docs/performance-optimization-results-2026-10-07.md`；用户授权继续修首次阅读和校对事务，见 active task `follow-up.md`，个人验收待完成。
 - **存储缺陷（2026-10-07 已修复 A1/A2，待 Electron 串联验收）**：`bookContentFingerprint` 被错误用作完整书持久化判据，正文不变的章节改名/版本记录删除会跳过写盘（真实 store→storage 路径返回成功但重新读盘丢改动）；不能因现有 mock 测试通过认为已落库。`saveLibrary` 声称 merge，实际覆盖未列书的索引/进度。目录切换立即更改路径但 progress/AI history 缓存未失效，后续写入可覆盖新目录历史。现已分离正文 ingest 身份与持久化摘要、修复 merge/stub/整包拒绝，目录统一下次启动生效；真实文件与 IPC handler 回归通过。
 
 - 在线 Edge/千问/HTTP + 系统 Web Speech 临时兜底；引擎管理与导入导出可用
@@ -292,5 +292,5 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 - 主题色设置已移除：固定太古蓝 `#4F6EF7`（`globals.css` 静态变量；旧 `settings.themeColor` 读入即丢弃）。实心 `bg-primary` 按钮图标/文字统一 `text-white`（旧 `--on-primary-rgb` 变量已无引用）；侧栏选中态 `nav-item-active` 本身是 `text-primary`，图标随 `currentColor`
 - **性能首批已落地（`a0f9829`）**：大纲输入改单本读（`loadSingleBook`，消除 `loadAll()` 全库同步读）、`ContentCards`/`AiChatPanel` 等 memo、`VoiceSelector` 改字段 selector。
 - **性能第二批（2026-10-04，针对「经常卡顿」）**：① 知识库对账书名走轻量索引（消除周期性 394MB 全库读，详见「知识库手动同步与对账」坑点）② `BookGridCard`/`BookListRow` 加 `memo` + `BookShelf` 的 `handleContextMenu`/`handleMenuButtonClick`/`handleBookCardKeyDown` 改 `useCallback`——**回调引用不稳定时卡片 memo 完全失效**（播放进度每 1.2s 换 `books` 引用，可见卡会全量重渲染）③ 知识库看板轮询 `document.hidden` 时跳过。
-- **性能第二批遗留（未做）**：`syncBooksById`/`syncAll` 仍全量 `getBooks()`（手动同步路径，低频但本机可阻塞数秒）；内容保存仍把已打开全文所在的 `books[]` 整库过 IPC，完整书缓存无淘汰；TTS 逐句同步 IO + base64 过 IPC；`BookPickerDialog` 无虚拟化。历史 62MB 病态书（d26024e7）当前文件为 25.98MiB，章骨架 blocks=0，不能沿用旧文件大小。
+- **剩余性能检查**：校对稿同步读取/重建和大书首次选章已进入授权后续；outline/vector/history 的同步热点和 `BookPickerDialog` 虚拟化按证据安排。历史 62MB 病态书（d26024e7）当前 25.98MiB，不能沿用旧大小。
 - MOBI 依赖本机 Calibre；**PDF 仅文字层**（扫描版需 OCR，导入会提示）；不要把书籍/API Key/日志/缓存提交 Git
