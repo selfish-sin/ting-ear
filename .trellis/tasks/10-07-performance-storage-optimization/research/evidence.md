@@ -82,3 +82,9 @@
 
 - 延迟 fs/promises.writeFile，先开始 30% 异步 flush，再同步保存 80%，原实现读回 30%（RED）。
 - 进度 snapshot 增加 revision，异步只准备唯一临时文件，最终 revision 检查+原子 rename 在同一 event-loop turn；同步 flush 使旧 snapshot 失效。退出 drain 先 await async flush，失败抛出保留 dirty，main 退出日志可见。定向 libraryStorage/bookTasks/typecheck/lint 通过。
+
+## Electron 亲测发现的缓存重开热点
+
+- Electron 28.3.3 / Node 18.18.2，277 本副本；真实 App 选章/开始阅读后重开最大书籍（204795 句/512 章），缓存命中仍有 1 次 book:save，重开 674.9ms、renderer 长任务 639ms。原因是 handleChapterConfirm 每次重建 pseudo 并全书规范化/保存。
+- 正文/版本/分章未变的 cached base 直接 App 激活，保留全局范围；实际重开 86.7ms、最长任务 58ms、book:save 0 次。变更分章/版本仍走原校验路径。typecheck/lint/bookCache/modeSwitchPlayback 通过；实际 readerMounted/元数据 IPC 回读/本地 nmem 同步/WAV 播放/500 片段完整 SSE 均通过。
+- GUI 验证脚本仅 Temp，3 个早期验证脚本问题（executeJavaScript 返回函数不能 clone、隐藏窗口 rAF 不运行、测试引擎缺必填 timeoutMs）均修正，未当成产品通过项。最终隔离运行无 renderer error；OCR 预热码 2 为 bootstrap 资源路径不含 Python/模型，不纳入本轮 OCR 验收。

@@ -827,6 +827,14 @@ export default function App() {
         setLoading(true, '正在准备阅读界面…')
       }
       try {
+      // Unchanged base text/chapters are already normalized and healed by the worker.
+      // A remembered range must not rebuild all blocks or save the full book again.
+      if (!recordId && (!activeChapters || activeChapters === book.chapters) &&
+          (!chapterMode || chapterMode === book.chapterMode)) {
+        activateReadingBook(book, range, book.currentSentenceIndex, null)
+        await waitForReaderReady({ minMs: 0, frames: 3, startedAt, timeoutMs: 12000 })
+        return
+      }
       // 只有用户显式选择「原始版本」（版本菜单传 '__original__'）才用首次导入的真·原文；
       // 普通打开（recordId 为空）永远显示当前正文 book.sentences——否则导入校对稿后重开书
       // 会回到旧文本，且会把旧文本整库保存覆盖掉导入结果（「导入没替换」假象）
