@@ -1,47 +1,52 @@
-// Polyfill Web Crypto for msedge-tts (which expects globalThis.crypto).
-// Electron 28 bundles Node 18 where globalThis.crypto may not be available.
-import { webcrypto, createHash } from 'node:crypto'
-import { setDefaultResultOrder } from 'node:dns'
-if (!globalThis.crypto?.subtle) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ;(globalThis as any).crypto = webcrypto
-}
-
 // 本机 IPv6 到 speech.platform.bing.com 的 TLS 握手会被中间盒 RST（TCP 可通），
 // 而 Node 17+ DNS 默认 verbatim（v6在前）、Electron 28/Node 18 无 Happy-Eyeballs 回退，
-// msedge-tts 只连首个地址 → 每次 ECONNRESET。ipv4first 仅重排序不丢弃 v6，纯 v6 主机不受影响。
+// 只连首个地址 → 每次 ECONNRESET。ipv4first 仅重排序不丢弃 v6，纯 v6 主机不受影响。
+import { setDefaultResultOrder } from 'node:dns'
 setDefaultResultOrder('ipv4first')
 
 import { join } from 'path'
+import { createHash, randomBytes } from 'node:crypto'
 import { readdir, stat, unlink } from 'node:fs/promises'
 import { readCachedAudio, writeCachedAudio } from './audio-cache'
+import { buildHandshakeHeaders, buildSynthUrl, generateMuid, parseServerDate, WSS_BASE_URL } from './edge-drm'
 import type { ITTSAdapter, TTSResult, TTSVoice } from './adapter'
 import { getDataDir } from '../../ipc/fileHandlers'
 
 /**
  * Edge TTS adapter.
  *
- * Uses the `msedge-tts` library which speaks the real Microsoft Edge
- * ReadAloud WebSocket protocol (sec-ms-gec token, SSML over WSS).
+ * 直接讲 Edge ReadAloud 的 WebSocket 协议（Sec-MS-GEC v2 鉴权 + SSML over WSS），
+ * 不再经过 `msedge-tts`：那个库只发 v1 令牌，服务端已稳定返回 403。
+ * 令牌算法见 `edge-drm.ts`。
  *
- * Voice list comes directly from Microsoft's official /voices/list endpoint
+ * Voice list comes from Microsoft's official /voices/list endpoint
  * (fetched 2026-07) and only contains voices that actually return audio.
  *
  * Local cache: MD5(text+voice+speed) → MP3 file. Cuts latency from ~500ms to ~5ms
  * on repeated sentences. Cache expires after 10 days.
  */
 
-// Lazy-loaded to play nice with electron-vite externalization.
-let MsEdgeTTSModule: Record<string, unknown> | null = null
-type MsEdgeTTSAPI = {
-  MsEdgeTTS: new (...args: unknown[]) => { setMetadata: (a: string, b: string) => Promise<void>; toStream: (a: string, b: { rate: string; volume: number }) => { audioStream: NodeJS.ReadableStream }; close: () => void }
-  OUTPUT_FORMAT: Record<string, string>
+type HandshakeResponse = { statusCode?: number; headers: Record<string, unknown> }
+
+type WsLike = {
+  on(event: 'open', listener: () => void): void
+  on(event: 'message', listener: (data: Buffer, isBinary: boolean) => void): void
+  on(event: 'error', listener: (err: unknown) => void): void
+  on(event: 'unexpected-response', listener: (req: unknown, res: HandshakeResponse) => void): void
+  on(event: 'close', listener: () => void): void
+  send(data: string): void
+  close(): void
+  terminate(): void
 }
-async function getMsEdgeTTS(): Promise<MsEdgeTTSAPI> {
-  if (!MsEdgeTTSModule) {
-    MsEdgeTTSModule = require('msedge-tts')
-  }
-  return MsEdgeTTSModule as unknown as MsEdgeTTSAPI
+
+// Lazy-loaded to play nice with electron-vite externalization.
+let WebSocketModule: (new (url: string, opts: { headers: Record<string, string> }) => WsLike) | null = null
+function getWebSocket(): new (url: string, opts: { headers: Record<string, string> }) => WsLike {
+  const cached = WebSocketModule
+  if (cached) return cached
+  const loaded = require('ws') as new (url: string, opts: { headers: Record<string, string> }) => WsLike
+  WebSocketModule = loaded
+  return loaded
 }
 
 /**
@@ -65,12 +70,59 @@ const EDGE_VOICES: TTSVoice[] = [
   { id: 'zh-TW-YunJheNeural', name: '雲哲', description: '男声 · 台湾', gender: 'male', language: 'zh-TW' },
 ]
 
-/** Convert our (speed multiplier, volume 0..1) into msedge-tts prosody options. */
+const OUTPUT_FORMAT = 'audio-24khz-48kbitrate-mono-mp3'
+
+/** Convert our (speed multiplier, volume 0..1) into SSML prosody attributes. */
 function toProsody(speed: number, volume: number) {
   const ratePercent = Math.round((speed - 1) * 100)
-  const rateStr = ratePercent >= 0 ? `+${ratePercent}%` : `${ratePercent}%`
-  const volNum = Math.max(0, Math.min(100, Math.round(volume * 100)))
-  return { rate: rateStr, volume: volNum }
+  const rate = ratePercent >= 0 ? `+${ratePercent}%` : `${ratePercent}%`
+  const volPercent = Math.max(0, Math.min(100, Math.round(volume * 100)))
+  return { rate, volume: `+${volPercent}%` }
+}
+
+function escapeXml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+/**
+ * 服务端会拒绝一批控制字符（OCR 文本里常见的竖直制表符等），这里统一换成空格，
+ * 否则整句合成直接失败。保持与参考实现相同的区间。
+ */
+function stripUnsupportedChars(text: string): string {
+  let out = ''
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 32
+    out += (code <= 8 || (code >= 11 && code <= 12) || (code >= 14 && code <= 31)) ? ' ' : ch
+  }
+  return out
+}
+
+function buildSsml(text: string, voice: string, prosody: { rate: string; volume: string }): string {
+  const body = escapeXml(stripUnsupportedChars(text))
+  return "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='zh-CN'>"
+    + `<voice name='${voice}'>`
+    + `<prosody pitch='+0Hz' rate='${prosody.rate}' volume='${prosody.volume}'>`
+    + body
+    + '</prosody></voice></speak>'
+}
+
+class EdgeHandshakeError extends Error {
+  /** 服务端 Date 头（秒），用于在 403 后校准时钟偏差。 */
+  readonly serverTime: number | null
+  readonly statusCode?: number
+  constructor(message: string, statusCode?: number, serverTime: number | null = null) {
+    super(message)
+    this.statusCode = statusCode
+    this.serverTime = serverTime
+  }
+}
+
+export type EdgeAdapterOptions = {
+  /**
+   * 覆盖握手地址。仅测试用（指向本地 ws 服务器）——生产不要传，
+   * 否则会绕开真实的 Edge 服务与 DRM 校验。
+   */
+  wssUrl?: string
 }
 
 export class EdgeAdapter implements ITTSAdapter {
@@ -78,16 +130,17 @@ export class EdgeAdapter implements ITTSAdapter {
   readonly engineName = 'Edge TTS（微软免费）'
 
   private cacheDir: string
+  private wssUrl: string
+  /** 本机与服务端的时钟偏差；握手 403 时按服务端 Date 头校正。 */
+  private static clockSkewSeconds = 0
 
-  constructor() {
+  constructor(options: EdgeAdapterOptions = {}) {
+    this.wssUrl = options.wssUrl ?? WSS_BASE_URL
     try {
       this.cacheDir = join(getDataDir(), 'edge_cache')
-
     } catch (error) {
       console.warn('[Edge] 缓存目录不可用，改用临时目录:', error)
-      // Fallback: use a temp directory if userData path fails
       this.cacheDir = join(require('os').tmpdir(), 'ting-ear-edge-cache')
-
     }
   }
 
@@ -113,6 +166,82 @@ export class EdgeAdapter implements ITTSAdapter {
     return createHash('md5').update(text + '|' + voice + '|' + speed.toFixed(2)).digest('hex')
   }
 
+  /** 走 WebSocket 合成一段文本，返回完整 MP3。 */
+  private synthesizeOnce(text: string, voice: string, speed: number, volume: number, timeoutMs: number): Promise<Buffer> {
+    return new Promise<Buffer>((resolve, reject) => {
+      const WebSocketImpl = getWebSocket()
+      const ws = new WebSocketImpl(buildSynthUrl(EdgeAdapter.clockSkewSeconds, this.wssUrl), {
+        headers: buildHandshakeHeaders(generateMuid())
+      })
+
+      const chunks: Buffer[] = []
+      let settled = false
+      const finish = (fn: () => void) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        try { ws.close() } catch { /* ignore */ }
+        fn()
+      }
+      const timer = setTimeout(() => {
+        finish(() => reject(new Error(`Edge TTS: synthesize timeout (${Math.round(timeoutMs / 1000)}s)`)))
+        try { ws.terminate() } catch { /* ignore */ }
+      }, timeoutMs)
+
+      ws.on('open', () => {
+        ws.send('Content-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n'
+          + '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false",'
+          + `"wordBoundaryEnabled":"true"},"outputFormat":"${OUTPUT_FORMAT}"}}}}\r\n`)
+        ws.send(`X-RequestId:${randomBytes(16).toString('hex')}\r\n`
+          + 'Content-Type:application/ssml+xml\r\nPath:ssml\r\n\r\n'
+          + buildSsml(text, voice, toProsody(speed, volume)))
+      })
+
+      ws.on('message', (raw, isBinary) => {
+        const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw)
+        // 二进制帧前 2 字节是头部长度（big-endian，不含这 2 字节本身）
+        const headerStart = isBinary ? 2 : 0
+        const headerLength = isBinary ? buf.readUInt16BE(0) : buf.indexOf('\r\n\r\n')
+        const header = buf.subarray(headerStart, headerStart + headerLength).toString()
+        const path = /Path:(\S+)/.exec(header)?.[1]
+
+        if (path === 'audio') {
+          const start = headerStart + headerLength
+          const data = buf.subarray(start)
+          if (data.length > 0) chunks.push(data)
+        } else if (path === 'turn.end') {
+          finish(() => resolve(Buffer.concat(chunks)))
+        }
+      })
+
+      ws.on('error', (event) => {
+        const underlying = (event as { error?: { message?: string } } | undefined)?.error ?? event
+        const message = (underlying as { message?: string } | undefined)?.message ?? String(underlying)
+        finish(() => reject(new EdgeHandshakeError(`Edge TTS WebSocket error: ${message}`)))
+      })
+
+      ws.on('unexpected-response', (_req, res) => {
+        const dateHeader = res.headers?.date as string | undefined
+        const serverTime = parseServerDate(dateHeader)
+        const status = res.statusCode
+        if (status === 403 && serverTime !== null) {
+          const skew = serverTime - Date.now() / 1000
+          EdgeAdapter.clockSkewSeconds = skew
+          console.warn(`[Edge] 握手 403，按服务端 Date 校正时钟偏差 ${skew.toFixed(1)}s 后重试`)
+        }
+        finish(() => reject(new EdgeHandshakeError(
+          `Edge TTS 握手被拒: HTTP ${status ?? '未知'}`
+          + (status === 403 ? '（Sec-MS-GEC 令牌或本地时钟与服务端偏差过大）' : ''),
+          status, serverTime
+        )))
+      })
+
+      ws.on('close', () => {
+        finish(() => reject(new Error('Edge TTS: 连接在收到音频结束标记前关闭')))
+      })
+    })
+  }
+
   async synthesize(text: string, voiceId: string, speed: number, volume: number): Promise<TTSResult> {
     // 防止音色跨引擎串台：验证 voiceId 是否在 Edge 已知音色列表中
     const isValid = EDGE_VOICES.some((v) => v.id === voiceId)
@@ -126,50 +255,19 @@ export class EdgeAdapter implements ITTSAdapter {
     const cached = await readCachedAudio(cachePath)
     if (cached) return { success: true, audioBytes: cached, audioFormat: 'mp3' }
 
-    // === 实时合成（带超时重试） ===
+    // === 实时合成（超时重试；403 校正时钟后额外再试一次） ===
+    // 按时长与字数给更宽超时：短句 12s，长句最多 45s
+    const timeoutMs = Math.min(45000, Math.max(12000, 8000 + text.length * 40))
     let lastError: unknown
+    let clockRetried = false
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt > 0) {
         console.info(`[Edge] retry attempt ${attempt} after 500ms backoff`)
         await new Promise((r) => setTimeout(r, 500))
       }
       try {
-        const { MsEdgeTTS, OUTPUT_FORMAT } = await getMsEdgeTTS()
-        const tts = new MsEdgeTTS()
-        await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3)
-
-        const chunks: Buffer[] = []
-        await new Promise<void>((resolve, reject) => {
-          const { audioStream } = tts.toStream(text, toProsody(speed, volume))
-          let settled = false
-          // 按时长与字数给更宽超时：短句 12s，长句最多 45s
-          const timeoutMs = Math.min(45000, Math.max(12000, 8000 + text.length * 40))
-          const timer = setTimeout(() => {
-            if (settled) return
-            settled = true
-            try { tts.close() } catch { /* ignore */ }
-            reject(new Error(`Edge TTS: synthesize timeout (${Math.round(timeoutMs / 1000)}s)`))
-          }, timeoutMs)
-
-          audioStream.on('data', (b: Buffer) => chunks.push(b))
-          audioStream.on('close', () => {
-            if (settled) return
-            settled = true
-            clearTimeout(timer)
-            resolve()
-          })
-          audioStream.on('error', (e: Error) => {
-            if (settled) return
-            settled = true
-            clearTimeout(timer)
-            try { tts.close() } catch { /* ignore */ }
-            reject(e)
-          })
-        })
-
-        try { tts.close() } catch { /* ignore */ }
-
-        const total = chunks.reduce((n, b) => n + b.length, 0)
+        const audioBuffer = await this.synthesizeOnce(text, voice, speed, volume, timeoutMs)
+        const total = audioBuffer.length
         console.info(`[Edge] audio: ${total} bytes for voice=${voice}`)
         if (total === 0) {
           return {
@@ -178,25 +276,27 @@ export class EdgeAdapter implements ITTSAdapter {
             fallback: true
           }
         }
-
-        // === 写入缓存 ===
-        const audioBuffer = Buffer.concat(chunks)
         await writeCachedAudio(cachePath, audioBuffer)
-
         return { success: true, audioBytes: Uint8Array.from(audioBuffer), audioFormat: 'mp3' }
       } catch (error) {
         lastError = error
-        const msg = String(error instanceof Error ? error.message : error)
+        const isHandshake = error instanceof EdgeHandshakeError
+        const msg = error instanceof Error ? error.message : String(error)
         console.info(`[Edge] attempt ${attempt} failed: ${msg}`)
-        // 只有超时才重试，其他错误直接放弃
-        if (!msg.includes('timeout')) break
+        // 握手被拒但已按服务端 Date 校正时钟 → 换新令牌再试一次
+        if (isHandshake && !clockRetried && (error as EdgeHandshakeError).statusCode === 403) {
+          clockRetried = true
+          continue
+        }
+        // 其余情况：仅超时值得原样重试
+        if (!isHandshake && msg.includes('timeout')) continue
+        break
       }
     }
-    // 所有重试都失败
     console.info(`[Edge] all retries exhausted, error:`, lastError)
     return {
       success: false,
-      error: String(lastError instanceof Error ? (lastError as Error).message : lastError),
+      error: String(lastError instanceof Error ? lastError.message : lastError),
       fallback: true
     }
   }

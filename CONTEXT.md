@@ -64,7 +64,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `electron/services/ai/ingest-service.ts` / `ingest-scheduler.ts` / `kb-reconcile.ts` | **整本**一书一源同步、`ingest-status.json`、排队重试；`BookSyncState.fingerprint` 对账内容变更；`kb-reconcile.ts` 纯函数 `buildReconcileModel`（远程源↔书架↔向量元数据对账：ready/indexing/failed/missing/unknown + 重复计数 + 孤儿源）；scheduler 新增 `overview()`（本地即时层，不打网络）与 `syncBooksById` skipped 语义（hash 匹配 → `{ok:true, skipped:true}` 不发起上传）；`reconcile()` 末尾落盘 `kb-dashboard-cache.json`（看板 SWR），`loadReconcileCache()` 供打开 tab 先读盘秒现 | 改知识库导入/手动同步对账 |
 | `electron/services/ai/outline-*.ts` | 生成规则、输入校验、FIFO 队列、v4 缓存（可读 v3～当前）；产物=纯文本内容简述（schema=3） | 改大纲流水线 |
 | `electron/services/ai/ai-history.ts` / `ai-config.ts` | `ai-history.json`；主进程 AI 配置入口 | 改历史或配置读取 |
-| `electron/ipc/ttsHandlers.ts` + `tts-engines/*` | 合成/引擎 CRUD；Edge/千问/HTTP | 改 TTS |
+| `electron/ipc/ttsHandlers.ts` + `tts-engines/*` | 合成/引擎 CRUD；Edge/千问/HTTP；`edge-drm.ts`=Edge 握手鉴权令牌（改 Edge 协议先读它） | 改 TTS |
 | `electron/services/parsers/*` | 各格式解析、`structureBuilder`、`textPreprocessor`、mobi→Calibre | 改导入解析/清洗 |
 | `electron/services/library-storage.ts` | 分片索引/单书/进度、完整持久化摘要与 ingest 指纹分离、merge/stub 保护及 .bak | 改落盘/进度/兼容恢复 |
 | `electron/services/book-import.ts` | 从 fileHandlers 提取的解析分发、导入结构整合、重处理章节映射；由 worker 调用，Calibre 转换留主进程 | 改导入/重处理 CPU 路径 |
@@ -87,6 +87,7 @@ useTTS.playSentence
 - `PREFETCH_CONCURRENCY=2`；预取失败不影响当前句
 - 在线失败：`playWithSystemTTS()` **临时**兜底，不改 `settings.ttsEngine`
 - `EngineManager` **不**在 Edge/千问/HTTP 之间自动切换；查 `logs.json` 的 `source=TTS`
+- **Edge TTS 自建 ws 客户端（2026-10-14 替换 `msedge-tts`）**：微软只认 **Sec-MS-GEC v2**（`<cs64>-<sha256>`）+ `Sec-MS-GEC-Version=2-143.0.3650.75` + `muid` Cookie，`msedge-tts@2.0.6` 只发 v1 → 握手稳定 `HTTP 403`，表现为「合成失败静默降级」。算法在 `tts-engines/edge-drm.ts`：载荷 SHA-256 是**非标准变体**（初态由前 7 字节 + 独立调度表派生），`node:crypto` 的 sha256 用不了，勿替换；ticks 必须 BigInt（浮点会错）。握手 403 时按响应 `Date` 头校正时钟偏差并重试一次。向量回归见 `tests/edgeDrm.test.ts`
 
 ## 文本清洗
 
