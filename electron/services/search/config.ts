@@ -20,7 +20,14 @@ export function webSearchConfigs(settings: AiSettings): SearchProviderConfigs {
 export function webSearchProviderOptions(
   settings: AiSettings
 ): Partial<Record<SearchProviderId, Record<string, unknown>>> | undefined {
-  if (settings.webSearch?.firecrawlScrape !== true) return undefined
-  return { firecrawl: { scrape: true } }
+  const out: Partial<Record<SearchProviderId, Record<string, unknown>>> = {}
+  // Firecrawl 抓正文：按页额外计费，默认关
+  if (settings.webSearch?.firecrawlScrape === true) {
+    out.firecrawl = { scrape: true }
+  }
+  // 豆包：模型 + 档位（fast=联网插件+禁思考；deep=豆包搜索 Custom 版，不可带 thinking）
+  const model = String(settings.webSearch?.doubaoModel || '').trim()
+  if (model) out.doubao = { model, deep: settings.webSearch?.doubaoMode === 'deep' }
+  return Object.keys(out).length > 0 ? out : undefined
 }
 

@@ -34,6 +34,7 @@ import {
   type ProviderHealth
 } from './health'
 import { ddgAdapter } from './providers/ddg'
+import { doubaoAdapter } from './providers/doubao'
 import { firecrawlAdapter } from './providers/firecrawl'
 import { ollamaAdapter } from './providers/ollama'
 import { tavilyAdapter } from './providers/tavily'
@@ -52,6 +53,7 @@ import type { WebSearchResult } from '../ai/web-search-service'
  */
 export const PROVIDER_ADAPTERS: Partial<Record<SearchProviderId, SearchProviderAdapter>> = {
   tavily: tavilyAdapter,
+  doubao: doubaoAdapter,
   firecrawl: firecrawlAdapter,
   ollama: ollamaAdapter,
   ddg: ddgAdapter,
@@ -135,7 +137,10 @@ export function createDefaultSend(signal?: AbortSignal): (spec: HttpRequestSpec)
  * 与普通路径都通过包装器发请求，注入的假 send 也一样能覆盖到。
  */
 function unwrapBody(raw: unknown): unknown {
-  if (raw && typeof raw === 'object' && 'error' in (raw as Record<string, unknown>)) {
+  // 必须是真值才算错误：某天成功体里出现 `error: null` 时不能误伤
+  // （豆包/Ark 成功响应实测顶层**没有** error 键，这里保持宽容）
+  const body = raw as Record<string, unknown> | undefined
+  if (raw && typeof raw === 'object' && body!.error) {
     const err = new Error('provider returned error body with HTTP 200')
     ;(err as unknown as Record<string, unknown>).response = {
       status: 200,

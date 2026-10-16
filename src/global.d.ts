@@ -1050,6 +1050,18 @@ export interface AiSettings {
      */
     zhipuEngine?: ZhipuSearchEngineId
     /**
+     * 豆包搜索（火山方舟）模型 id。默认 `doubao-seed-2-1-lite-260915`（本机验证可访问）。
+     * 换 pro/turbo 前需先在方舟控制台开通，否则报 ModelNotOpen。
+     */
+    doubaoModel?: string
+    /**
+     * 豆包调用档位：
+     * - `fast`（默认）：联网内容插件 + 禁思考 → 实测约 8 秒、output 342 token
+     * - `deep`：豆包搜索 Custom 版（`sources:['doubao']`）→ 28~57 秒、来源更全
+     * ⚠️ 两档不能混用开关：deep 形态下带 `thinking:disabled` 会被方舟判 403。
+     */
+    doubaoMode?: 'fast' | 'deep'
+    /**
      * Semantic Scholar 学术论文检索（免费，社科/理工通用）。
      * 可与普通联网并行；无需 Key，可选填 Key 提高配额。
      */

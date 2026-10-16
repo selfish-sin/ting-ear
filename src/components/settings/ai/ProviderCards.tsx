@@ -16,7 +16,8 @@ import {
   providerStatusLabels,
   type ProviderStatus,
   type SearchProviderId,
-  type SearchProviderMeta
+  type SearchProviderMeta,
+  type SelectSlotSpec
 } from '../../../searchProviders'
 import { settingsBtnClass } from '../primitives'
 
@@ -43,6 +44,21 @@ const TONE_CLASS: Record<string, string> = {
   warn: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
   bad: 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300',
   idle: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+}
+
+/** 该源声明的全部下拉插槽（按固定顺序渲染：子渠道/模型 → 档位） */
+function selectSlots(meta: SearchProviderMeta): SelectSlotSpec[] {
+  return [meta.engineSelect, meta.modeSelect].filter((s): s is SelectSlotSpec => Boolean(s))
+}
+
+/**
+ * 按插槽声明的字段名读写 `webSearch`。
+ * 这里是「去硬编码」的关键：组件不认识 `zhipuEngine` / `doubaoModel` / `firecrawlScrape`，
+ * 只认 `meta.slot.settingKey`——新增带下拉或开关的源不需要改本文件的任何一行。
+ */
+function readSlot(webSearch: AiSettings['webSearch'] | undefined, key: string): unknown {
+  const bag = webSearch as Record<string, unknown> | undefined
+  return bag ? bag[key] : undefined
 }
 
 function Badge({ meta, status }: { meta: SearchProviderMeta; status: ProviderStatus }) {
@@ -156,33 +172,31 @@ function ProviderCard({
           spellCheck={false}
         />
       )}
-      {/* 声明式插槽：子渠道下拉（各引擎独立额度套餐的源才有） */}
-      {meta.engineSelect && (
-        <label className="block">
-          <span className="mb-1 block text-[10px] font-medium text-gray-500">
-            {meta.engineSelect.label}
-          </span>
+      {/* 声明式插槽：下拉（智谱引擎 / 豆包模型 / 豆包档位…）——按 meta.settingKey 读写，无按源硬编码 */}
+      {selectSlots(meta).map((slot) => (
+        <label key={slot.settingKey} className="block">
+          <span className="mb-1 block text-[10px] font-medium text-gray-500">{slot.label}</span>
           <select
-            value={String(value.webSearch?.zhipuEngine || meta.engineSelect.options[0]?.value || '')}
-            onChange={(e) => onUpdate({ zhipuEngine: e.target.value as never })}
+            value={String(readSlot(value.webSearch, slot.settingKey) || slot.options[0]?.value || '')}
+            onChange={(e) => onUpdate({ [slot.settingKey]: e.target.value } as never)}
             className="field-input"
           >
-            {meta.engineSelect.options.map((opt) => (
+            {slot.options.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
               </option>
             ))}
           </select>
         </label>
-      )}
+      ))}
 
-      {/* 声明式插槽：成本敏感开关（抓正文按页计费，默认关） */}
+      {/* 声明式插槽：成本敏感开关（抓正文按页计费，默认关）——同样按 settingKey 读写 */}
       {meta.scrapeOption && (
         <label className="flex items-start gap-2 text-[10px] text-gray-600 dark:text-gray-300">
           <input
             type="checkbox"
-            checked={value.webSearch?.firecrawlScrape === true}
-            onChange={(e) => onUpdate({ firecrawlScrape: e.target.checked })}
+            checked={readSlot(value.webSearch, meta.scrapeOption.settingKey) === true}
+            onChange={(e) => onUpdate({ [meta.scrapeOption!.settingKey]: e.target.checked } as never)}
             className="mt-0.5"
           />
           <span>

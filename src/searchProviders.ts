@@ -12,7 +12,7 @@
  */
 
 /** 搜索源 id。**新增源在这里加一个成员 + 下面注册表加一条元数据。 */
-export type SearchProviderId = 'tavily' | 'firecrawl' | 'ollama' | 'ddg' | 'zhipu'
+export type SearchProviderId = 'tavily' | 'firecrawl' | 'ollama' | 'ddg' | 'zhipu' | 'doubao'
 
 /** 探测后端 id（论文源不在注册表内，走独立链路） */
 export type SearchProbeBackend = SearchProviderId | 'semantic-scholar' | 'sciverse'
@@ -86,6 +86,23 @@ export interface ProviderStatusLabels {
   hint: string
 }
 
+/**
+ * 可被设置页「声明式下拉插槽」读写的 `webSearch` 字段名白名单。
+ * 新增一种下拉（第三个插槽）在这里加一个成员即可，UI 无需改动。
+ */
+export type SearchSelectSettingKey = 'zhipuEngine' | 'doubaoModel' | 'doubaoMode'
+
+/** 下拉插槽的元数据（label / 落库字段名 / 选项） */
+export interface SelectSlotSpec {
+  label: string
+  /** 落到 `AiSettings.webSearch` 上的字段名 */
+  settingKey: SearchSelectSettingKey
+  options: Array<{ value: string; label: string }>
+}
+
+/** 可被设置页「声明式开关插槽」读写的 `webSearch` 字段名白名单 */
+export type SearchToggleSettingKey = 'firecrawlScrape'
+
 export interface SearchProviderMeta {
   id: SearchProviderId
   label: string
@@ -139,17 +156,19 @@ export interface SearchProviderMeta {
    * 抓正文开关（成本敏感源）：开启会按页额外计费。
    * 渲染层据此渲染开关，chain 据此决定是否传 scrapeOptions。
    */
-  scrapeOption?: { label: string; costNote: string }
+  scrapeOption?: {
+    label: string
+    costNote: string
+    /** 落到 `AiSettings.webSearch` 上的字段名（UI 按它读写，不认具体源） */
+    settingKey: SearchToggleSettingKey
+  }
   /**
-   * 子渠道下拉（如智谱四个引擎各属独立额度套餐）。
+   * 子渠道下拉（如智谱四个引擎、豆包的模型档位）。
    * 声明式交给设置页渲染——避免 UI 里出现 `if (id === 'zhipu')` 这类按源硬编码。
    */
-  engineSelect?: {
-    label: string
-    /** 落到 webSearch 上的字段名（仅智谱引擎用到） */
-    settingKey: 'zhipuEngine'
-    options: Array<{ value: string; label: string }>
-  }
+  engineSelect?: SelectSlotSpec
+  /** 第二个下拉插槽（豆包用它选调用档位）；渲染逻辑与 engineSelect 完全相同 */
+  modeSelect?: SelectSlotSpec
   /** 各健康状态的徽标文案（缺省用 PROVIDER_FALLBACK_LABELS） */
   statusLabels?: Partial<Record<ProviderStatus, ProviderStatusLabels>>
 }
@@ -189,6 +208,23 @@ const ZHIPU_ENGINE_OPTIONS = [
   { value: 'search_std', label: 'search_std（标准 · 0.01 元/次）' }
 ]
 
+/** 豆包可用模型（本机实机验证：`lite` 可访问，其余需在方舟控制台开通后才不报 ModelNotOpen） */
+const DOUBAO_MODEL_OPTIONS = [
+  { value: 'doubao-seed-2-1-lite-260915', label: 'doubao-seed-2-1-lite（默认 · 本机验证可访问）' },
+  { value: 'doubao-seed-2-1-pro-260915', label: 'doubao-seed-2-1-pro（需另开通 · 更贵）' },
+  { value: 'doubao-seed-2-1-turbo-260915', label: 'doubao-seed-2-1-turbo（需另开通 · 更快）' }
+]
+
+/**
+ * 豆包调用档位。实测耗时差 4~7 倍（`docs/doubao-search-integration-prep-2026-10-16.md` §一）：
+ * - fast：联网内容插件 + 禁思考 → **7.6s**、output 342 token
+ * - deep：豆包搜索 Custom 版（思考必须留着，否则 403）→ 28~57s、8 条引用
+ */
+const DOUBAO_MODE_OPTIONS = [
+  { value: 'fast', label: '快速（联网插件 · 约 8 秒 · 最省）' },
+  { value: 'deep', label: '深度（豆包搜索 · 30~60 秒 · 来源更全）' }
+]
+
 export const SEARCH_PROVIDERS: SearchProviderMeta[] = [
   {
     id: 'tavily',
@@ -219,6 +255,52 @@ export const SEARCH_PROVIDERS: SearchProviderMeta[] = [
     }
   },
   {
+    id: 'doubao',
+    label: '豆包搜索（火山方舟）',
+    description: '让豆包模型代跑搜索，返回带全文摘要的引用；中文结果质量好，按 token + 搜索次数计费',
+    docsUrl: 'https://www.volcengine.com/docs/82379/1538008',
+    keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey',
+    auth: 'bearer',
+    defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    needsBaseUrl: true,
+    timeoutMs: 20_000,
+    quota: {
+      freeNote: '无免费额度：模型 token（lite 输入 0.8 / 输出 2.7 元每百万）+ 搜索调用费',
+      unitCost: '快速档单次 ≈ 0.005 元（实测 output 342 token + 2 次搜索）'
+    },
+    capability: { maxResults: 10 },
+    lang: 'zh',
+    status: 'ready',
+    defaultPriority: 15,
+    engineSelect: {
+      label: '豆包模型（换模型前请先在方舟控制台开通）',
+      settingKey: 'doubaoModel',
+      options: DOUBAO_MODEL_OPTIONS
+    },
+    modeSelect: {
+      label: '调用档位（快速/深度，二者不可混用开关）',
+      settingKey: 'doubaoMode',
+      options: DOUBAO_MODE_OPTIONS
+    },
+    statusLabels: {
+      'auth-failed': {
+        badge: 'Key 无效',
+        tone: 'bad',
+        hint: '到火山方舟控制台重新复制 Ark API Key'
+      },
+      misconfigured: {
+        badge: '组件未开通',
+        tone: 'bad',
+        hint: '到方舟控制台 → 应用组件库开通「豆包搜索」或「联网内容插件」，或把档位切回「快速」'
+      },
+      'quota-exhausted': {
+        badge: '额度已尽',
+        tone: 'bad',
+        hint: '方舟账户余额不足或免费额度用完，到火山引擎充值'
+      }
+    }
+  },
+  {
     id: 'firecrawl',
     label: 'Firecrawl',
     description: '搜索 + 抓正文（可切换），可按地区定向；不填 Key 也能低速用',
@@ -240,7 +322,8 @@ export const SEARCH_PROVIDERS: SearchProviderMeta[] = [
     worksWithoutKey: true,
     scrapeOption: {
       label: '抓取正文（更全，但更贵）',
-      costNote: '抓正文按 1 credit/页额外计费（JSON 格式再 +4/页），10 条结果约多花 10 credits'
+      costNote: '抓正文按 1 credit/页额外计费（JSON 格式再 +4/页），10 条结果约多花 10 credits',
+      settingKey: 'firecrawlScrape'
     },
     statusLabels: {
       'quota-exhausted': {

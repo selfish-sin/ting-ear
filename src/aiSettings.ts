@@ -149,6 +149,8 @@ export const AI_DEFAULTS: AiSettings = {
     zhipuApiKey: '',
     zhipuBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     zhipuEngine: 'search_pro',
+    doubaoModel: 'doubao-seed-2-1-lite-260915',
+    doubaoMode: 'fast',
     academicEnabled: false,
     semanticScholarApiKey: '',
     sciverseEnabled: false,
@@ -525,6 +527,15 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
           ? sanitizeLlmBaseUrl(input.webSearch.zhipuBaseUrl)
           : AI_DEFAULTS.webSearch.zhipuBaseUrl || 'https://open.bigmodel.cn/api/paas/v4',
       zhipuEngine: normalizeZhipuEngine(input?.webSearch?.zhipuEngine),
+      doubaoModel:
+        typeof input?.webSearch?.doubaoModel === 'string' && input.webSearch.doubaoModel.trim()
+          ? input.webSearch.doubaoModel.trim()
+          : AI_DEFAULTS.webSearch.doubaoModel || 'doubao-seed-2-1-lite-260915',
+      // 只认 fast/deep：写错会落到 fast（最省最稳的一档）
+      doubaoMode:
+        input?.webSearch?.doubaoMode === 'deep'
+          ? 'deep'
+          : (AI_DEFAULTS.webSearch.doubaoMode === 'deep' ? 'deep' : 'fast'),
       academicEnabled:
         typeof input?.webSearch?.academicEnabled === 'boolean'
           ? input.webSearch.academicEnabled
