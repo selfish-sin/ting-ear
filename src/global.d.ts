@@ -5,6 +5,7 @@ import type {
   SearchProviderConfigs,
   SearchProviderId
 } from './searchProviders'
+import type { WebSearchChannelBundle } from './searchChannelBundle'
 
 /** 音色描述（与后端 adapter.TTSVoice 对齐，仅渲染层使用） */
 export interface TTSVoice {
@@ -284,6 +285,25 @@ export interface Api {
   aiSearchHealthReset: (id?: SearchProviderId) => Promise<{
     ok: boolean
     cleared: SearchProviderId[]
+  }>
+  /**
+   * 导出联网搜索渠道配置（**含明文 API Key**）→ 弹保存框写 JSON 文件。
+   * UI 必须在导出前明确提示「文件里有明文 Key」。
+   */
+  exportWebSearchChannels: () => Promise<{
+    success: boolean
+    filePath?: string
+    error?: string
+  }>
+  /**
+   * 导入渠道配置：主进程只读文件 + 白名单校验，**不落盘**；
+   * 返回 channels 交给渲染层合并进当前表单（沿用「未保存不写盘」语义）。
+   */
+  importWebSearchChannels: () => Promise<{
+    success: boolean
+    restored?: number
+    channels?: WebSearchChannelBundle
+    error?: string
   }>
   onVecProgress: (callback: (progress: {
     bookId: string

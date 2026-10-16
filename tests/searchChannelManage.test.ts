@@ -16,6 +16,10 @@ import {
 import type { SearchProviderId } from '../src/searchProviders'
 import { getHealth, recordFailure, resetSearchHealth } from '../electron/services/search/health'
 import { SearchChannelError } from '../electron/services/search/errors'
+import {
+  buildWebSearchChannelBundle,
+  parseWebSearchChannels
+} from '../src/searchChannelBundle'
 
 console.log('\nsearch channel manageability')
 
@@ -132,4 +136,58 @@ console.log('  ok 渠道顺序单点与上移/下移')
 }
 
 console.log('  ok 熔断记录与免重启清除')
+
+// ---------- 渠道配置导出 / 导入（白名单 + 未知源丢弃） ----------
+
+{
+  const bundle = buildWebSearchChannelBundle({
+    backend: 'auto',
+    providers: {
+      tavily: { apiKey: 'tvly-key', enabled: true, priority: 0 },
+      doubao: { apiKey: 'ark-key', baseUrl: 'https://ark.example.com' },
+      // 未注册的源：导出阶段就应丢弃，别把它写进文件
+      bocha: { apiKey: 'ghost' }
+    } as never,
+    doubaoMode: 'deep',
+    // 与渠道无关的设置：不得被带走
+    academicEnabled: true,
+    sciverseApiKey: 'should-not-leak'
+  })
+
+  assert.equal(bundle.kind, 'ting-ear-web-search-channels')
+  assert.equal(bundle.version, 1)
+  assert.deepEqual(Object.keys(bundle.providers).sort(), ['doubao', 'tavily'], '未知源不导出')
+  assert.equal(bundle.doubaoMode, 'deep')
+  assert.ok(!('sciverseApiKey' in bundle), '渠道导出不带走无关设置')
+  assert.ok(!('academicEnabled' in bundle))
+
+  // 回环：导入后与导出一致
+  const parsed = parseWebSearchChannels(JSON.parse(JSON.stringify(bundle)))
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.channels?.providers.tavily?.apiKey, 'tvly-key')
+  assert.equal(parsed.channels?.providers.tavily?.priority, 0, '顺序权重要能来回搬')
+  assert.equal(parsed.channels?.doubaoMode, 'deep')
+
+  // 拒绝非渠道文件（整包设置等）
+  assert.equal(parseWebSearchChannels({ ai: {} }).ok, false, '缺少 kind → 拒绝')
+  assert.equal(parseWebSearchChannels([]).ok, false, '数组 → 拒绝')
+  assert.equal(parseWebSearchChannels(null).ok, false)
+  assert.equal(
+    parseWebSearchChannels({ kind: 'ting-ear-web-search-channels', version: 99, providers: {} }).ok,
+    false,
+    '高于支持版本 → 拒绝'
+  )
+  // 注入字段不得存活
+  const dirty = parseWebSearchChannels({
+    kind: 'ting-ear-web-search-channels',
+    version: 1,
+    providers: { tavily: { apiKey: 'k', __proto__: 'x' } },
+    evil: 'payload'
+  })
+  assert.equal(dirty.ok, true)
+  assert.ok(!('evil' in (dirty.channels || {})), '白名单之外的字段不落进配置')
+  assert.deepEqual(Object.keys(dirty.channels?.providers.tavily || {}), ['apiKey'])
+}
+
+console.log('  ok 渠道配置导出/导入与白名单')
 console.log('searchChannelManage result: ok')

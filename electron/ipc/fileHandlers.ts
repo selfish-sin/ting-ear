@@ -20,6 +20,7 @@ import { LibraryStorage } from '../services/library-storage'
 import { atomicWriteFile } from '../utils/atomicWrite'
 import { isBookId, isSettingsPartial } from '../utils/ipcValidate'
 import { registerProofreadHandlers } from './proofreadHandlers'
+import { buildWebSearchChannelBundle, parseWebSearchChannels } from '../../src/searchChannelBundle'
 
 /** 递归复制目录 */
 function copyDirRecursive(src: string, dest: string): void {
@@ -528,6 +529,62 @@ export function registerFileHandlers(
         logService.info('Storage', `设置已导入: ${open.filePaths[0]}`)
       }
       return result
+    } catch (error) {
+      return { success: false, error: String(error) }
+    }
+  })
+
+  // === 联网搜索「渠道配置」导出 / 导入（换机备份渠道 Key 与顺序，不动其他设置） ===
+
+  /**
+   * 导出渠道配置：只搬渠道相关字段（含**明文 API Key**，UI 必须先让用户确认）。
+   * 与整包 `settings:export` 分开的目的是「只想备份渠道时不必带走全部设置」。
+   */
+  ipcMain.handle('settings:export-web-search', async () => {
+    try {
+      const win = BrowserWindow.getFocusedWindow()
+      if (!win) return { success: false, error: '无活动窗口' }
+      const settings = settingsService.get()
+      const bundle = buildWebSearchChannelBundle(
+        (settings.ai?.webSearch || {}) as Record<string, unknown>
+      )
+      const result = await dialog.showSaveDialog(win, {
+        title: '导出联网搜索渠道配置',
+        defaultPath: `ting-ear-web-search-${new Date().toISOString().slice(0, 10)}.json`,
+        filters: [{ name: 'JSON', extensions: ['json'] }]
+      })
+      if (result.canceled || !result.filePath) return { success: false, error: '已取消' }
+      atomicWriteFile(result.filePath, JSON.stringify(bundle, null, 2))
+      logService.info('Storage', `渠道配置已导出: ${result.filePath}`)
+      return { success: true, filePath: result.filePath }
+    } catch (error) {
+      return { success: false, error: String(error) }
+    }
+  })
+
+  /**
+   * 导入渠道配置：**只读文件 + 校验 + 回传，不落盘**。
+   * 合并进当前表单由渲染层完成——沿用设置页「未点保存不写盘」的语义，
+   * 避免在你还没看清楚的时候就覆盖掉正在编辑的 Key。
+   */
+  ipcMain.handle('settings:import-web-search', async () => {
+    try {
+      const win = BrowserWindow.getFocusedWindow()
+      if (!win) return { success: false, error: '无活动窗口' }
+      const open = await dialog.showOpenDialog(win, {
+        title: '导入联网搜索渠道配置',
+        properties: ['openFile'],
+        filters: [{ name: 'JSON', extensions: ['json'] }]
+      })
+      if (open.canceled || !open.filePaths[0]) return { success: false, error: '已取消' }
+      const raw: unknown = JSON.parse(readFileSync(open.filePaths[0], 'utf-8'))
+      const parsed = parseWebSearchChannels(raw)
+      if (!parsed.ok || !parsed.channels) {
+        return { success: false, error: parsed.error || '文件格式不正确' }
+      }
+      const restored = Object.keys(parsed.channels.providers).length
+      logService.info('Storage', `渠道配置已读入（待确认合并）: ${restored} 个渠道`)
+      return { success: true, restored, channels: parsed.channels }
     } catch (error) {
       return { success: false, error: String(error) }
     }

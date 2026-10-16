@@ -143,6 +143,10 @@ const api = {
   aiSearchHealth: () => ipcRenderer.invoke('ai:search:health'),
   /** 清除熔断；省略 id = 全部清除（免重启恢复） */
   aiSearchHealthReset: (id?: string) => ipcRenderer.invoke('ai:search:health:reset', id),
+  /** 导出联网搜索渠道配置（含明文 Key）→ 弹保存框写文件 */
+  exportWebSearchChannels: () => ipcRenderer.invoke('settings:export-web-search'),
+  /** 导入渠道配置：只读文件并校验，返回 channels 由渲染层合并，不直接落盘 */
+  importWebSearchChannels: () => ipcRenderer.invoke('settings:import-web-search'),
   onVecProgress: (callback: (progress: unknown) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload)
     ipcRenderer.on('ai:vec:progress', handler)

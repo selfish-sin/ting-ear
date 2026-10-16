@@ -9,7 +9,8 @@
  * `engineSelect`（子渠道下拉），新增源复用现有插槽即可。
  */
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Eye, EyeOff, ExternalLink, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, Download, Eye, EyeOff, ExternalLink, Upload, Zap } from 'lucide-react'
+import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import type { AiSettings } from '../../../global'
 import {
   SEARCH_PROVIDERS,
@@ -288,6 +289,14 @@ function ProviderCard({
 export default function ProviderCards(props: ProviderCardsProps) {
   const { value, onUpdate, probe, onProbe, onProbeAll, probingAll } = props
   const retired = SEARCH_PROVIDERS.filter((m) => m.status === 'retired')
+  const [bundleNote, setBundleNote] = useState('')
+  const [confirm, setConfirm] = useState<{
+    title: string
+    description: string
+    confirmLabel: string
+    danger?: boolean
+    onConfirm: () => void
+  } | null>(null)
 
   const configs = value.webSearch?.providers || {}
   // 顺序单点：`resolveProviderOrder` 同时决定 UI 展示顺序与真实 auto 链顺序，
@@ -297,6 +306,56 @@ export default function ProviderCards(props: ProviderCardsProps) {
 
   const handleMove = (id: SearchProviderId, direction: 'up' | 'down') => {
     onUpdate({ providers: moveProvider(configs, id, direction) })
+  }
+
+  /**
+   * 导出：文件里**必然含明文 API Key**（备份的意义就在这），
+   * 所以必须显式确认，不能静默写盘。
+   */
+  const handleExport = () => {
+    setConfirm({
+      title: '导出渠道配置',
+      description: '导出文件包含各渠道的明文 API Key，请妥善保管，不要发给他人或上传到公开位置。',
+      confirmLabel: '仍要导出',
+      onConfirm: async () => {
+        setConfirm(null)
+        const res = await window.api?.exportWebSearchChannels?.()
+        setBundleNote(res?.success ? `已导出到 ${res.filePath || '所选位置'}` : (res?.error || '导出失败'))
+      }
+    })
+  }
+
+  /**
+   * 导入：主进程只校验并回传（不落盘），这里确认后才合并进当前表单——
+   * 沿用设置页「未点保存不写盘」的语义，不会覆盖用户还没看清的内容。
+   */
+  const handleImport = async () => {
+    const res = await window.api?.importWebSearchChannels?.()
+    if (!res?.success || !res.channels) {
+      setBundleNote(res?.error || '导入失败')
+      return
+    }
+    const count = res.restored ?? 0
+    setConfirm({
+      title: '导入渠道配置',
+      description: `将用文件中的 ${count} 个渠道覆盖当前的渠道配置（Key、接口地址、启用状态与顺序）。确认后请先核对，再点保存生效。`,
+      confirmLabel: '覆盖并合并',
+      danger: true,
+      onConfirm: () => {
+        setConfirm(null)
+        const channels = res.channels!
+        onUpdate({
+          providers: channels.providers,
+          ...(channels.backend ? { backend: channels.backend as never } : {}),
+          ...(typeof channels.firecrawlScrape === 'boolean'
+            ? { firecrawlScrape: channels.firecrawlScrape }
+            : {}),
+          ...(channels.doubaoModel ? { doubaoModel: channels.doubaoModel } : {}),
+          ...(channels.doubaoMode ? { doubaoMode: channels.doubaoMode as never } : {})
+        })
+        setBundleNote(`已合并 ${count} 个渠道，检查无误后保存`)
+      }
+    })
   }
 
   const renderCard = (meta: SearchProviderMeta) => (
@@ -349,6 +408,27 @@ export default function ProviderCards(props: ProviderCardsProps) {
         </details>
       )}
 
+      {/* 渠道配置导出 / 导入：换机与备份用；两者都要先确认，见 handleExport/handleImport */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={handleExport}
+          className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+        >
+          <Download className="h-3 w-3" />
+          导出渠道配置
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleImport()}
+          className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+        >
+          <Upload className="h-3 w-3" />
+          导入渠道配置
+        </button>
+        {bundleNote && <span className="text-[10px] text-gray-500">{bundleNote}</span>}
+      </div>
+
       {/* 健康看板：只读进程内熔断状态（不打网络），并提供免重启的清除入口 */}
       <details className="rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/30">
         <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
@@ -360,6 +440,17 @@ export default function ProviderCards(props: ProviderCardsProps) {
           />
         </div>
       </details>
+
+      {/* 导出/导入确认：两者都会触及明文 Key，必须显式确认（项目规定无 window.confirm） */}
+      <ConfirmDialog
+        open={Boolean(confirm)}
+        title={confirm?.title || ''}
+        description={confirm?.description}
+        confirmLabel={confirm?.confirmLabel}
+        danger={confirm?.danger}
+        onConfirm={() => confirm?.onConfirm()}
+        onCancel={() => setConfirm(null)}
+      />
     </div>
   )
 }
