@@ -851,7 +851,7 @@ export class AiService {
         const parts: string[] = []
         if (sciverse.length) parts.push('sciverse')
         if (academic.length) parts.push('semantic-scholar')
-        // 实际服务引擎进 provider 标签：zhipu(search_pro_sogou)，日志/痕迹一眼看出额度去向
+        // 实际服务的源进 provider 标签：doubao / tavily…，日志与工具痕迹一眼看出额度去向
         if (web.length) {
           const first = web[0]
           parts.push(first?.providerDetail ? `${first.provider}(${first.providerDetail})` : first?.provider || preferred)

@@ -38,7 +38,6 @@ import { doubaoAdapter } from './providers/doubao'
 import { firecrawlAdapter } from './providers/firecrawl'
 import { ollamaAdapter } from './providers/ollama'
 import { tavilyAdapter } from './providers/tavily'
-import { zhipuAdapter } from './providers/zhipu'
 import type {
   AdapterCallContext,
   AdapterRunResult,
@@ -56,8 +55,7 @@ export const PROVIDER_ADAPTERS: Partial<Record<SearchProviderId, SearchProviderA
   doubao: doubaoAdapter,
   firecrawl: firecrawlAdapter,
   ollama: ollamaAdapter,
-  ddg: ddgAdapter,
-  zhipu: zhipuAdapter
+  ddg: ddgAdapter
 }
 
 /** 某源是否已接入适配器（设置页「测试」按钮据此禁用） */

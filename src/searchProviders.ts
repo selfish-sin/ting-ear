@@ -12,7 +12,7 @@
  */
 
 /** 搜索源 id。**新增源在这里加一个成员 + 下面注册表加一条元数据。 */
-export type SearchProviderId = 'tavily' | 'firecrawl' | 'ollama' | 'ddg' | 'zhipu' | 'doubao'
+export type SearchProviderId = 'tavily' | 'firecrawl' | 'ollama' | 'ddg' | 'doubao'
 
 /** 探测后端 id（论文源不在注册表内，走独立链路） */
 export type SearchProbeBackend = SearchProviderId | 'semantic-scholar' | 'sciverse'
@@ -90,7 +90,7 @@ export interface ProviderStatusLabels {
  * 可被设置页「声明式下拉插槽」读写的 `webSearch` 字段名白名单。
  * 新增一种下拉（第三个插槽）在这里加一个成员即可，UI 无需改动。
  */
-export type SearchSelectSettingKey = 'zhipuEngine' | 'doubaoModel' | 'doubaoMode'
+export type SearchSelectSettingKey = 'doubaoModel' | 'doubaoMode'
 
 /** 下拉插槽的元数据（label / 落库字段名 / 选项） */
 export interface SelectSlotSpec {
@@ -164,7 +164,7 @@ export interface SearchProviderMeta {
   }
   /**
    * 子渠道下拉（如智谱四个引擎、豆包的模型档位）。
-   * 声明式交给设置页渲染——避免 UI 里出现 `if (id === 'zhipu')` 这类按源硬编码。
+   * 声明式交给设置页渲染——避免 UI 里出现 `if (id === 'doubao')` 这类按源硬编码。
    */
   engineSelect?: SelectSlotSpec
   /** 第二个下拉插槽（豆包用它选调用档位）；渲染逻辑与 engineSelect 完全相同 */
@@ -196,18 +196,6 @@ export const PROVIDER_FALLBACK_LABELS: Record<ProviderStatus, ProviderStatusLabe
  * - Firecrawl：1000 credits/月、免卡；search 2 credits/10 条；`country:CN` 定向可用；可免 Key
  * - 智谱：套餐已过期且不打算充值 → retired（代码与 Key 配置保留，将来充值即恢复）
  */
-/**
- * 智谱四引擎的下拉选项。
- * 内联在此（而非 import `src/webSearch.ts`）是为了让注册表保持「零外部依赖的纯数据」，
- * 主进程与设置页共用同一份，避免引擎清单两处分叉。
- */
-const ZHIPU_ENGINE_OPTIONS = [
-  { value: 'search_pro', label: 'search_pro（通用 · 0.03 元/次）' },
-  { value: 'search_pro_sogou', label: 'search_pro_sogou（搜狗 · 0.05 元/次）' },
-  { value: 'search_pro_quark', label: 'search_pro_quark（夸克 · 长全文）' },
-  { value: 'search_std', label: 'search_std（标准 · 0.01 元/次）' }
-]
-
 /** 豆包可用模型（本机实机验证：`lite` 可访问，其余需在方舟控制台开通后才不报 ModelNotOpen） */
 const DOUBAO_MODEL_OPTIONS = [
   { value: 'doubao-seed-2-1-lite-260915', label: 'doubao-seed-2-1-lite（默认 · 本机验证可访问）' },
@@ -370,31 +358,6 @@ export const SEARCH_PROVIDERS: SearchProviderMeta[] = [
     status: 'ready',
     defaultPriority: 40
   },
-  {
-    id: 'zhipu',
-    label: '智谱搜索（已停用）',
-    description: 'search_pro / sogou / quark / std 四引擎，额度耗尽时在引擎间轮换',
-    docsUrl: 'https://open.bigmodel.cn/dev/api/search-tool/web-search-pro',
-    keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
-    auth: 'engine-list',
-    defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    needsBaseUrl: false,
-    timeoutMs: 10_000,
-    quota: {
-      freeNote: '套餐制，**已于 2026-10-02 到期**；资源包过期不可续期',
-      unitCost: 'search_std 0.01 / search_pro 0.03 / sogou 0.05 元每次（现只能按量付费）'
-    },
-    capability: { maxResults: 50, timeRange: true },
-    lang: 'zh',
-    status: 'retired',
-    defaultPriority: 90,
-    retiredNote: '套餐已过期且暂不续费，保留配置与代码；将来充值后重启即恢复',
-    engineSelect: {
-      label: '智谱引擎（各引擎独立额度套餐，限流时自动轮换）',
-      settingKey: 'zhipuEngine',
-      options: ZHIPU_ENGINE_OPTIONS
-    }
-  }
 ]
 
 

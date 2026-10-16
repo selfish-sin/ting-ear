@@ -1,11 +1,6 @@
 import axios from 'axios'
 import { runSearchChain } from '../search/chain'
 import type { SearchProviderConfigs, SearchProviderId } from '../../../src/searchProviders'
-import {
-  DEFAULT_ZHIPU_ENGINE,
-  resolveZhipuEngineOrder,
-  type ZhipuSearchEngineId
-} from '../../../src/webSearch'
 
 export interface WebSearchResult {
   title: string
@@ -43,10 +38,6 @@ export interface WebSearchOptions {
   send?: (spec: import('../search/types').HttpRequestSpec) => Promise<unknown>
   /** @deprecated 旧字段：新代码走 `configs.ollama` */
   ollama?: { apiKey: string; baseUrl?: string } | null
-  /** @deprecated 旧字段：新代码走 `configs.zhipu` */
-  zhipu?: { apiKey: string; baseUrl?: string } | null
-  /** 智谱主引擎（也可放 `providerOptions.zhipu.zhipuEngine`） */
-  zhipuEngine?: ZhipuSearchEngineId
 }
 
 /**
@@ -54,21 +45,19 @@ export interface WebSearchOptions {
  *
  * @deprecated **新逻辑走 `electron/services/search/chain.ts` 的 `runSearchChain`**
  * （注册表驱动 + 配额熔断 + 逐源诊断）。本函数仅保留作回滚对照与历史兼容，
- * 不再是默认路径；内部只认 ollama/zhipu/ddg 三个源。
+ * 不再是默认路径；内部只认 ollama/ddg 两个源（智谱源已于 2026-10-16 完全移除）。
  */
 export async function webSearchLegacy(
   query: string,
   maxResultsOrOptions: number | WebSearchOptions = 5,
-  signalLegacy?: AbortSignal,
-  zhipuLegacy?: { apiKey: string; baseUrl?: string } | null
+  signalLegacy?: AbortSignal
 ): Promise<WebSearchResult[]> {
-  // 兼容旧签名：webSearch(query, maxResults, signal, zhipu)
+  // 兼容旧签名：webSearch(query, maxResults, signal)
   const options: WebSearchOptions =
     typeof maxResultsOrOptions === 'number'
       ? {
           maxResults: maxResultsOrOptions,
-          signal: signalLegacy,
-          zhipu: zhipuLegacy
+          signal: signalLegacy
         }
       : maxResultsOrOptions
 
@@ -81,40 +70,19 @@ export async function webSearchLegacy(
   const fetchedAt = new Date().toISOString()
   // 旧实现只认三个源；新源 id 交给 runSearchChain
   const legacyPreferred =
-    preferred === 'ollama' || preferred === 'zhipu' || preferred === 'ddg' ? preferred : 'auto'
+    preferred === 'ollama' || preferred === 'ddg' ? preferred : 'auto'
   const order = resolveProviderOrder(legacyPreferred, options)
   const errors: string[] = []
 
   for (const provider of order) {
-    // 智谱走 cascade：失败/0 条自动在已购引擎套餐间轮换；整条链失败时
-    // 原因已进 errors（由 cascade 记录），不再重复 push 一层「zhipu: 无结果」
-    let zhipuCascaded = false
     try {
       let results: WebSearchResult[] = []
       if (provider === 'ollama' && options.ollama?.apiKey) {
         results = await ollamaSearch(query, maxResults, options.ollama, signal)
-      } else if (provider === 'zhipu' && options.zhipu?.apiKey) {
-        const cascaded = await zhipuSearchCascade(
-          query,
-          maxResults,
-          options.zhipu,
-          signal,
-          options.zhipuEngine
-        )
-        zhipuCascaded = true
-        results = cascaded.results.map((r) =>
-          cascaded.engine ? { ...r, providerDetail: cascaded.engine } : r
-        )
-        if (cascaded.errors.length > 0) {
-          errors.push(`zhipu: ${cascaded.errors.join('；')}`)
-        }
       } else if (provider === 'ddg') {
         results = await ddgSearch(query, maxResults, signal)
       } else if (provider === 'ollama' && !options.ollama?.apiKey) {
         errors.push('ollama: 未配置 API Key')
-        continue
-      } else if (provider === 'zhipu' && !options.zhipu?.apiKey) {
-        errors.push('zhipu: 未配置 API Key')
         continue
       }
       if (results.length > 0) {
@@ -125,7 +93,7 @@ export async function webSearchLegacy(
           fetchedAt: r.fetchedAt || fetchedAt
         }))
       }
-      if (!zhipuCascaded) errors.push(`${provider}: 无结果`)
+      errors.push(`${provider}: 无结果`)
     } catch (error) {
       // 尝试下一个提供方，但保留错误供最终诊断
       errors.push(
@@ -145,13 +113,11 @@ export async function webSearchLegacy(
 export function resolveProviderOrder(
   preferred: NonNullable<WebSearchOptions['preferred']>,
   options: WebSearchOptions
-): Array<'ollama' | 'zhipu' | 'ddg'> {
+): Array<'ollama' | 'ddg'> {
   if (preferred === 'ollama') return ['ollama', 'ddg']
-  if (preferred === 'zhipu') return ['zhipu', 'ddg']
   if (preferred === 'ddg') return ['ddg']
-  // auto：智谱优先（用户额度充足时先用智谱），其次 Ollama，最后 DDG 兜底
-  const order: Array<'ollama' | 'zhipu' | 'ddg'> = []
-  if (options.zhipu?.apiKey) order.push('zhipu')
+  // auto：Ollama 优先（配了 Key 才算），最后 DDG 兜底
+  const order: Array<'ollama' | 'ddg'> = []
   if (options.ollama?.apiKey) order.push('ollama')
   order.push('ddg')
   return order
@@ -159,7 +125,6 @@ export function resolveProviderOrder(
 
 function defaultSourceType(provider: string, url: string): string {
   if (provider === 'ollama') return classifyUrlType(url) || '网页'
-  if (provider === 'zhipu') return '智谱搜索'
   if (provider === 'ddg') return classifyUrlType(url) || '网页'
   return '网页'
 }
@@ -239,136 +204,6 @@ export async function ollamaSearch(
         snippet: snippet.slice(0, 3000),
         provider: 'ollama' as const,
         sourceType: classifyUrlType(url)
-      }
-    })
-    .filter((item): item is NonNullable<typeof item> => item !== null)
-    .slice(0, maxResults)
-}
-
-/**
- * 智谱纯检索：POST /web_search（Web Search API）。
- * 与旧的「Chat 补全 + web_search 工具」形态不同——那条链路要走 LLM 生成层，
- * 模型必须把整段回答写完才返回（8~20s，常撞超时）；这里直接返回结构化
- * search_result[]（title/content/link），耗时降到 1~4s。
- * 注意：这是独立搜索调用，不依赖对话引擎是否为智谱模型。
- * `content_size: 'high'` 四引擎都支持，拿更长正文；显式传 `search_intent: false`
- * 避免查询改写（保住延迟），同时满足该字段「required」的契约。
- */
-export async function zhipuSearch(
-  query: string,
-  maxResults: number,
-  config: { apiKey: string; baseUrl?: string },
-  signal?: AbortSignal,
-  engine: ZhipuSearchEngineId = DEFAULT_ZHIPU_ENGINE
-): Promise<WebSearchResult[]> {
-  const baseUrl = (config.baseUrl || 'https://open.bigmodel.cn/api/paas/v4').replace(/\/+$/, '')
-  const resp = await axios.post(
-    `${baseUrl}/web_search`,
-    {
-      search_query: query,
-      search_engine: engine,
-      search_intent: false,
-      content_size: 'high',
-      count: normalizeZhipuCount(maxResults, engine)
-    },
-    {
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.apiKey}`
-      },
-      timeout: 10_000,
-      signal
-    }
-  )
-
-  // 官方错误形态是 HTTP 200 + { error: { code, message } }：不拦的话会退化成「0 条」，
-  // 用户看不出是未开通服务/额度耗尽还是真没结果
-  const apiError = resp.data?.error as { message?: unknown } | undefined
-  if (apiError) {
-    throw new Error(
-      `智谱返回错误：${typeof apiError.message === 'string' ? apiError.message : JSON.stringify(apiError)}`
-    )
-  }
-
-  const raw = resp.data?.search_result
-  const results = mapZhipuSearchResults(raw, maxResults)
-  const fetchedAt = new Date().toISOString()
-  return results.map((r) => ({ ...r, fetchedAt }))
-}
-
-/**
- * 智谱 count 合法化。
- * 官方坑：`search_pro_sogou` 的 count 只接受 10/20/30/40/50（发 5 直接 400）；
- * 其余引擎接受 1~50。sogou 向上取整到最近的 10 倍数。
- */
-export function normalizeZhipuCount(count: number, engine: ZhipuSearchEngineId): number {
-  const n = Math.max(1, Math.floor(count))
-  if (engine === 'search_pro_sogou') {
-    return Math.min(50, Math.ceil(n / 10) * 10)
-  }
-  return Math.min(50, n)
-}
-
-export interface ZhipuSearchCascadeResult {
-  results: WebSearchResult[]
-  /** 实际服务引擎；全部引擎失败时为 undefined */
-  engine?: ZhipuSearchEngineId
-  /** 按尝试顺序记录的失败原因（主引擎额度耗尽时据此可诊断轮换路径） */
-  errors: string[]
-}
-
-/**
- * 智谱引擎间轮换：主引擎在前（失败/0 条时续 sogou → quark → std），
- * 四个引擎全挂才交给上层回退链（Ollama / DDG）。
- * 目的：主引擎额度耗尽时不直接掉到外部渠道，先在已购套餐间消化。
- * 注意：不识别「额度耗尽」错误码（官方无此语义），任何错误/0 条都推进，
- * 代价是正常路径 1~4s，最坏 4×10s——每次尝试独立 10s 超时，不共享总预算。
- */
-export async function zhipuSearchCascade(
-  query: string,
-  maxResults: number,
-  config: { apiKey: string; baseUrl?: string },
-  signal: AbortSignal | undefined,
-  primaryEngine: ZhipuSearchEngineId = DEFAULT_ZHIPU_ENGINE
-): Promise<ZhipuSearchCascadeResult> {
-  const order = resolveZhipuEngineOrder(primaryEngine)
-  const errors: string[] = []
-  for (const engine of order) {
-    try {
-      const results = await zhipuSearch(query, maxResults, config, signal, engine)
-      if (results.length > 0) {
-        return { results, engine, errors }
-      }
-      errors.push(`${engine}: 无结果`)
-    } catch (error) {
-      // 用户取消（Abort）不是失败，直接上抛，不再试下一个引擎
-      if (error instanceof Error && (error.name === 'AbortError' || error.name === 'CanceledError')) {
-        throw error
-      }
-      errors.push(`${engine}: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-  return { results: [], errors }
-}
-
-/**
- * 智谱 `search_result[]` → 统一 WebSearchResult 映射（纯函数，供单测覆盖）。
- * 字段对应：title → title、link → url、content → snippet。
- */
-export function mapZhipuSearchResults(raw: unknown, maxResults: number): WebSearchResult[] {
-  if (!Array.isArray(raw)) return []
-  return raw
-    .map((item: { title?: unknown; content?: unknown; link?: unknown }) => {
-      const title = typeof item?.title === 'string' ? item.title.trim() : ''
-      const url = typeof item?.link === 'string' ? item.link.trim() : ''
-      const snippet = typeof item?.content === 'string' ? item.content.trim() : ''
-      if (!title && !url && !snippet) return null
-      return {
-        title: title || safeUrlHost(url) || '智谱搜索来源',
-        url,
-        snippet: snippet.slice(0, 3000),
-        provider: 'zhipu' as const,
-        sourceType: '智谱搜索'
       }
     })
     .filter((item): item is NonNullable<typeof item> => item !== null)
@@ -481,31 +316,24 @@ function safeUrlHost(url: string): string {
 export async function webSearch(
   query: string,
   maxResultsOrOptions: number | WebSearchOptions = 5,
-  signalLegacy?: AbortSignal,
-  zhipuLegacy?: { apiKey: string; baseUrl?: string } | null
+  signalLegacy?: AbortSignal
 ): Promise<WebSearchResult[]> {
   const options: WebSearchOptions =
     typeof maxResultsOrOptions === 'number'
-      ? { maxResults: maxResultsOrOptions, signal: signalLegacy, zhipu: zhipuLegacy }
+      ? { maxResults: maxResultsOrOptions, signal: signalLegacy }
       : maxResultsOrOptions
 
   const maxResults = options.maxResults ?? 5
   const preferred = options.preferred ?? 'auto'
   if (preferred === 'none') return []
 
-  // 旧字段（options.ollama / options.zhipu）兜进 configs，保证老调用点不失效
+  // 旧字段（options.ollama）兜进 configs，保证老调用点不失效
   const configs: SearchProviderConfigs = { ...(options.configs || {}) }
   if (!configs.ollama && options.ollama?.apiKey) {
     configs.ollama = { apiKey: options.ollama.apiKey, baseUrl: options.ollama.baseUrl }
   }
-  if (!configs.zhipu && options.zhipu?.apiKey) {
-    configs.zhipu = { apiKey: options.zhipu.apiKey, baseUrl: options.zhipu.baseUrl }
-  }
 
-  const providerOptions = { ...(options.providerOptions || {}) }
-  if (options.zhipuEngine && !providerOptions.zhipu) {
-    providerOptions.zhipu = { zhipuEngine: options.zhipuEngine }
-  }
+  const providerOptions = options.providerOptions
 
   const fetchedAt = new Date().toISOString()
   const outcome = await runSearchChain({

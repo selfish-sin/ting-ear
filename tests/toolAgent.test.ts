@@ -627,8 +627,8 @@ async function runWebToolFormatTest(): Promise<void> {
     title,
     url,
     snippet,
-    provider: 'zhipu' as const,
-    sourceType: '智谱搜索'
+    provider: 'doubao' as const,
+    sourceType: '网页'
   })
   const results: WebSearchResult[] = [
     { ...base('来源一', 'https://example.com/a', '原文片段一'), digest: '要点一' },

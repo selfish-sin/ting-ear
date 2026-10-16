@@ -12,7 +12,7 @@ import { resolveWebSearchHttpBackend } from '../../../src/webSearch'
 import { webSearch, type WebSearchResult } from './web-search-service'
 import { semanticScholarSearch } from './semantic-scholar-service'
 import { sciverseMetaSearch } from './sciverse-service'
-import { findZhipuConfig, findOllamaConfig } from './search-config'
+import { findOllamaConfig } from './search-config'
 import type { NmemMemory } from './nmem-bridge'
 import { buildSourceRefs, toWebSourceRefs } from './source-utils'
 import { resolveEngine } from './ai-config'
@@ -355,8 +355,7 @@ export async function executeBuiltinTool(
         maxResults,
         signal: ctx.signal,
         preferred,
-        ollama: findOllamaConfig(ctx.settings),
-        zhipu: findZhipuConfig(ctx.settings)
+        ollama: findOllamaConfig(ctx.settings)
       })
       // 与预取路径共用同一套综合层（web-synthesis）：长正文先由辅助引擎出逐条要点，
       // 主模型拿「要点 + 原文」；3s 超时/失败自动降级为原文，不让综合成为单点。

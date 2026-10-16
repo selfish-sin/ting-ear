@@ -6,7 +6,7 @@ import type {
   AiMcpServerConfig,
   AiSettings
 } from './global'
-import { normalizeZhipuEngine } from './webSearch'
+
 import {
   SEARCH_PROVIDER_IDS,
   SEARCH_PROVIDER_MAP,
@@ -146,9 +146,6 @@ export const AI_DEFAULTS: AiSettings = {
     firecrawlScrape: false,
     ollamaApiKey: '',
     ollamaBaseUrl: 'https://ollama.com',
-    zhipuApiKey: '',
-    zhipuBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    zhipuEngine: 'search_pro',
     doubaoModel: 'doubao-seed-2-1-lite-260915',
     doubaoMode: 'fast',
     academicEnabled: false,
@@ -316,15 +313,16 @@ function normalizeProviderConfig(
  * 旧平铺字段 → `providers` map 的**懒迁移**（幂等）。
  *
  * 背景：搜索源从「固定几个平铺字段」升级为注册表驱动的 `providers` map。
- * 旧配置（`ollamaApiKey` / `zhipuApiKey` 等）不能丢——`mergeAiSettings` 每次加载都会
+ * 旧配置（`ollamaApiKey` 等）不能丢——`mergeAiSettings` 每次加载都会
  * 调本函数，把旧值补进 `providers`（**新字段优先**，旧字段只填空缺）。
  */
 export function migrateLegacyWebSearch(
   input: Partial<AiSettings['webSearch']> | undefined
 ): SearchProviderConfigs {
+  // 注：旧的 zhipuApiKey/zhipuBaseUrl 已随智谱搜索源移除（2026-10-16），不再迁移，
+  // 读入时会被标准化过程丢弃。
   const legacy: Array<[SearchProviderId, string | undefined, string | undefined]> = [
-    ['ollama', input?.ollamaApiKey, input?.ollamaBaseUrl],
-    ['zhipu', input?.zhipuApiKey, input?.zhipuBaseUrl]
+    ['ollama', input?.ollamaApiKey, input?.ollamaBaseUrl]
   ]
   const out: SearchProviderConfigs = {}
   for (const [id, apiKey, baseUrl] of legacy) {
@@ -518,15 +516,6 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
         typeof input?.webSearch?.ollamaBaseUrl === 'string' && input.webSearch.ollamaBaseUrl.trim()
           ? sanitizeLlmBaseUrl(input.webSearch.ollamaBaseUrl)
           : AI_DEFAULTS.webSearch.ollamaBaseUrl || 'https://ollama.com',
-      zhipuApiKey:
-        typeof input?.webSearch?.zhipuApiKey === 'string'
-          ? input.webSearch.zhipuApiKey.trim()
-          : AI_DEFAULTS.webSearch.zhipuApiKey || '',
-      zhipuBaseUrl:
-        typeof input?.webSearch?.zhipuBaseUrl === 'string' && input.webSearch.zhipuBaseUrl.trim()
-          ? sanitizeLlmBaseUrl(input.webSearch.zhipuBaseUrl)
-          : AI_DEFAULTS.webSearch.zhipuBaseUrl || 'https://open.bigmodel.cn/api/paas/v4',
-      zhipuEngine: normalizeZhipuEngine(input?.webSearch?.zhipuEngine),
       doubaoModel:
         typeof input?.webSearch?.doubaoModel === 'string' && input.webSearch.doubaoModel.trim()
           ? input.webSearch.doubaoModel.trim()

@@ -1,7 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { CleanRule } from './cleanRules'
 import type { SearchProviderConfigs, SearchProviderId } from './searchProviders'
-import type { ZhipuSearchEngineId } from './webSearch'
 
 /** 音色描述（与后端 adapter.TTSVoice 对齐，仅渲染层使用） */
 export interface TTSVoice {
@@ -1031,25 +1030,6 @@ export interface AiSettings {
     /** @deprecated 同上 */
     ollamaBaseUrl?: string
     /**
-     * 智谱独立搜索 Key（可选）——已迁移到 `providers.zhipu.apiKey`。
-     * 不填则回退到「引擎列表里第一个智谱引擎」的 Key。
-     * 可与对话模型完全无关。
-     * @deprecated 保留读（懒迁移），新写入请用 `providers.zhipu`
-     */
-    zhipuApiKey?: string
-    /** 智谱 API 地址 @deprecated 保留读（懒迁移） */
-    zhipuBaseUrl?: string
-    /**
-     * 智谱 Web Search 引擎（独立额度套餐，互不共享计数）。
-     * - search_pro：通用（默认；套餐 250 次）
-     * - search_pro_sogou / search_pro_quark：共享套餐 250 次
-     * - search_std：标准档 476 次（最便宜）
-     * 主引擎额度耗尽时自动在其余引擎间轮换，不直接掉到其他源。
-     *
-     * 注：套餐已于 2026-10-02 到期，该源已标 `retired`（保留配置与代码）。
-     */
-    zhipuEngine?: ZhipuSearchEngineId
-    /**
      * 豆包搜索（火山方舟）模型 id。默认 `doubao-seed-2-1-lite-260915`（本机验证可访问）。
      * 换 pro/turbo 前需先在方舟控制台开通，否则报 ModelNotOpen。
      */
@@ -1171,7 +1151,7 @@ export interface AiWebSourceRef {
   title: string
   url: string
   snippet: string
-  /** ollama | zhipu | ddg | custom */
+  /** tavily | firecrawl | doubao | ollama | ddg | custom */
   provider: string
   /** 权威新闻 / 学术数据库 / 网页 等 */
   sourceType: string

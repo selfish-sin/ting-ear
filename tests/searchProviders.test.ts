@@ -18,19 +18,23 @@ console.log('\nsearchProviders registry')
 
 // ---------- 注册表 basics ----------
 
-assert.equal(SEARCH_PROVIDERS.length, 5, '注册表 5 个源')
-assert.deepEqual(SEARCH_PROVIDER_IDS, ['tavily', 'firecrawl', 'ollama', 'ddg', 'zhipu'])
+assert.deepEqual(
+  SEARCH_PROVIDER_IDS,
+  ['tavily', 'doubao', 'firecrawl', 'ollama', 'ddg'],
+  '注册表源清单（智谱已于 2026-10-16 移除）'
+)
 assert.equal(new Set(SEARCH_PROVIDER_IDS).size, SEARCH_PROVIDER_IDS.length, 'id 不重复')
 assert.ok(
   SEARCH_PROVIDER_IDS.every((id) => Boolean(SEARCH_PROVIDER_MAP[id])),
   '每个 id 都能在 map 里查到'
 )
 
-// auto 链顺序 = defaultPriority 升序（智谱 retired 排最后）
+// auto 链顺序 = defaultPriority 升序
 const priorities = SEARCH_PROVIDERS.map((p) => p.defaultPriority)
 assert.deepEqual([...priorities].sort((a, b) => a - b), priorities, '注册表已按优先级排好序')
-assert.equal(SEARCH_PROVIDER_MAP.zhipu.status, 'retired', '智谱已标 retired（套餐过期）')
-assert.ok(SEARCH_PROVIDER_MAP.zhipu.retiredNote, 'retired 源要说明停用原因')
+assert.equal(SEARCH_PROVIDER_MAP.doubao.defaultPriority, 15, '豆包排在 Tavily 之后、Firecrawl 之前')
+assert.equal(SEARCH_PROVIDER_MAP.doubao.auth, 'bearer', '豆包用 Ark Key')
+assert.ok(SEARCH_PROVIDER_MAP.doubao.modeSelect, '豆包有 fast/deep 档位插槽')
 assert.equal(SEARCH_PROVIDER_MAP.ddg.auth, 'none', 'DDG 免 Key')
 assert.equal(SEARCH_PROVIDER_MAP.firecrawl.worksWithoutKey, true, 'Firecrawl 可免 Key 使用')
 assert.ok(SEARCH_PROVIDER_MAP.firecrawl.scrapeOption, 'Firecrawl 有抓正文开关（成本敏感）')
@@ -87,9 +91,7 @@ const healthOf = (patch: Partial<ProviderHealthSnapshot>): ProviderHealthSnapsho
   ...patch
 })
 
-// 1) retired 永不参与
-assert.deepEqual(providerAvailability(SEARCH_PROVIDER_MAP.zhipu, { config: { apiKey: 'k' } }).skipReason, 'retired')
-// 2) 手动关闭
+// 1) 手动关闭
 assert.deepEqual(
   providerAvailability(tavily, { config: { apiKey: 'k', enabled: false } }).skipReason,
   'disabled'
@@ -150,7 +152,7 @@ const allKeys = {
 assert.deepEqual(
   orderedProviders(allKeys).map((p) => p.id),
   ['tavily', 'firecrawl', 'ollama', 'ddg'],
-  'auto 链：按优先级，DDG 免 Key 兜底在末位，智谱 retired 不进链'
+  'auto 链：按优先级，DDG 免 Key 兜底在末位，未配 Key 的豆包不进链'
 )
 
 assert.deepEqual(
@@ -177,23 +179,16 @@ assert.deepEqual(orderedProviders({}).map((p) => p.id), ['firecrawl', 'ddg'], '�
 
 const legacy = migrateLegacyWebSearch({
   ollamaApiKey: ' ok-key ',
-  ollamaBaseUrl: 'https://ollama.com',
-  zhipuApiKey: 'z-key',
-  zhipuBaseUrl: 'https://open.bigmodel.cn/api/paas/v4/'
+  ollamaBaseUrl: 'https://ollama.com'
 } as never)
-assert.deepEqual(legacy, {
-  ollama: { apiKey: 'ok-key' },
-  zhipu: { apiKey: 'z-key' }
-}, '旧平铺字段迁进 providers，baseUrl 等于默认值时剔除')
+assert.deepEqual(legacy, { ollama: { apiKey: 'ok-key' } }, '旧平铺字段迁进 providers，baseUrl 等于默认值时剔除')
 
 const merged = migrateLegacyWebSearch({
   ollamaApiKey: 'legacy-key',
-  zhipuApiKey: 'legacy-zhipu',
   providers: { tavily: { apiKey: ' tv ' }, ollama: { apiKey: 'new-key' } }
 } as never)
 assert.equal(merged.tavily?.apiKey, 'tv', '新字段 trim 后写入')
 assert.equal(merged.ollama?.apiKey, 'new-key', '新字段优先于旧字段')
-assert.equal(merged.zhipu?.apiKey, 'legacy-zhipu', '旧字段仍能补齐未迁移的源')
 
 assert.deepEqual(migrateLegacyWebSearch(undefined), {}, '无输入返回空 map')
 assert.deepEqual(
@@ -219,14 +214,13 @@ assert.deepEqual(
 // ---------- mergeAiSettings 集成 ----------
 
 const withLegacy = mergeAiSettings({
-  webSearch: { ollamaApiKey: 'legacy-ok', zhipuApiKey: 'legacy-zp' } as never
+  webSearch: { ollamaApiKey: 'legacy-ok' } as never
 })
 assert.equal(withLegacy.webSearch.providers?.ollama?.apiKey, 'legacy-ok')
-assert.equal(withLegacy.webSearch.providers?.zhipu?.apiKey, 'legacy-zp')
 
 assert.equal(mergeAiSettings({ webSearch: { backend: 'tavily' } }).webSearch.backend, 'tavily')
 assert.equal(mergeAiSettings({ webSearch: { backend: 'firecrawl' } }).webSearch.backend, 'firecrawl')
-assert.equal(mergeAiSettings({ webSearch: { backend: 'zhipu' } }).webSearch.backend, 'zhipu', '旧值仍合法')
+assert.equal(mergeAiSettings({ webSearch: { backend: 'doubao' } }).webSearch.backend, 'doubao')
 assert.equal(mergeAiSettings({ webSearch: { backend: 'none' } }).webSearch.backend, 'none')
 assert.equal(
   mergeAiSettings({ webSearch: { backend: 'bogus' as never } }).webSearch.backend,

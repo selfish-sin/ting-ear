@@ -125,7 +125,7 @@ async function run(): Promise<void> {
           title: '德勒兹条目',
           url: 'https://example.com/d',
           snippet: '第一条摘要',
-          provider: 'zhipu',
+          provider: 'tavily',
           sourceType: '智谱搜索',
           fetchedAt: '2026-01-01T00:00:00.000Z'
         },
@@ -136,7 +136,7 @@ async function run(): Promise<void> {
           title: '第二条来源',
           url: 'https://example.com/e',
           snippet: '第二条摘要',
-          provider: 'zhipu',
+          provider: 'tavily',
           sourceType: '智谱搜索',
           fetchedAt: '2026-01-01T00:00:00.000Z'
         }
@@ -226,7 +226,7 @@ async function run(): Promise<void> {
               title: '德勒兹条目',
               url: 'https://example.com/d',
               snippet: '第一条摘要',
-              provider: 'zhipu',
+              provider: 'tavily',
               sourceType: '智谱搜索',
               fetchedAt: '2026-01-01T00:00:00.000Z'
             },
@@ -237,7 +237,7 @@ async function run(): Promise<void> {
               title: '第二条来源',
               url: 'https://example.com/e',
               snippet: '第二条摘要',
-              provider: 'zhipu',
+              provider: 'tavily',
               sourceType: '智谱搜索',
               fetchedAt: '2026-01-01T00:00:00.000Z'
             }

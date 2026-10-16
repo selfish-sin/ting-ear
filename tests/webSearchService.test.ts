@@ -1,19 +1,12 @@
 import assert from 'node:assert/strict'
 import {
   classifyUrlType,
-  mapZhipuSearchResults,
-  normalizeZhipuCount,
   parseDdgLite,
   resolveProviderOrder
 } from '../electron/services/ai/web-search-service'
 import { toWebSourceRefs } from '../electron/services/ai/ai-service'
 import { mergeAiSettings, AI_DEFAULTS } from '../src/aiSettings'
-import {
-  normalizeZhipuEngine,
-  resolveWebSearchHttpBackend,
-  resolveZhipuEngineOrder,
-  DEFAULT_ZHIPU_ENGINE
-} from '../src/webSearch'
+import { resolveWebSearchHttpBackend } from '../src/webSearch'
 
 console.log('\nWeb search service & settings')
 
@@ -43,12 +36,13 @@ const defaults = mergeAiSettings()
 assert.equal(defaults.webSearch.backend, 'auto')
 assert.equal(defaults.webSearch.ollamaBaseUrl, 'https://ollama.com')
 assert.equal(defaults.webSearch.maxResults, 5)
-assert.equal(defaults.webSearch.zhipuEngine, 'search_pro', '默认引擎 search_pro')
+assert.equal(defaults.webSearch.doubaoModel, 'doubao-seed-2-1-lite-260915', '豆包默认模型')
+assert.equal(defaults.webSearch.doubaoMode, 'fast', '豆包默认走快速档')
 
-const stdEngine = mergeAiSettings({ webSearch: { zhipuEngine: 'search_std' } })
-assert.equal(stdEngine.webSearch.zhipuEngine, 'search_std', '合法引擎透传')
-const badEngine = mergeAiSettings({ webSearch: { zhipuEngine: 'bogus' as never } })
-assert.equal(badEngine.webSearch.zhipuEngine, 'search_pro', '非法引擎回落默认')
+const stdModel = mergeAiSettings({ webSearch: { doubaoModel: 'doubao-seed-2-1-pro-260915' } })
+assert.equal(stdModel.webSearch.doubaoModel, 'doubao-seed-2-1-pro-260915', '合法模型透传')
+const badMode = mergeAiSettings({ webSearch: { doubaoMode: 'bogus' as never } })
+assert.equal(badMode.webSearch.doubaoMode, 'fast', '非法档位回落 fast')
 
 const withKey = mergeAiSettings({
   webSearch: {
@@ -60,8 +54,8 @@ const withKey = mergeAiSettings({
 assert.equal(withKey.webSearch.ollamaApiKey, 'test-key')
 
 assert.equal(
-  resolveWebSearchHttpBackend({ webSearch: { enabled: true, prompt: '', backend: 'zhipu' } }),
-  'zhipu'
+  resolveWebSearchHttpBackend({ webSearch: { enabled: true, prompt: '', backend: 'ddg' } }),
+  'ddg'
 )
 assert.equal(
   resolveWebSearchHttpBackend({ webSearch: { enabled: true, prompt: '', backend: 'ollama' } }),
@@ -120,85 +114,14 @@ assert.equal(parseDdgLite(ddgHtml, 2).length, 2, 'max 截断')
 assert.equal(parseDdgLite('<html><title>DuckDuckGo</title></html>', 5).length, 0, '无结果页返回空')
 console.log('  ok parseDdgLite 新旧标记解析')
 
-// 智谱纯检索映射：search_result[] → WebSearchResult（title/link/content 三字段对应）
-const zhipuMapped = mapZhipuSearchResults(
-  [
-    { title: '标题A', link: 'https://example.com/a', content: '摘要A' },
-    { title: '', link: 'https://example.com/b', content: '摘要B' },
-    { title: '', link: '', content: '', media: '某站' }
-  ],
-  5
-)
-assert.equal(zhipuMapped.length, 2, '三字段全空的条目丢弃')
-assert.equal(zhipuMapped[0].title, '标题A')
-assert.equal(zhipuMapped[0].url, 'https://example.com/a')
-assert.equal(zhipuMapped[0].snippet, '摘要A')
-assert.equal(zhipuMapped[0].provider, 'zhipu')
-assert.equal(zhipuMapped[0].sourceType, '智谱搜索')
-assert.equal(zhipuMapped[1].title, 'example.com', '无标题时回退域名')
-assert.equal(mapZhipuSearchResults(undefined, 5).length, 0, '非数组安全返回空')
-assert.equal(
-  mapZhipuSearchResults([{ title: 'a', link: 'u', content: 'c' }], 0).length,
-  0,
-  'maxResults 截断生效'
-)
-console.log('  ok 智谱 search_result 映射')
-
-// auto 优先级：智谱排在 Ollama 之前（用户智谱额度优先用掉）
-assert.deepEqual(
-  resolveProviderOrder('auto', { zhipu: { apiKey: 'z' }, ollama: { apiKey: 'o' } }),
-  ['zhipu', 'ollama', 'ddg']
-)
+// 遗留链顺序（只认 Ollama / DDG；智谱已于 2026-10-16 移除）
 assert.deepEqual(resolveProviderOrder('auto', { ollama: { apiKey: 'o' } }), ['ollama', 'ddg'])
 assert.deepEqual(resolveProviderOrder('auto', {}), ['ddg'], '无 Key 只剩 DDG 兜底')
 assert.deepEqual(
-  resolveProviderOrder('ollama', { zhipu: { apiKey: 'z' }, ollama: { apiKey: 'o' } }),
+  resolveProviderOrder('ollama', { ollama: { apiKey: 'o' } }),
   ['ollama', 'ddg'],
-  '显式选 Ollama 不被智谱插队'
+  '显式选 Ollama'
 )
-console.log('  ok auto provider order 智谱优先')
-
-// 智谱 count 合法化：sogou 只接受 10 的倍数，其余引擎 1~50
-assert.equal(normalizeZhipuCount(5, 'search_pro_sogou'), 10, '5 → 10（官方 sogou 只收 10/20/30/40/50）')
-assert.equal(normalizeZhipuCount(1, 'search_pro_sogou'), 10, '1 → 10')
-assert.equal(normalizeZhipuCount(12, 'search_pro_sogou'), 20)
-assert.equal(normalizeZhipuCount(45, 'search_pro_sogou'), 50)
-assert.equal(normalizeZhipuCount(60, 'search_pro_sogou'), 50, '超上限截断 50')
-assert.equal(normalizeZhipuCount(0, 'search_pro_sogou'), 10, '0 兜底到 10')
-assert.equal(normalizeZhipuCount(5, 'search_pro'), 5, '非 sogou 保持原值')
-assert.equal(normalizeZhipuCount(5, 'search_std'), 5)
-assert.equal(normalizeZhipuCount(60, 'search_pro'), 50, '非 sogou 也截断 50')
-assert.equal(normalizeZhipuCount(5, 'search_pro_quark'), 5)
-console.log('  ok normalizeZhipuCount sogou 取整')
-
-// 智谱引擎归一化与轮换顺序：主引擎在前，其余按 sogou → quark → std 去重续
-assert.equal(DEFAULT_ZHIPU_ENGINE, 'search_pro')
-assert.equal(normalizeZhipuEngine('search_pro_sogou'), 'search_pro_sogou')
-assert.equal(normalizeZhipuEngine('search-pro'), 'search_pro', '连字符旧值回落默认')
-assert.equal(normalizeZhipuEngine(undefined), 'search_pro')
-assert.equal(normalizeZhipuEngine('bogus'), 'search_pro')
-assert.deepEqual(resolveZhipuEngineOrder('search_pro'), [
-  'search_pro',
-  'search_pro_sogou',
-  'search_pro_quark',
-  'search_std'
-])
-assert.deepEqual(resolveZhipuEngineOrder('search_std'), [
-  'search_std',
-  'search_pro_sogou',
-  'search_pro_quark'
-], '主引擎 std 时其余为 sogou → quark')
-assert.deepEqual(resolveZhipuEngineOrder('search_pro_sogou'), [
-  'search_pro_sogou',
-  'search_pro_quark',
-  'search_std'
-], '主引擎 sogou 时不重复自身')
-assert.deepEqual(resolveZhipuEngineOrder('bogus'), [
-  'search_pro',
-  'search_pro_sogou',
-  'search_pro_quark',
-  'search_std'
-], '非法主引擎回落默认 search_pro')
-console.log('  ok normalizeZhipuEngine / resolveZhipuEngineOrder')
+console.log('  ok legacy provider order')
 
 console.log('webSearchService result: ok')

@@ -53,7 +53,7 @@ function selectSlots(meta: SearchProviderMeta): SelectSlotSpec[] {
 
 /**
  * 按插槽声明的字段名读写 `webSearch`。
- * 这里是「去硬编码」的关键：组件不认识 `zhipuEngine` / `doubaoModel` / `firecrawlScrape`，
+ * 这里是「去硬编码」的关键：组件不认识 `doubaoModel` / `doubaoMode` / `firecrawlScrape`，
  * 只认 `meta.slot.settingKey`——新增带下拉或开关的源不需要改本文件的任何一行。
  */
 function readSlot(webSearch: AiSettings['webSearch'] | undefined, key: string): unknown {

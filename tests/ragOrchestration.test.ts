@@ -399,7 +399,7 @@ async function run(): Promise<void> {
       title: `网页${i + 1}`,
       url: `https://example.com/${i + 1}`,
       snippet: '开头结论。' + '细'.repeat(2900) + '结尾数据。',
-      provider: 'zhipu' as const,
+      provider: 'tavily' as const,
       sourceType: '网页',
       fetchedAt: '2026-01-01T00:00:00.000Z'
     }))

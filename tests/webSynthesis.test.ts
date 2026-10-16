@@ -19,8 +19,8 @@ function makeResult(i: number, snippetLen: number): WebSearchResult {
     title: `来源${i}`,
     url: `https://example.com/${i}`,
     snippet: 'x'.repeat(snippetLen),
-    provider: 'zhipu',
-    sourceType: '智谱搜索'
+    provider: 'doubao',
+    sourceType: '网页'
   }
 }
 
@@ -88,7 +88,7 @@ assert.equal(secondBlock.includes('要点:'), false, '缺号条目退回只渲�
 
 const plain = webResultsPrompt([makeResult(1, 20)])[0].content
 assert.equal(plain.includes('要点:'), false, '无 digest 时不插入要点行（不回归）')
-assert.match(plain, /^<web-results>\n\[W1\] 来源1（智谱搜索）\nx{20}\n链接: /)
+assert.match(plain, /^<web-results>\n\[W1\] 来源1（网页）\nx{20}\n链接: /)
 assert.deepEqual(webResultsPrompt([]), [], '空结果不产生消息')
 console.log('  ok webResultsPrompt 双形态渲染')
 
