@@ -1,6 +1,10 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { CleanRule } from './cleanRules'
-import type { SearchProviderConfigs, SearchProviderId } from './searchProviders'
+import type {
+  ProviderHealthSnapshot,
+  SearchProviderConfigs,
+  SearchProviderId
+} from './searchProviders'
 
 /** 音色描述（与后端 adapter.TTSVoice 对齐，仅渲染层使用） */
 export interface TTSVoice {
@@ -261,9 +265,25 @@ export interface Api {
     }>
     /** 前 3 条标题 */
     samples: string[]
-    /** 智谱实际服务引擎（轮换后真正吃额度的那个） */
+    /** 源内实际服务的子渠道（真正吃额度的那个） */
     engine?: string
     error?: string
+  }>
+  /**
+   * 渠道健康看板快照：**不打网络**，只读主进程内的熔断状态机。
+   * 可用性文案由渲染层用 `providerAvailability` 派生，IPC 不搬第二份文案。
+   */
+  aiSearchHealth: () => Promise<{
+    ok: boolean
+    /** 源 id → 健康记录（status/until/at/durationMs/creditsUsed/hint…） */
+    health: Partial<Record<SearchProviderId, ProviderHealthSnapshot>>
+    /** 当前顺序（含用户自定义 priority） */
+    order: SearchProviderId[]
+  }>
+  /** 清除熔断（省略 id = 全部清除）；只清运行状态，不改任何配置 */
+  aiSearchHealthReset: (id?: SearchProviderId) => Promise<{
+    ok: boolean
+    cleared: SearchProviderId[]
   }>
   onVecProgress: (callback: (progress: {
     bookId: string

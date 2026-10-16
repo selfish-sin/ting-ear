@@ -139,6 +139,10 @@ const api = {
   aiVecCancel: (bookId: string) => ipcRenderer.invoke('ai:vec:cancel', bookId),
   aiEmbedTest: (settings: unknown) => ipcRenderer.invoke('ai:embed:test', settings),
   aiWebSearchTest: (payload: unknown) => ipcRenderer.invoke('ai:websearch:test', payload),
+  /** 渠道健康看板快照（不打网络） */
+  aiSearchHealth: () => ipcRenderer.invoke('ai:search:health'),
+  /** 清除熔断；省略 id = 全部清除（免重启恢复） */
+  aiSearchHealthReset: (id?: string) => ipcRenderer.invoke('ai:search:health:reset', id),
   onVecProgress: (callback: (progress: unknown) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload)
     ipcRenderer.on('ai:vec:progress', handler)

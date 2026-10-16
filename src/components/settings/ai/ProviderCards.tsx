@@ -22,6 +22,7 @@ import {
   type SelectSlotSpec
 } from '../../../searchProviders'
 import { settingsBtnClass } from '../primitives'
+import ProviderHealthPanel from './ProviderHealthPanel'
 
 /** 单源探测状态（与主进程 `ProviderStatus` 对齐） */
 export interface ProviderProbeState {
@@ -347,6 +348,18 @@ export default function ProviderCards(props: ProviderCardsProps) {
           <div className="space-y-2 px-2.5 pb-2.5 pt-1">{retired.map(renderCard)}</div>
         </details>
       )}
+
+      {/* 健康看板：只读进程内熔断状态（不打网络），并提供免重启的清除入口 */}
+      <details className="rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/30">
+        <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+          渠道健康与熔断状态
+        </summary>
+        <div className="px-2.5 pb-2.5 pt-1">
+          <ProviderHealthPanel
+            providers={(value.webSearch?.providers || {}) as Record<string, { enabled?: boolean; apiKey?: string }>}
+          />
+        </div>
+      </details>
     </div>
   )
 }

@@ -14,6 +14,8 @@ import {
   type SearchProviderConfigs
 } from '../src/searchProviders'
 import type { SearchProviderId } from '../src/searchProviders'
+import { getHealth, recordFailure, resetSearchHealth } from '../electron/services/search/health'
+import { SearchChannelError } from '../electron/services/search/errors'
 
 console.log('\nsearch channel manageability')
 
@@ -92,4 +94,42 @@ console.log('\nsearch channel manageability')
 }
 
 console.log('  ok 渠道顺序单点与上移/下移')
+
+// ---------- 熔断与「免重启清除」 ----------
+
+{
+  resetSearchHealth()
+
+  // 额度耗尽是永久熔断（改配置才会变）：本进程内不再尝试
+  recordFailure('tavily', new SearchChannelError({ provider: 'tavily', kind: 'quota', message: '额度耗尽' }))
+  assert.equal(getHealth('tavily')?.status, 'quota-exhausted')
+  assert.equal(
+    providerAvailability(SEARCH_PROVIDER_MAP.tavily, { config: { apiKey: 't' }, health: getHealth('tavily') }).usable,
+    false,
+    '熔断后不可用'
+  )
+
+  // 只清一个源
+  const clearedOne = resetSearchHealth('tavily')
+  assert.deepEqual(clearedOne, ['tavily'], '返回被清除的源，供 UI 反馈')
+  assert.equal(getHealth('tavily'), undefined, '清除后同一次会话内立即恢复可用')
+  assert.equal(
+    providerAvailability(SEARCH_PROVIDER_MAP.tavily, { config: { apiKey: 't' } }).usable,
+    true,
+    '不用重启应用'
+  )
+
+  // 清除全部
+  recordFailure('doubao', new SearchChannelError({ provider: 'doubao', kind: 'auth', message: 'Key 无效' }))
+  recordFailure('ollama', new SearchChannelError({ provider: 'ollama', kind: 'network', message: '超时' }))
+  const clearedAll = resetSearchHealth()
+  assert.equal(clearedAll.length, 2, '清空全部并返回被清的源数量')
+  assert.equal(getHealth('doubao'), undefined)
+  assert.equal(getHealth('ollama'), undefined)
+
+  // 清除不存在的源 = 空操作（UI 不该报「已清除」）
+  assert.deepEqual(resetSearchHealth('ddg'), [], '没有熔断记录的源返回空数组')
+}
+
+console.log('  ok 熔断记录与免重启清除')
 console.log('searchChannelManage result: ok')

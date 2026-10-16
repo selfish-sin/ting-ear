@@ -32,8 +32,16 @@ import { McpHost } from '../services/ai/mcp-host'
 import type { WebSearchResult } from '../services/ai/web-search-service'
 import { semanticScholarSearch } from '../services/ai/semantic-scholar-service'
 import { sciverseMetaSearch } from '../services/ai/sciverse-service'
-import { isSearchProviderId, type ProviderStatus } from '../../src/searchProviders'
+import {
+  isSearchProviderId,
+  resolveProviderOrder,
+  type ProviderHealthSnapshot,
+  type ProviderStatus,
+  type SearchProviderId
+} from '../../src/searchProviders'
 import { probeAllProviders, probeProvider } from '../services/search/probe'
+import { getHealthSnapshot, resetSearchHealth } from '../services/search/health'
+import { webSearchConfigs } from '../services/search/config'
 import type { WebSearchProbeBackend } from '../../src/webSearch'
 import type { AiMcpServerConfig } from '../../src/global'
 
@@ -69,6 +77,21 @@ export interface WebSearchProbeResult {
     samples: string[]
   }>
   error?: string
+}
+
+/** 渠道健康看板快照（不打网络，只读进程内状态机） */
+export interface WebSearchHealthSnapshot {
+  ok: boolean
+  /** 源 id → 健康记录（含 status/until/at/durationMs/creditsUsed/hint） */
+  health: Partial<Record<SearchProviderId, ProviderHealthSnapshot>>
+  /** 当前顺序（含用户自定义 priority），UI 与编排共用同一份 */
+  order: SearchProviderId[]
+}
+
+/** 清除熔断的结果：列出真正被清掉的源 */
+export interface WebSearchHealthResetResult {
+  ok: boolean
+  cleared: SearchProviderId[]
 }
 
 /** 本地向量索引运行状态：bookId → AbortController。跨面板共享（AI 面板 + 知识库 tab） */
@@ -784,6 +807,39 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
         }
         return fail(error instanceof Error ? error.message : String(error))
       }
+    }
+  )
+
+  // === 渠道健康看板（进程内熔断状态） ===
+
+  /**
+   * 全渠道健康快照 + 当前顺序，供设置页健康看板渲染。
+   *
+   * 与「测试连接」的区别：这里**不打网络**，只回读进程内状态机（上次结果/耗时/额度/熔断到期）。
+   * 可用性文案由渲染层用 `providerAvailability` 自行派生——跳过原因那里能拿到源级定制文案，
+   * IPC 不再搬运第二份文案（避免两处措辞漂移）。
+   */
+  ipcMain.handle('ai:search:health', (): WebSearchHealthSnapshot => {
+    const settings = mergeAiSettings(settingsService.get().ai)
+    return {
+      ok: true,
+      health: getHealthSnapshot(),
+      order: resolveProviderOrder(webSearchConfigs(settings)).map((m) => m.id)
+    }
+  })
+
+  /**
+   * 清除熔断（不传 id = 全部清除）。
+   *
+   * 为什么需要这个能力：熔断是**进程内**状态（重启即清，见 health.ts），
+   * 用户充值/修好配置后本不该为了清一块内存去重启应用。
+   * 只影响健康记录，不改任何配置，所以是安全的即时操作。
+   */
+  ipcMain.handle(
+    'ai:search:health:reset',
+    (_event, id?: SearchProviderId): WebSearchHealthResetResult => {
+      const cleared = resetSearchHealth(id)
+      return { ok: true, cleared }
     }
   )
 

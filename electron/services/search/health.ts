@@ -145,7 +145,19 @@ export function recordFailure(
   })
 }
 
-/** 仅供测试：清空全部状态 */
-export function resetSearchHealth(): void {
+/**
+ * 清除熔断状态。**「重启才恢复」这条唯一的出路太贵**：
+ * 用户充值/改好配置后不该为了清一块进程内状态去重启整个应用。
+ *
+ * @param id 省略 = 全部清除；指定 = 只清这一个源（设置页「清除熔断」按钮）
+ * @returns 被清除的源 id 列表（UI 用它给反馈）
+ */
+export function resetSearchHealth(id?: SearchProviderId): SearchProviderId[] {
+  if (id) {
+    const cleared = store.delete(id) ? [id] : []
+    return cleared
+  }
+  const ids = [...store.keys()]
   store.clear()
+  return ids
 }
