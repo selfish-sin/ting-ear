@@ -54,6 +54,12 @@ export interface SearchProviderConfig {
   baseUrl?: string
   /** 手动关闭该源（auto 链跳过） */
   enabled?: boolean
+  /**
+   * 用户自定义排序权重（**覆盖** `meta.defaultPriority`，升序）。
+   * 缺省/null = 跟随注册表默认顺序。UI 通过它实现「上移/下移」，
+   * 与可用性判定完全解耦——排序只影响先后顺序，不影响用不用。
+   */
+  priority?: number
 }
 
 export type SearchProviderConfigs = Partial<Record<SearchProviderId, SearchProviderConfig>>
@@ -470,15 +476,57 @@ export function providerAvailability(
 }
 
 /**
- * auto 链的源顺序 —— **顺序单点**：`defaultPriority` 升序 + 过滤不可用。
- * 编排（chain）与设置页「当前顺序」说明共用本函数，避免两处顺序分叉。
+ * auto 链的源顺序 —— **唯一出口**。
+ *
+ * 权重 = `config.priority ?? meta.defaultPriority`，升序；
+ * 没配 priority 的源权重来自注册表，用户改过的源就地生效，两者按同一把尺子排，
+ * 不存在「自定义顺序 vs 默认顺序」两套算法。
+ *
+ * ⚠️ 本函数返回**全部**源（含当前不可用的）：编排层需要给不可用的源也记一条诊断
+ * （用户得看到「为什么没用它」），可用性过滤交给 `orderedProviders`。
  */
+export function resolveProviderOrder(configs: SearchProviderConfigs = {}): SearchProviderMeta[] {
+  return [...SEARCH_PROVIDERS].sort((a, b) => {
+    const pa = configs[a.id]?.priority
+    const pb = configs[b.id]?.priority
+    return (pa ?? a.defaultPriority) - (pb ?? b.defaultPriority)
+  })
+}
+
+/** 可用子集（渲染层展示用）：顺序 + 可用性过滤 */
 export function orderedProviders(
   configs: SearchProviderConfigs = {},
   health: Partial<Record<SearchProviderId, ProviderHealthSnapshot>> = {},
   now: number = Date.now()
 ): SearchProviderMeta[] {
-  return SEARCH_PROVIDERS.filter((meta) =>
+  return resolveProviderOrder(configs).filter((meta) =>
     providerAvailability(meta, { config: configs[meta.id], health: health[meta.id], now }).usable
   )
+}
+
+/**
+ * 「上移 / 下移」交换结果：把 id 与相邻源交换位置，写回每个受影响源的 priority。
+ *
+ * 只对相邻两项做交换（而不是给单一 Freeform 数字），避免出现 1/2/3 与默认值混排时
+ * 「移动一次掉到末尾」这种不可预测结果；返回值可直接 spread 进 `providers` map。
+ */
+export function moveProvider(
+  configs: SearchProviderConfigs,
+  id: SearchProviderId,
+  direction: 'up' | 'down'
+): SearchProviderConfigs {
+  const order = resolveProviderOrder(configs)
+  const index = order.findIndex((m) => m.id === id)
+  if (index < 0) return configs
+  const target = direction === 'up' ? index - 1 : index + 1
+  if (target < 0 || target >= order.length) return configs
+
+  const next: SearchProviderConfigs = { ...configs }
+  // 交换后按新位置 0..n-1 连续赋值：保证 order 完全由 sequence 决定，不留旧权重残留
+  const sequence = order.map((m) => m.id)
+  ;[sequence[index], sequence[target]] = [sequence[target], sequence[index]]
+  sequence.forEach((pid, i) => {
+    next[pid] = { ...(next[pid] || {}), priority: i }
+  })
+  return next
 }

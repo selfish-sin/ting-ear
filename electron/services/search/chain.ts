@@ -15,10 +15,10 @@
  */
 import axios from 'axios'
 import {
-  SEARCH_PROVIDERS,
   SEARCH_PROVIDER_MAP,
   getSearchProvider,
   providerAvailability,
+  resolveProviderOrder,
   type ProviderStatus,
   type SearchProviderConfigs,
   type SearchProviderId,
@@ -182,7 +182,9 @@ function resolveCandidates(
 ): Array<{ meta: SearchProviderMeta; availability: ReturnType<typeof providerAvailability> }> {
   const health = options.health ?? getHealthSnapshot()
   if (options.preferred === 'auto') {
-    return SEARCH_PROVIDERS.filter((meta) => meta.status !== 'retired').map((meta) => ({
+    // 顺序单点走注册表（含用户自定义 priority）；**不过滤不可用源**——
+    // 它们要在循环里记一条 skip 诊断，用户才能在健康看板看到「为什么没用它」
+    return resolveProviderOrder(options.configs).map((meta) => ({
       meta,
       availability: providerAvailability(meta, {
         config: options.configs[meta.id],

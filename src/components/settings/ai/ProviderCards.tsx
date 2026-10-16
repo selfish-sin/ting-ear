@@ -9,11 +9,13 @@
  * `engineSelect`（子渠道下拉），新增源复用现有插槽即可。
  */
 import { useState } from 'react'
-import { Eye, EyeOff, ExternalLink, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, Eye, EyeOff, ExternalLink, Zap } from 'lucide-react'
 import type { AiSettings } from '../../../global'
 import {
   SEARCH_PROVIDERS,
+  moveProvider,
   providerStatusLabels,
+  resolveProviderOrder,
   type ProviderStatus,
   type SearchProviderId,
   type SearchProviderMeta,
@@ -76,14 +78,22 @@ function ProviderCard({
   value,
   onUpdate,
   state,
-  onProbe
+  onProbe,
+  order,
+  onMove
 }: {
   meta: SearchProviderMeta
   value: AiSettings
   onUpdate: ProviderCardsProps['onUpdate']
   state?: ProviderProbeState
   onProbe: ProviderCardsProps['onProbe']
+  /** 当前展示顺序（源 id 列表），用于判定首尾禁用 */
+  order: SearchProviderId[]
+  onMove: (id: SearchProviderId, direction: 'up' | 'down') => void
 }) {
+  const index = order.indexOf(meta.id)
+  const canMoveUp = index > 0
+  const canMoveDown = index >= 0 && index < order.length - 1
   const [showKey, setShowKey] = useState(false)
   const config = value.webSearch?.providers?.[meta.id] || {}
   const status: ProviderStatus = state ? (state.status === 'loading' ? 'unknown' : state.status) : 'unknown'
@@ -216,6 +226,29 @@ function ProviderCard({
           <Zap className="h-3 w-3" />
           测试连接
         </button>
+        {/* 排序控件：写回各源自己的 priority（顺序算法仍在注册表单点） */}
+        <span className="flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => onMove(meta.id, 'up')}
+            disabled={!canMoveUp}
+            aria-label={`上移 ${meta.label}`}
+            title="上移（自动切换时更早被尝试）"
+            className="rounded border border-gray-200 px-1 py-0.5 text-gray-500 disabled:opacity-30 dark:border-gray-600 dark:text-gray-400"
+          >
+            <ArrowUp className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onMove(meta.id, 'down')}
+            disabled={!canMoveDown}
+            aria-label={`下移 ${meta.label}`}
+            title="下移（自动切换时更晚被尝试）"
+            className="rounded border border-gray-200 px-1 py-0.5 text-gray-500 disabled:opacity-30 dark:border-gray-600 dark:text-gray-400"
+          >
+            <ArrowDown className="h-3 w-3" />
+          </button>
+        </span>
         {meta.auth !== 'none' && (
           <label className="flex items-center gap-1 text-[10px] text-gray-500">
             <input
@@ -253,13 +286,30 @@ function ProviderCard({
  */
 export default function ProviderCards(props: ProviderCardsProps) {
   const { value, onUpdate, probe, onProbe, onProbeAll, probingAll } = props
-  const active = SEARCH_PROVIDERS.filter((m) => m.status !== 'retired')
   const retired = SEARCH_PROVIDERS.filter((m) => m.status === 'retired')
 
-  // auto 链的人话说明：顺序单点在注册表，这里只做展示
-  const orderText = active
-    .map((m) => m.label.replace(/（.*?）/g, ''))
-    .join(' → ')
+  const configs = value.webSearch?.providers || {}
+  // 顺序单点：`resolveProviderOrder` 同时决定 UI 展示顺序与真实 auto 链顺序，
+  // 两侧不会漂移（改一处即可）；用户手写 priority 也照样生效。
+  const ordered = resolveProviderOrder(configs)
+  const orderIds = ordered.map((m) => m.id)
+
+  const handleMove = (id: SearchProviderId, direction: 'up' | 'down') => {
+    onUpdate({ providers: moveProvider(configs, id, direction) })
+  }
+
+  const renderCard = (meta: SearchProviderMeta) => (
+    <ProviderCard
+      key={meta.id}
+      meta={meta}
+      value={value}
+      onUpdate={onUpdate}
+      state={probe[meta.id]}
+      onProbe={onProbe}
+      order={orderIds}
+      onMove={handleMove}
+    />
+  )
 
   return (
     <div className="space-y-2">
@@ -274,38 +324,27 @@ export default function ProviderCards(props: ProviderCardsProps) {
           {probingAll ? '测试中…' : '全部测试'}
         </button>
         <span className="text-[10px] text-gray-500 dark:text-gray-400">
-          自动切换顺序：{orderText}（额度或 Key 失效会自动跳到下一个）
+          自动切换顺序：
+          {ordered.map((m, i) => (
+            <span key={m.id}>
+              {i > 0 && <span className="mx-0.5">→</span>}
+              <span className={m.status === 'retired' ? 'opacity-50' : undefined}>
+                {m.label.replace(/（.*?）/g, '')}
+              </span>
+            </span>
+          ))}
+          （额度或 Key 失效会自动跳到下一个）
         </span>
       </div>
 
-      {active.map((meta) => (
-        <ProviderCard
-          key={meta.id}
-          meta={meta}
-          value={value}
-          onUpdate={onUpdate}
-          state={probe[meta.id]}
-          onProbe={onProbe}
-        />
-      ))}
+      {ordered.filter((m) => m.status !== 'retired').map(renderCard)}
 
       {retired.length > 0 && (
         <details className="group rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/30">
           <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
             已停用渠道（{retired.map((m) => m.label.replace(/（.*?）/g, '')).join('、')}）
           </summary>
-          <div className="space-y-2 px-2.5 pb-2.5 pt-1">
-            {retired.map((meta) => (
-              <ProviderCard
-                key={meta.id}
-                meta={meta}
-                value={value}
-                onUpdate={onUpdate}
-                state={probe[meta.id]}
-                onProbe={onProbe}
-              />
-            ))}
-          </div>
+          <div className="space-y-2 px-2.5 pb-2.5 pt-1">{retired.map(renderCard)}</div>
         </details>
       )}
     </div>

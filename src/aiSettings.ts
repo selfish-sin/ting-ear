@@ -289,7 +289,7 @@ function normalizeWebSearchBackend(
   return AI_DEFAULTS.webSearch.backend || 'auto'
 }
 
-/** 单个源配置归一化：去空白、baseUrl 空串回落、enabled 只认 boolean */
+/** 单个源配置归一化：去空白、baseUrl 空串回落、enabled 只认 boolean、priority 只认有限数字 */
 function normalizeProviderConfig(
   id: SearchProviderId,
   raw: unknown
@@ -306,6 +306,10 @@ function normalizeProviderConfig(
     entry.baseUrl = baseUrlRaw.replace(/\/+$/, '')
   }
   if (typeof input.enabled === 'boolean') entry.enabled = input.enabled
+  // 用户自定义排序权重：非有限数字（NaN/Infinity/字符串）会让排序变成未定义行为，直接丢
+  if (typeof input.priority === 'number' && Number.isFinite(input.priority)) {
+    entry.priority = input.priority
+  }
   return Object.keys(entry).length > 0 ? entry : undefined
 }
 
