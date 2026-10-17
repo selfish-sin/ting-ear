@@ -13,9 +13,32 @@ import NewConversationScopeDialog from './NewConversationScopeDialog'
  * - 默认：顶栏图标 + 下拉
  * - embedded：嵌入侧栏浮层，只渲染列表（由父级控制开关）
  * 「新对话」弹全书/本章范围确认框；全书会话与章会话并列展示（带「全书」小标识）。
- * 「全部」视图列出该书全部章会话（每行标注所属章节，点击其他章会话先跳章再切换）；
- * 「本章」视图保持原有过滤。跳章回调由宿主（阅读器）注入，仅阅读场景可用。
+ * 「全部」= 全书会话 + 所有章会话（每行标注所属章节，点击其他章会话先跳章再切换）；
+ * 「本章」= 只列当前章会话（全书会话回到「全部」看），两档必须有可见差异。
+ * 跳章回调由宿主（阅读器）注入，仅阅读场景可用。
  */
+
+interface ConversationSummaryLike {
+  scope?: 'chapter' | 'book' | 'global'
+  chapterKey?: string
+}
+
+/**
+ * 「全部 | 本章」过滤单点：本章只看当前章会话；全书/全库会话不是本章的，归「全部」。
+ * 拆成纯函数是为了让视图切换有可测行为（组件内 SSR 看不到 store 数据）。
+ */
+export function filterConversationsByView<T extends ConversationSummaryLike>(
+  conversations: T[],
+  viewMode: 'all' | 'chapter',
+  currentChapterKey: string | null
+): T[] {
+  if (viewMode === 'all') return conversations
+  return conversations.filter((conv) => {
+    if (conv.scope !== 'chapter') return false
+    // 章 key 尚未同步（刚进入阅读器）时不误杀本章会话
+    return !currentChapterKey || conv.chapterKey === currentChapterKey
+  })
+}
 export default function ConversationHistory({
   embedded = false,
   onPicked,
@@ -57,16 +80,7 @@ export default function ConversationHistory({
     return map
   }, [chapters])
 
-  // 「本章」视图只显示当前章的章会话；全书会话始终显示（并列在列表，随历史可删可改）
-  const visible =
-    viewMode === 'chapter'
-      ? conversations.filter((conv) => {
-          if (conv.scope === 'chapter') {
-            return !currentChapterKey || conv.chapterKey === currentChapterKey
-          }
-          return true
-        })
-      : conversations
+  const visible = filterConversationsByView(conversations, viewMode, currentChapterKey)
 
   const displayTitle = (conv: (typeof conversations)[number]) =>
     conv.title ||
@@ -150,7 +164,9 @@ export default function ConversationHistory({
       <div className="my-1 border-t border-gray-100 dark:border-dark-border" />
 
       {visible.length === 0 ? (
-        <p className="px-3 py-3 text-center text-[11px] text-gray-400">暂无对话记录</p>
+        <p className="px-3 py-3 text-center text-[11px] text-gray-400">
+          {viewMode === 'chapter' && variant !== 'global' ? '本章暂无对话' : '暂无对话记录'}
+        </p>
       ) : (
         <div className={embedded ? '' : 'max-h-72 overflow-y-auto'}>
           {visible.map((conv) => (

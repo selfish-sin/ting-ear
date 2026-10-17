@@ -119,6 +119,28 @@ async function run(): Promise<void> {
   assert.match(convHistorySource, /useAiStore\(\(state\) => state\.conversations\)/)
   assert.doesNotMatch(convHistorySource, /const \{[^}]*conversations[^}]*\} = useAiStore\(\)/)
 
+  // 5) 「全部 | 本章」必须有可见差异：本章只留当前章会话，全书会话归「全部」
+  const { filterConversationsByView } = await import('../src/components/ai/ConversationHistory')
+  const sampleConvs = [
+    { id: 'book', scope: 'book' as const },
+    { id: 'current', scope: 'chapter' as const, chapterKey: '1:0:10' },
+    { id: 'other', scope: 'chapter' as const, chapterKey: '2:10:5' }
+  ]
+  assert.deepEqual(
+    filterConversationsByView(sampleConvs, 'all', '1:0:10').map((conv) => conv.id),
+    ['book', 'current', 'other']
+  )
+  assert.deepEqual(
+    filterConversationsByView(sampleConvs, 'chapter', '1:0:10').map((conv) => conv.id),
+    ['current'],
+    '「本章」不再把全书会话/其他章会话混进来'
+  )
+  assert.deepEqual(
+    filterConversationsByView(sampleConvs, 'chapter', null).map((conv) => conv.id),
+    ['current', 'other'],
+    '章 key 未同步时只隐藏全书会话，不误杀本章会话'
+  )
+
   // 工具卡片：成功且已结束默认收起（无「如何调用」正文）；失败卡有展开内容
   const { default: ToolTraceCard } = await import('../src/components/ai/ToolTraceCard')
   const successCard = renderToStaticMarkup(
