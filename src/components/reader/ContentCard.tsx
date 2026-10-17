@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Code2, Quote, Square, Volume2 } from 'lucide
 import type { Block } from '../../global'
 import { cn } from '../../utils/cn'
 import { readLineBreaks } from '../../utils/lineBreaks'
+import { MathText } from './MathText'
 import { readTableBlock } from '../../utils/tableBlock'
 
 interface ContentCardProps {
@@ -119,7 +120,7 @@ function ContentCard({
                 : undefined
             }
           >
-            {sentence}
+            <MathText text={sentence} />
             {lineBreaks.has(offset) ? (
               <br />
             ) : offset < blockSentences.length - 1 ? (

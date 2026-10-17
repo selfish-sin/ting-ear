@@ -398,6 +398,33 @@ input[type='range']::-webkit-slider-thumb:hover {
     @apply font-medium text-gray-900 dark:text-gray-100;
   }
 
+  /* ── LaTeX（KaTeX）：行内跟随字号，独立公式横向滚动不撑破卡片 ── */
+  .reader-math .katex,
+  .ai-markdown .katex {
+    font-size: 1em;
+  }
+
+  .reader-math-display {
+    display: block;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.25em 0;
+  }
+
+  .reader-math-display .katex-display {
+    margin: 0;
+  }
+
+  .ai-markdown .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  /* 渲染失败的公式退回源码，给个显眼但不刺眼的颜色 */
+  .reader-math-raw {
+    color: #b45309;
+  }
+
   .ai-markdown a {
     @apply text-primary underline underline-offset-2;
   }

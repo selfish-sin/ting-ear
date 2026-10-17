@@ -2,7 +2,10 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { Loader2, PanelLeftClose, PanelLeftOpen, RotateCw, Check, Copy } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import rehypeKatex from 'rehype-katex'
+import remarkMath from 'remark-math'
 import { MarkdownTable } from '../ui/MarkdownTable'
+import { normalizeMathDelimiters } from '../../utils/mathDelimiters'
 import type { ChapterOutlineRecord } from '../../global'
 import type { StructuredChapter } from '../../global'
 
@@ -171,8 +174,12 @@ function ChapterOutlinePanelImpl({
             onDragStart={(event) => event.preventDefault()}
           >
             <div className="ai-markdown text-[13px] leading-relaxed text-gray-700 dark:text-gray-200">
-              <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ table: MarkdownTable }}>
-                {record.summary}
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm, remarkMath]}
+                rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
+                components={{ table: MarkdownTable }}
+              >
+                {normalizeMathDelimiters(record.summary)}
               </ReactMarkdown>
             </div>
           </div>

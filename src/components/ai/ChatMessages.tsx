@@ -18,10 +18,13 @@ import { GLOBAL_CHAT_BOOK_ID } from '../../stores/aiStore'
 import { useBookStore } from '../../stores/bookStore'
 import { cn } from '../../utils/cn'
 import { findWebSource, withCitationLinks } from '../../utils/aiCitations'
+import { normalizeMathDelimiters } from '../../utils/mathDelimiters'
 import { hydrateTurnSteps } from '../../utils/aiTurnSteps'
 import { openExternalUrl } from '../../utils/openExternalUrl'
 import { EmptyState } from '../ui/EmptyState'
 import { MarkdownTable } from '../ui/MarkdownTable'
+import rehypeKatex from 'rehype-katex'
+import remarkMath from 'remark-math'
 import CitationPopover from './CitationPopover'
 import EvidencePanel from './EvidencePanel'
 import ReasoningBlock from './ReasoningBlock'
@@ -79,12 +82,13 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
 }) {
   // 缓存引用链接转换结果：content/sources/webSources 不变时不重算（流式中历史消息命中）
   const markedContent = useMemo(
-    () => withCitationLinks(content, sources || [], webSources || []),
+    () => normalizeMathDelimiters(withCitationLinks(content, sources || [], webSources || [])),
     [content, sources, webSources]
   )
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={[remarkGfm, remarkMath]}
+      rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
       components={{
         a: ({ href, children }) => {
           const bookMatch = /^#ting-ear-citation-(\d+)$/.exec(href || '')
