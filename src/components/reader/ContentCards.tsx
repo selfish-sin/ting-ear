@@ -378,17 +378,18 @@ function ContentCards({
     <div
       ref={containerRef}
       data-content-cards
-      className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-6 lg:px-8"
+      className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-5 py-6 sm:px-8 lg:px-10"
       onScroll={onScroll}
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-col pb-8">
+      {/* 38rem ≈ 中文 36 字/行，接近纸质书阅读密度 */}
+      <div className="mx-auto flex w-full max-w-[38rem] flex-col pb-10">
         {!hasEquivalentChapterHeading(chapter) && (
           <header
             data-chapter-title="true"
             className="mb-2 border-b border-gray-200 pb-4 dark:border-dark-border"
           >
             <p className="mb-1 text-xs font-medium text-gray-400 dark:text-gray-500">当前章节</p>
-            <h1 className="text-2xl font-semibold leading-relaxed text-gray-950 dark:text-gray-50">
+            <h1 className="reader-heading text-[1.5em] font-semibold leading-snug tracking-tight text-gray-950 dark:text-gray-50">
               {chapter.title}
             </h1>
           </header>

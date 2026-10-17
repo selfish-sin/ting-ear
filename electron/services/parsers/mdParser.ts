@@ -266,10 +266,13 @@ export function parseMarkdownToStructure(raw: string): StructuredChapter[] {
     if (/^[-*+]\s/.test(trimmed) || /^\d+\.\s/.test(trimmed)) {
       flushParagraph()
       if (!ctx.chapter) ensureChapter('正文', 1)
+      const ordered = /^(\d+)\.\s/.exec(trimmed)
       ctx.chapter!.blocks.push({
         blockId: uuidv4(),
         type: 'list',
         text: cleanInlineMarkdown(trimmed.replace(/^[-*+]\s|^\d+\.\s/, '')),
+        // 符号/序号只用于显示，朗读仍读正文
+        meta: { marker: ordered ? `${ordered[1]}.` : '•' },
         ttsSkip: false,
         sentenceRange: [0, 0]
       })

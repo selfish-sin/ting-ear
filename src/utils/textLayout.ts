@@ -14,6 +14,8 @@ import { computeLineBreaks } from './lineBreaks'
  */
 
 const HEADING_LINE = /^(#{1,6})\s+(.+?)\s*#*\s*$/
+/** `- 项` / `* 项` / `1. 项` / `1) 项` */
+const LIST_LINE = /^([-*+]|\d+[.)])\s+(.+)$/
 /** 独占一行的「第X章 / 第X节」短行也视为标题 */
 const CHAPTER_LINE =
   /^(第[零〇一二三四五六七八九十百千两\d]+[章回节卷篇集部][^\n]{0,50})$|^(序[言章]?|前言|引[子言]|楔子|后记|尾声|附录|番外)$/
@@ -30,7 +32,12 @@ export function buildTextLayout(raw: string): TextLayout {
   const blocks: Block[] = []
   let paragraph: string[] = []
 
-  const pushBlock = (type: Block['type'], rawText: string, level?: number): void => {
+  const pushBlock = (
+    type: Block['type'],
+    rawText: string,
+    level?: number,
+    meta?: Record<string, string>
+  ): void => {
     const text = rawText.trim()
     if (!text) return
     const blockSentences = splitReadableSentences(text)
@@ -46,7 +53,9 @@ export function buildTextLayout(raw: string): TextLayout {
       sentenceRange: [start, sentences.length]
     }
     const breaks = computeLineBreaks(text, blockSentences)
-    if (breaks.length > 0) block.meta = { lineBreaks: breaks.join(',') }
+    const blockMeta: Record<string, string> = { ...(meta || {}) }
+    if (breaks.length > 0) blockMeta.lineBreaks = breaks.join(',')
+    if (Object.keys(blockMeta).length > 0) block.meta = blockMeta
     blocks.push(block)
   }
 
@@ -73,6 +82,17 @@ export function buildTextLayout(raw: string): TextLayout {
     if (trimmed.length <= 51 && CHAPTER_LINE.test(trimmed)) {
       flushParagraph()
       pushBlock('heading', trimmed, 1)
+      continue
+    }
+
+    const listItem = LIST_LINE.exec(trimmed)
+    if (listItem) {
+      flushParagraph()
+      const markerToken = listItem[1]
+      const marker = /^[-*+]$/.test(markerToken)
+        ? '•'
+        : `${markerToken.replace(/[.)]$/, '')}.`
+      pushBlock('list', listItem[2], undefined, { marker })
       continue
     }
 

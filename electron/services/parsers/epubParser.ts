@@ -496,10 +496,16 @@ export function parseXhtmlToBlocks(xhtml: string): Block[] | null {
         } else if (element.tag === 'li') {
           addBlock('list', extractOrderedText(element.children), false)
         } else if (element.tag === 'ul' || element.tag === 'ol') {
+          const ordered = element.tag === 'ol'
+          let itemIndex = 0
           for (const child of element.children) {
             const item = orderedElement(child)
-            if (item?.tag === 'li') addBlock('list', extractOrderedText(item.children), false)
-            else if (item) processNodes([child], footnote)
+            if (item?.tag === 'li') {
+              itemIndex += 1
+              addBlock('list', extractOrderedText(item.children), false, undefined, {
+                marker: ordered ? `${itemIndex}.` : '•'
+              })
+            } else if (item) processNodes([child], footnote)
           }
         } else if (element.tag === 'table') {
           const table = extractTable(element)

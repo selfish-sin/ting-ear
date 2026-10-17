@@ -99,6 +99,30 @@
   text-indent: 2em;
 }
 
+/* 诗句/字幕/OCR 断行这类自带换行的段落不缩进，否则每行都凹一格 */
+.reader-paragraph[data-line-breaks='true'] {
+  text-indent: 0;
+}
+
+/* 列表：悬挂缩进 + 符号占位，换行后与正文对齐 */
+.reader-list {
+  display: block;
+  padding-left: 1.5em;
+  text-indent: -1.5em;
+}
+
+.reader-list-marker {
+  display: inline-block;
+  width: 1.5em;
+  text-indent: 0;
+  color: rgb(156 163 175);
+}
+
+/* 标题：长标题避免单词孤行 */
+.reader-heading {
+  text-wrap: balance;
+}
+
 /* ── 当前句高亮 ── */
 .sentence-enter {
   animation: sentenceFadeIn 0.28s ease-out;

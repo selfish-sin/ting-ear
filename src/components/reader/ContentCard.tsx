@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useState, type ElementType } from 'react'
 import { ChevronDown, ChevronRight, Code2, Quote, Square, Volume2 } from 'lucide-react'
 import type { Block } from '../../global'
 import { cn } from '../../utils/cn'
@@ -21,13 +21,14 @@ interface ContentCardProps {
   onPlayFromSentence?: (sentenceIndex: number) => void
 }
 
+/** 标题层级 → 字号（阅读器比例：h1 ≈ 1.6×正文，h3 起接近正文） */
 const headingSizes: Record<number, string> = {
-  1: 'text-2xl',
-  2: 'text-xl',
-  3: 'text-lg',
-  4: 'text-base',
-  5: 'text-sm',
-  6: 'text-sm'
+  1: 'text-[1.6em] leading-tight',
+  2: 'text-[1.3em] leading-snug',
+  3: 'text-[1.12em] leading-snug',
+  4: 'text-[1em]',
+  5: 'text-[0.95em]',
+  6: 'text-[0.9em]'
 }
 
 function ContentCard({
@@ -53,6 +54,8 @@ function ContentCard({
   const tableData = block.type === 'table' ? readTableBlock(block) : null
   // 原文换行：块内哪些句子之后要断行（诗句/列表/OCR 断行），不参与句子索引
   const lineBreaks = readLineBreaks(block)
+  // 列表符号（-/*/数字）由解析层记进 meta，正文按列表缩进显示
+  const listMarker = block.meta?.marker || '•'
 
   const toggleRawSpeech = () => {
     if (!onSpeakRaw) return
@@ -107,10 +110,11 @@ function ContentCard({
               onSeekToSentence(sentenceIndex)
             }}
             className={cn(
+              // 与听书一致的「选中框」：圆角底块 + 加粗，保留原来的被读句提示
               'rounded px-0.5 py-0.5',
               isRead && 'text-gray-400 dark:text-gray-500',
               isCurrent &&
-                'bg-black/[0.07] dark:bg-white/[0.14] font-semibold text-gray-950 dark:text-white'
+                'bg-black/[0.07] font-semibold text-gray-950 dark:bg-white/[0.14] dark:text-white'
             )}
             title={
               onSeekToSentence
@@ -186,28 +190,31 @@ function ContentCard({
     ) : null
 
   if (block.type === 'heading') {
+    const level = Math.min(6, Math.max(1, block.level || 2))
+    const HeadingTag = (`h${level}`) as unknown as ElementType
     return (
       <section
         id={`reader-block-${block.blockId}`}
         data-block-id={block.blockId}
         data-active={isActive || undefined}
         className={cn(
-          'relative scroll-mt-16 border-l-4 px-4 py-3',
+          'group relative scroll-mt-16 border-l-4 px-4 py-3',
+          // 间距走 padding：offsetHeight 计入，虚拟列表垫片才不会算错
           isActive
             ? 'border-gray-400/70 bg-black/[0.03] dark:border-white/30 dark:bg-white/[0.05]'
             : 'border-transparent'
         )}
       >
         {rawSpeechButton}
-        <h2
+        <HeadingTag
           className={cn(
-            'font-semibold leading-relaxed text-gray-950 dark:text-gray-50',
+            'reader-heading font-semibold text-gray-950 dark:text-gray-50',
             rawSpeechButton && 'pr-8',
-            headingSizes[Math.min(6, Math.max(1, block.level || 2))]
+            headingSizes[level]
           )}
         >
           {sentenceContent}
-        </h2>
+        </HeadingTag>
       </section>
     )
   }
@@ -221,16 +228,19 @@ function ContentCard({
         block.type === 'paragraph' && lineBreaks.size > 0 ? 'true' : undefined
       }
       className={cn(
-        'relative scroll-mt-16 transition-colors',
-        isPlainReadingBlock ? 'rounded-r-md border-l-2 px-3 py-2' : 'rounded-lg border px-4 py-3',
+        'group relative scroll-mt-16 transition-colors',
+        // 正文段落/列表不套卡片（书页排版），但保留左侧 active 标记条与底色
+        isPlainReadingBlock ? 'border-l-2 px-2 py-1' : 'rounded-lg border px-4 py-3',
         block.type === 'paragraph' && 'reader-paragraph',
-        isPlainReadingBlock
-          ? isActive
+        block.type === 'list' && 'reader-list',
+        isPlainReadingBlock &&
+          (isActive
             ? 'border-l-gray-400/70 bg-black/[0.03] dark:border-l-white/30 dark:bg-white/[0.05]'
-            : 'border-l-transparent'
-          : isActive
+            : 'border-l-transparent'),
+        !isPlainReadingBlock &&
+          (isActive
             ? 'border-gray-400/70 bg-black/[0.02] shadow-soft dark:border-white/30 dark:bg-white/[0.06]'
-            : 'panel-surface border-gray-200 bg-white/85 dark:border-dark-border dark:bg-dark-surface/85',
+            : 'panel-surface border-gray-200 bg-white/85 dark:border-dark-border dark:bg-dark-surface/85'),
         block.type === 'quote' && 'border-l-4 border-l-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/10',
         block.type === 'code' && 'border-gray-800 bg-gray-950 text-gray-100 dark:bg-black',
         isNote && 'bg-gray-50 text-gray-500 dark:bg-dark-muted dark:text-gray-400'
@@ -252,22 +262,30 @@ function ContentCard({
       {!collapsed && (
         <div
           className={cn(
-            'leading-8 text-gray-700 dark:text-gray-200',
+            'text-[17px] leading-[1.9] text-gray-800 dark:text-gray-200',
             !block.ttsSkip && onSpeakRaw && 'pr-8',
             isNote && 'mt-2 text-sm leading-7 text-gray-500 dark:text-gray-400',
             block.type === 'quote' && 'flex gap-3 italic text-gray-700 dark:text-gray-200',
-            block.type === 'code' && 'flex gap-3 font-mono text-sm leading-6 text-gray-100',
-            block.type === 'list' && 'flex gap-3 pl-2'
+            block.type === 'code' && 'flex gap-3 font-mono text-sm leading-6 text-gray-100'
           )}
         >
           {block.type === 'quote' && <Quote className="mt-1 h-4 w-4 flex-shrink-0 text-emerald-600" />}
           {block.type === 'code' && <Code2 className="mt-1 h-4 w-4 flex-shrink-0 text-cyan-400" />}
           <div className={cn('min-w-0 flex-1', block.type === 'code' && 'whitespace-pre-wrap break-words')}>
-            {block.type === 'code'
-              ? block.text
-              : block.type === 'table'
-                ? tableContent
-                : sentenceContent}
+            {block.type === 'code' ? (
+              block.text
+            ) : block.type === 'table' ? (
+              tableContent
+            ) : block.type === 'list' ? (
+              <>
+                <span className="reader-list-marker" aria-hidden="true">
+                  {listMarker}
+                </span>
+                {sentenceContent}
+              </>
+            ) : (
+              sentenceContent
+            )}
           </div>
         </div>
       )}
