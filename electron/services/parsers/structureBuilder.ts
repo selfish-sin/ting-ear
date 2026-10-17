@@ -5,7 +5,8 @@ import type { StructuredChapter, Chapter, BookData } from '../../../src/global'
 import {
   type ChapterMode,
   buildChaptersByMode,
-  chaptersToBoundaries
+  chaptersToBoundaries,
+  reassignBlocksToChapters
 } from './chapterBuilder'
 
 export { generatePseudoStructure } from '../../../src/utils/bookData'
@@ -91,34 +92,8 @@ export function regroupStructuredChapters(
     }
   }
 
-  // 线性扫描分配 block（O(blocks + chapters)，避免每章 flatMap 全表）
-  const allBlocks = structure.flatMap((source) => source.blocks || [])
-  allBlocks.sort((a, b) => a.sentenceRange[0] - b.sentenceRange[0] || a.sentenceRange[1] - b.sentenceRange[1])
-
-  let bi = 0
-  const regrouped = mergedChapters.map((chapter) => {
-    const start = chapter.startIndex
-    const end = start + chapter.sentenceCount
-    while (bi < allBlocks.length && allBlocks[bi].sentenceRange[1] <= start) bi += 1
-    const blocks = []
-    let j = bi
-    while (j < allBlocks.length) {
-      const block = allBlocks[j]
-      const [bs, be] = block.sentenceRange
-      if (bs >= end) break
-      // 与章节有重叠即纳入（含 heading-only 空 range 落在章内）
-      if (be > start || (bs === be && bs >= start && bs < end)) {
-        blocks.push(block)
-      }
-      j += 1
-    }
-    return {
-      title: chapter.title,
-      level: 1,
-      blocks,
-      sentenceRange: [start, end] as [number, number]
-    }
-  })
+  // 块重分配走共用实现（章首 heading 等零长度块必须跟随所在章，不能被吞）
+  const regrouped = reassignBlocksToChapters(structure, mergedChapters)
   return { structure: regrouped, chapters: mergedChapters }
 }
 

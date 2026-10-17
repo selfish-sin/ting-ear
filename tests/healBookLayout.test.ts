@@ -81,11 +81,58 @@ console.log('\nhealBookLayoutForReading')
   const covered = healed.chapters.reduce((s, c) => s + c.sentenceCount, 0)
   assert.equal(covered, total)
   assert.equal(healed.structure?.length, healed.chapters.length)
-  assert.ok(
-    healed.structure?.every((ch) => (ch.blocks?.length || 0) === 0),
-    'healed structure should be skeleton (empty blocks)'
+  // 重切章节必须搬块，不能把全书拍平成骨架（曾导致标题层级/表格全丢）
+  assert.equal(
+    healed.structure?.reduce((sum, ch) => sum + (ch.blocks?.length || 0), 0),
+    total,
+    'blocks are reassigned into the split chapters, not dropped'
   )
-  console.log('  ok single-blob mega book → split + skeleton')
+  assert.ok(
+    healed.structure?.every((ch) => (ch.blocks?.length || 0) > 0),
+    'every split chapter keeps its blocks'
+  )
+  for (const chapter of healed.structure || []) {
+    const end = chapter.sentenceRange[1]
+    assert.ok(
+      chapter.blocks.every((block) => block.sentenceRange[1] <= end),
+      'blocks stay inside their chapter range'
+    )
+  }
+  console.log('  ok single-blob mega book → split + blocks reassigned')
+}
+
+{
+  // 标题层级在重切后必须保留（原来会被降级成纯段落）
+  const total = OVERSIZED_CHAPTER_SENTENCES + 40
+  const blocks: StructuredChapter['blocks'] = [
+    { blockId: 'h1', type: 'heading', level: 1, text: '第一章', ttsSkip: false, sentenceRange: [0, 0] },
+    { blockId: 'h2', type: 'heading', level: 2, text: '小节', ttsSkip: false, sentenceRange: [0, 0] }
+  ]
+  for (let i = 0; i < total; i++) {
+    blocks.push({
+      blockId: `p${i}`,
+      type: 'paragraph',
+      text: `句子${i + 1}。`,
+      ttsSkip: false,
+      sentenceRange: [i, i + 1]
+    })
+  }
+  const book = makeBook({
+    sentenceCount: total,
+    chapters: [{ title: '第一章', startIndex: 0, sentenceCount: total }],
+    structure: [{ title: '第一章', level: 1, blocks, sentenceRange: [0, total] }],
+    structureMeta: { schemaVersion: 1, contentHash: 'aabbccdd', sourceFormat: 'epub' }
+  })
+  const { book: healed, changed } = healBookLayoutForReading(book)
+  assert.equal(changed, true)
+  const headings = (healed.structure || []).flatMap((ch) => ch.blocks.filter((b) => b.type === 'heading'))
+  assert.deepEqual(
+    headings.map((b) => b.level),
+    [1, 2],
+    'heading levels survive chapter re-splitting'
+  )
+  assert.equal(healed.structureMeta?.sourceFormat, 'epub', 'source format is preserved')
+  console.log('  ok heading hierarchy survives chapter re-splitting')
 }
 
 {

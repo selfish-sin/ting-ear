@@ -15,6 +15,8 @@
  * 用户在预选页可切换 merged/smart/custom 并在「开始阅读」时永久写库。
  */
 
+import type { Block, StructuredChapter } from '../global'
+
 export interface Boundary {
   title: string
   /** 该分界点对应的句子下标（新章节从此句开始） */
@@ -704,6 +706,63 @@ const HEADING_PATTERNS: RegExp[] = [
   /^section\s+[0-9.]+/i,
   /^(楔子|序[言章]?|前言|引[子言]|尾声|后记|跋|卷首语|附录|番外)/
 ]
+
+/**
+ * 把已有 structure 的 blocks 按句子范围分配进新的章节划分（重切/失步时用）。
+ *
+ * 为什么要它：章节被重新切分时直接 `buildSkeletonStructure` 会把全书结构拍平
+ * （标题层级、列表、表格全丢且不可恢复）。这里保住块，只换章节壳。
+ *
+ * 规则：
+ * - 跨章节边界的块在两侧都保留（切开会造成句子与文本错位）
+ * - 零长度块（heading）归属它所在位置之后的那一章，含章首
+ * - 只有真正畸形的巨书才该退回骨架（由调用方按 block 总量判断）
+ */
+export function reassignBlocksToChapters(
+  structure: StructuredChapter[],
+  chapters: Array<{ title: string; startIndex: number; sentenceCount: number }>
+): StructuredChapter[] {
+  const allBlocks = structure.flatMap((chapter) => chapter.blocks || [])
+  allBlocks.sort(
+    (a, b) => a.sentenceRange[0] - b.sentenceRange[0] || a.sentenceRange[1] - b.sentenceRange[1]
+  )
+
+  let cursorBlock = 0
+  return chapters.map((chapter, chapterIndex) => {
+    const start = chapter.startIndex
+    const end = start + chapter.sentenceCount
+    const isLast = chapterIndex === chapters.length - 1
+
+    // 跳过已完全落在前面章节的块；章首的零长度块（heading）留在本章
+    while (cursorBlock < allBlocks.length) {
+      const [blockStart, blockEnd] = allBlocks[cursorBlock].sentenceRange
+      if (blockEnd > start) break
+      if (blockEnd === start && blockStart === blockEnd) break
+      cursorBlock += 1
+    }
+
+    const blocks: Block[] = []
+    let index = cursorBlock
+    while (index < allBlocks.length) {
+      const block = allBlocks[index]
+      const [blockStart, blockEnd] = block.sentenceRange
+      const isPoint = blockStart === blockEnd
+      if (blockStart > end) break
+      // 从下一章起点开始的块留给下一章（最后一章保留贴边的零长度块）
+      if (!isLast && blockStart >= end) break
+      if (blockEnd > start) blocks.push(block)
+      else if (isPoint && blockStart >= start) blocks.push(block)
+      index += 1
+    }
+
+    return {
+      title: chapter.title,
+      level: 1,
+      blocks,
+      sentenceRange: [start, end] as [number, number]
+    }
+  })
+}
 
 /**
  * 从句子序列里识别章节标题（短句且匹配章节模式），返回分界点。

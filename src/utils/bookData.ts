@@ -15,16 +15,22 @@ import {
   buildChaptersByMode,
   chaptersToBoundaries,
   isAiRenamableTitle,
+  reassignBlocksToChapters,
   rebuildChaptersForSentences,
   type CustomMergePlan
 } from './chapterBuilder'
 
 /** 打开/入库时：单章超过此句数视为「巨章」，必须切开 */
 export const OVERSIZED_CHAPTER_SENTENCES = CHAPTER_MAX_SENTENCES
-/** 全书 structure blocks 超过此数 → 改为骨架，按章懒建（防 19 万 block 卡死） */
-export const MAX_STRUCTURE_BLOCKS_IN_MEMORY = 2500
-/** 单章 blocks 超过此数 → 该章改懒建 */
-export const MAX_BLOCKS_PER_CHAPTER = 600
+/**
+ * 全书 structure blocks 超过此数 → 改为骨架，按章懒建。
+ * 实测：2.4 万 block / 4.9MB 书 read+parse+normalize ≈ 60ms，600 页级结构书完全扛得住；
+ * 旧值 2500 会把绝大多数结构化书（md/epub）在打开时静默降级成骨架 → 标题层级/表格全丢，
+ * 所以阈值只用来兜真正畸形的巨书（19 万 block / 38MB ≈ 400ms）。
+ */
+export const MAX_STRUCTURE_BLOCKS_IN_MEMORY = 60000
+/** 单章 blocks 超过此数 → 该章改懒建（渲染是虚拟列表，单章几千块没问题） */
+export const MAX_BLOCKS_PER_CHAPTER = 30000
 
 export const BOOK_TITLE_MAX_LENGTH = 120
 export const MIN_READABLE_SENTENCE_LENGTH = 20
@@ -725,24 +731,45 @@ export function healBookLayoutForReading(book: BookData): { book: BookData; chan
         ch.sentenceRange[0] !== expectedStart ||
         ch.sentenceRange[1] !== expectedEnd
       )
-    }) ||
-    totalBlocks > MAX_STRUCTURE_BLOCKS_IN_MEMORY ||
-    maxChapterBlocks > MAX_BLOCKS_PER_CHAPTER
+    })
+
+  // 只有真正畸形的巨书才降级骨架（19 万 block 级别）；正常结构化书保留块
+  const blocksOverflow =
+    totalBlocks > MAX_STRUCTURE_BLOCKS_IN_MEMORY || maxChapterBlocks > MAX_BLOCKS_PER_CHAPTER
 
   let nextStructure = structure
   let nextMeta = book.structureMeta
-  if (structureOutOfSync || changed) {
-    nextStructure = buildSkeletonStructure(chapters)
-    nextMeta = book.structureMeta
-      ? { ...book.structureMeta, schemaVersion: 1 }
-      : {
-          schemaVersion: 1 as const,
-          contentHash: '',
-          sourceFormat: 'healed-skeleton'
-        }
-    // contentHash 空时不编造（打开路径不扫全文）；有则保留
-    if (!nextMeta.contentHash && book.structureMeta?.contentHash) {
-      nextMeta = { ...nextMeta, contentHash: book.structureMeta.contentHash }
+  if (structureOutOfSync || changed || blocksOverflow) {
+    if (structure && totalBlocks > 0 && !blocksOverflow) {
+      // 章节被重切/失步：按句范围把旧块搬进新章，保留标题层级、列表、表格
+      const reassigned = reassignBlocksToChapters(structure, chapters)
+      const kept = reassigned.reduce((sum, chapter) => sum + chapter.blocks.length, 0)
+      if (kept > 0) {
+        nextStructure = reassigned
+      } else {
+        nextStructure = buildSkeletonStructure(chapters)
+      }
+    } else {
+      nextStructure = buildSkeletonStructure(chapters)
+    }
+
+    if (nextStructure === structure) {
+      nextMeta = book.structureMeta
+    } else if (nextStructure.some((chapter) => (chapter.blocks?.length || 0) > 0)) {
+      // 块保留：内容没变，meta 原样沿用
+      nextMeta = book.structureMeta
+    } else {
+      nextMeta = book.structureMeta
+        ? { ...book.structureMeta, schemaVersion: 1 }
+        : {
+            schemaVersion: 1 as const,
+            contentHash: '',
+            sourceFormat: 'healed-skeleton'
+          }
+      // contentHash 空时不编造（打开路径不扫全文）；有则保留
+      if (!nextMeta.contentHash && book.structureMeta?.contentHash) {
+        nextMeta = { ...nextMeta, contentHash: book.structureMeta.contentHash }
+      }
     }
     changed = true
   }

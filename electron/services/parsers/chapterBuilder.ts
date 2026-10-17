@@ -17,6 +17,7 @@ export {
   buildPartSuffix,
   classifyChapterTitle,
   isAiRenamableTitle,
+  reassignBlocksToChapters,
   mergeUndersizedDownward,
   mergeByTargetCount,
   applyCustomMerges,
