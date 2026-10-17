@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { Loader2, PanelLeftClose, PanelLeftOpen, RotateCw, Check, Copy } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { MarkdownTable } from '../ui/MarkdownTable'
 import type { ChapterOutlineRecord } from '../../global'
 import type { StructuredChapter } from '../../global'
 
@@ -170,7 +171,7 @@ function ChapterOutlinePanelImpl({
             onDragStart={(event) => event.preventDefault()}
           >
             <div className="ai-markdown text-[13px] leading-relaxed text-gray-700 dark:text-gray-200">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ table: MarkdownTable }}>
                 {record.summary}
               </ReactMarkdown>
             </div>

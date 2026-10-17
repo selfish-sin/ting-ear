@@ -26,6 +26,7 @@
     "src/utils/bookPatches.ts",
     "src/utils/chapterBuilder.ts",
     "src/utils/contentHash.ts",
+    "src/utils/tableBlock.ts",
     "src/utils/timeFormat.ts",
     "src/utils/ttsAudio.ts"
   ]

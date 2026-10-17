@@ -693,6 +693,7 @@ export type BlockType =
   | 'quote'
   | 'list'
   | 'code'
+  | 'table'
   | 'page_break'
   | 'toc_entry'
 

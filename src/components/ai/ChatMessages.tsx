@@ -21,6 +21,7 @@ import { findWebSource, withCitationLinks } from '../../utils/aiCitations'
 import { hydrateTurnSteps } from '../../utils/aiTurnSteps'
 import { openExternalUrl } from '../../utils/openExternalUrl'
 import { EmptyState } from '../ui/EmptyState'
+import { MarkdownTable } from '../ui/MarkdownTable'
 import CitationPopover from './CitationPopover'
 import EvidencePanel from './EvidencePanel'
 import ReasoningBlock from './ReasoningBlock'
@@ -125,7 +126,8 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
             draggable={false}
             onDragStart={(e) => e.preventDefault()}
           />
-        )
+        ),
+        table: MarkdownTable
       }}
     >
       {markedContent}

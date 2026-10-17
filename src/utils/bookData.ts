@@ -771,6 +771,7 @@ const STRUCTURED_BLOCK_TYPES = new Set<Block['type']>([
   'endnote',
   'quote',
   'list',
+  'table',
   'code',
   'page_break',
   'toc_entry'

@@ -10,6 +10,7 @@ import { basename, extname } from 'path'
 import { deriveChapters, deriveSentences, regroupStructuredChapters } from './structureBuilder'
 import { buildPseudoChapterTitle, chaptersToBoundaries } from './chapterBuilder'
 import { hashSentences } from '../../../src/utils/contentHash'
+import { normalizeTableRows, toTableBlockFields, type TableData } from '../../../src/utils/tableBlock'
 import type { Block, StructuredChapter, StructureMeta } from '../../../src/global'
 
 /**
@@ -343,6 +344,43 @@ function extractOrderedText(node: unknown): string {
   return ''
 }
 
+interface RawTableRow {
+  cells: string[]
+  header: boolean
+}
+
+/** 递归收集 <tr>：thead 内或整行都是 th 视为表头行 */
+function collectTableRows(element: OrderedElement, rows: RawTableRow[], inHead = false): void {
+  if (element.tag === 'tr') {
+    const cells: string[] = []
+    let allHeaderCells = true
+    for (const child of element.children) {
+      const cell = orderedElement(child)
+      if (!cell || (cell.tag !== 'td' && cell.tag !== 'th')) continue
+      cells.push(extractOrderedText(cell.children))
+      if (cell.tag !== 'th') allHeaderCells = false
+    }
+    if (cells.length > 0) rows.push({ cells, header: inHead || allHeaderCells })
+    return
+  }
+  const nextInHead = inHead || element.tag === 'thead'
+  for (const child of element.children) {
+    const nested = orderedElement(child)
+    if (nested) collectTableRows(nested, rows, nextInHead)
+  }
+}
+
+/** <table> → TableData；没有可识别的 tr/td 时返回 null（调用方回退递归） */
+function extractTable(table: OrderedElement): TableData | null {
+  const rows: RawTableRow[] = []
+  collectTableRows(table, rows)
+  const header = rows.length > 1 && rows[0].header
+  return normalizeTableRows(
+    rows.map((row) => row.cells),
+    header
+  )
+}
+
 function isFootnoteAttributes(attributes: Record<string, unknown>): boolean {
   const epubType = String(attributes['@_epub:type'] || attributes['@_type'] || '').toLowerCase()
   const cls = String(attributes['@_class'] || '').toLowerCase()
@@ -391,9 +429,12 @@ export function parseXhtmlToBlocks(xhtml: string): Block[] | null {
       type: Block['type'],
       rawText: string,
       ttsSkip: boolean,
-      level?: number
+      level?: number,
+      meta?: Record<string, string>
     ): void => {
-      const text = type === 'code' ? rawText.trim() : rawText.replace(/\s+/g, ' ').trim()
+      // code / table 保留行分隔（table 的 text 是扁平化行文本，压成一行会丢行列边界）
+      const text =
+        type === 'code' || type === 'table' ? rawText.trim() : rawText.replace(/\s+/g, ' ').trim()
       if (!text && type !== 'page_break') return
       blocks.push({
         blockId: uuidv4(),
@@ -401,6 +442,7 @@ export function parseXhtmlToBlocks(xhtml: string): Block[] | null {
         ...(level ? { level } : {}),
         text,
         ttsSkip,
+        ...(meta ? { meta } : {}),
         sentenceRange: [0, 0]
       })
     }
@@ -451,6 +493,16 @@ export function parseXhtmlToBlocks(xhtml: string): Block[] | null {
             const item = orderedElement(child)
             if (item?.tag === 'li') addBlock('list', extractOrderedText(item.children), false)
             else if (item) processNodes([child], footnote)
+          }
+        } else if (element.tag === 'table') {
+          const table = extractTable(element)
+          if (table) {
+            const fields = toTableBlockFields(table)
+            // 表格不朗读（ttsSkip），但 text 仍参与 deriveSentences → 句子索引/分章/ingest 不变
+            addBlock('table', fields.text, true, undefined, fields.meta)
+          } else {
+            // 无可识别行 → 回退原容器递归，不丢文字
+            processNodes(element.children, footnote)
           }
         } else {
           processNodes(element.children, footnote)

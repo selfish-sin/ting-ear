@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { sanitizeControlChars } from './textPreprocessor'
 import { deriveSentences, regroupStructuredChapters } from './structureBuilder'
 import { hashSentences } from '../../../src/utils/contentHash'
+import { normalizeTableRows, toTableBlockFields } from '../../../src/utils/tableBlock'
 import type { BookData, StructuredChapter, StructureMeta } from '../../../src/global'
 
 /**
@@ -52,6 +53,43 @@ function cleanInlineMarkdown(text: string): string {
     .replace(/\[(.+?)\]\(.+?\)/g, '$1')
 }
 
+/** GFM 表格分隔行：| --- | :---: | ---: | */
+const MD_TABLE_SEPARATOR = /^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?$/
+
+function isMarkdownTableSeparator(line: string): boolean {
+  return line.includes('-') && MD_TABLE_SEPARATOR.test(line)
+}
+
+/** 候选表行：含管道且不是围栏行 */
+function isMarkdownTableRow(line: string): boolean {
+  return line.includes('|') && !line.startsWith('```')
+}
+
+/** 切单元格：支持 `\|` 转义，首尾管道可省 */
+function splitMarkdownTableRow(line: string): string[] {
+  let raw = line.trim()
+  if (raw.startsWith('|')) raw = raw.slice(1)
+  if (raw.endsWith('|') && !raw.endsWith('\\|')) raw = raw.slice(0, -1)
+  const cells: string[] = []
+  let cell = ''
+  for (let i = 0; i < raw.length; i += 1) {
+    const char = raw[i]
+    if (char === '\\' && raw[i + 1] === '|') {
+      cell += '|'
+      i += 1
+      continue
+    }
+    if (char === '|') {
+      cells.push(cell)
+      cell = ''
+      continue
+    }
+    cell += char
+  }
+  cells.push(cell)
+  return cells.map((value) => value.trim())
+}
+
 /**
  * 逐行解析 Markdown 为结构化章节。
  * 每个 heading 开启新章；block 按类型标注。
@@ -89,7 +127,8 @@ export function parseMarkdownToStructure(raw: string): StructuredChapter[] {
     chapters.push(ctx.chapter)
   }
 
-  for (const line of lines) {
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex]
     const trimmed = line.trim()
 
     // 代码块
@@ -116,6 +155,44 @@ export function parseMarkdownToStructure(raw: string): StructuredChapter[] {
     }
     if (inCodeBlock) {
       codeLines.push(line)
+      continue
+    }
+
+    // 表格：表头行 + 分隔行 → 整表收成一个 table 块（块内句子交给 deriveSentences）
+    if (
+      skipLevel === 0 &&
+      isMarkdownTableRow(trimmed) &&
+      isMarkdownTableSeparator((lines[lineIndex + 1] || '').trim())
+    ) {
+      flushParagraph()
+      if (!ctx.chapter) ensureChapter('\u6b63\u6587', 1)
+      const rawRows: string[] = [trimmed]
+      const rows: string[][] = [splitMarkdownTableRow(trimmed).map(cleanInlineMarkdown)]
+      let cursor = lineIndex + 2
+      while (cursor < lines.length) {
+        const rowLine = lines[cursor].trim()
+        if (!isMarkdownTableRow(rowLine) || isMarkdownTableSeparator(rowLine)) break
+        rawRows.push(rowLine)
+        rows.push(splitMarkdownTableRow(rowLine).map(cleanInlineMarkdown))
+        cursor += 1
+      }
+      lineIndex = cursor - 1
+
+      const table = normalizeTableRows(rows, true)
+      if (table) {
+        const fields = toTableBlockFields(table)
+        ctx.chapter!.blocks.push({
+          blockId: uuidv4(),
+          type: 'table',
+          text: fields.text,
+          meta: fields.meta,
+          ttsSkip: true,
+          sentenceRange: [0, 0]
+        })
+      } else {
+        // 表格无有效内容 → 退回普通段落，不丢原文
+        paragraphLines.push(...rawRows)
+      }
       continue
     }
 

@@ -362,6 +362,32 @@ input[type='range']::-webkit-slider-thumb:hover {
   .ai-markdown th,
   .ai-markdown td {
     @apply border border-gray-200 px-2 py-1 text-left dark:border-dark-border;
+    /* 长英文串/URL 也可换行，避免把窄侧栏撑破 */
+    overflow-wrap: anywhere;
+  }
+
+  /* 正文表格（BlockType='table'）：宽表由外层容器横向滚动，单元格可换行 */
+  .reader-table {
+    @apply w-full border-collapse text-sm;
+  }
+
+  .reader-table th,
+  .reader-table td {
+    @apply border border-gray-200 px-2.5 py-1.5 text-left align-top dark:border-dark-border;
+    overflow-wrap: anywhere;
+  }
+
+  .reader-table thead th {
+    @apply bg-gray-100/80 font-semibold text-gray-900 dark:bg-white/[0.08] dark:text-gray-100;
+  }
+
+  /* 斑马纹：多行表格不再是一片糊在一起的文字 */
+  .reader-table tbody tr:nth-child(even) {
+    background: rgba(148, 163, 184, 0.07);
+  }
+
+  .reader-table tbody td:first-child {
+    @apply font-medium text-gray-900 dark:text-gray-100;
   }
 
   .ai-markdown a {

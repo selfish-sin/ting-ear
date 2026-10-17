@@ -2,6 +2,7 @@ import { memo, useState } from 'react'
 import { ChevronDown, ChevronRight, Code2, Quote, Square, Volume2 } from 'lucide-react'
 import type { Block } from '../../global'
 import { cn } from '../../utils/cn'
+import { readTableBlock } from '../../utils/tableBlock'
 
 interface ContentCardProps {
   block: Block
@@ -46,6 +47,8 @@ function ContentCard({
   const blockSentences = sentences.slice(start, end)
   // 与「朗读本段」一致：ttsSkip 块不参与朗读，双击不挂播放
   const canPlayFromSentence = Boolean(onPlayFromSentence) && !block.ttsSkip
+  // 表格块：meta.table 是渲染数据；损坏/缺失时回退 block.text 预格式文本（不吞内容）
+  const tableData = block.type === 'table' ? readTableBlock(block) : null
 
   const toggleRawSpeech = () => {
     if (!onSpeakRaw) return
@@ -121,6 +124,36 @@ function ContentCard({
     ) : (
       <span>{block.text}</span>
     )
+
+  const tableContent =
+    block.type === 'table' ? (
+      tableData ? (
+        <div className="-mx-1 max-w-full overflow-x-auto">
+          <table className="reader-table w-full min-w-max border-collapse text-sm">
+            {tableData.header && (
+              <thead>
+                <tr>
+                  {tableData.rows[0].map((cell, cellIndex) => (
+                    <th key={cellIndex}>{cell}</th>
+                  ))}
+                </tr>
+              </thead>
+            )}
+            <tbody>
+              {tableData.rows.slice(tableData.header ? 1 : 0).map((row, rowIndex) => (
+                <tr key={rowIndex}>
+                  {row.map((cell, cellIndex) => (
+                    <td key={cellIndex}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <span className="whitespace-pre-wrap break-words">{block.text}</span>
+      )
+    ) : null
 
   const rawSpeechButton =
     !block.ttsSkip && onSpeakRaw ? (
@@ -218,7 +251,11 @@ function ContentCard({
           {block.type === 'quote' && <Quote className="mt-1 h-4 w-4 flex-shrink-0 text-emerald-600" />}
           {block.type === 'code' && <Code2 className="mt-1 h-4 w-4 flex-shrink-0 text-cyan-400" />}
           <div className={cn('min-w-0 flex-1', block.type === 'code' && 'whitespace-pre-wrap break-words')}>
-            {block.type === 'code' ? block.text : sentenceContent}
+            {block.type === 'code'
+              ? block.text
+              : block.type === 'table'
+                ? tableContent
+                : sentenceContent}
           </div>
         </div>
       )}
