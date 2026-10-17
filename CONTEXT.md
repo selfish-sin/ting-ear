@@ -36,6 +36,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/utils/ttsAudio.ts` / `electron/services/tts-engines/audio-cache.ts` | MP3/WAV 字节优先、旧 base64 单次解码、异步缓存原子写与降级日志 | 改播放/朗读/试听音频或缓存 |
 | `src/utils/audioOutput.ts` / `ttsSkip.ts` / `ttsSession.ts` / `contentHash.ts` / `uiReady.ts` | GainNode、跳过导航、raw 互斥、SHA-256 前 16 位、`waitForReaderReady` | 改音量/跳过/哈希/打开就绪 |
 | `src/utils/bookData.ts` | 分句/章节/structure 校验/pseudo 重建/PlayPref/`healBookLayoutForReading`/`normalizeAndHealBook`/`mapChaptersToNewSentences`（文本替换后按首句 20 字前缀匹配重建章节，比例兜底，供切除空格/导入校对稿复用）；`collectAiChapterTitleTargets`=AI 章节名目标收集单点（阅读页/书架共用） | 改文本数据或结构一致性 |
+| `src/utils/tableBlock.ts` | 正文表格单点定义（`normalizeTableRows`/`toTableBlockFields`/`readTableBlock`）：`meta.table` JSON；`colspan/rowspan` 展开成矩形网格并留 `merges` 锚点；`<caption>` 进 `text` 首行；300 行/16 列/500 字上限 + `truncated` 标记 | 改表格解析/渲染或调上限 |
 | `src/stores/playerStore.ts` / `bookStore.ts` / `settingsStore.ts` / `aiStore.ts` / `aiMessageMapping.ts` | 播放（`prepareForBook`）、书籍（`enterPlayerSession`）、`readerMode`、AI 流状态（32ms chunk 合并、收尾冲刷）；`bookStore` 含 `renameChaptersBatch`（AI 章节名批量落库：customTitle 语义+structure 同步，一次 persist）；`aiStore` 含 `GLOBAL_CHAT_BOOK_ID='__global__'` 全库历史桶与 `initialize(bookId,bookTitle,chapter?,scope?)` 三态 scope；`aiMessageMapping`=消息↔历史纯映射（`toHistoryMessages`/`toChatMessage`/`appendChunkPart` 等） | 改状态默认值 |
 | `src/utils/fullBookCache.ts` / `bookPatches.ts` | 全文主本缓存上限 3、stub 保留句章计数；共享书名/章节名/版本删除规则 | 改缓存淘汰或元信息 patch |
 | `scripts/verify-performance.cjs` | 独立临时副本的 Electron 端到端/长任务/校对版本/播放/流式验证，本地协议 fixture | 改性能路径后做真实运行复核 |
@@ -270,6 +271,7 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 - **性能优化内测（2026-10-07）**：定点 worker、3 本全文主本缓存、目标同步、32ms AI chunk 合并、TTS 字节/异步缓存及校对后台事务已完成；84 个测试文件与 build/package 通过。真实 Electron 缓存重开 675→43–45ms（无 ≥50ms 长任务），首次正文长任务 675→74ms；首次加载仍有 157–184ms 复制长任务。原文回看/范围重选不覆盖主本，当前正文入口两模式均可用，Windows 暂时共享锁有界重试。详见 `docs/performance-optimization-results-2026-10-07.md`；个人验收待完成。
 - **存储缺陷（2026-10-07 已修复 A1/A2，待 Electron 串联验收）**：`bookContentFingerprint` 被错误用作完整书持久化判据，正文不变的章节改名/版本记录删除会跳过写盘（真实 store→storage 路径返回成功但重新读盘丢改动）；不能因现有 mock 测试通过认为已落库。`saveLibrary` 声称 merge，实际覆盖未列书的索引/进度。目录切换立即更改路径但 progress/AI history 缓存未失效，后续写入可覆盖新目录历史。现已分离正文 ingest 身份与持久化摘要、修复 merge/stub/整包拒绝，目录统一下次启动生效；真实文件与 IPC handler 回归通过。
 
+- **正文表格增强（2026-10-18）**：EPUB/MD 表格块支持 `<caption>`（写进 `block.text` 首行，可检索/可降级）、`colspan/rowspan` 按网格展开并在渲染层还原跨格、超限裁剪显示 `truncated` 提示；`ttsSkip` 仍不朗读，句子/分章/ingest 契约不变。DOCX/PDF/HTML 无表格结构（DOCX 走 mammoth 纯文本）。
 - 在线 Edge/千问/HTTP + 系统 Web Speech 临时兜底；引擎管理与导入导出可用
 - **ErrorBoundary 错误页**：无红色 h1；主按钮「重新加载」`window.location.reload()`，次按钮「复制详情」写剪贴板；componentStack 收进 `<details>技术详情</details>` 对人隐藏
 - **危险操作统一 `ConfirmDialog`**：`src/` 无任何 `confirm(`/`window.confirm` 调用；打开后 Tab 锁在框内，Esc/点遮罩关闭。系统设置危险区、KB 删源/删孤儿、删除专辑、清空对话/日志、全书大纲确认、数据迁移（带说明，不静默）全部走 `ui/ConfirmDialog`

@@ -16,10 +16,17 @@
 - [ ] 正文渲染出 `<table>`，宽表横向滚动，`ttsSkip` 使其不朗读（听书列表灰显、播放自动跳过）。
 - [ ] 对话与大屏 Markdown 表格列多时横向滚动、不撑破容器。
 
+## 范围扩展（2026-10-18，用户要求「增进和优化」）
+
+- [ ] `<caption>` 不再丢弃：存 `meta.table.caption` 并写进 `block.text` 首行（可检索/可降级），正文表格上方显示说明。
+- [ ] `colspan` / `rowspan` 按矩形网格展开（不再错位），`merges` 锚点随 JSON 落盘，渲染层还原跨行跨列。
+- [ ] 超过 300 行 / 16 列 / 500 字被裁剪时 `truncated=true` 落盘，正文显示「已截断显示」提示，不静默丢内容。
+- [ ] 宽表行 hover 高亮（横向滚动时定位当前行）。
+- [ ] 旧数据兼容：无 `merges/caption/truncated` 的 `meta.table` 照常读取。
+
 ## 非目标
 
 - PDF / TXT / HTML / DOCX 不产表格结构（这些书源本就没有 structure，走伪分块）。
-- 不做 `colspan` / `rowspan` 合并（读取时忽略跨度，按出现顺序排版）。
 - 不引入 KaTeX / 数学公式（另一话题）。
 - 不改章节切分算法（`buildChaptersByMode` 保持纯句数驱动）。
 
