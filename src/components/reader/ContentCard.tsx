@@ -2,6 +2,7 @@ import { memo, useState } from 'react'
 import { ChevronDown, ChevronRight, Code2, Quote, Square, Volume2 } from 'lucide-react'
 import type { Block } from '../../global'
 import { cn } from '../../utils/cn'
+import { readLineBreaks } from '../../utils/lineBreaks'
 import { readTableBlock } from '../../utils/tableBlock'
 
 interface ContentCardProps {
@@ -49,6 +50,8 @@ function ContentCard({
   const canPlayFromSentence = Boolean(onPlayFromSentence) && !block.ttsSkip
   // 表格块：meta.table 是渲染数据；损坏/缺失时回退 block.text 预格式文本（不吞内容）
   const tableData = block.type === 'table' ? readTableBlock(block) : null
+  // 原文换行：块内哪些句子之后要断行（诗句/列表/OCR 断行），不参与句子索引
+  const lineBreaks = readLineBreaks(block)
 
   const toggleRawSpeech = () => {
     if (!onSpeakRaw) return
@@ -117,7 +120,13 @@ function ContentCard({
             }
           >
             {sentence}
-            {offset < blockSentences.length - 1 ? ' ' : ''}
+            {lineBreaks.has(offset) ? (
+              <br />
+            ) : offset < blockSentences.length - 1 ? (
+              ' '
+            ) : (
+              ''
+            )}
           </span>
         )
       })
@@ -207,11 +216,13 @@ function ContentCard({
       id={`reader-block-${block.blockId}`}
       data-block-id={block.blockId}
       data-active={isActive || undefined}
+      data-line-breaks={
+        block.type === 'paragraph' && lineBreaks.size > 0 ? 'true' : undefined
+      }
       className={cn(
         'relative scroll-mt-16 transition-colors',
-        isPlainReadingBlock
-          ? 'reader-paragraph rounded-r-md border-l-2 px-3 py-2'
-          : 'rounded-lg border px-4 py-3',
+        isPlainReadingBlock ? 'rounded-r-md border-l-2 px-3 py-2' : 'rounded-lg border px-4 py-3',
+        block.type === 'paragraph' && 'reader-paragraph',
         isPlainReadingBlock
           ? isActive
             ? 'border-l-gray-400/70 bg-black/[0.03] dark:border-l-white/30 dark:bg-white/[0.05]'

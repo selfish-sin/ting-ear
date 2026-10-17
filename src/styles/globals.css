@@ -91,6 +91,15 @@
   scrollbar-gutter: stable;
 }
 
+/* ── 正文段落排版：首行缩进 2 字符（中文书习惯） ──
+ * 不用 text-align: justify：中文两端对齐会把短行（含 <br> 断行）强行拉满，
+ * 出现字间距被撑开的「散字」效果，左对齐反而更稳。
+ */
+.reader-paragraph {
+  text-indent: 2em;
+  line-height: 1.9;
+}
+
 /* ── 当前句高亮 ── */
 .sentence-enter {
   animation: sentenceFadeIn 0.28s ease-out;

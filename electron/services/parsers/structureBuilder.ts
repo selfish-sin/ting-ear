@@ -1,5 +1,6 @@
 import { splitReadableSentences } from '../../../src/utils/bookData'
 import { hashSentences } from '../../../src/utils/contentHash'
+import { applyLineBreaks } from '../../../src/utils/lineBreaks'
 import type { StructuredChapter, Chapter, BookData } from '../../../src/global'
 import {
   type ChapterMode,
@@ -19,6 +20,8 @@ export function deriveSentences(structure: StructuredChapter[]): string[] {
       if (block.text.trim()) {
         const sentences = splitReadableSentences(block.text)
         allSentences.push(...sentences)
+        // 只记「哪句之后原本有换行」，不改句子索引/分章；表格按行列渲染，不需要
+        if (block.type !== 'table') applyLineBreaks(block, sentences)
       }
       block.sentenceRange = [start, allSentences.length]
     }

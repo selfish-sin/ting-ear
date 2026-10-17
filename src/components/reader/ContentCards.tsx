@@ -50,6 +50,8 @@ interface ReaderContextMenuState {
 
 /** 未测量前的估算高度（px）；虚拟列表靠它决定窗口 */
 const ESTIMATED_BLOCK_HEIGHT = 96
+/** 块间距（px）：必须与下面容器的 gap-4 一致，否则虚拟列表垫片算错会跳滚 */
+const BLOCK_GAP_PX = 16
 const OVERSCAN = 6
 
 function normalizedHeading(value: string): string {
@@ -107,7 +109,7 @@ function ContentCards({
     let acc = 0
     for (let i = 0; i < blocks.length; i++) {
       tops[i] = acc
-      acc += getBlockHeight(blocks[i].blockId) + 12 // gap-3 ≈ 12
+      acc += getBlockHeight(blocks[i].blockId) + BLOCK_GAP_PX
     }
     return { tops, total: acc }
     // measureTick：可见块实测高度更新后重算垫片
@@ -394,7 +396,7 @@ function ContentCards({
 
         {/* 虚拟列表：上下垫片 + 仅渲染可视窗口内段落 */}
         <div style={{ height: padTop }} aria-hidden />
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-4">
           {visibleBlocks.map(({ block }) => (
             <div
               key={block.blockId}

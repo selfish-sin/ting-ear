@@ -433,8 +433,15 @@ export function parseXhtmlToBlocks(xhtml: string): Block[] | null {
       meta?: Record<string, string>
     ): void => {
       // code / table 保留行分隔（table 的 text 是扁平化行文本，压成一行会丢行列边界）
+      // 其余块只压水平空白：<br/> 换行要留到 deriveSentences 记进 meta.lineBreaks
       const text =
-        type === 'code' || type === 'table' ? rawText.trim() : rawText.replace(/\s+/g, ' ').trim()
+        type === 'code' || type === 'table'
+          ? rawText.trim()
+          : rawText
+              .replace(/[ \t\u00a0]+/g, ' ')
+              .replace(/ ?\r?\n ?/g, '\n')
+              .replace(/\n{2,}/g, '\n')
+              .trim()
       if (!text && type !== 'page_break') return
       blocks.push({
         blockId: uuidv4(),
