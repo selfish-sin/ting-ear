@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs'
 import { preprocessText, splitSentences, sanitizeControlChars } from './textPreprocessor'
 import { buildChaptersByMode, type Boundary } from './chapterBuilder'
+import { computeLineBreaks } from '../../../src/utils/lineBreaks'
 import type { BookData } from '../../../src/global'
 
 /**
@@ -115,12 +116,16 @@ export function parseHtml(filePath: string): BookData {
   // Split into sentences
   const allSentences: string[] = []
   const chapterList: { title: string; startIndex: number; sentenceCount: number }[] = []
+  const lineBreaks: number[] = []
 
   for (const ch of chapters) {
     const startIdx = allSentences.length
     const chapterText = ch.lines.join('\n')
     const cleaned = preprocessText(chapterText).text
     const sentences = splitSentences(cleaned)
+    for (const index of computeLineBreaks(cleaned, sentences)) {
+      lineBreaks.push(startIdx + index)
+    }
     allSentences.push(...sentences)
     if (sentences.length > 0) {
       chapterList.push({ title: ch.title, startIndex: startIdx, sentenceCount: sentences.length })
@@ -153,6 +158,7 @@ export function parseHtml(filePath: string): BookData {
     progressPercent: 0,
     isCompleted: false,
     addedAt: new Date().toISOString(),
-    lastReadAt: new Date().toISOString()
+    lastReadAt: new Date().toISOString(),
+    lineBreaks
   }
 }

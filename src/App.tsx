@@ -31,9 +31,10 @@ import {
   normalizeSentenceRange,
   normalizeSentences,
   resolveSourceBoundaries,
-  splitReadableSentences,
   validatePlayPref
 } from './utils/bookData'
+import { hashSentences } from './utils/contentHash'
+import { buildTextLayout } from './utils/textLayout'
 import ToastContainer from './components/Toast'
 import { useTTS } from './hooks/useTTS'
 import { useKeyboard, useClipboardHotkey } from './hooks/useKeyboard'
@@ -320,7 +321,9 @@ export default function App() {
       const trimmed = text.trim()
       if (!trimmed) return
 
-      const sentences = splitReadableSentences(trimmed)
+      // 按标题/段落/原始换行建块，不再把整段文本拍平成「每 5 句一段」
+      const layout = buildTextLayout(trimmed)
+      const sentences = layout.sentences
       if (sentences.length === 0) return
 
       const tempBook: BookData = {
@@ -332,7 +335,20 @@ export default function App() {
         // 纯内存临时书：不进书架/不落盘/不进知识库；大纲等需要正文的 IPC 走 ephemeralText 随包通道
         ephemeral: true,
         sentences,
-        chapters: [{ title: '临时文本', startIndex: 0, sentenceCount: sentences.length }],
+        chapters:
+          layout.chapters.length > 0
+            ? layout.chapters
+            : [{ title: '临时文本', startIndex: 0, sentenceCount: sentences.length }],
+        ...(layout.structure.length > 0
+          ? {
+              structure: layout.structure,
+              structureMeta: {
+                schemaVersion: 1 as const,
+                contentHash: hashSentences(sentences),
+                sourceFormat: 'clipboard'
+              }
+            }
+          : {}),
         currentChapterIndex: 0,
         currentSentenceIndex: 0,
         progressPercent: 0,

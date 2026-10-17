@@ -55,23 +55,32 @@ export function sanitizeControlChars(text: string): string {
   return sanitizeReadableText(text)
 }
 
-/** 移除中文字间的多余空格，保留英文词间空格 */
+/**
+ * 移除中文字间的多余空格，保留英文词间空格。
+ *
+ * 只处理水平空白（空格/制表），绝不吞换行：换行是段落与诗句的唯一分界线，
+ * 被 `\s+` 吃掉后正文就再也分不了行（TXT/PDF/DOCX 全书糊成一段）。
+ */
 export function removeCJKSpaceGaps(text: string): string {
-  const reCJK = new RegExp(`(${CJK_CHAR.source})\\s+(${CJK_CHAR.source})`, 'gu')
-  const reAfter = new RegExp(`([${CJK_PUNCT_AFTER}])\\s+(${CJK_CHAR.source})`, 'gu')
-  const reBefore = new RegExp(`(${CJK_CHAR.source})\\s+([${CJK_PUNCT_BEFORE}])`, 'gu')
-  const reOpenQuote = new RegExp(`([\u201c\u2018\u300c\u300e（【《])\\s+(${CJK_CHAR.source})`, 'gu')
+  const H = '[ \\t\\u00a0]'
+  const reCJK = new RegExp(`(${CJK_CHAR.source})${H}+(${CJK_CHAR.source})`, 'gu')
+  const reAfter = new RegExp(`([${CJK_PUNCT_AFTER}])${H}+(${CJK_CHAR.source})`, 'gu')
+  const reBefore = new RegExp(`(${CJK_CHAR.source})${H}+([${CJK_PUNCT_BEFORE}])`, 'gu')
+  const reOpenQuote = new RegExp(
+    `([\u201c\u2018\u300c\u300e（【《])${H}+(${CJK_CHAR.source})`,
+    'gu'
+  )
   const reCloseQuote = new RegExp(
-    `(${CJK_CHAR.source})\\s+([\u201d\u2019\u300d\u300f）】》])`,
+    `(${CJK_CHAR.source})${H}+([\u201d\u2019\u300d\u300f）】》])`,
     'gu'
   )
   // 中文与半角标点之间的空格： "是 ." → "是."
   const reHalfPunct = new RegExp(
-    `(${CJK_CHAR.source})\\s+([${HALFWIDTH_PUNCT.replace(/[\]\\-]/g, '\\$&')}])`,
+    `(${CJK_CHAR.source})${H}+([${HALFWIDTH_PUNCT.replace(/[\]\\-]/g, '\\$&')}])`,
     'gu'
   )
   // 半角开括号与中文之间： "( 你" → "(你"
-  const reHalfOpen = new RegExp(`([(\\[{])\\s+(${CJK_CHAR.source})`, 'gu')
+  const reHalfOpen = new RegExp(`([(\\[{])${H}+(${CJK_CHAR.source})`, 'gu')
 
   let result = text
   let prev = ''

@@ -2,6 +2,7 @@ import { readFileSync } from 'fs'
 import { basename } from 'path'
 import { preprocessText, splitSentences, sanitizeControlChars } from './textPreprocessor'
 import { buildChaptersByMode, type Boundary } from './chapterBuilder'
+import { computeLineBreaks } from '../../../src/utils/lineBreaks'
 
 interface ParseResult {
   title: string
@@ -9,6 +10,7 @@ interface ParseResult {
   sentences: string[]
   chapters: Array<{ title: string; startIndex: number; sentenceCount: number }>
   sourceBoundaries?: Boundary[]
+  lineBreaks?: number[]
 }
 
 /**
@@ -176,5 +178,8 @@ export function parseTxt(filePath: string): ParseResult {
       ? buildChaptersByMode(sentences.length, sourceBoundaries, 'original')
       : [{ title: '全文', startIndex: 0, sentenceCount: sentences.length }]
 
-  return { title, author, sentences, chapters: finalChapters, sourceBoundaries }
+  // 预处理只合并「上一行没有句末标点」的硬断行，剩下的换行是有意义的 → 交给伪段落渲染
+  const lineBreaks = computeLineBreaks(cleaned, sentences)
+
+  return { title, author, sentences, chapters: finalChapters, sourceBoundaries, lineBreaks }
 }

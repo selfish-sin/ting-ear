@@ -13,6 +13,7 @@ import {
   detectHeadingBoundaries,
   type Boundary
 } from './chapterBuilder'
+import { computeLineBreaks } from '../../../src/utils/lineBreaks'
 
 interface ParseResult {
   title: string
@@ -20,6 +21,7 @@ interface ParseResult {
   sentences: string[]
   chapters: Array<{ title: string; startIndex: number; sentenceCount: number }>
   sourceBoundaries?: Boundary[]
+  lineBreaks?: number[]
 }
 
 const MAX_PDF_FILE_SIZE = 200 * 1024 * 1024
@@ -176,13 +178,19 @@ export async function parsePdf(filePath: string): Promise<ParseResult> {
       // 逐页提取文本，同时记录「页 → 句子下标」映射（按页累加，天然精确无漂移）
       const allSentences: string[] = []
       const pageSentenceStart: number[] = []
+      const lineBreaks: number[] = []
       let totalChars = 0
       for (let p = 1; p <= numPages; p++) {
         pageSentenceStart[p - 1] = allSentences.length
         const page = await doc.getPage(p)
         const pageText = await getPageText(page)
         totalChars += pageText.length
-        const sentences = splitSentences(preprocessText(pageText).text)
+        const cleanedPage = preprocessText(pageText).text
+        const sentences = splitSentences(cleanedPage)
+        // 页内换行映射到全书句下标
+        for (const index of computeLineBreaks(cleanedPage, sentences)) {
+          lineBreaks.push(allSentences.length + index)
+        }
         allSentences.push(...sentences)
         if (page.cleanup) {
           try {
@@ -222,7 +230,7 @@ export async function parsePdf(filePath: string): Promise<ParseResult> {
       }
       const chapters = buildChaptersByMode(allSentences.length, sourceBoundaries, 'original')
 
-      return { title, author, sentences: allSentences, chapters, sourceBoundaries }
+      return { title, author, sentences: allSentences, chapters, sourceBoundaries, lineBreaks }
     } finally {
       if (doc.destroy) {
         try {

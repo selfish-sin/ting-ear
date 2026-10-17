@@ -23,6 +23,8 @@ export interface ParsedBookFile {
   epubCoverDataUrl?: string
   structure?: import('../../src/global').StructuredChapter[]
   structureMeta?: import('../../src/global').StructureMeta
+  /** 全书级「原始换行」句末下标（伪结构书用，渲染成 <br/>） */
+  lineBreaks?: number[]
 }
 
 /** 解析结果统一补全 sourceBoundaries + original 默认章节 */
@@ -118,7 +120,7 @@ export function prepareImportedBook(parsed: ParsedBookFile, existingBook: BookDa
         : undefined
     }
   } else {
-    const pseudo = generatePseudoStructure(sentences, chapters)
+    const pseudo = generatePseudoStructure(sentences, chapters, parsed.lineBreaks)
     finalStructure = pseudo.structure
     finalStructureMeta = pseudo.structureMeta
   }

@@ -3,6 +3,7 @@
 import { basename } from 'path'
 import { preprocessText, splitSentences } from './textPreprocessor'
 import { buildChaptersByMode, detectHeadingBoundaries, type Boundary } from './chapterBuilder'
+import { computeLineBreaks } from '../../../src/utils/lineBreaks'
 
 interface ParseResult {
   title: string
@@ -10,6 +11,7 @@ interface ParseResult {
   sentences: string[]
   chapters: Array<{ title: string; startIndex: number; sentenceCount: number }>
   sourceBoundaries?: Boundary[]
+  lineBreaks?: number[]
 }
 
 export async function parseDocx(filePath: string): Promise<ParseResult> {
@@ -52,7 +54,8 @@ export async function parseDocx(filePath: string): Promise<ParseResult> {
       chapters: chapters.length > 0
         ? chapters
         : [{ title: '全文', startIndex: 0, sentenceCount: sentences.length }],
-      sourceBoundaries
+      sourceBoundaries,
+      lineBreaks: computeLineBreaks(cleaned, sentences)
     }
   } catch (error) {
     if (error instanceof Error && error.message.includes('不含可提取文字')) {

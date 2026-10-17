@@ -789,6 +789,12 @@ export interface BookData {
   structure?: StructuredChapter[]
   structureMeta?: StructureMeta
   /**
+   * 导入期临时字段（不落库）：全书级「原始换行」句末下标（升序）。
+   * 仅 TXT/PDF/DOCX/HTML 这类无 structure 的书源在 parse → generatePseudoStructure
+   * 之间传递，用来给伪段落补 `meta.lineBreaks`。
+   */
+  lineBreaks?: number[]
+  /**
    * 纯内存临时书（剪贴板/OCR/悬浮球/快速文本朗读）：不入库、不落盘、不进知识库。
    * 仅 startReadingText 构造时置 true；大纲等需要正文的 IPC 改走 ephemeralText 随包通道。
    */

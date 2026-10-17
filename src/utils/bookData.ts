@@ -560,7 +560,9 @@ export function buildSkeletonStructure(chapters: Chapter[]): StructuredChapter[]
 
 export function generatePseudoStructure(
   sentences: string[],
-  chapters: Chapter[]
+  chapters: Chapter[],
+  /** 全书级「原始换行」句末下标（升序），用于给伪段落补 <br/> */
+  lineBreaks?: number[]
 ): { structure: StructuredChapter[]; structureMeta: StructureMeta } {
   const totalSentences = sentences.length
   const totalBlocksEstimate = chapters.reduce(
@@ -596,13 +598,25 @@ export function generatePseudoStructure(
         sentenceRange: [chapter.startIndex, chapter.startIndex]
       }
     ]
+    let breakCursor = 0
     for (let index = chapter.startIndex; index < end; index += blockSize) {
       const blockEnd = Math.min(index + blockSize, end)
+      // 只保留块内句间换行（块末的换行由块边界天然体现）
+      const localBreaks: number[] = []
+      if (lineBreaks) {
+        while (breakCursor < lineBreaks.length && lineBreaks[breakCursor] < index) breakCursor += 1
+        let scan = breakCursor
+        while (scan < lineBreaks.length && lineBreaks[scan] < blockEnd - 1) {
+          localBreaks.push(lineBreaks[scan] - index)
+          scan += 1
+        }
+      }
       blocks.push({
         blockId: nextPseudoBlockId(),
         type: 'paragraph',
         text: sentences.slice(index, blockEnd).join(' '),
         ttsSkip: false,
+        ...(localBreaks.length > 0 ? { meta: { lineBreaks: localBreaks.join(',') } } : {}),
         sentenceRange: [index, blockEnd]
       })
     }
