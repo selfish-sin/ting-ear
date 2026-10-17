@@ -9,7 +9,13 @@ import { parseXhtmlToBlocks } from '../electron/services/parsers/epubParser'
 import { regroupStructuredChapters } from '../electron/services/parsers/structureBuilder'
 import { CHAPTER_MAX_SENTENCES } from '../src/utils/chapterBuilder'
 import { normalizeBookData } from '../src/utils/bookData'
-import { normalizeTableRows, readTableBlock, toTableBlockFields } from '../src/utils/tableBlock'
+import {
+  TABLE_MAX_COLS,
+  TABLE_MAX_ROWS,
+  normalizeTableRows,
+  readTableBlock,
+  toTableBlockFields
+} from '../src/utils/tableBlock'
 import type { Block, StructuredChapter } from '../src/global'
 
 console.log('\ntable blocks')
@@ -47,6 +53,71 @@ function assertContiguous(structure: StructuredChapter[], sentences: string[]): 
   assert.equal(normalizeTableRows([]), null)
   assert.equal(normalizeTableRows([['', '']]), null)
   console.log('  ok normalize/serialize/read round-trip with safe fallbacks')
+}
+
+// —— 合并单元格 / 表格说明 / 超限截断 ——
+{
+  const spanned = normalizeTableRows(
+    [
+      [{ text: '合并表头', colSpan: 2 }],
+      ['a', 'b'],
+      [{ text: '跨两行', rowSpan: 2 }, 'c1'],
+      ['c2']
+    ],
+    true
+  )
+  assert.ok(spanned)
+  assert.deepEqual(
+    spanned.rows,
+    [
+      ['合并表头', ''],
+      ['a', 'b'],
+      ['跨两行', 'c1'],
+      ['', 'c2']
+    ],
+    'colspan/rowspan expand into a rectangular grid'
+  )
+  assert.deepEqual(spanned.merges, [
+    { row: 0, col: 0, rowSpan: 1, colSpan: 2 },
+    { row: 2, col: 0, rowSpan: 2, colSpan: 1 }
+  ])
+
+  const fields = toTableBlockFields({ ...spanned, caption: '表1 示例' })
+  assert.equal(fields.text.split('\n')[0], '表1 示例', 'caption goes to the first text line')
+  const read = readTableBlock({ meta: fields.meta })
+  assert.ok(read)
+  assert.deepEqual(read!.rows, spanned.rows, 'placeholder cells keep their position on read')
+  assert.deepEqual(read!.merges, spanned.merges, 'merges survive the JSON round-trip')
+  assert.equal(read!.caption, '表1 示例')
+
+  // 中间空列必须保住列位（`| a |  | c |` 不是两列）
+  const withEmptyCell = normalizeTableRows(
+    [
+      ['a', '', 'c'],
+      ['1', '2', '3']
+    ],
+    false
+  )
+  assert.deepEqual(withEmptyCell!.rows, [
+    ['a', '', 'c'],
+    ['1', '2', '3']
+  ])
+
+  const wide = normalizeTableRows(
+    [Array.from({ length: TABLE_MAX_COLS + 2 }, (_, index) => `c${index}`), ['x']],
+    false
+  )
+  assert.ok(wide?.truncated, 'too many columns set the truncated flag')
+  assert.equal(wide!.rows[0].length, TABLE_MAX_COLS)
+
+  const tooManyRows = normalizeTableRows(
+    Array.from({ length: TABLE_MAX_ROWS + 5 }, (_, index) => [`r${index}`])
+  )
+  assert.ok(tooManyRows?.truncated, 'too many rows set the truncated flag')
+  assert.equal(tooManyRows!.rows.length, TABLE_MAX_ROWS)
+  const readBack = readTableBlock({ meta: toTableBlockFields(tooManyRows!).meta })
+  assert.equal(readBack?.truncated, true, 'truncated flag survives read-back')
+  console.log('  ok spans expand into a grid, caption + truncation survive round-trip')
 }
 
 // —— Markdown ——
@@ -220,6 +291,34 @@ function assertContiguous(structure: StructuredChapter[], sentences: string[]): 
       rowless!.some((block) => block.text.includes('只有标题')),
     'table without rows falls back to normal blocks instead of dropping text'
   )
+
+  // colspan / rowspan + caption：不能错位，也不能把说明丢掉
+  const spanned = parseXhtmlToBlocks(`
+    <html><body><table>
+      <caption>表 2-1 参数</caption>
+      <thead><tr><th colspan="2">参数</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="2">A</td><td>1</td></tr>
+        <tr><td>2</td></tr>
+      </tbody>
+    </table></body></html>
+  `)
+  assert.ok(spanned)
+  assert.equal(spanned!.length, 1)
+  assert.equal(spanned![0].type, 'table')
+  assert.match(spanned![0].text, /^表 2-1 参数/, 'caption stays searchable in block text')
+  const spannedData = readTableBlock(spanned![0])
+  assert.ok(spannedData)
+  assert.equal(spannedData!.caption, '表 2-1 参数')
+  assert.deepEqual(spannedData!.rows, [
+    ['参数', ''],
+    ['A', '1'],
+    ['', '2']
+  ])
+  assert.deepEqual(spannedData!.merges, [
+    { row: 0, col: 0, rowSpan: 1, colSpan: 2 },
+    { row: 1, col: 0, rowSpan: 2, colSpan: 1 }
+  ])
   console.log('  ok xhtml tables extract rows/header and fall back safely')
 }
 
@@ -250,6 +349,40 @@ async function verifyReaderRendering(): Promise<void> {
   assert.match(html, /<th[^>]*>名称<\/th>/)
   assert.match(html, /<td[^>]*>甲<\/td>/)
   assert.match(html, /overflow-x-auto/)
+
+  // 合并单元格 + 说明 + 截断提示：渲染层要还原跨格、显示说明与截断提示
+  const mergedData = normalizeTableRows(
+    [
+      [{ text: '参数', colSpan: 2 }],
+      [{ text: 'A', rowSpan: 2 }, '1'],
+      ['2']
+    ],
+    true
+  )!
+  const mergedFields = toTableBlockFields({ ...mergedData, caption: '表 2-1 参数', truncated: true })
+  const mergedHtml = renderToStaticMarkup(
+    createElement(ContentCard, {
+      block: {
+        blockId: 'tbl-merged',
+        type: 'table',
+        text: mergedFields.text,
+        meta: mergedFields.meta,
+        ttsSkip: true,
+        sentenceRange: [0, 1]
+      } satisfies Block,
+      sentences,
+      currentSentenceIndex: -1
+    })
+  )
+  assert.match(mergedHtml, /<th[^>]*colspan="2"[^>]*>参数<\/th>/i)
+  assert.match(mergedHtml, /<td[^>]*rowspan="2"[^>]*>A<\/td>/i)
+  assert.match(mergedHtml, /表 2-1 参数/)
+  assert.match(mergedHtml, /已截断显示/)
+  assert.equal(
+    (mergedHtml.match(/<td/g) || []).length,
+    3,
+    'covered cells are not rendered twice'
+  )
 
   const broken: Block = { ...block, meta: { table: 'not-json' } }
   const fallbackHtml = renderToStaticMarkup(

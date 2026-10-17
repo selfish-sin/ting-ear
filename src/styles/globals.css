@@ -422,6 +422,23 @@ input[type='range']::-webkit-slider-thumb:hover {
     @apply font-medium text-gray-900 dark:text-gray-100;
   }
 
+  /* 宽表横向滚动时靠行 hover 定位，避免看串行 */
+  .reader-table tbody tr:hover {
+    background: rgba(79, 110, 247, 0.06);
+  }
+
+  .dark .reader-table tbody tr:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .reader-table-caption {
+    @apply mb-1 text-xs text-gray-500 dark:text-gray-400;
+  }
+
+  .reader-table-note {
+    @apply mt-1 text-xs text-gray-400 dark:text-gray-500;
+  }
+
   /* ── LaTeX（KaTeX）：行内跟随字号，独立公式横向滚动不撑破卡片 ── */
   .reader-math .katex,
   .ai-markdown .katex {

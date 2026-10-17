@@ -10,7 +10,12 @@ import { basename, extname } from 'path'
 import { deriveChapters, deriveSentences, regroupStructuredChapters } from './structureBuilder'
 import { buildPseudoChapterTitle, chaptersToBoundaries } from './chapterBuilder'
 import { hashSentences } from '../../../src/utils/contentHash'
-import { normalizeTableRows, toTableBlockFields, type TableData } from '../../../src/utils/tableBlock'
+import {
+  normalizeTableRows,
+  toTableBlockFields,
+  type TableCellInput,
+  type TableData
+} from '../../../src/utils/tableBlock'
 import type { Block, StructuredChapter, StructureMeta } from '../../../src/global'
 
 /**
@@ -345,19 +350,23 @@ function extractOrderedText(node: unknown): string {
 }
 
 interface RawTableRow {
-  cells: string[]
+  cells: TableCellInput[]
   header: boolean
 }
 
-/** 递归收集 <tr>：thead 内或整行都是 th 视为表头行 */
+/** 递归收集 <tr>：thead 内或整行都是 th 视为表头行；colspan/rowspan 交给共享归一化层展开 */
 function collectTableRows(element: OrderedElement, rows: RawTableRow[], inHead = false): void {
   if (element.tag === 'tr') {
-    const cells: string[] = []
+    const cells: TableCellInput[] = []
     let allHeaderCells = true
     for (const child of element.children) {
       const cell = orderedElement(child)
       if (!cell || (cell.tag !== 'td' && cell.tag !== 'th')) continue
-      cells.push(extractOrderedText(cell.children))
+      cells.push({
+        text: extractOrderedText(cell.children),
+        colSpan: cell.attributes['@_colspan'],
+        rowSpan: cell.attributes['@_rowspan']
+      })
       if (cell.tag !== 'th') allHeaderCells = false
     }
     if (cells.length > 0) rows.push({ cells, header: inHead || allHeaderCells })
@@ -370,6 +379,18 @@ function collectTableRows(element: OrderedElement, rows: RawTableRow[], inHead =
   }
 }
 
+/** 递归找 <caption>：表格说明文字（有行时不能随手丢掉） */
+function findTableCaption(element: OrderedElement): string {
+  for (const child of element.children) {
+    const nested = orderedElement(child)
+    if (!nested) continue
+    if (nested.tag === 'caption') return extractOrderedText(nested.children)
+    const found = findTableCaption(nested)
+    if (found) return found
+  }
+  return ''
+}
+
 /** <table> → TableData；没有可识别的 tr/td 时返回 null（调用方回退递归） */
 function extractTable(table: OrderedElement): TableData | null {
   const rows: RawTableRow[] = []
@@ -377,7 +398,8 @@ function extractTable(table: OrderedElement): TableData | null {
   const header = rows.length > 1 && rows[0].header
   return normalizeTableRows(
     rows.map((row) => row.cells),
-    header
+    header,
+    { caption: findTableCaption(table) }
   )
 }
 

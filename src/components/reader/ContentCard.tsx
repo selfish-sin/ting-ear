@@ -4,7 +4,7 @@ import type { Block } from '../../global'
 import { cn } from '../../utils/cn'
 import { readLineBreaks } from '../../utils/lineBreaks'
 import { MathText } from './MathText'
-import { readTableBlock } from '../../utils/tableBlock'
+import { TABLE_MAX_COLS, TABLE_MAX_ROWS, readTableBlock, type TableData } from '../../utils/tableBlock'
 
 interface ContentCardProps {
   block: Block
@@ -29,6 +29,39 @@ const headingSizes: Record<number, string> = {
   4: 'text-[1em]',
   5: 'text-[0.95em]',
   6: 'text-[0.9em]'
+}
+
+interface TableRenderCell {
+  col: number
+  text: string
+  colSpan?: number
+  rowSpan?: number
+}
+
+/** 一行里真正要输出的格：跳过被合并覆盖的位置，锚点带 colspan/rowspan */
+function tableRowCells(table: TableData, rowIndex: number): TableRenderCell[] {
+  const row = table.rows[rowIndex] || []
+  const merges = table.merges || []
+  const covered = new Set<string>()
+  for (const merge of merges) {
+    for (let dr = 0; dr < merge.rowSpan; dr += 1) {
+      for (let dc = 0; dc < merge.colSpan; dc += 1) {
+        if (dr > 0 || dc > 0) covered.add(`${merge.row + dr}:${merge.col + dc}`)
+      }
+    }
+  }
+  const cells: TableRenderCell[] = []
+  for (let col = 0; col < row.length; col += 1) {
+    if (covered.has(`${rowIndex}:${col}`)) continue
+    const merge = merges.find((item) => item.row === rowIndex && item.col === col)
+    cells.push({
+      col,
+      text: row[col],
+      ...(merge && merge.colSpan > 1 ? { colSpan: merge.colSpan } : {}),
+      ...(merge && merge.rowSpan > 1 ? { rowSpan: merge.rowSpan } : {})
+    })
+  }
+  return cells
 }
 
 function ContentCard({
@@ -139,31 +172,44 @@ function ContentCard({
       <span>{block.text}</span>
     )
 
+  const bodyOffset = tableData?.header ? 1 : 0
   const tableContent =
     block.type === 'table' ? (
       tableData ? (
-        <div className="-mx-1 max-w-full overflow-x-auto">
-          <table className="reader-table w-full min-w-max border-collapse text-sm">
-            {tableData.header && (
-              <thead>
-                <tr>
-                  {tableData.rows[0].map((cell, cellIndex) => (
-                    <th key={cellIndex}>{cell}</th>
-                  ))}
-                </tr>
-              </thead>
-            )}
-            <tbody>
-              {tableData.rows.slice(tableData.header ? 1 : 0).map((row, rowIndex) => (
-                <tr key={rowIndex}>
-                  {row.map((cell, cellIndex) => (
-                    <td key={cellIndex}>{cell}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {tableData.caption && <p className="reader-table-caption">{tableData.caption}</p>}
+          <div className="-mx-1 max-w-full overflow-x-auto">
+            <table className="reader-table w-full min-w-max border-collapse text-sm">
+              {tableData.header && (
+                <thead>
+                  <tr>
+                    {tableRowCells(tableData, 0).map((cell) => (
+                      <th key={cell.col} colSpan={cell.colSpan} rowSpan={cell.rowSpan}>
+                        {cell.text}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+              )}
+              <tbody>
+                {tableData.rows.slice(bodyOffset).map((_, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {tableRowCells(tableData, rowIndex + bodyOffset).map((cell) => (
+                      <td key={cell.col} colSpan={cell.colSpan} rowSpan={cell.rowSpan}>
+                        {cell.text}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {tableData.truncated && (
+            <p className="reader-table-note">
+              表格过大，已截断显示（最多 {TABLE_MAX_ROWS} 行 / {TABLE_MAX_COLS} 列）
+            </p>
+          )}
+        </>
       ) : (
         <span className="whitespace-pre-wrap break-words">{block.text}</span>
       )
