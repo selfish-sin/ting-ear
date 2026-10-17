@@ -323,8 +323,13 @@ export const SEARCH_PROVIDERS: SearchProviderMeta[] = [
     needsBaseUrl: true,
     timeoutMs: 20_000,
     quota: {
-      freeNote: '无免费额度：模型 token（lite 输入 0.8 / 输出 2.7 元每百万）+ 搜索调用费',
-      unitCost: '快速档单次 ≈ 0.005 元（实测 output 342 token + 2 次搜索）'
+      // 依据火山方舟官方计费页（2026-10-17 查证）：
+      // 联网内容插件的「联网资源」每月 2 万次免费、超出 4 元/千次；
+      // 豆包搜索（Custom 版）以主账号维度每月 500 次免费（每月 1 日重置）。
+      freeNote: '联网资源每月 2 万次免费；豆包搜索另有主账号 500 次/月（均每月 1 日重置）',
+      unitCost:
+        '超出后联网资源 4 元/千次；模型 token 另计（lite 输入 0.8 / 输出 2.7 元每百万），快速档单次 ≈ 0.005 元',
+      resetNote: '每月 1 日重置'
     },
     capability: { maxResults: 10 },
     lang: 'zh',
@@ -354,7 +359,7 @@ export const SEARCH_PROVIDERS: SearchProviderMeta[] = [
       'quota-exhausted': {
         badge: '额度已尽',
         tone: 'bad',
-        hint: '方舟账户余额不足或免费额度用完，到火山引擎充值'
+        hint: '每月免费额度（联网资源 2 万次 / 豆包搜索 500 次）已用完，超出按量计费可到火山引擎充值'
       }
     }
   },

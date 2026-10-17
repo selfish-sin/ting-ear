@@ -37,6 +37,9 @@ function ctx(options: Record<string, unknown> = {}, maxResults = 5): AdapterCall
   assert.equal(tools[0].sources, undefined, 'fast 档不带 sources')
   assert.deepEqual(body.thinking, { type: 'disabled' }, 'fast 档必须禁思考（实测 41s → 7.6s）')
   assert.equal(body.max_output_tokens, 2048)
+  // limit/max_keyword 只对插件形态生效（Custom 版官方明文忽略）；单次搜索上限 20 条
+  assert.equal(tools[0].max_keyword, 2, '限制一轮搜索的关键词数（控制调用频次）')
+  assert.equal(tools[0].limit, 5, 'limit 随 maxResults 下发（官方：单次搜索最多 20 条）')
   const input = body.input as Array<{ content: Array<{ text: string }> }>
   assert.ok(input[0].content[0].text.includes('2026年10月 大模型 新闻'), '查询词必须进提示词')
   assert.ok(input[0].content[0].text.includes('最多 5 条'), '条数要写进提示词（否则模型自由发挥）')
@@ -54,6 +57,17 @@ function ctx(options: Record<string, unknown> = {}, maxResults = 5): AdapterCall
     'deep 档下发 sources 后再带 thinking:{type:"disabled"} 会被方舟判 403（实测三次稳定失败）'
   )
   assert.equal('max_output_tokens' in body, false, 'deep 档不压输出长度')
+  // Custom 版会忽略 limit/max_keyword，所以不必下发（下发也无害，但不发更干净）
+  assert.equal('limit' in tools[0], false, 'Custom 版不支持 limit，不下发')
+  assert.equal('max_keyword' in tools[0], false, 'Custom 版不支持 max_keyword，不下发')
+}
+
+// === buildRequest：limit 钳制在 1~20（官方：单次搜索最多返回 20 条） ===
+{
+  const spec = doubaoAdapter.buildRequest(ctx({}, 50))
+  const tools = spec.body as Record<string, unknown>
+  const tool = (tools.tools as Array<Record<string, unknown>>)[0]
+  assert.equal(tool.limit, 20, 'maxResults 超过单次搜索上限时钳到 20')
 }
 
 // === buildRequest：模型可被设置覆盖 ===

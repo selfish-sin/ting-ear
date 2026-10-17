@@ -130,7 +130,18 @@ export const doubaoAdapter: SearchProviderAdapter = {
       model,
       stream: false,
       // ⚠️ deep 档下发 sources 后**不得**带 thinking（原因见文件头第 1 条）
-      tools: deep ? [{ type: 'web_search', sources: ['doubao'] }] : [{ type: 'web_search', max_keyword: 2 }],
+      tools: deep
+        ? [{ type: 'web_search', sources: ['doubao'] }]
+        // fast 档（联网内容插件）：limit/max_keyword 只在这个形态生效——
+        // Custom 版（sources:['doubao']）会把它们忽略，这是官方明文
+        : [
+            {
+              type: 'web_search',
+              max_keyword: 2,
+              // 官方：范围 1~50 默认 10，且「单次搜索最多可返回 20 条」→ 钳到 20
+              limit: Math.max(1, Math.min(20, ctx.maxResults))
+            }
+          ],
       input: [
         {
           role: 'user',

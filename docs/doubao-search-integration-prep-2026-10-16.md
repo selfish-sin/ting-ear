@@ -23,6 +23,17 @@
 | C | `web_search`（联网内容插件，无 sources） | 默认（开） | 200 | 41.6s | 7085 / 2225 | 2 | 5（4） |
 | D | 同上 | `disabled` + `max_output_tokens:2048` | 200 | **7.6s** | 5176 / **0** | 2 | 4（3） |
 
+**计费口径（2026-10-17 依官方计费页核实，修正本文此前「无免费额度」的错误结论）**：
+
+| 形态 | 免费额度 | 超出后 |
+|---|---|---|
+| 联网内容插件（fast 档）的**联网资源** | **每月 2 万次免费**（按内容资源按类型去重后的出现次数计，每月重置） | 4 元/千次 |
+| 豆包搜索 Custom 版（deep 档） | **主账号维度 500 次/月**（每月 1 日重置；在火山引擎所有开通方式下优先消耗） | 按量后付费 |
+| 头条/抖音/墨迹天气资源（**我们不接**） | 无 | 6 元/千次 |
+
+模型 token 与插件费**分开计**：lite 输入 0.8 / 输出 2.7 元每百万 token；快速档单次实测 output 342 token ≈ 0.005 元。
+免费额度按主账号维度共享，不专属于某个 API Key——同一个账号下别的程序也在用同一份额度。
+
 **三条硬事实（直接决定实现）**：
 
 1. **`sources:['doubao']`（Custom）不能与 `thinking:{type:'disabled'}` 同发** —— 稳定 403（连测 3 次），去掉 thinking 立刻恢复 200。**不是权限没生效**：带 thinking 的拒绝发生在 200ms 内、且同一 body 去掉 thinking 即成功。
@@ -118,7 +129,7 @@ usage 实测：
 - **解析**：`output[]` 中 `type==='message'` → `content[]` 中 `type==='output_text'` → `annotations[]`（`type==='url_citation'`）：
   - `title` → title；`url` → url；`summary` → snippet；`site_name` / `publish_time` 拼进 snippet 尾部（信息增强）
   - `listFound`：命中了 `output` 数组即 true（0 引用 ⇒ 模型没搜到源，按 empty 处理不熔断）
-  - 按 `maxResults` 截断（`tools.limit` 对 doubao 源**不生效**，官方明文）
+  - fast 档下发 `limit = clamp(maxResults,1,20)`（官方：插件形态支持、单次搜索最多 20 条；Custom 版忽略，故 deep 档不下发）
   - **去重**：按 `url` 去重后再按 `maxResults` 截断（实测 8 条里有 2 条完全重复）
 - **creditsUsed**：优先 `usage.tool_usage.web_search`，回退 `tool_usage_details.web_search` 各值求和 —— 实测两种形态的键名**都是** `search_engine`（不是 doubao），写成固定路径会取不到
 - **超时**：`meta.timeoutMs` 取 20_000（fast 实测 7.6s，留 2.5 倍余量）；deep 档会在用户手动选后才用，同 metas 下已足够（最坏 57s 由上层 20s 超时截断 → 链自动落到下一源，用户可在健康看板看到超时记录）
@@ -144,8 +155,11 @@ usage 实测：
 
 1. **`unwrapBody` 收紧**（chain.ts）：现在把「顶层含 `error` 键」的任何响应判为失败——若某天成功体带 `error:null` 会被误伤。建议顺手改成「`error` 为真值（非 null/undefined）才拦截」。Ark 成功体暂未见 `error` 字段（待开通后确认）。
 2. **成本双计**：豆包搜索=模型 token + 搜索调用费；提示词与 `max_output_tokens` 必须压制输出长度，否则每次几百 token 白花。
-3. **引用条数不可控**：由模型决定（`limit` 不生效）；`maxResults` 只在 parse 侧截断。
-4. **计费口径**：联网内容插件官方价 6 元/千次（头条/抖音/墨迹资源，模型价格页）；豆包搜索 Custom 版另有「豆包搜索产品计费」文档（本次未取得原文，**以控制台账单为准**）。
+3. **引用条数不完全可控**：fast 档可用 `limit` 约束单次搜索召回，但一轮可能发起多次搜索（`max_keyword` 限关键词数），总条数最终仍由模型决定；`maxResults` 在 parse 侧做硬截断兜底。
+4. **计费口径**：见本文开头「计费口径」表（2026-10-17 已按官方计费页核实）。注意「联网内容插件」这条产品线里，**只有头条/抖音/墨迹天气资源是 6 元/千次**；我们 fast 档走的是默认的 `search_engine` 全网资源，**每月 2 万次免费**，超出才 4 元/千次——此前「6 元/千次」是把垂类资源的价当成了联网资源的价。
+5. **`limit` 参数只对插件形态生效**（Custom 版官方明文忽略）：fast 档下发 `limit = clamp(maxResults,1,20)` 已实测 200 且召回规模随之变化（官方说明「单次搜索最多可返回 20 条」）。`max_tool_calls` 放在 `tools[]` 里会被拒（`unknown field`），必须放顶层；我们不下发它（默认 3 已够，少一个不确定因素）。
+6. **两档都不支持 `caching` 参数**，与 `tools` 同发返回 400——我们从未下发该字段，保持现状即可。
+7. **联网内容插件限 5 QPS（账号维度）**，且开启该插件时函数调用功能不生效（我们不同时混用，无影响）。
 
 ### 3.5 实现后验证计划
 

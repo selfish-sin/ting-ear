@@ -252,7 +252,7 @@ main()
   })
   assert.equal(dSpec.url, 'https://ark.cn-beijing.volces.com/api/v3/responses')
   const dBody = dSpec.body as Record<string, unknown>
-  assert.deepEqual(dBody.tools, [{ type: 'web_search', max_keyword: 2 }], 'fast 档走联网插件')
+  assert.deepEqual(dBody.tools, [{ type: 'web_search', max_keyword: 2, limit: 5 }], 'fast 档走联网插件')
   assert.deepEqual(dBody.thinking, { type: 'disabled' }, 'fast 档必须禁思考')
 }
 
