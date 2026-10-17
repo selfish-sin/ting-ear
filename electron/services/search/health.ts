@@ -15,9 +15,9 @@
  * 本模块只负责「记录状态 + 算 until」。
  */
 import {
+  type ChannelId,
   type ProviderHealthSnapshot,
-  type ProviderStatus,
-  type SearchProviderId
+  type ProviderStatus
 } from '../../../src/searchProviders'
 import type { SearchChannelError, SearchErrorKind } from './errors'
 
@@ -29,7 +29,7 @@ export interface ProviderHealth extends ProviderHealthSnapshot {
   until?: number
 }
 
-const store = new Map<SearchProviderId, ProviderHealth>()
+const store = new Map<ChannelId, ProviderHealth>()
 
 /** kind → 状态 */
 const KIND_TO_STATUS: Record<SearchErrorKind, ProviderStatus> = {
@@ -54,13 +54,13 @@ const TRANSIENT_TTL_MS: Record<string, number> = {
 /** 解析失败单独计时（服务商可能改结构，等久一点再试） */
 const PARSE_FAILED_TTL_MS = 10 * 60_000
 
-export function getHealth(id: SearchProviderId): ProviderHealth | undefined {
+export function getHealth(id: ChannelId): ProviderHealth | undefined {
   return store.get(id)
 }
 
 /** 全量快照（编排层算 auto 顺序、设置页渲染徽标都用它；**保留 until**，半开判定依赖它） */
-export function getHealthSnapshot(): Partial<Record<SearchProviderId, ProviderHealth>> {
-  const out: Partial<Record<SearchProviderId, ProviderHealth>> = {}
+export function getHealthSnapshot(): Partial<Record<ChannelId, ProviderHealth>> {
+  const out: Partial<Record<ChannelId, ProviderHealth>> = {}
   for (const [id, health] of store) {
     out[id] = { ...health }
   }
@@ -69,7 +69,7 @@ export function getHealthSnapshot(): Partial<Record<SearchProviderId, ProviderHe
 
 /** 成功：清空该源熔断状态（保留上次的 code 便于回看） */
 export function recordSuccess(
-  id: SearchProviderId,
+  id: ChannelId,
   patch: { creditsUsed?: number; durationMs?: number } = {}
 ): void {
   const prev = store.get(id)
@@ -88,7 +88,7 @@ export function recordSuccess(
  * **不算失败、不熔断**——只提示编排层本轮换下一源；下轮照常再试。
  */
 export function recordLowQuality(
-  id: SearchProviderId,
+  id: ChannelId,
   patch: { message?: string; durationMs?: number } = {}
 ): void {
   store.set(id, {
@@ -101,7 +101,7 @@ export function recordLowQuality(
 
 /** 响应结构异常（HTTP 200 但解析不到条目） */
 export function recordParseFailed(
-  id: SearchProviderId,
+  id: ChannelId,
   patch: { message?: string; durationMs?: number; httpStatus?: number } = {}
 ): void {
   const now = Date.now()
@@ -117,13 +117,13 @@ export function recordParseFailed(
 }
 
 /** 未配置凭据（探测时发现；`worksWithoutKey` 源不会进这里） */
-export function recordNoKey(id: SearchProviderId): void {
+export function recordNoKey(id: ChannelId): void {
   store.set(id, { status: 'no-key', at: Date.now(), hint: '未配置 API Key' })
 }
 
 /** 失败：按 kind 分派 TTL（唯一 TTL 决策点） */
 export function recordFailure(
-  id: SearchProviderId,
+  id: ChannelId,
   error: SearchChannelError,
   patch: { durationMs?: number } = {}
 ): void {
@@ -152,7 +152,7 @@ export function recordFailure(
  * @param id 省略 = 全部清除；指定 = 只清这一个源（设置页「清除熔断」按钮）
  * @returns 被清除的源 id 列表（UI 用它给反馈）
  */
-export function resetSearchHealth(id?: SearchProviderId): SearchProviderId[] {
+export function resetSearchHealth(id?: ChannelId): ChannelId[] {
   if (id) {
     const cleared = store.delete(id) ? [id] : []
     return cleared

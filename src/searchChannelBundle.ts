@@ -14,6 +14,8 @@
  */
 import {
   isSearchProviderId,
+  normalizeCustomChannels,
+  type CustomSearchChannel,
   type SearchProviderConfigs,
   type SearchProviderId
 } from './searchProviders'
@@ -32,6 +34,8 @@ export interface WebSearchChannelBundle {
   firecrawlScrape?: boolean
   doubaoModel?: string
   doubaoMode?: 'fast' | 'deep'
+  /** 用户自定义渠道（归一化后的白名单字段） */
+  customChannels?: CustomSearchChannel[]
 }
 
 /** 从当前设置里摘出渠道相关字段（其余设置一律不带走） */
@@ -64,6 +68,8 @@ export function buildWebSearchChannelBundle(
   if (typeof bag.firecrawlScrape === 'boolean') out.firecrawlScrape = bag.firecrawlScrape
   if (typeof bag.doubaoModel === 'string') out.doubaoModel = bag.doubaoModel
   if (bag.doubaoMode === 'deep' || bag.doubaoMode === 'fast') out.doubaoMode = bag.doubaoMode
+  const custom = normalizeCustomChannels(bag.customChannels)
+  if (custom.length > 0) out.customChannels = custom
   return out
 }
 

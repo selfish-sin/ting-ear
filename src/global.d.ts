@@ -1,6 +1,8 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { CleanRule } from './cleanRules'
 import type {
+  ChannelId,
+  CustomSearchChannel,
   ProviderHealthSnapshot,
   SearchProviderConfigs,
   SearchProviderId
@@ -236,8 +238,8 @@ export interface Api {
    */
   aiWebSearchTest: (payload: {
     settings: AiSettings
-    /** 任意注册表源 id，或 'all' 一次测全部 */
-    backend: SearchProviderId | 'all' | 'semantic-scholar' | 'sciverse'
+    /** 任意内置源 id / 自定义渠道 id，或 'all' 一次测全部 */
+    backend: ChannelId | 'all' | 'semantic-scholar' | 'sciverse'
   }) => Promise<{
     ok: boolean
     provider: string
@@ -1081,6 +1083,11 @@ export interface AiSettings {
      * ⚠️ 两档不能混用开关：deep 形态下带 `thinking:disabled` 会被方舟判 403。
      */
     doubaoMode?: 'fast' | 'deep'
+    /**
+     * 用户自定义检索渠道（运行时增删，不用改代码）。
+     * 每个渠道 = 一个 HTTP 请求模板 + 结果字段路径，可接自建 SearXNG / 内网检索网关等。
+     */
+    customChannels?: CustomSearchChannel[]
     /**
      * Semantic Scholar 学术论文检索（免费，社科/理工通用）。
      * 可与普通联网并行；无需 Key，可选填 Key 提高配额。

@@ -6,11 +6,21 @@
  */
 import type { AiSettings } from '../../../src/global'
 import { normalizeSearchProviders } from '../../../src/aiSettings'
-import type { SearchProviderConfigs, SearchProviderId } from '../../../src/searchProviders'
+import {
+  normalizeCustomChannels,
+  type CustomSearchChannel,
+  type SearchProviderConfigs,
+  type SearchProviderId
+} from '../../../src/searchProviders'
 
 /** 各源凭据（含旧平铺字段懒迁移，幂等） */
 export function webSearchConfigs(settings: AiSettings): SearchProviderConfigs {
   return normalizeSearchProviders(settings.webSearch)
+}
+
+/** 用户自定义渠道（清洗 + id 校验，编排层与设置页共用同一份） */
+export function webSearchCustomChannels(settings: AiSettings): CustomSearchChannel[] {
+  return normalizeCustomChannels(settings.webSearch?.customChannels)
 }
 
 /**

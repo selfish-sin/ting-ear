@@ -35,13 +35,14 @@ import { sciverseMetaSearch } from '../services/ai/sciverse-service'
 import {
   isSearchProviderId,
   resolveProviderOrder,
+  type ChannelId,
   type ProviderHealthSnapshot,
   type ProviderStatus,
   type SearchProviderId
 } from '../../src/searchProviders'
 import { probeAllProviders, probeProvider } from '../services/search/probe'
 import { getHealthSnapshot, resetSearchHealth } from '../services/search/health'
-import { webSearchConfigs } from '../services/search/config'
+import { webSearchConfigs, webSearchCustomChannels } from '../services/search/config'
 import type { WebSearchProbeBackend } from '../../src/webSearch'
 import type { AiMcpServerConfig } from '../../src/global'
 
@@ -83,15 +84,15 @@ export interface WebSearchProbeResult {
 export interface WebSearchHealthSnapshot {
   ok: boolean
   /** 源 id → 健康记录（含 status/until/at/durationMs/creditsUsed/hint） */
-  health: Partial<Record<SearchProviderId, ProviderHealthSnapshot>>
-  /** 当前顺序（含用户自定义 priority），UI 与编排共用同一份 */
-  order: SearchProviderId[]
+  health: Partial<Record<ChannelId, ProviderHealthSnapshot>>
+  /** 当前顺序（含用户自定义 priority 与自定义渠道），UI 与编排共用同一份 */
+  order: ChannelId[]
 }
 
 /** 清除熔断的结果：列出真正被清掉的源 */
 export interface WebSearchHealthResetResult {
   ok: boolean
-  cleared: SearchProviderId[]
+  cleared: ChannelId[]
 }
 
 /** 本地向量索引运行状态：bookId → AbortController。跨面板共享（AI 面板 + 知识库 tab） */
@@ -824,7 +825,10 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     return {
       ok: true,
       health: getHealthSnapshot(),
-      order: resolveProviderOrder(webSearchConfigs(settings)).map((m) => m.id)
+      order: resolveProviderOrder(
+        webSearchConfigs(settings),
+        webSearchCustomChannels(settings)
+      ).map((m) => m.id)
     }
   })
 

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Eye, EyeOff, Globe, GraduationCap, Plus, RefreshCw, Zap } from 'lucide-react'
 import type { AiMcpServerConfig, AiSettings } from '../../../global'
-import { SEARCH_PROVIDERS, type ProviderStatus, type SearchProviderId } from '../../../searchProviders'
+import { SEARCH_PROVIDERS, type ChannelId, type ProviderStatus } from '../../../searchProviders'
 import ProviderCards from './ProviderCards'
 import { SettingsSwitch, settingsBtnClass } from '../primitives'
 import { cardClass } from './shared'
@@ -165,7 +165,7 @@ export default function ToolsSection({ value, onChange }: Props) {
   }
 
   /** 搜索源测试：把表单当前值（含未保存的 Key）交给主进程真打一次检索 */
-  const probeChannel = async (backend: SearchProviderId | 'all' | 'semantic-scholar' | 'sciverse') => {
+  const probeChannel = async (backend: ChannelId | 'all' | 'semantic-scholar' | 'sciverse') => {
     setWsProbe((prev) => ({ ...prev, [backend]: { status: 'loading' } }))
     try {
       const result = await window.api?.aiWebSearchTest?.({ settings: value, backend })

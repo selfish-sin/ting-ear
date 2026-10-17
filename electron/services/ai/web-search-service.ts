@@ -1,6 +1,10 @@
 import axios from 'axios'
 import { runSearchChain } from '../search/chain'
-import type { SearchProviderConfigs, SearchProviderId } from '../../../src/searchProviders'
+import type {
+  CustomSearchChannel,
+  SearchProviderConfigs,
+  SearchProviderId
+} from '../../../src/searchProviders'
 
 export interface WebSearchResult {
   title: string
@@ -32,6 +36,8 @@ export interface WebSearchOptions {
   configs?: SearchProviderConfigs
   /** 源特有开关（如 Firecrawl 抓正文、智谱引擎名） */
   providerOptions?: Partial<Record<SearchProviderId, Record<string, unknown>>>
+  /** 用户自定义渠道（默认空，保证老调用点行为不变） */
+  customChannels?: CustomSearchChannel[]
   /** 逐源诊断回调（写 logs.json / 设置页徽标） */
   onDiagnostic?: (d: import('../search/chain').SearchDiagnostic) => void
   /** 注入 HTTP 发送实现（测试用） */
@@ -296,14 +302,6 @@ function decodeDdgHref(href: string): string {
   return trimmed
 }
 
-function safeUrlHost(url: string): string {
-  try {
-    return new URL(url).hostname
-  } catch {
-    return ''
-  }
-}
-
 /**
  * 统一网络搜索入口（注册表驱动 + 熔断 + 逐源诊断）。
  *
@@ -342,6 +340,8 @@ export async function webSearch(
     preferred,
     configs,
     providerOptions,
+    // 自定义渠道：调用方从 settings 组装后传入；缺省为空（老调用点行为不变）
+    customChannels: options.customChannels || [],
     signal: options.signal,
     onDiagnostic: options.onDiagnostic,
     send: options.send

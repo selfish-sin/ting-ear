@@ -27,7 +27,8 @@ import { parseSuggestionList, fallbackSuggestions, withSuggestionFallbacks } fro
 import { polishTitleText } from './ai-history'
 import { type WebSearchResult } from './web-search-service'
 import { runSearchChain } from '../search/chain'
-import { webSearchConfigs, webSearchProviderOptions } from '../search/config'
+import { webSearchConfigs,
+  webSearchCustomChannels, webSearchProviderOptions } from '../search/config'
 import { semanticScholarSearch } from './semantic-scholar-service'
 import { sciverseMetaSearch } from './sciverse-service'
 import { resolveWebSearchHttpBackend } from '../../../src/webSearch'
@@ -807,6 +808,7 @@ export class AiService {
                 preferred,
                 configs: webSearchConfigs(settings),
                 providerOptions: webSearchProviderOptions(settings),
+                customChannels: webSearchCustomChannels(settings),
                 onDiagnostic: (d) => {
                   // 逐源诊断：谁被用、谁被跳过、失败原因与建议（排查「为什么没用某源」）
                   console.info(

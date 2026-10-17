@@ -7,15 +7,19 @@
  * 复用 `attemptProvider`——与 auto 链同一份执行/分类/健康记录逻辑，
  * 保证「测试显示的失败原因」和「真实调用会遇到的失败」一致。
  */
-import { SEARCH_PROVIDERS, getSearchProvider } from '../../../src/searchProviders'
+import {
+  SEARCH_PROVIDERS,
+  buildCustomMeta,
+  getSearchProvider
+} from '../../../src/searchProviders'
 import type { AiSettings } from '../../../src/global'
-import type { ProviderStatus, SearchProviderId } from '../../../src/searchProviders'
+import type { ChannelId, ProviderStatus } from '../../../src/searchProviders'
 import { attemptProvider, createDefaultSend } from './chain'
-import { webSearchConfigs } from './config'
+import { webSearchConfigs, webSearchCustomChannels } from './config'
 
 export interface ProbeResult {
   ok: boolean
-  providerId: SearchProviderId
+  providerId: ChannelId
   /** 该源当前健康状态（ready / no-key / auth-failed / quota-exhausted / …） */
   status: ProviderStatus
   httpStatus?: number
@@ -35,11 +39,15 @@ export interface ProbeResult {
 const PROBE_QUERY = 'Claude 最新模型'
 
 export async function probeProvider(
-  id: SearchProviderId,
+  id: ChannelId,
   settings: AiSettings
 ): Promise<ProbeResult> {
   const started = Date.now()
-  const meta = getSearchProvider(id)
+  const configs = webSearchConfigs(settings)
+  const customChannels = webSearchCustomChannels(settings)
+  // 内置源查注册表；自定义渠道按用户配置现造元数据（形状相同，探测逻辑完全复用）
+  const customChannel = customChannels.find((c) => c.id === id)
+  const meta = customChannel ? buildCustomMeta(customChannel) : getSearchProvider(id)
   if (!meta) {
     return {
       ok: false,
@@ -48,17 +56,22 @@ export async function probeProvider(
       durationMs: 0,
       resultCount: 0,
       samples: [],
-      hint: '未知的搜索源'
+      hint: '未知的搜索渠道'
     }
   }
 
-  const configs = webSearchConfigs(settings)
   const send = createDefaultSend()
 
   try {
     const outcome = await attemptProvider(
       meta,
-      { query: PROBE_QUERY, maxResults: 3, configs, providerOptions: undefined },
+      {
+        query: PROBE_QUERY,
+        maxResults: 3,
+        configs,
+        providerOptions: undefined,
+        customChannels
+      },
       send
     )
     const d = outcome.diagnostic

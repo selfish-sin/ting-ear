@@ -62,7 +62,11 @@ export interface SearchProviderConfig {
   priority?: number
 }
 
-export type SearchProviderConfigs = Partial<Record<SearchProviderId, SearchProviderConfig>>
+/**
+ * 渠道凭据表。**键是 `ChannelId`**：内置源与自定义渠道共用同一张表、同一套顺序，
+ * 这样「上移/下移」「启用/停用」对两类渠道行为完全一致。
+ */
+export type SearchProviderConfigs = Partial<Record<ChannelId, SearchProviderConfig>>
 
 /** 健康快照（主进程 health 状态机的对外投影；判定 auto 链与徽标都用它） */
 export interface ProviderHealthSnapshot {
@@ -109,8 +113,68 @@ export interface SelectSlotSpec {
 /** 可被设置页「声明式开关插槽」读写的 `webSearch` 字段名白名单 */
 export type SearchToggleSettingKey = 'firecrawlScrape'
 
+/** 自定义渠道 id 前缀：内置源与自定义渠道用同一套顺序/健康机制，靠前缀区分 */
+export const CUSTOM_CHANNEL_PREFIX = 'custom:'
+
+/** 渠道 id = 内置源 id 或 `custom:<uuid>` */
+export type ChannelId = SearchProviderId | string
+
+/**
+ * 用户自定义渠道（**运行时可增删，不需要改代码**）。
+ *
+ * 内置源是「注册表 + 适配器」写死的，新增得改代码发版；自定义渠道把这套能力
+ * 开放给用户：填一个 HTTP 请求模板（含 `{query}` 占位）+ 结果字段路径，
+ * 就能接自建 SearXNG、公司内网检索网关、任何返回 JSON 的搜索 API。
+ */
+export interface CustomSearchChannel {
+  /** 形如 `custom:<id>`，由 UI 生成 */
+  id: string
+  label: string
+  method: 'GET' | 'POST'
+  /** 请求地址，可含 `{query}` / `{maxResults}` 占位 */
+  url: string
+  /** 额外的请求头（Bearer 鉴权走 `apiKey` 字段，避免手写模板出错） */
+  headers?: Record<string, string>
+  /** POST 的 JSON 模板字符串，可含 `{query}` / `{maxResults}` 占位；GET 时忽略 */
+  body?: string
+  apiKey?: string
+  enabled?: boolean
+  /** 排序权重（与内置源共用一把尺子） */
+  priority?: number
+  /** 结果数组的点路径（`data.results`）；空 = 响应体本身是数组 */
+  resultPath?: string
+  /** 单条结果的字段点路径 */
+  titlePath?: string
+  urlPath?: string
+  snippetPath?: string
+  timeoutMs?: number
+}
+
+/** 自定义渠道 → 与内置源同形状的元数据（顺序/健康/UI 三处共用） */
+export function buildCustomMeta(channel: CustomSearchChannel): SearchProviderMeta {
+  return {
+    id: channel.id,
+    label: channel.label || '自定义渠道',
+    description: '用户自定义 HTTP 检索渠道',
+    docsUrl: '',
+    auth: channel.apiKey ? 'bearer' : 'none',
+    defaultBaseUrl: channel.url,
+    needsBaseUrl: false,
+    timeoutMs: channel.timeoutMs || 15_000,
+    quota: { freeNote: '自定义渠道：成本取决于你接的服务', unitCost: '按该服务自己的计费' },
+    capability: { maxResults: 10 },
+    lang: 'any',
+    status: 'ready',
+    defaultPriority: typeof channel.priority === 'number' ? channel.priority : 50
+  }
+}
+
+export function isCustomChannelId(id: string): boolean {
+  return id.startsWith(CUSTOM_CHANNEL_PREFIX)
+}
+
 export interface SearchProviderMeta {
-  id: SearchProviderId
+  id: ChannelId
   label: string
   /** 一句话说明这个源强在哪 */
   description: string
@@ -367,25 +431,28 @@ export const SEARCH_PROVIDERS: SearchProviderMeta[] = [
 ]
 
 
-/** id → 元数据（O(1) 查表；重复 id 视为注册表 bug） */export const SEARCH_PROVIDER_MAP: Record<SearchProviderId, SearchProviderMeta> =
+/** id → 元数据（O(1) 查表；重复 id 视为注册表 bug）。
+ *  键放宽为 `ChannelId`：自定义渠道的元数据也能落到同一张表上（顺序/健康共用）。 */
+export const SEARCH_PROVIDER_MAP: Partial<Record<ChannelId, SearchProviderMeta>> =
   SEARCH_PROVIDERS.reduce((acc, meta) => {
     if (acc[meta.id]) {
       throw new Error(`[searchProviders] 注册表存在重复 id：${meta.id}`)
     }
     acc[meta.id] = meta
     return acc
-  }, {} as Record<SearchProviderId, SearchProviderMeta>)
+  }, {} as Partial<Record<ChannelId, SearchProviderMeta>>)
 
-export const SEARCH_PROVIDER_IDS: SearchProviderId[] = SEARCH_PROVIDERS.map((p) => p.id)
+export const SEARCH_PROVIDER_IDS: ChannelId[] = SEARCH_PROVIDERS.map((p) => p.id)
+
+/** 取元数据：内置源优先查表，其次按自定义渠道定义现造（同一形状，调用方无感） */
+export function getSearchProvider(id: unknown): SearchProviderMeta | undefined {
+  if (typeof id !== 'string') return undefined
+  return SEARCH_PROVIDER_MAP[id]
+}
 
 /** 合法源 id 判定（设置项 `backend` 会收任意字符串，非法值要回落） */
 export function isSearchProviderId(value: unknown): value is SearchProviderId {
-  return typeof value === 'string' && value in SEARCH_PROVIDER_MAP
-}
-
-/** 取元数据；非法 id 返回 undefined（调用方自行决定回落） */
-export function getSearchProvider(id: unknown): SearchProviderMeta | undefined {
-  return isSearchProviderId(id) ? SEARCH_PROVIDER_MAP[id] : undefined
+  return typeof value === 'string' && value in SEARCH_PROVIDER_MAP && !isCustomChannelId(value)
 }
 
 /** 空串回落默认 baseUrl；非空则去掉尾部斜杠 */
@@ -485,8 +552,13 @@ export function providerAvailability(
  * ⚠️ 本函数返回**全部**源（含当前不可用的）：编排层需要给不可用的源也记一条诊断
  * （用户得看到「为什么没用它」），可用性过滤交给 `orderedProviders`。
  */
-export function resolveProviderOrder(configs: SearchProviderConfigs = {}): SearchProviderMeta[] {
-  return [...SEARCH_PROVIDERS].sort((a, b) => {
+export function resolveProviderOrder(
+  configs: SearchProviderConfigs = {},
+  customChannels: CustomSearchChannel[] = []
+): SearchProviderMeta[] {
+  const enabled = customChannels.filter((c) => c.enabled !== false && Boolean(c.url?.trim()))
+  const all: SearchProviderMeta[] = [...SEARCH_PROVIDERS, ...enabled.map(buildCustomMeta)]
+  return all.sort((a, b) => {
     const pa = configs[a.id]?.priority
     const pb = configs[b.id]?.priority
     return (pa ?? a.defaultPriority) - (pb ?? b.defaultPriority)
@@ -496,10 +568,11 @@ export function resolveProviderOrder(configs: SearchProviderConfigs = {}): Searc
 /** 可用子集（渲染层展示用）：顺序 + 可用性过滤 */
 export function orderedProviders(
   configs: SearchProviderConfigs = {},
-  health: Partial<Record<SearchProviderId, ProviderHealthSnapshot>> = {},
-  now: number = Date.now()
+  health: Partial<Record<ChannelId, ProviderHealthSnapshot>> = {},
+  now: number = Date.now(),
+  customChannels: CustomSearchChannel[] = []
 ): SearchProviderMeta[] {
-  return resolveProviderOrder(configs).filter((meta) =>
+  return resolveProviderOrder(configs, customChannels).filter((meta) =>
     providerAvailability(meta, { config: configs[meta.id], health: health[meta.id], now }).usable
   )
 }
@@ -512,10 +585,11 @@ export function orderedProviders(
  */
 export function moveProvider(
   configs: SearchProviderConfigs,
-  id: SearchProviderId,
-  direction: 'up' | 'down'
+  id: ChannelId,
+  direction: 'up' | 'down',
+  customChannels: CustomSearchChannel[] = []
 ): SearchProviderConfigs {
-  const order = resolveProviderOrder(configs)
+  const order = resolveProviderOrder(configs, customChannels)
   const index = order.findIndex((m) => m.id === id)
   if (index < 0) return configs
   const target = direction === 'up' ? index - 1 : index + 1
@@ -529,4 +603,54 @@ export function moveProvider(
     next[pid] = { ...(next[pid] || {}), priority: i }
   })
   return next
+}
+
+/** 新建自定义渠道的 id（前缀 + 时间/随机，避免与内置源撞名） */
+export function newCustomChannelId(): string {
+  return `${CUSTOM_CHANNEL_PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+}
+
+/**
+ * 自定义渠道归一化（**不可信输入**：来自设置文件与导入文件）。
+ *
+ * 只保留白名单字段、id 强制带 `custom:` 前缀、地址必须是 http(s)——
+ * 最后一条是硬要求：自定义渠道的地址直接进 fetch，`javascript:` / `file:` 之类的
+ * 协议会带来本地文件读取风险，必须在入口就挡掉。
+ */
+export function normalizeCustomChannels(input: unknown): CustomSearchChannel[] {
+  if (!Array.isArray(input)) return []
+  const out: CustomSearchChannel[] = []
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as Partial<CustomSearchChannel>
+    const id = String(item.id || '').trim()
+    if (!id.startsWith(CUSTOM_CHANNEL_PREFIX)) continue
+    const url = String(item.url || '').trim()
+    if (!/^https?:\/\//i.test(url)) continue
+    const method = item.method === 'GET' ? 'GET' : 'POST'
+    const headers: Record<string, string> = {}
+    for (const [k, v] of Object.entries(item.headers || {})) {
+      if (typeof k === 'string' && typeof v === 'string') headers[k.slice(0, 64)] = v.slice(0, 512)
+    }
+    out.push({
+      id,
+      label: String(item.label || '自定义渠道').trim().slice(0, 60),
+      method,
+      url,
+      headers,
+      body: typeof item.body === 'string' ? item.body.slice(0, 4000) : undefined,
+      apiKey: typeof item.apiKey === 'string' ? item.apiKey.trim() : undefined,
+      enabled: item.enabled === false ? false : true,
+      priority: typeof item.priority === 'number' && Number.isFinite(item.priority) ? item.priority : undefined,
+      resultPath: typeof item.resultPath === 'string' ? item.resultPath.trim().slice(0, 120) : undefined,
+      titlePath: typeof item.titlePath === 'string' ? item.titlePath.trim().slice(0, 60) : undefined,
+      urlPath: typeof item.urlPath === 'string' ? item.urlPath.trim().slice(0, 60) : undefined,
+      snippetPath: typeof item.snippetPath === 'string' ? item.snippetPath.trim().slice(0, 60) : undefined,
+      timeoutMs:
+        typeof item.timeoutMs === 'number' && Number.isFinite(item.timeoutMs)
+          ? Math.min(60_000, Math.max(2000, Math.floor(item.timeoutMs)))
+          : undefined
+    })
+  }
+  return out
 }

@@ -16,9 +16,13 @@
 import axios from 'axios'
 import {
   SEARCH_PROVIDER_MAP,
+  buildCustomMeta,
   getSearchProvider,
+  isCustomChannelId,
   providerAvailability,
   resolveProviderOrder,
+  type ChannelId,
+  type CustomSearchChannel,
   type ProviderStatus,
   type SearchProviderConfigs,
   type SearchProviderId,
@@ -33,6 +37,7 @@ import {
   recordSuccess,
   type ProviderHealth
 } from './health'
+import { customAdapter, parseCustomResult } from './providers/custom'
 import { ddgAdapter } from './providers/ddg'
 import { doubaoAdapter } from './providers/doubao'
 import { firecrawlAdapter } from './providers/firecrawl'
@@ -58,14 +63,23 @@ export const PROVIDER_ADAPTERS: Partial<Record<SearchProviderId, SearchProviderA
   ddg: ddgAdapter
 }
 
+/**
+ * 取适配器：内置源查表，**自定义渠道统一走 `customAdapter`**。
+ * 编排层因此不需要认识任何具体自定义渠道——它们的差异全在用户填的配置里。
+ */
+export function resolveAdapter(id: ChannelId): SearchProviderAdapter | undefined {
+  if (isCustomChannelId(id)) return customAdapter
+  return PROVIDER_ADAPTERS[id as SearchProviderId]
+}
+
 /** 某源是否已接入适配器（设置页「测试」按钮据此禁用） */
-export function isAdapterReady(id: SearchProviderId): boolean {
-  return Boolean(PROVIDER_ADAPTERS[id])
+export function isAdapterReady(id: ChannelId): boolean {
+  return Boolean(resolveAdapter(id))
 }
 
 /** 一次尝试的诊断记录（写 logs.json / 设置页徽标） */
 export interface SearchDiagnostic {
-  provider: SearchProviderId
+  provider: ChannelId
   status: ProviderStatus
   httpStatus?: number
   code?: string
@@ -85,11 +99,13 @@ export interface SearchChainOptions {
   /** auto = 按注册表顺序；其余为强制指定某个源 */
   preferred: 'auto' | 'none' | SearchProviderId
   configs: SearchProviderConfigs
-  /** 源特有开关（Firecrawl 抓正文 / 智谱引擎），由调用方从 settings 组装 */
-  providerOptions?: Partial<Record<SearchProviderId, Record<string, unknown>>>
+  /** 源特有开关（Firecrawl 抓正文 / 豆包模型与档位），由调用方从 settings 组装 */
+  providerOptions?: Partial<Record<ChannelId, Record<string, unknown>>>
+  /** 用户自定义渠道定义（与内置源共用同一套顺序与健康机制） */
+  customChannels?: CustomSearchChannel[]
   signal?: AbortSignal
   /** 健康快照（默认读模块内状态机；测试可注入） */
-  health?: Partial<Record<SearchProviderId, ProviderHealth>>
+  health?: Partial<Record<ChannelId, ProviderHealth>>
   onDiagnostic?: (d: SearchDiagnostic) => void
   /** 每次 HTTP 的发送实现（默认 axios；测试可注入假响应） */
   send?: (spec: HttpRequestSpec) => Promise<unknown>
@@ -97,8 +113,8 @@ export interface SearchChainOptions {
 
 export interface SearchChainResult {
   results: WebSearchResult[]
-  /** 实际提供结果的源 */
-  provider?: SearchProviderId
+  /** 实际提供结果的源（内置源 id 或自定义渠道 id） */
+  provider?: ChannelId
   /** 子渠道（智谱引擎名） */
   detail?: string
   diagnostics: SearchDiagnostic[]
@@ -153,13 +169,18 @@ function unwrapBody(raw: unknown): unknown {
 function buildConfig(
   meta: SearchProviderMeta,
   configs: SearchProviderConfigs,
-  options?: SearchChainOptions['providerOptions']
+  options?: SearchChainOptions['providerOptions'],
+  customChannels?: CustomSearchChannel[]
 ): AdapterCallContext['config'] {
   const conf = configs[meta.id] || {}
+  const channel = isCustomChannelId(meta.id)
+    ? customChannels?.find((c) => c.id === meta.id)
+    : undefined
   return {
-    apiKey: conf.apiKey?.trim(),
+    apiKey: (conf.apiKey || channel?.apiKey || '').trim(),
     baseUrl: (conf.baseUrl || '').trim() || meta.defaultBaseUrl,
-    options: options?.[meta.id]
+    // 自定义渠道把「渠道定义」本身作为 options 传给适配器（它认不出别的形态）
+    options: channel ? { channel } : options?.[meta.id]
   }
 }
 
@@ -168,6 +189,16 @@ function describeProblem(error: SearchChannelError, apiKey?: string): string {
   const code = error.code ? `(${error.code})` : ''
   const masked = apiKey ? ` [key=${maskKey(apiKey)}]` : ''
   return `${error.message}${code}${masked}`
+}
+
+/** 显式指定时的自定义渠道元数据（内置源走注册表查表） */
+function customMetaOf(
+  id: ChannelId,
+  channels?: CustomSearchChannel[]
+): SearchProviderMeta | undefined {
+  if (!isCustomChannelId(id)) return undefined
+  const channel = channels?.find((c) => c.id === id)
+  return channel ? buildCustomMeta(channel) : undefined
 }
 
 /**
@@ -180,11 +211,11 @@ function describeProblem(error: SearchChannelError, apiKey?: string): string {
 function resolveCandidates(
   options: SearchChainOptions
 ): Array<{ meta: SearchProviderMeta; availability: ReturnType<typeof providerAvailability> }> {
-  const health = options.health ?? getHealthSnapshot()
+  const health: Partial<Record<ChannelId, ProviderHealth>> = options.health ?? getHealthSnapshot()
   if (options.preferred === 'auto') {
-    // 顺序单点走注册表（含用户自定义 priority）；**不过滤不可用源**——
+    // 顺序单点走注册表（含用户自定义 priority 与自定义渠道）；**不过滤不可用源**——
     // 它们要在循环里记一条 skip 诊断，用户才能在健康看板看到「为什么没用它」
-    return resolveProviderOrder(options.configs).map((meta) => ({
+    return resolveProviderOrder(options.configs, options.customChannels).map((meta) => ({
       meta,
       availability: providerAvailability(meta, {
         config: options.configs[meta.id],
@@ -192,7 +223,7 @@ function resolveCandidates(
       })
     }))
   }
-  const meta = getSearchProvider(options.preferred)
+  const meta = customMetaOf(options.preferred, options.customChannels) ?? getSearchProvider(options.preferred)
   if (!meta) return []
   return [
     {
@@ -233,12 +264,13 @@ export async function attemptProvider(
     maxResults: number
     configs: SearchProviderConfigs
     providerOptions?: SearchChainOptions['providerOptions']
+    customChannels?: CustomSearchChannel[]
     signal?: AbortSignal
   },
   send: (spec: HttpRequestSpec) => Promise<unknown>,
   health?: ProviderHealth
 ): Promise<AttemptOutcome> {
-  const adapter = PROVIDER_ADAPTERS[meta.id]
+  const adapter = resolveAdapter(meta.id)
   if (!adapter) {
     return {
       kind: 'failed',
@@ -257,7 +289,7 @@ export async function attemptProvider(
   const ctx: AdapterCallContext = {
     query: options.query,
     maxResults: options.maxResults,
-    config: buildConfig(meta, options.configs, options.providerOptions),
+    config: buildConfig(meta, options.configs, options.providerOptions, options.customChannels),
     signal: options.signal,
     timeoutMs: meta.timeoutMs,
     health
@@ -269,7 +301,11 @@ export async function attemptProvider(
       ? await adapter.runWithRotation(ctx, send)
       : await (async () => {
           const raw = await send(adapter.buildRequest(ctx))
-          const parsed = adapter.parse(raw, options.maxResults)
+          // 自定义渠道：解析需要渠道定义里的字段路径，走专用入口（其余源照旧）
+          const channel = ctx.config.options?.channel as CustomSearchChannel | undefined
+          const parsed = channel
+            ? parseCustomResult(raw, channel, options.maxResults)
+            : adapter.parse(raw, options.maxResults)
           const result: AdapterRunResult = {
             ...parsed,
             creditsUsed: adapter.parseCreditsUsed?.(raw),
@@ -392,7 +428,7 @@ export async function runSearchChain(options: SearchChainOptions): Promise<Searc
       options.send ? await options.send(spec) : await defaultSend(spec, options.signal)
     )
 
-  const health: Partial<Record<SearchProviderId, ProviderHealth>> =
+  const health: Partial<Record<ChannelId, ProviderHealth>> =
     options.health ?? getHealthSnapshot()
   const problems: string[] = []
 
@@ -427,6 +463,7 @@ export async function runSearchChain(options: SearchChainOptions): Promise<Searc
         maxResults: options.maxResults,
         configs: options.configs,
         providerOptions: options.providerOptions,
+        customChannels: options.customChannels,
         signal: options.signal
       },
       send,
@@ -460,7 +497,7 @@ async function runFallback(
 ): Promise<Omit<SearchChainResult, 'diagnostics'> | null> {
   if (options.preferred === 'auto' || options.preferred === 'ddg') return null
   const adapter = PROVIDER_ADAPTERS.ddg
-  const meta = SEARCH_PROVIDER_MAP.ddg
+  const meta = SEARCH_PROVIDER_MAP.ddg as SearchProviderMeta
   if (!adapter || options.configs.ddg?.enabled === false) return null
 
   const started = Date.now()

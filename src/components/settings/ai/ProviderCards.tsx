@@ -18,12 +18,13 @@ import {
   providerStatusLabels,
   resolveProviderOrder,
   type ProviderStatus,
-  type SearchProviderId,
+  type ChannelId,
   type SearchProviderMeta,
   type SelectSlotSpec
 } from '../../../searchProviders'
 import { settingsBtnClass } from '../primitives'
 import ProviderHealthPanel from './ProviderHealthPanel'
+import CustomChannelEditor from './CustomChannelEditor'
 
 /** 单源探测状态（与主进程 `ProviderStatus` 对齐） */
 export interface ProviderProbeState {
@@ -38,7 +39,7 @@ export interface ProviderCardsProps {
   value: AiSettings
   onUpdate: (partial: Partial<AiSettings['webSearch']>) => void
   probe: Record<string, ProviderProbeState>
-  onProbe: (id: SearchProviderId) => void
+  onProbe: (id: ChannelId) => void
   onProbeAll: () => void
   probingAll: boolean
 }
@@ -90,8 +91,8 @@ function ProviderCard({
   state?: ProviderProbeState
   onProbe: ProviderCardsProps['onProbe']
   /** 当前展示顺序（源 id 列表），用于判定首尾禁用 */
-  order: SearchProviderId[]
-  onMove: (id: SearchProviderId, direction: 'up' | 'down') => void
+  order: ChannelId[]
+  onMove: (id: ChannelId, direction: 'up' | 'down') => void
 }) {
   const index = order.indexOf(meta.id)
   const canMoveUp = index > 0
@@ -299,13 +300,15 @@ export default function ProviderCards(props: ProviderCardsProps) {
   } | null>(null)
 
   const configs = value.webSearch?.providers || {}
+  const customChannels = value.webSearch?.customChannels || []
+  const channels = customChannels
   // 顺序单点：`resolveProviderOrder` 同时决定 UI 展示顺序与真实 auto 链顺序，
-  // 两侧不会漂移（改一处即可）；用户手写 priority 也照样生效。
-  const ordered = resolveProviderOrder(configs)
+  // 两侧不会漂移（改一处即可）；用户手写 priority 与自定义渠道也照样生效。
+  const ordered = resolveProviderOrder(configs, customChannels)
   const orderIds = ordered.map((m) => m.id)
 
-  const handleMove = (id: SearchProviderId, direction: 'up' | 'down') => {
-    onUpdate({ providers: moveProvider(configs, id, direction) })
+  const handleMove = (id: ChannelId, direction: 'up' | 'down') => {
+    onUpdate({ providers: moveProvider(configs, id, direction, customChannels) })
   }
 
   /**
@@ -346,6 +349,7 @@ export default function ProviderCards(props: ProviderCardsProps) {
         const channels = res.channels!
         onUpdate({
           providers: channels.providers,
+          ...(channels.customChannels ? { customChannels: channels.customChannels } : {}),
           ...(channels.backend ? { backend: channels.backend as never } : {}),
           ...(typeof channels.firecrawlScrape === 'boolean'
             ? { firecrawlScrape: channels.firecrawlScrape }
@@ -428,6 +432,21 @@ export default function ProviderCards(props: ProviderCardsProps) {
         </button>
         {bundleNote && <span className="text-[10px] text-gray-500">{bundleNote}</span>}
       </div>
+
+      {/* 自定义渠道：注册表之外的能力，用户运行时增删（与内置渠道同等待遇） */}
+      <details className="rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/30">
+        <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+          自定义渠道（{channels.length}）
+        </summary>
+        <div className="px-2.5 pb-2.5 pt-1">
+          <CustomChannelEditor
+            value={value}
+            onChange={onUpdate}
+            probe={probe}
+            onProbe={onProbe}
+          />
+        </div>
+      </details>
 
       {/* 健康看板：只读进程内熔断状态（不打网络），并提供免重启的清除入口 */}
       <details className="rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/30">

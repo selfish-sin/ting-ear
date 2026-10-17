@@ -14,6 +14,7 @@ import { RotateCcw } from 'lucide-react'
 import {
   SEARCH_PROVIDER_MAP,
   providerAvailability,
+  PROVIDER_FALLBACK_LABELS,
   providerStatusLabels,
   type ProviderHealthSnapshot,
   type ProviderStatus,
@@ -23,8 +24,8 @@ import { settingsBtnClass } from '../primitives'
 
 interface HealthSnapshot {
   ok: boolean
-  health: Partial<Record<SearchProviderId, ProviderHealthSnapshot>>
-  order: SearchProviderId[]
+  health: Partial<Record<string, ProviderHealthSnapshot>>
+  order: string[]
 }
 
 const TONE_CLASS: Record<string, string> = {
@@ -47,7 +48,7 @@ export default function ProviderHealthPanel({
   providers
 }: {
   /** 当前渠道配置（用于判定跳过原因，与健康状态互补） */
-  providers: Partial<Record<SearchProviderId, { enabled?: boolean; apiKey?: string }>>
+  providers: Partial<Record<string, { enabled?: boolean; apiKey?: string }>>
 }) {
   const [snapshot, setSnapshot] = useState<HealthSnapshot | null>(null)
   const [error, setError] = useState('')
@@ -78,10 +79,10 @@ export default function ProviderHealthPanel({
     }
   }
 
-  const clearOne = async (id: SearchProviderId) => {
+  const clearOne = async (id: string) => {
     setBusy(true)
     try {
-      await window.api?.aiSearchHealthReset?.(id)
+      await window.api?.aiSearchHealthReset?.(id as SearchProviderId)
       await load()
     } finally {
       setBusy(false)
@@ -95,14 +96,15 @@ export default function ProviderHealthPanel({
     return <p className="text-[10px] text-gray-400">读取中…</p>
   }
 
-  const rows = snapshot.order.length > 0 ? snapshot.order : (Object.keys(SEARCH_PROVIDER_MAP) as SearchProviderId[])
+  const rows: string[] = snapshot.order.length > 0 ? snapshot.order : Object.keys(SEARCH_PROVIDER_MAP)
   const tripped = rows.filter((id) => {
     const meta = SEARCH_PROVIDER_MAP[id]
-    const availability = providerAvailability(meta, {
+    // 自定义渠道的元数据不在内置表里：没有 meta 时按「凭据已给且未熔断」视为可用
+    if (!meta) return false
+    return !providerAvailability(meta, {
       config: providers[id],
       health: snapshot.health[id]
-    })
-    return !availability.usable
+    }).usable
   })
 
   return (
@@ -137,14 +139,13 @@ export default function ProviderHealthPanel({
           {rows.map((id) => {
             const meta = SEARCH_PROVIDER_MAP[id]
             const health = snapshot.health[id]
-            const availability = providerAvailability(meta, {
-              config: providers[id],
-              health
-            })
-            const status: ProviderStatus = availability.usable
-              ? (health?.status || 'unknown')
-              : (health?.status || 'unknown')
-            const labels = providerStatusLabels(meta, status)
+            const availability = meta
+              ? providerAvailability(meta, { config: providers[id], health })
+              : { usable: true }
+            const status: ProviderStatus = health?.status || 'unknown'
+            const labels = meta
+              ? providerStatusLabels(meta, status)
+              : (PROVIDER_FALLBACK_LABELS[status] || PROVIDER_FALLBACK_LABELS.unknown)
             // 跳过原因优先：它解释了「为什么这轮没轮到它」，比上一次的状态更具行动力
             const note = availability.usable
               ? labels.hint
@@ -152,7 +153,7 @@ export default function ProviderHealthPanel({
             return (
               <tr key={id} className="border-t border-gray-100 dark:border-gray-700/60">
                 <td className="py-0.5 pr-2 text-gray-600 dark:text-gray-300">
-                  {meta.label.replace(/（.*?）/g, '')}
+                  {meta ? meta.label.replace(/（.*?）/g, '') : id}
                 </td>
                 <td className={`py-0.5 pr-2 ${TONE_CLASS[labels.tone] || TONE_CLASS.idle}`}>
                   {labels.badge}

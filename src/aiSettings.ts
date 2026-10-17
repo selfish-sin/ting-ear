@@ -8,8 +8,10 @@ import type {
 } from './global'
 
 import {
+  normalizeCustomChannels,
   SEARCH_PROVIDER_IDS,
   SEARCH_PROVIDER_MAP,
+  type ChannelId,
   isSearchProviderId,
   type SearchProviderConfig,
   type SearchProviderConfigs,
@@ -148,6 +150,8 @@ export const AI_DEFAULTS: AiSettings = {
     ollamaBaseUrl: 'https://ollama.com',
     doubaoModel: 'doubao-seed-2-1-lite-260915',
     doubaoMode: 'fast',
+    /** 用户自定义渠道（运行时可增删，默认空） */
+    customChannels: [],
     academicEnabled: false,
     semanticScholarApiKey: '',
     sciverseEnabled: false,
@@ -291,18 +295,21 @@ function normalizeWebSearchBackend(
 
 /** 单个源配置归一化：去空白、baseUrl 空串回落、enabled 只认 boolean、priority 只认有限数字 */
 function normalizeProviderConfig(
-  id: SearchProviderId,
-  raw: unknown
+  id: ChannelId,
+  raw: unknown,
+  /** 自定义渠道的默认地址（内置源用注册表里的） */
+  defaultBaseUrl?: string
 ): SearchProviderConfig | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const input = raw as SearchProviderConfig
   const meta = SEARCH_PROVIDER_MAP[id]
+  const baseUrlDefault = meta?.defaultBaseUrl || defaultBaseUrl || ''
   const apiKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : ''
   const baseUrlRaw = typeof input.baseUrl === 'string' ? input.baseUrl.trim() : ''
   const entry: SearchProviderConfig = {}
   if (apiKey) entry.apiKey = apiKey
   // 只保留用户真的改过 baseUrl 的情况；空串 → 交给 resolveProviderBaseUrl 回落默认
-  if (baseUrlRaw && baseUrlRaw.replace(/\/+$/, '') !== meta.defaultBaseUrl) {
+  if (baseUrlRaw && baseUrlRaw.replace(/\/+$/, '') !== baseUrlDefault) {
     entry.baseUrl = baseUrlRaw.replace(/\/+$/, '')
   }
   if (typeof input.enabled === 'boolean') entry.enabled = input.enabled
@@ -337,6 +344,11 @@ export function migrateLegacyWebSearch(
   for (const id of SEARCH_PROVIDER_IDS) {
     const next = normalizeProviderConfig(id, input?.providers?.[id])
     if (next) out[id] = { ...(out[id] || {}), ...next }
+  }
+  // 自定义渠道的凭据/启用/排序（内置源之外，键带 `custom:` 前缀）
+  for (const channel of normalizeCustomChannels(input?.customChannels)) {
+    const next = normalizeProviderConfig(channel.id, input?.providers?.[channel.id], channel.url)
+    if (next) out[channel.id] = { ...(out[channel.id] || {}), ...next }
   }
   return out
 }
@@ -524,6 +536,7 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
         typeof input?.webSearch?.doubaoModel === 'string' && input.webSearch.doubaoModel.trim()
           ? input.webSearch.doubaoModel.trim()
           : AI_DEFAULTS.webSearch.doubaoModel || 'doubao-seed-2-1-lite-260915',
+      customChannels: normalizeCustomChannels(input?.webSearch?.customChannels),
       // 只认 fast/deep：写错会落到 fast（最省最稳的一档）
       doubaoMode:
         input?.webSearch?.doubaoMode === 'deep'
