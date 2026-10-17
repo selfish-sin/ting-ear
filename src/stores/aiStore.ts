@@ -76,11 +76,6 @@ interface AiState {
   thinkingOff: boolean
   /** 每条助手消息当前选中的回答版本：0=最新（消息体），>=1 对应 versions[i-1]。只读展示态，不落盘 */
   selectedVersionMap: Record<string, number>
-  /**
-   * 全书会话是否退化（大纲缓存缺口过半，仅检索作答）。由主进程 done 事件带出，
-   * 会话切换/新建时复位。仅全书会话有意义。
-   */
-  bookOutlineDegraded?: boolean
   toggleForceCall: (mode: ForceCallMode) => void
   clearForceCall: () => void
   /** 切换「关闭思考」：会话级持久，直到手动切回（新建对话复位） */
@@ -305,11 +300,7 @@ export const useAiStore = create<AiState>((set, get) => {
               message.retrievalStatus === 'searching' ? 'skipped' : message.retrievalStatus
           })),
           isStreaming: false,
-          currentRequestId: null,
-          // 全书会话退化提示（大纲缺口过半）；本章会话恒为 undefined
-          ...(event.bookOutlineDegraded !== undefined
-            ? { bookOutlineDegraded: event.bookOutlineDegraded }
-            : {})
+          currentRequestId: null
         }))
         // 后端已落盘；前端再同步会话列表标题/条数
         void get().loadConversations()
@@ -479,7 +470,6 @@ export const useAiStore = create<AiState>((set, get) => {
     currentRequestId: null,
     currentSources: [],
     selectedVersionMap: {},
-    bookOutlineDegraded: undefined,
     nmemStatus: 'checking',
     nmemError: null,
     bookIngestStatus: 'checking',
@@ -729,7 +719,6 @@ export const useAiStore = create<AiState>((set, get) => {
           currentRequestId: null,
           currentSources: [],
           selectedVersionMap: {},
-          bookOutlineDegraded: undefined,
           quotes: sameBook ? get().quotes : [],
           quoteRevision: sameBook ? get().quoteRevision : get().quoteRevision + 1,
           nmemStatus: nmem.status,
@@ -809,7 +798,6 @@ export const useAiStore = create<AiState>((set, get) => {
         conversations: listed?.conversations ?? get().conversations,
         currentSources: [],
         selectedVersionMap: {},
-        bookOutlineDegraded: undefined,
         isStreaming: false,
         currentRequestId: null
       })
@@ -936,7 +924,6 @@ export const useAiStore = create<AiState>((set, get) => {
             : [],
           activeConvId: conv?.id ?? null,
           selectedVersionMap: {},
-          bookOutlineDegraded: undefined,
           currentSources: []
         })
       }
@@ -978,7 +965,6 @@ export const useAiStore = create<AiState>((set, get) => {
           messages: [],
           currentSources: [],
           selectedVersionMap: {},
-          bookOutlineDegraded: undefined,
           forceCallMode: [],
           thinkingOff: false,
           conversations: [
@@ -1037,7 +1023,6 @@ export const useAiStore = create<AiState>((set, get) => {
           .filter((m): m is AiChatMessage => !!m),
         currentSources: [],
         selectedVersionMap: {},
-        bookOutlineDegraded: undefined,
         isStreaming: false,
         currentRequestId: null
       })
@@ -1096,7 +1081,6 @@ export const useAiStore = create<AiState>((set, get) => {
         messages,
         currentSources: [],
         selectedVersionMap: {},
-        bookOutlineDegraded: undefined,
         isStreaming: false,
         currentRequestId: null
       })

@@ -288,14 +288,6 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
         logService.info('AI', `推荐追问生成: ${info.count} 条${engine}`)
       }
     },
-    loadBookOutline: (bookId) => {
-      const storage = new LibraryStorage(getDataDir)
-      const summaries = getOutlineRepository().loadBookSummaries(bookId)
-      return {
-        summaries,
-        totalChapters: storage.getChapterCount(bookId)
-      }
-    }
   })
 
   // localIngestRunning 已移到模块级导出，供 kbHandlers 共享

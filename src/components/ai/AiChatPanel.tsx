@@ -334,7 +334,6 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
   )
   const activeScope: AiConvScope =
     activeConvScope === 'book' ? 'book' : activeConvScope === 'global' ? 'global' : 'chapter'
-  const bookOutlineDegraded = useAiStore((s) => s.bookOutlineDegraded)
   const newConversation = useAiStore((s) => s.newConversation)
 
   const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -581,13 +580,6 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
             isConfigured={isConfigured}
             variant={variant}
           />
-
-          {/* 全书会话退化提示：大纲缓存缺口过半，仅检索作答 */}
-          {activeScope === 'book' && bookOutlineDegraded && (
-            <div className="border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] leading-4 text-amber-700 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300">
-              全书大纲概要缺失（不足一半章节已生成），本轮仅按整本检索作答
-            </div>
-          )}
 
           <TurnNav messages={messages} />
 

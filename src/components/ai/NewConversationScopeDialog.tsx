@@ -5,7 +5,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog'
 
 /**
  * 新建对话范围确认框：单选「全书 / 本章」（默认本章）。
- * 分章难分的书或不限单章的提问选「全书」——全书会话以整本大纲为上下文、整本检索作答，不随切章顶掉。
+ * 分章难分的书或不限单章的提问选「全书」——全书会话按整本检索到的原文作答，不随切章顶掉。
  */
 export default function NewConversationScopeDialog({
   open,
@@ -21,7 +21,7 @@ export default function NewConversationScopeDialog({
     <ConfirmDialog
       open={open}
       title="新建对话"
-      description="按当前章节提问选「本章」；跨章节讨论（全书视角）选「全书」，全书会话以整本大纲为上下文。"
+      description="按当前章节提问选「本章」；跨章节讨论（全书视角）选「全书」，全书会话按整本检索到的原文作答。"
       confirmLabel="开始对话"
       cancelLabel="取消"
       onCancel={onCancel}
@@ -35,7 +35,7 @@ export default function NewConversationScopeDialog({
         {(
           [
             ['chapter', '本章', '围绕当前章节回答，注入本章正文与本章检索'],
-            ['book', '全书', '以整本大纲为上下文 + 整本检索，不随切章切换']
+            ['book', '全书', '整本检索原文作答（不注入大纲），不随切章切换']
           ] as const
         ).map(([value, label, hint]) => (
           <button

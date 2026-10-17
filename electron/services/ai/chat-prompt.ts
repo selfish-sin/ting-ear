@@ -269,49 +269,9 @@ function fullTextPrompt(content: string, policyPrompt: string): AiPromptMessage[
 }
 
 /**
- * 全书模式的「全书大纲层」素材：主进程从 outlines/<bookId>.json 读 schema=3 摘要。
- * summaries 按章序（chapterIndex 升序）；totalChapters 来自书架索引（缺口占比判定）。
- */
-export interface BookOutlineContext {
-  summaries: Array<{ chapterIndex: number; summary: string }>
-  totalChapters: number
-}
-
-/** 全书大纲缺口判定：有摘要的章不足总章数的一半 → 退化（不发大纲层，仅检索作答） */
-export function isBookOutlineDegraded(outline: BookOutlineContext): boolean {
-  return outline.summaries.length * 2 < Math.max(1, outline.totalChapters)
-}
-
-const BOOK_OUTLINE_TAG = '<book-outline>'
-/** 全书大纲层预算：约 1.2 万字，超长按章序截断（宁可前面完整） */
-const BOOK_OUTLINE_MAX_CHARS = 12000
-
-function bookOutlinePrompt(
-  summaries: Array<{ chapterIndex: number; summary: string }>,
-  budget: number
-): AiPromptMessage[] {
-  const sections: string[] = []
-  for (const { chapterIndex, summary } of summaries) {
-    const section = `## 第${chapterIndex + 1}章\n\n${summary}`
-    const next = sections.join('\n\n').length + section.length
-    if (sections.length > 0 && next > budget) break
-    sections.push(section)
-  }
-  if (sections.length === 0) return []
-  return [
-    {
-      role: 'user',
-      content: `以下是这本书各章的内容简述，按章节顺序排列，作为全书语境的参考：\n${BOOK_OUTLINE_TAG}\n${sections.join(
-        '\n\n'
-      )}\n${BOOK_OUTLINE_TAG}`
-    }
-  ]
-}
-
-/**
- * prompt 总字符预算守卫。各层各自有上限，但全文注入 + 大纲层 + 证据 + web + 历史可同时存在，
+ * prompt 总字符预算守卫。各层各自有上限，但全文注入 + 证据 + web + 历史可同时存在，
  * 叠加可能超出模型上下文窗口被静默截断。超预算时按优先级丢弃最胖且最可替代的层：
- * 1) chapter-full-text → 2) book-outline → 3) web-results → 4) reader-context。
+ * 1) chapter-full-text → 2) web-results → 3) reader-context。
  * systemPrompt / 证据 / 选中引用 / 历史始终保留。
  */
 const MAX_PROMPT_CHARS = 60000
@@ -359,9 +319,7 @@ export function buildPromptMessages(
   sources: AiSourceRef[] = [],
   webResults: WebSearchResult[] = [],
   /** out 参数：报告预算守卫是否裁剪 / 丢弃了 web 层，供调用方标记工具痕迹 */
-  budgetInfo?: { webTrimmed?: boolean; webDropped?: boolean },
-  /** 全书模式的「全书大纲层」素材；scope=book 时注入 */
-  bookOutline?: BookOutlineContext | null
+  budgetInfo?: { webTrimmed?: boolean; webDropped?: boolean }
 ): AiPromptMessage[] {
   const recentMessages = payload.messages
     .slice(-settings.chat.maxHistoryMessages)
@@ -376,12 +334,6 @@ export function buildPromptMessages(
     Boolean(payload.injectFullText) &&
     Boolean(payload.fullText?.trim()) &&
     category !== 'greeting'
-  // 全书大纲层：缺口过半（>50% 章无摘要）退化——不发层，仅检索作答
-  const bookOutlineDegraded = isBookScope && !!bookOutline && isBookOutlineDegraded(bookOutline)
-  const outlineLayer =
-    isBookScope && bookOutline && !bookOutlineDegraded
-      ? bookOutlinePrompt(bookOutline.summaries, BOOK_OUTLINE_MAX_CHARS)
-      : []
   const webSearchPrompt =
     settings.webSearch?.prompt?.trim() ||
     '你已启用联网搜索。回答时请区分书籍内容与网络搜索结果，网络信息需注明来源。优先以书籍内容为准，网络搜索仅作补充。'
@@ -399,7 +351,6 @@ export function buildPromptMessages(
     ...(includeFullText
       ? fullTextPrompt(payload.fullText || '', settings.chat.fullTextInjectPrompt || '')
       : []),
-    ...outlineLayer,
     // 始终附带检索证据（启用检索且有结果时），即使已注入全文
     ...sourcePrompt(sources, settings.retrieval.maxContextChars, settings.chat.evidencePrompt),
     ...webResultsPrompt(webResults),
@@ -442,20 +393,13 @@ export function buildPromptMessages(
     }
   }
 
-  // 总预算守卫：超限时按优先级丢弃（全文 → 大纲层 → web（先截断保底）→ 读者上下文）
+  // 总预算守卫：超限时按优先级丢弃（全文 → web（先截断保底）→ 读者上下文）
   let guarded = messages
   const dropLabels: string[] = []
   if (totalChars(guarded) > MAX_PROMPT_CHARS) {
     const next = dropLayer(guarded, FULL_TEXT_TAG)
     if (next.length !== guarded.length) {
       dropLabels.push(FULL_TEXT_TAG)
-      guarded = next
-    }
-  }
-  if (totalChars(guarded) > MAX_PROMPT_CHARS) {
-    const next = dropLayer(guarded, BOOK_OUTLINE_TAG)
-    if (next.length !== guarded.length) {
-      dropLabels.push(BOOK_OUTLINE_TAG)
       guarded = next
     }
   }

@@ -124,8 +124,6 @@ interface AiServiceDependencies {
     rawPreview?: string
     engineName?: string
   }) => void
-  /** 全书模式：读取该书大纲缓存摘要（schema=3，按章序）；缺省则全书会话无大纲层 */
-  loadBookOutline?: (bookId: string) => BookOutlineContext | null
 }
 
 import {
@@ -141,7 +139,6 @@ import {
   buildPromptMessages,
   buildRetrievalQuery,
   classifyQuestion,
-  isBookOutlineDegraded,
   normalizeForcedCaps,
   optimizeSearchQuery,
   retrieveWithBudget,
@@ -149,8 +146,7 @@ import {
   shouldPrefetchExternalEvidence,
   withForcedToolsEnabled,
   FORCE_CAP_TO_TOOL,
-  PREFETCH_RETRIEVE_BUDGET_MS,
-  type BookOutlineContext
+  PREFETCH_RETRIEVE_BUDGET_MS
 } from './chat-prompt'
 import {
   makeToolTrace,
@@ -169,11 +165,9 @@ export {
   buildPromptMessages,
   buildRetrievalQuery,
   classifyQuestion,
-  isBookOutlineDegraded,
   optimizeSearchQuery,
   shouldPrefetchBookRetrieve,
-  shouldPrefetchExternalEvidence,
-  type BookOutlineContext
+  shouldPrefetchExternalEvidence
 } from './chat-prompt'
 export { clipToolResult, formatToolArguments } from './tool-trace-utils'
 
@@ -211,12 +205,6 @@ export class AiService {
     const recentMessages = payload.messages.slice(-settings.chat.maxHistoryMessages)
     const category = classifyQuestion(settings, payload)
     let chatEngine: ReturnType<typeof resolveEngine> | undefined
-
-    // 全书模式：读大纲缓存摘要（缺口判定 + prompt 层由 buildPromptMessages 用；degraded 状态走 done 事件）
-    const bookOutline = payload.scope === 'book'
-      ? this.dependencies.loadBookOutline?.(payload.bookId) ?? null
-      : null
-    const bookOutlineDegraded = bookOutline ? isBookOutlineDegraded(bookOutline) : undefined
 
     try {
       chatEngine = resolveEngine(settings, 'chat')
@@ -262,9 +250,7 @@ export class AiService {
           recentMessages,
           tools,
           forceTools: forceTools || forcing,
-          forcedCaps,
-          bookOutline,
-          bookOutlineDegraded
+          forcedCaps
         })
       } else {
         await this.chatWithPrefetch({
@@ -275,9 +261,7 @@ export class AiService {
           settings: roundSettings,
           chatEngine,
           recentMessages,
-          category,
-          bookOutline,
-          bookOutlineDegraded
+          category
         })
       }
 
@@ -285,8 +269,7 @@ export class AiService {
       if (controller.signal.aborted || (error instanceof AiServiceError && error.code === 'cancelled')) {
         sender.send('ai:chat:done', {
           requestId,
-          cancelled: true,
-          ...(bookOutlineDegraded !== undefined ? { bookOutlineDegraded } : {})
+          cancelled: true
         })
         return
       }
@@ -356,8 +339,6 @@ export class AiService {
     tools: OpenAiToolDef[]
     forceTools?: boolean
     forcedCaps: string[]
-    bookOutline?: BookOutlineContext | null
-    bookOutlineDegraded?: boolean
   }): Promise<void> {
     const {
       requestId,
@@ -369,9 +350,7 @@ export class AiService {
       recentMessages,
       tools,
       forceTools,
-      forcedCaps,
-      bookOutline,
-      bookOutlineDegraded
+      forcedCaps
     } = args
 
     // 预检索按需：章内问题有全文则跳过书内检索；联网/学术仅 prefetch 模式挡首字
@@ -415,8 +394,7 @@ export class AiService {
       payload,
       prefetched.sources,
       prefetched.webResults,
-      budgetInfo,
-      bookOutline
+      budgetInfo
     )
     if (budgetInfo.webDropped) {
       // 预算守卫把外部结果整层丢了：痕迹如实标记，避免「显示调了但模型没看到」
@@ -670,8 +648,7 @@ export class AiService {
       )
       sender.send('ai:chat:done', {
         requestId,
-        cancelled: true,
-        ...(bookOutlineDegraded !== undefined ? { bookOutlineDegraded } : {})
+        cancelled: true
       })
       return
     }
@@ -683,8 +660,7 @@ export class AiService {
     )
     sender.send('ai:chat:done', {
       requestId,
-      cancelled: false,
-      ...(bookOutlineDegraded !== undefined ? { bookOutlineDegraded } : {})
+      cancelled: false
     })
 
     // 异步生成推荐跟进问题（不阻塞；用「辅助任务」引擎，默认跟随对话引擎，失败自动回退主对话引擎）
@@ -1143,8 +1119,6 @@ export class AiService {
     chatEngine: AiLlmSettings
     recentMessages: AiHistoryMessage[]
     category: AiQuestionCategory
-    bookOutline?: BookOutlineContext | null
-    bookOutlineDegraded?: boolean
   }): Promise<void> {
     const {
       requestId,
@@ -1154,9 +1128,7 @@ export class AiService {
       settings,
       chatEngine,
       recentMessages,
-      category,
-      bookOutline,
-      bookOutlineDegraded
+      category
     } = args
 
     const prefetched = await this.prefetchEvidence({
@@ -1183,8 +1155,7 @@ export class AiService {
       payload,
       sources,
       webResults,
-      undefined,
-      bookOutline
+      undefined
     )
 
     for await (const raw of this.stream(chatEngine, requestMessages, controller.signal, {
@@ -1230,8 +1201,7 @@ export class AiService {
       )
       sender.send('ai:chat:done', {
         requestId,
-        cancelled: true,
-        ...(bookOutlineDegraded !== undefined ? { bookOutlineDegraded } : {})
+        cancelled: true
       })
       return
     }
@@ -1243,8 +1213,7 @@ export class AiService {
     )
     sender.send('ai:chat:done', {
       requestId,
-      cancelled: false,
-      ...(bookOutlineDegraded !== undefined ? { bookOutlineDegraded } : {})
+      cancelled: false
     })
 
     // 异步生成推荐跟进问题（不阻塞；用「辅助任务」引擎，默认跟随对话引擎，失败自动回退主对话引擎）
