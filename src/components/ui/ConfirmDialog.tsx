@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { FOCUSABLE_SELECTOR, nextFocusIndex } from '../../utils/uiKeyboard'
+import { Button } from './Button'
 import { Switch } from './Switch'
 
 /**
@@ -92,7 +93,7 @@ export function ConfirmDialog({
       >
         <h3 className="text-base font-semibold text-fg">{title}</h3>
         {description ? (
-          <p className="mt-1 text-sm leading-relaxed whitespace-pre-line text-fg-subtle">{description}</p>
+          <p className="mt-1 text-sm leading-relaxed whitespace-pre-line text-fg-muted">{description}</p>
         ) : null}
         {checkboxLabel ? (
           <label className="mt-4 flex items-center justify-between gap-3">
@@ -106,20 +107,12 @@ export function ConfirmDialog({
         ) : null}
         {children}
         <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onCancel} className="btn-secondary">
+          <Button variant="secondary" size="md" onClick={onCancel}>
             {cancelLabel ?? '取消'}
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className={
-              danger
-                ? 'inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700'
-                : 'btn-primary'
-            }
-          >
+          </Button>
+          <Button variant={danger ? 'danger' : 'primary'} size="md" onClick={onConfirm}>
             {confirmLabel ?? '确定'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
