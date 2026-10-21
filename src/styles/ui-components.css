@@ -1,0 +1,270 @@
+/*
+ * 组件语义类（@layer components）：把高频组合固化成类名。
+ * 只用语义 token，不得出现 gray 色阶或 dark: 变体。
+ * 新增共享零件优先在此定义，而不是在组件里重复拼 class。
+ */
+/* ── 通用工具类 ── */
+@layer components {
+  .app-panel {
+    @apply bg-surface;
+  }
+
+  .app-divider {
+    @apply border-line/90;
+  }
+
+  /*
+   * 主题色 = 点缀：默认中性灰，悬停/选中/播放中才亮主题色
+   * 不要整栏刷成 primary
+   */
+  /* 透明度只用 Tailwind 默认档：5/10/20/25… @apply 不认 /8 /12 /15 /18 */
+  .icon-btn {
+    @apply w-8 h-8 rounded-xl flex items-center justify-center
+      text-fg-muted
+      hover:text-primary dark:hover:text-primary-300
+      hover:bg-primary/10 dark:hover:bg-primary/20
+      transition-all duration-150;
+  }
+
+  .icon-btn-sm {
+    @apply w-7 h-7 rounded-lg flex items-center justify-center
+      text-fg-muted
+      hover:text-primary dark:hover:text-primary-300
+      hover:bg-primary/10 dark:hover:bg-primary/20
+      transition-all duration-150;
+  }
+
+  /** 任意工具图标：默认中性，hover 主题色 */
+  .app-icon {
+    @apply text-fg-muted
+      transition-colors duration-150;
+  }
+  .app-icon:hover {
+    @apply text-primary;
+  }
+
+  .nav-item {
+    @apply flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium
+      transition-all duration-150;
+  }
+
+  .nav-item-active {
+    @apply bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary-300 shadow-none;
+  }
+
+  .nav-item-idle {
+    @apply text-fg-muted
+      hover:bg-primary/10 dark:hover:bg-primary/20
+      hover:text-primary dark:hover:text-primary-300;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium
+      transition-colors duration-150;
+  }
+
+  .chip-active {
+    @apply bg-primary text-white shadow-soft;
+  }
+
+  .chip-idle {
+    @apply text-fg-muted bg-fg/5
+      hover:bg-primary/10 hover:text-primary dark:hover:bg-primary/20;
+  }
+
+  /** 底栏调节组：半透明中性底，hover 才亮主题色 */
+  .ctrl-group {
+    @apply flex items-center gap-0.5 rounded-md sm:rounded-lg
+      bg-fg/5
+      border border-line/5
+      px-0.5 sm:px-1 py-0.5;
+  }
+  .ctrl-btn {
+    @apply w-5 h-5 sm:w-6 sm:h-6 md:w-7 md:h-7 rounded
+      flex items-center justify-center
+      text-fg-muted
+      hover:bg-primary/10 hover:text-primary
+      transition-colors;
+  }
+
+  .field-input {
+    @apply w-full rounded-xl border border-line
+      bg-surface-muted/80
+      px-3 py-2 text-sm text-fg
+      placeholder:text-fg-subtle dark:placeholder:text-fg-muted
+      outline-none
+      focus:border-primary/40 focus:ring-2 focus:ring-primary/20
+      transition-all duration-150;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5
+      px-3.5 py-2 rounded-xl text-sm font-medium
+      bg-primary text-white
+      hover:bg-primary-600 active:bg-primary-700
+      shadow-soft hover:shadow-glow
+      transition-all duration-150
+      disabled:opacity-40 disabled:pointer-events-none;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5
+      px-3.5 py-2 rounded-xl text-sm font-medium
+      bg-surface-muted
+      text-fg
+      hover:bg-line/90
+      transition-all duration-150
+      disabled:opacity-40 disabled:pointer-events-none;
+  }
+
+  .book-card {
+    @apply rounded-2xl bg-surface
+      border border-line/80
+      shadow-soft
+      hover:shadow-card hover:border-primary/20 dark:hover:border-primary/25
+      hover:-translate-y-0.5
+      transition-all duration-200 ease-out;
+  }
+
+  .ai-markdown p + p,
+  .ai-markdown p + ul,
+  .ai-markdown p + ol,
+  .ai-markdown ul + p,
+  .ai-markdown ol + p,
+  .ai-markdown pre + p {
+    @apply mt-2;
+  }
+
+  .ai-markdown ul {
+    @apply list-disc pl-5;
+  }
+
+  .ai-markdown ol {
+    @apply list-decimal pl-5;
+  }
+
+  .ai-markdown li + li {
+    @apply mt-1;
+  }
+
+  .ai-markdown pre {
+    @apply my-2 max-w-full overflow-x-auto rounded-lg bg-inverse p-3 text-xs leading-5 text-inverse-fg/80;
+  }
+
+  .ai-markdown :not(pre) > code {
+    @apply rounded bg-surface-muted px-1 py-0.5 text-xs text-fg;
+  }
+
+  .ai-markdown blockquote {
+    @apply my-2 border-l-2 border-emerald-500 pl-3 text-fg-muted;
+  }
+
+  .ai-markdown table {
+    @apply my-2 w-full border-collapse text-xs;
+  }
+
+  .ai-markdown th,
+  .ai-markdown td {
+    @apply border border-line px-2 py-1 text-left;
+    /* 长英文串/URL 也可换行，避免把窄侧栏撑破 */
+    overflow-wrap: anywhere;
+  }
+
+  /* 正文表格（BlockType='table'）：宽表由外层容器横向滚动，单元格可换行 */
+  .reader-table {
+    @apply w-full border-collapse text-sm;
+  }
+
+  .reader-table th,
+  .reader-table td {
+    @apply border border-line px-2.5 py-1.5 text-left align-top;
+    overflow-wrap: anywhere;
+  }
+
+  .reader-table thead th {
+    @apply bg-surface-muted/80 font-semibold text-fg;
+  }
+
+  /* 斑马纹：多行表格不再是一片糊在一起的文字 */
+  .reader-table tbody tr:nth-child(even) {
+    background: rgba(148, 163, 184, 0.07);
+  }
+
+  .reader-table tbody td:first-child {
+    @apply font-medium text-fg;
+  }
+
+  /* 宽表横向滚动时靠行 hover 定位，避免看串行 */
+  .reader-table tbody tr:hover {
+    background: rgba(79, 110, 247, 0.06);
+  }
+
+  .dark .reader-table tbody tr:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .reader-table-caption {
+    @apply mb-1 text-xs text-fg-muted;
+  }
+
+  .reader-table-note {
+    @apply mt-1 text-xs text-fg-subtle;
+  }
+
+  /* ── LaTeX（KaTeX）：行内跟随字号，独立公式横向滚动不撑破卡片 ── */
+  .reader-math .katex,
+  .ai-markdown .katex {
+    font-size: 1em;
+  }
+
+  .reader-math-display {
+    display: block;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.25em 0;
+  }
+
+  .reader-math-display .katex-display {
+    margin: 0;
+  }
+
+  .ai-markdown .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  /* 渲染失败的公式退回源码，给个显眼但不刺眼的颜色 */
+  .reader-math-raw {
+    color: #b45309;
+  }
+
+  .ai-markdown a {
+    @apply text-primary underline underline-offset-2;
+  }
+
+  /* AI 对话内禁止元素拖拽（链接/图片拖动会取消文本选择，导致选不中） */
+  .ai-markdown a,
+  .ai-markdown img {
+    -webkit-user-drag: none;
+    user-drag: none;
+  }
+
+  /* 保险丝：AI 面板全域强制可选中（压过任何隐藏的 user-select:none 继承） */
+  [data-ai-chat-host],
+  [data-ai-chat-host] * {
+    -webkit-user-select: text !important;
+    user-select: text !important;
+    -webkit-user-drag: none !important;
+  }
+
+  /* 修复：backdrop-filter 合成层会吞掉 ::selection 高亮渲染。
+     面板内容区创建独立合成上下文，让选区高亮正确显示。 */
+  [data-ai-chat-host] .panel-surface {
+    isolation: isolate;
+  }
+  [data-ai-chat-host] ::selection,
+  [data-ai-chat-host] *::selection {
+    background: rgba(79, 110, 247, 0.28) !important;
+    color: inherit !important;
+  }
+}

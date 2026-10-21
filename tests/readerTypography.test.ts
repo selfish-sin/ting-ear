@@ -55,7 +55,7 @@ async function run(): Promise<void> {
     1
   )
   // 被读句保留原来的「选中框」：圆角底块 + 加粗
-  assert.match(active, /bg-black\/\[0\.07\]/)
+  assert.match(active, /bg-fg\/\[0\.07\]/)
   assert.match(active, /font-semibold/)
 
   // 列表：符号来自 meta，正文带悬挂缩进

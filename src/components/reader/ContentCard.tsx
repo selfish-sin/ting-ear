@@ -281,7 +281,7 @@ function ContentCard({
         block.type === 'list' && 'reader-list',
         isPlainReadingBlock &&
           (isActive
-            ? 'border-l-gray-400/70 bg-black/[0.03] dark:border-l-white/30'
+            ? 'border-l-line-strong/70 bg-fg/[0.03]'
             : 'border-l-transparent'),
         !isPlainReadingBlock &&
           (isActive
