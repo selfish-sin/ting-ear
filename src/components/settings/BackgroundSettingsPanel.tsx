@@ -118,25 +118,25 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
 
   return (
     <div className="space-y-6">
-      <p className="text-[11px] leading-relaxed text-gray-400 dark:text-gray-500">
+      <p className="text-[11px] leading-relaxed text-fg-subtle">
         叠层：底层色 → 底图（可选）→ 组件。日夜模式只管文字/控件深浅；背景在这里单独配。
       </p>
 
       {/* ① 底图 */}
       <section data-settings-anchor="bg-image">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="text-sm font-medium text-gray-700 dark:text-gray-200">底图</h3>
-          <span className="text-[11px] text-gray-400">{enabled ? '已启用' : '未启用'}</span>
+          <h3 className="text-sm font-medium text-fg">底图</h3>
+          <span className="text-[11px] text-fg-subtle">{enabled ? '已启用' : '未启用'}</span>
         </div>
 
         {/* 当前选中预览缩略图 */}
-        <div className="relative mb-3 h-24 w-full overflow-hidden rounded-lg border border-gray-200 dark:border-gray-700">
+        <div className="relative mb-3 h-24 w-full overflow-hidden rounded-lg border border-line">
           {activeThumb ? (
             <img src={activeThumb} alt={activeTitle ?? ''} className="h-full w-full object-cover" />
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gray-100 dark:bg-dark-surface">
-              <ImageIcon className="h-5 w-5 text-gray-300" />
-              <span className="text-[11px] text-gray-400">无背景</span>
+            <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-surface-muted">
+              <ImageIcon className="h-5 w-5 text-fg-subtle" />
+              <span className="text-[11px] text-fg-subtle">无背景</span>
             </div>
           )}
           <span className="absolute bottom-1 left-1 rounded bg-black/50 px-1.5 py-0.5 text-[10px] text-white">
@@ -151,7 +151,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
             className={`flex h-14 w-20 flex-col items-center justify-center gap-0.5 rounded-lg border-2 text-[10px] transition-all ${
               !enabled
                 ? 'border-primary ring-2 ring-primary/30 text-primary'
-                : 'border-gray-200 text-gray-400 hover:border-primary/40 hover:text-primary dark:border-gray-700'
+                : 'border-line text-fg-subtle hover:border-primary/40 hover:text-primary '
             }`}
           >
             无背景
@@ -171,15 +171,15 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
               className={`relative h-14 w-20 overflow-hidden rounded-lg border-2 transition-all ${
                 enabled && background?.source === 'preset' && background?.presetId === p.id
                   ? 'border-primary ring-2 ring-primary/30'
-                  : 'border-gray-200 hover:border-primary/40 dark:border-gray-700'
+                  : 'border-line hover:border-primary/40 '
               }`}
               title={p.name}
             >
               {presetThumbs[p.id] ? (
                 <img src={presetThumbs[p.id]} alt={p.name} className="h-full w-full object-cover" />
               ) : (
-                <div className="flex h-full w-full items-center justify-center bg-gray-100 dark:bg-dark-surface">
-                  <ImageIcon className="h-4 w-4 text-gray-300" />
+                <div className="flex h-full w-full items-center justify-center bg-surface-muted">
+                  <ImageIcon className="h-4 w-4 text-fg-subtle" />
                 </div>
               )}
             </button>
@@ -188,7 +188,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
             type="button"
             onClick={() => void handleUpload()}
             disabled={uploadingBg}
-            className="flex h-14 w-20 flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-dashed border-gray-300 text-[10px] text-gray-400 hover:border-primary/50 hover:text-primary disabled:opacity-50 dark:border-gray-600"
+            className="flex h-14 w-20 flex-col items-center justify-center gap-0.5 rounded-lg border-2 border-dashed border-line-strong text-[10px] text-fg-subtle hover:border-primary/50 hover:text-primary disabled:opacity-50 "
           >
             <Upload className="h-3.5 w-3.5" />
             上传
@@ -205,14 +205,14 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
               await window.api?.backgroundRemove(cp)
               showToast('info', '已删除自定义背景图')
             }}
-            className="mt-2 flex items-center gap-1 text-xs text-gray-400 hover:text-red-500"
+            className="mt-2 flex items-center gap-1 text-xs text-fg-subtle hover:text-red-500"
           >
             <Trash2 className="h-3 w-3" /> 删除当前上传图
           </button>
         )}
         <div className="mt-3 space-y-2">
           <label className="block">
-            <span className="mb-1 flex items-center justify-between text-xs text-gray-500">
+            <span className="mb-1 flex items-center justify-between text-xs text-fg-muted">
               <span>底图模糊</span>
               <span className="tabular-nums text-primary">{blur}px</span>
             </span>
@@ -228,7 +228,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
             />
           </label>
           <label className="block">
-            <span className="mb-1 flex items-center justify-between text-xs text-gray-500">
+            <span className="mb-1 flex items-center justify-between text-xs text-fg-muted">
               <span>底图压暗</span>
               <span className="tabular-nums text-primary">{Math.round(dim * 100)}%</span>
             </span>
@@ -248,7 +248,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
 
       {/* ② 底层色 */}
       <section data-settings-anchor="bg-base">
-        <h3 className="mb-2 text-sm font-medium text-gray-700 dark:text-gray-200">底层色</h3>
+        <h3 className="mb-2 text-sm font-medium text-fg">底层色</h3>
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
@@ -256,7 +256,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
             className={`rounded border px-2.5 py-1 text-xs ${
               baseMode === 'auto'
                 ? 'border-primary bg-primary/10 text-primary'
-                : 'border-gray-200 text-gray-500 dark:border-gray-700 dark:text-gray-400'
+                : 'border-line text-fg-muted '
             }`}
           >
             跟日夜
@@ -271,7 +271,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
             className={`rounded border px-2.5 py-1 text-xs ${
               baseMode === 'fromImage'
                 ? 'border-primary bg-primary/10 text-primary'
-                : 'border-gray-200 text-gray-500 dark:border-gray-700 dark:text-gray-400'
+                : 'border-line text-fg-muted '
             } ${!enabled ? 'cursor-not-allowed opacity-40' : ''}`}
           >
             取自底图
@@ -280,7 +280,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
             className={`flex cursor-pointer items-center gap-1.5 rounded border px-2.5 py-1 text-xs ${
               isCustomBase
                 ? 'border-primary bg-primary/10 text-primary'
-                : 'border-gray-200 text-gray-500 dark:border-gray-700 dark:text-gray-400'
+                : 'border-line text-fg-muted '
             }`}
           >
             <input
@@ -292,12 +292,12 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
             自定义
           </label>
           <span
-            className="ml-1 h-6 w-10 shrink-0 rounded border border-black/10 dark:border-white/15"
+            className="ml-1 h-6 w-10 shrink-0 rounded border border-line/10"
             style={{ backgroundColor: resolvedBase }}
             title={resolvedBase}
           />
         </div>
-        <p className="mt-1.5 text-[11px] text-gray-400">
+        <p className="mt-1.5 text-[11px] text-fg-subtle">
           {baseMode === 'auto' && '浅/深色主题各用一套默认底色。'}
           {baseMode === 'fromImage' && (
             <>
@@ -311,13 +311,13 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
 
       {/* ③ 组件浓度 + 毛玻璃 */}
       <section data-settings-anchor="bg-panel">
-        <h3 className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-200">组件浓度</h3>
-        <p className="mb-3 text-[11px] leading-relaxed text-gray-400">
+        <h3 className="mb-1 text-sm font-medium text-fg">组件浓度</h3>
+        <p className="mb-3 text-[11px] leading-relaxed text-fg-subtle">
           侧栏 / 工具条 / 卡片的底，与毛玻璃开关并排。
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <label className="block min-w-40 flex-1">
-            <span className="mb-1 flex items-center justify-between text-xs text-gray-500">
+            <span className="mb-1 flex items-center justify-between text-xs text-fg-muted">
               <span>组件浓度</span>
               <span className="tabular-nums text-primary">{Math.round(panelOpacity * 100)}%</span>
             </span>
@@ -331,7 +331,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
               className="w-full"
             />
           </label>
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-fg-muted">
             <input
               type="checkbox"
               checked={glassOn}
@@ -339,19 +339,19 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
               className="h-4 w-4 accent-primary"
             />
             毛玻璃
-            <span className="text-xs text-gray-400">加强模糊</span>
+            <span className="text-xs text-fg-subtle">加强模糊</span>
           </label>
         </div>
       </section>
 
       {/* ④ 正文浓度 */}
       <section data-settings-anchor="bg-content">
-        <h3 className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-200">正文浓度</h3>
-        <p className="mb-2 text-[11px] leading-relaxed text-gray-400">
+        <h3 className="mb-1 text-sm font-medium text-fg">正文浓度</h3>
+        <p className="mb-2 text-[11px] leading-relaxed text-fg-subtle">
           AI 阅读 + 听书正文共用（越高字越清楚，仍透出底图色）
         </p>
         <label className="block">
-          <span className="mb-1 flex items-center justify-between text-xs text-gray-500">
+          <span className="mb-1 flex items-center justify-between text-xs text-fg-muted">
             <span>阅读正文浓度</span>
             <span className="tabular-nums text-primary">{Math.round(contentOpacity * 100)}%</span>
           </span>
@@ -366,7 +366,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
           />
         </label>
         <label className="mt-3 block">
-          <span className="mb-1 flex items-center justify-between text-xs text-gray-500">
+          <span className="mb-1 flex items-center justify-between text-xs text-fg-muted">
             <span>深色模式浓度</span>
             <span className="tabular-nums text-primary">{Math.round(darkContentOpacity * 100)}%</span>
           </span>
@@ -379,7 +379,7 @@ export default function BackgroundSettingsPanel({ showToast }: Props) {
             onChange={(e) => setBackground({ darkContentOpacity: parseFloat(e.target.value) })}
             className="w-full"
           />
-          <span className="mt-1 block text-[11px] text-gray-400">
+          <span className="mt-1 block text-[11px] text-fg-subtle">
             深色下独立控制：调低透出更多背景，调高更接近纯黑底
           </span>
         </label>

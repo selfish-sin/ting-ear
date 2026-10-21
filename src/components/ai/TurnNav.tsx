@@ -67,11 +67,11 @@ export default function TurnNav({ messages }: TurnNavProps) {
   }
 
   return (
-    <div className="flex-shrink-0 border-b border-gray-100 dark:border-gray-700/50">
+    <div className="flex-shrink-0 border-b border-line">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-1.5 px-3 py-1 text-left text-[11px] text-gray-500 transition hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-white/5"
+        className="flex w-full items-center gap-1.5 px-3 py-1 text-left text-[11px] text-fg-muted transition hover:bg-surface-muted dark:hover:bg-surface/5"
       >
         <ListTree className="h-3.5 w-3.5 flex-shrink-0" />
         <span className="min-w-0 flex-1 truncate">
@@ -82,7 +82,7 @@ export default function TurnNav({ messages }: TurnNavProps) {
       </button>
 
       {open && (
-        <div className="max-h-36 space-y-0.5 overflow-y-auto border-t border-gray-100 px-2 py-1.5 dark:border-gray-700/50">
+        <div className="max-h-36 space-y-0.5 overflow-y-auto border-t border-line px-2 py-1.5 ">
           {turns.map((t) => (
             <button
               key={t.id}
@@ -90,12 +90,12 @@ export default function TurnNav({ messages }: TurnNavProps) {
               onClick={() => scrollTo(t.id)}
               className={cn(
                 'flex w-full items-start gap-1.5 rounded-md px-2 py-1 text-left text-[11px] transition',
-                'text-gray-600 hover:bg-primary/5 hover:text-primary dark:text-gray-300',
+                'text-fg-muted hover:bg-primary/5 hover:text-primary ',
                 t.id === activeId && 'bg-primary/5 text-primary dark:text-primary-300'
               )}
               title={t.preview}
             >
-              <span className="mt-0.5 flex-shrink-0 rounded bg-gray-100 px-1 text-[10px] font-medium text-gray-500 dark:bg-gray-700 dark:text-gray-400">
+              <span className="mt-0.5 flex-shrink-0 rounded bg-surface-muted px-1 text-[10px] font-medium text-fg-muted ">
                 Q{t.index}
               </span>
               <span className="min-w-0 flex-1 truncate leading-relaxed">{t.preview}</span>

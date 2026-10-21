@@ -17,6 +17,31 @@ module.exports = {
         85: '0.85'
       },
       colors: {
+        /*
+         * 语义色（唯一正式出口）：值全部来自 globals.css 的 CSS 变量。
+         * 浅色/暗色只改 :root 与 html.dark 里的变量，组件不写 dark: 变体。
+         * 新增 UI 一律使用这些类；text-gray-*/bg-white 等由 lint 拦截。
+         */
+        canvas: 'rgb(var(--app-bg) / <alpha-value>)',
+        surface: {
+          DEFAULT: 'rgb(var(--app-surface) / <alpha-value>)',
+          raised: 'rgb(var(--app-surface-raised) / <alpha-value>)',
+          muted: 'rgb(var(--app-surface-muted) / <alpha-value>)'
+        },
+        fg: {
+          DEFAULT: 'rgb(var(--app-fg) / <alpha-value>)',
+          muted: 'rgb(var(--app-fg-muted) / <alpha-value>)',
+          subtle: 'rgb(var(--app-fg-subtle) / <alpha-value>)'
+        },
+        line: {
+          DEFAULT: 'rgb(var(--app-line) / <alpha-value>)',
+          strong: 'rgb(var(--app-line-strong) / <alpha-value>)'
+        },
+        // 反色浮层：选中文本工具栏、Tooltip、代码块、截屏遮罩——浅色暗色下都保持对比
+        inverse: {
+          DEFAULT: 'rgb(var(--app-inverse) / <alpha-value>)',
+          fg: 'rgb(var(--app-inverse-fg) / <alpha-value>)'
+        },
         // 主色：由 CSS 变量驱动（设置 → 主题色，默认太古蓝 #4F6EF7）
         // --primary-rgb 等在 :root / App 里写入
         primary: {
@@ -32,13 +57,11 @@ module.exports = {
         },
         highlight: '#FEF3C7',
         'sentence-hover': '#F3F4F6',
-        // 浅色表面层级
-        surface: {
-          DEFAULT: '#F8F9FC',
-          raised: '#FFFFFF',
-          muted: '#F1F3F9'
-        },
-        // 深色表面层级（偏亮灰蓝，避免发黑）
+        /*
+         * @deprecated 旧暗色实色键，仅为迁移期灰度保留。
+         * 新代码禁止使用：暗色已由 canvas/surface/fg/line 的变量覆盖自动生效。
+         * 迁移完成后（全库无引用）连同 lint 规则一起删除。
+         */
         'dark-bg': '#1C1F28',
         'dark-surface': '#262A35',
         'dark-raised': '#2F3442',

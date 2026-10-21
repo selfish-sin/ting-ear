@@ -124,9 +124,9 @@ export default function ControlBar({
 
   // 底栏：整体透明；主题色只点缀「播放中 / 进度相关主按钮 / 状态」
   const sideBtn =
-    'w-7 h-7 sm:w-8 sm:h-8 md:w-9 md:h-9 rounded-full flex items-center justify-center transition-colors text-gray-500 dark:text-gray-400 hover:text-primary hover:bg-primary/10 disabled:text-gray-300 disabled:dark:text-gray-600 disabled:cursor-not-allowed disabled:hover:bg-transparent'
+    'w-7 h-7 sm:w-8 sm:h-8 md:w-9 md:h-9 rounded-full flex items-center justify-center transition-colors text-fg-muted hover:text-primary hover:bg-primary/10 disabled:text-fg-subtle disabled:cursor-not-allowed disabled:hover:bg-transparent'
   const stepBtn =
-    'w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-primary/10 hover:text-primary transition-all'
+    'w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full flex items-center justify-center text-fg-muted hover:bg-primary/10 hover:text-primary transition-all'
 
   return (
     <div className="relative flex h-12 sm:h-14 md:h-16 flex-shrink-0 select-none items-center bg-transparent px-1.5 sm:px-3 md:px-4">
@@ -142,7 +142,7 @@ export default function ControlBar({
             className={`w-8 sm:w-9 px-0.5 text-center text-[10px] font-medium tabular-nums transition-colors sm:text-[11px] md:text-xs ${
               speedDropdownOpen
                 ? 'text-primary'
-                : 'text-gray-600 dark:text-gray-300 hover:text-primary'
+                : 'text-fg-muted hover:text-primary'
             }`}
             title="倍速（点击选择预设）"
           >
@@ -171,7 +171,7 @@ export default function ControlBar({
               className={`w-full text-left px-3 py-1.5 text-xs transition-colors ${
                 Math.abs(speed - v) < 0.001
                   ? 'text-primary font-medium bg-primary/5'
-                  : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5'
+                  : 'text-fg hover:bg-surface-muted dark:hover:bg-surface/5'
               }`}
             >
               {v.toFixed(1)}x
@@ -213,7 +213,7 @@ export default function ControlBar({
             className={`w-8 sm:w-9 text-center text-[10px] font-medium tabular-nums sm:text-[11px] md:text-xs ${
               displayVolume > 1
                 ? 'text-amber-600 dark:text-amber-400'
-                : 'text-gray-600 dark:text-gray-300'
+                : 'text-fg-muted'
             }`}
           >
             {Math.round(displayVolume * 100)}%
@@ -233,7 +233,7 @@ export default function ControlBar({
           <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" />
         </button>
 
-        <div className="flex items-center gap-0.5 rounded-full border border-black/5 bg-black/[0.03] px-1 py-0.5 dark:border-white/10 dark:bg-white/[0.06] sm:px-1.5 sm:py-1">
+        <div className="flex items-center gap-0.5 rounded-full border border-line/5 bg-black/[0.03] px-1 py-0.5 sm:px-1.5 sm:py-1">
           <button type="button" onClick={onPrevSentence} className={stepBtn} title="上一句">
             <SkipBack className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
           </button>
@@ -280,7 +280,7 @@ export default function ControlBar({
           className={`flex h-7 sm:h-8 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[10px] sm:text-xs font-medium transition-colors ${
             useSystemTTS
               ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400'
-              : 'bg-black/[0.04] text-gray-600 hover:bg-primary/10 hover:text-primary dark:bg-white/[0.06] dark:text-gray-300'
+              : 'bg-black/[0.04] text-fg-muted hover:bg-primary/10 hover:text-primary '
           }`}
           title={useSystemTTS ? '系统语音' : '在线语音'}
         >

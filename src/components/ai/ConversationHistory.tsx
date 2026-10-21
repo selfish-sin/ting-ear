@@ -135,7 +135,7 @@ export default function ConversationHistory({
   const list = (
     <>
       {variant === 'global' ? (
-        <div className="px-3 pb-1 pt-2 text-[11px] text-gray-400">全库对话（跨书检索）</div>
+        <div className="px-3 pb-1 pt-2 text-[11px] text-fg-subtle">全库对话（跨书检索）</div>
       ) : (
         <div className="flex justify-center px-3 py-1.5">
           <SegmentedControl
@@ -161,10 +161,10 @@ export default function ConversationHistory({
         新建对话
       </button>
 
-      <div className="my-1 border-t border-gray-100 dark:border-dark-border" />
+      <div className="my-1 border-t border-line" />
 
       {visible.length === 0 ? (
-        <p className="px-3 py-3 text-center text-[11px] text-gray-400">
+        <p className="px-3 py-3 text-center text-[11px] text-fg-subtle">
           {viewMode === 'chapter' && variant !== 'global' ? '本章暂无对话' : '暂无对话记录'}
         </p>
       ) : (
@@ -173,7 +173,7 @@ export default function ConversationHistory({
             <div
               key={conv.id}
               className={cn(
-                'group flex items-center gap-1 px-2 py-1.5 transition-colors hover:bg-gray-50 dark:hover:bg-white/5',
+                'group flex items-center gap-1 px-2 py-1.5 transition-colors hover:bg-surface-muted dark:hover:bg-surface/5',
                 conv.id === activeConvId && 'bg-primary/5'
               )}
             >
@@ -187,7 +187,7 @@ export default function ConversationHistory({
                       if (e.key === 'Enter') void submitRename(conv.id)
                       if (e.key === 'Escape') setRenamingId(null)
                     }}
-                    className="min-w-0 flex-1 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] text-gray-800 focus:border-primary focus:outline-none dark:border-dark-border dark:bg-dark-surface dark:text-gray-100"
+                    className="min-w-0 flex-1 rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] text-fg focus:border-primary focus:outline-none "
                   />
                   <button
                     type="button"
@@ -200,7 +200,7 @@ export default function ConversationHistory({
                   <button
                     type="button"
                     onClick={() => setRenamingId(null)}
-                    className="flex h-5 w-5 items-center justify-center rounded text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5"
+                    className="flex h-5 w-5 items-center justify-center rounded text-fg-subtle hover:bg-surface-muted dark:hover:bg-surface/5"
                     title="取消"
                   >
                     <X className="h-3 w-3" />
@@ -219,7 +219,7 @@ export default function ConversationHistory({
                         'flex min-w-0 items-center gap-1 text-[11px] leading-tight',
                         conv.id === activeConvId
                           ? 'font-medium text-primary'
-                          : 'text-gray-700 dark:text-gray-300'
+                          : 'text-fg'
                       )}
                     >
                       <span className="truncate">{displayTitle(conv)}</span>
@@ -234,7 +234,7 @@ export default function ConversationHistory({
                         </span>
                       )}
                     </span>
-                    <span className="block truncate text-[10px] text-gray-400">
+                    <span className="block truncate text-[10px] text-fg-subtle">
                       {conv.scope === 'chapter' && (
                         <>
                           <span className="mr-1">
@@ -249,7 +249,7 @@ export default function ConversationHistory({
                   <button
                     type="button"
                     onClick={() => startRename(conv.id, conv.title)}
-                    className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-gray-300 opacity-0 transition-all hover:text-primary group-hover:opacity-100"
+                    className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-fg-subtle opacity-0 transition-all hover:text-primary group-hover:opacity-100"
                     title="重命名"
                   >
                     <Pencil className="h-3 w-3" />
@@ -257,7 +257,7 @@ export default function ConversationHistory({
                   <button
                     type="button"
                     onClick={() => void deleteConversation(conv.id)}
-                    className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-gray-300 opacity-0 transition-all hover:text-red-500 group-hover:opacity-100"
+                    className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-fg-subtle opacity-0 transition-all hover:text-red-500 group-hover:opacity-100"
                     title="删除对话"
                   >
                     <Trash2 className="h-3 w-3" />
@@ -270,7 +270,7 @@ export default function ConversationHistory({
       )}
       {visible.length > 0 && (
         <>
-          <div className="my-1 border-t border-gray-100 dark:border-dark-border" />
+          <div className="my-1 border-t border-line" />
           <button
             type="button"
             onClick={() => setClearConfirmOpen(true)}
@@ -330,7 +330,7 @@ export default function ConversationHistory({
           'flex h-7 w-7 items-center justify-center rounded-md transition-colors',
           open
             ? 'bg-primary/10 text-primary'
-            : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/5 dark:hover:text-gray-200'
+            : 'text-fg-subtle hover:bg-surface-muted hover:text-fg-muted dark:hover:bg-surface/5 dark:hover:text-fg-subtle'
         )}
         title="对话历史"
       >
@@ -340,7 +340,7 @@ export default function ConversationHistory({
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full z-50 mt-1 w-72 rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-border dark:bg-dark-raised">
+          <div className="absolute right-0 top-full z-50 mt-1 w-72 rounded-lg border border-line bg-surface py-1 shadow-lg">
             {list}
           </div>
         </>

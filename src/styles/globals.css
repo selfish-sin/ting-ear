@@ -13,11 +13,45 @@
     --primary-hex: #4f6ef7;
     /* 实心主色按钮前景（图标/文字）：浅色主题用深变体 primary-700 */
     --on-primary-rgb: 54, 75, 168;
+
+    /*
+     * ── 语义表面 / 文字 / 边框（浅色）──
+     * 唯一真理源：组件只写语义类，不写 gray/slate 色阶，也不写 dark: 变体。
+     *   bg-canvas（页面底）/ bg-surface（卡片、输入）/ bg-surface-muted（表头、次级底）
+     *   text-fg（主）/ text-fg-muted（次要）/ text-fg-subtle（弱提示、占位）
+     *   border-line（常规）/ border-line-strong（强调分隔）
+     * 换肤只改这里的变量值。
+     */
+    --app-bg: 248 249 252;
+    --app-surface: 255 255 255;
+    --app-surface-raised: 255 255 255;
+    --app-surface-muted: 241 243 249;
+    --app-fg: 30 41 59;
+    --app-fg-muted: 100 116 139;
+    --app-fg-subtle: 148 163 184;
+    --app-line: 226 232 240;
+    --app-line-strong: 203 213 225;
+    /* 反色浮层：选中工具栏 / Tooltip / 代码块 / 截屏遮罩 */
+    --app-inverse: 15 23 42;
+    --app-inverse-fg: 248 250 252;
   }
 
-  /* 深色主题：深变体对比度不足，前景用白 */
+  /* 深色主题：深变体对比度不足，前景用白；语义变量整体覆盖，组件无需感知 */
   html.dark {
     --on-primary-rgb: 255, 255, 255;
+
+    --app-bg: 28 31 40;
+    --app-surface: 38 42 53;
+    --app-surface-raised: 47 52 66;
+    --app-surface-muted: 42 47 60;
+    --app-fg: 232 234 239;
+    --app-fg-muted: 148 163 184;
+    --app-fg-subtle: 113 128 150;
+    --app-line: 62 69 86;
+    --app-line-strong: 76 85 105;
+    /* 暗色下浮层比表面略亮，避免和卡片糊在一起 */
+    --app-inverse: 62 69 86;
+    --app-inverse-fg: 241 245 249;
   }
 
   html {
@@ -32,14 +66,8 @@
     padding: 0;
     overflow: hidden;
     font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
-    color: #1e293b;
-    background: #f8f9fc;
-  }
-
-  .dark body,
-  html.dark body {
-    color: #e8eaef;
-    background: #1c1f28;
+    color: rgb(var(--app-fg));
+    background: rgb(var(--app-bg));
   }
 
   /* 选中文本：统一蓝底（拖拽选中各处一致；!important 压过 Chromium 合成层与组件内覆盖） */
@@ -209,7 +237,7 @@ input[type='range'] {
   -webkit-appearance: none;
   appearance: none;
   height: 4px;
-  background: #e2e8f0;
+  background: rgb(var(--app-line));
   border-radius: 9999px;
   outline: none;
 }
@@ -234,11 +262,11 @@ input[type='range']::-webkit-slider-thumb:hover {
 /* ── 通用工具类 ── */
 @layer components {
   .app-panel {
-    @apply bg-white dark:bg-dark-surface;
+    @apply bg-surface;
   }
 
   .app-divider {
-    @apply border-gray-100/90 dark:border-dark-border;
+    @apply border-line/90;
   }
 
   /*
@@ -248,7 +276,7 @@ input[type='range']::-webkit-slider-thumb:hover {
   /* 透明度只用 Tailwind 默认档：5/10/20/25… @apply 不认 /8 /12 /15 /18 */
   .icon-btn {
     @apply w-8 h-8 rounded-xl flex items-center justify-center
-      text-gray-500 dark:text-gray-400
+      text-fg-muted
       hover:text-primary dark:hover:text-primary-300
       hover:bg-primary/10 dark:hover:bg-primary/20
       transition-all duration-150;
@@ -256,7 +284,7 @@ input[type='range']::-webkit-slider-thumb:hover {
 
   .icon-btn-sm {
     @apply w-7 h-7 rounded-lg flex items-center justify-center
-      text-gray-500 dark:text-gray-400
+      text-fg-muted
       hover:text-primary dark:hover:text-primary-300
       hover:bg-primary/10 dark:hover:bg-primary/20
       transition-all duration-150;
@@ -264,7 +292,7 @@ input[type='range']::-webkit-slider-thumb:hover {
 
   /** 任意工具图标：默认中性，hover 主题色 */
   .app-icon {
-    @apply text-gray-500 dark:text-gray-400
+    @apply text-fg-muted
       transition-colors duration-150;
   }
   .app-icon:hover {
@@ -281,7 +309,7 @@ input[type='range']::-webkit-slider-thumb:hover {
   }
 
   .nav-item-idle {
-    @apply text-gray-600 dark:text-gray-400
+    @apply text-fg-muted
       hover:bg-primary/10 dark:hover:bg-primary/20
       hover:text-primary dark:hover:text-primary-300;
   }
@@ -296,30 +324,30 @@ input[type='range']::-webkit-slider-thumb:hover {
   }
 
   .chip-idle {
-    @apply text-gray-600 dark:text-gray-300 bg-black/5 dark:bg-white/5
+    @apply text-fg-muted bg-fg/5
       hover:bg-primary/10 hover:text-primary dark:hover:bg-primary/20;
   }
 
   /** 底栏调节组：半透明中性底，hover 才亮主题色 */
   .ctrl-group {
     @apply flex items-center gap-0.5 rounded-md sm:rounded-lg
-      bg-black/5 dark:bg-white/5
-      border border-black/5 dark:border-white/10
+      bg-fg/5
+      border border-line/5
       px-0.5 sm:px-1 py-0.5;
   }
   .ctrl-btn {
     @apply w-5 h-5 sm:w-6 sm:h-6 md:w-7 md:h-7 rounded
       flex items-center justify-center
-      text-gray-500 dark:text-gray-400
+      text-fg-muted
       hover:bg-primary/10 hover:text-primary
       transition-colors;
   }
 
   .field-input {
-    @apply w-full rounded-xl border border-gray-200 dark:border-dark-border
-      bg-gray-50/80 dark:bg-dark-muted
-      px-3 py-2 text-sm text-gray-800 dark:text-gray-100
-      placeholder:text-gray-400 dark:placeholder:text-gray-500
+    @apply w-full rounded-xl border border-line
+      bg-surface-muted/80
+      px-3 py-2 text-sm text-fg
+      placeholder:text-fg-subtle dark:placeholder:text-fg-muted
       outline-none
       focus:border-primary/40 focus:ring-2 focus:ring-primary/20
       transition-all duration-150;
@@ -338,16 +366,16 @@ input[type='range']::-webkit-slider-thumb:hover {
   .btn-secondary {
     @apply inline-flex items-center justify-center gap-1.5
       px-3.5 py-2 rounded-xl text-sm font-medium
-      bg-gray-100 dark:bg-white/[0.06]
-      text-gray-700 dark:text-gray-200
-      hover:bg-gray-200/90 dark:hover:bg-white/[0.1]
+      bg-surface-muted/[0.06]
+      text-fg
+      hover:bg-line/90 dark:hover:bg-surface/[0.1]
       transition-all duration-150
       disabled:opacity-40 disabled:pointer-events-none;
   }
 
   .book-card {
-    @apply rounded-2xl bg-white dark:bg-dark-raised
-      border border-gray-100/80 dark:border-dark-border
+    @apply rounded-2xl bg-surface
+      border border-line/80
       shadow-soft
       hover:shadow-card hover:border-primary/20 dark:hover:border-primary/25
       hover:-translate-y-0.5
@@ -376,15 +404,15 @@ input[type='range']::-webkit-slider-thumb:hover {
   }
 
   .ai-markdown pre {
-    @apply my-2 max-w-full overflow-x-auto rounded-lg bg-gray-950 p-3 text-xs leading-5 text-gray-100;
+    @apply my-2 max-w-full overflow-x-auto rounded-lg bg-inverse p-3 text-xs leading-5 text-inverse-fg/80;
   }
 
   .ai-markdown :not(pre) > code {
-    @apply rounded bg-gray-100 px-1 py-0.5 text-xs text-gray-800 dark:bg-white/10 dark:text-gray-100;
+    @apply rounded bg-surface-muted px-1 py-0.5 text-xs text-fg ;
   }
 
   .ai-markdown blockquote {
-    @apply my-2 border-l-2 border-emerald-500 pl-3 text-gray-500 dark:text-gray-400;
+    @apply my-2 border-l-2 border-emerald-500 pl-3 text-fg-muted;
   }
 
   .ai-markdown table {
@@ -393,7 +421,7 @@ input[type='range']::-webkit-slider-thumb:hover {
 
   .ai-markdown th,
   .ai-markdown td {
-    @apply border border-gray-200 px-2 py-1 text-left dark:border-dark-border;
+    @apply border border-line px-2 py-1 text-left;
     /* 长英文串/URL 也可换行，避免把窄侧栏撑破 */
     overflow-wrap: anywhere;
   }
@@ -405,12 +433,12 @@ input[type='range']::-webkit-slider-thumb:hover {
 
   .reader-table th,
   .reader-table td {
-    @apply border border-gray-200 px-2.5 py-1.5 text-left align-top dark:border-dark-border;
+    @apply border border-line px-2.5 py-1.5 text-left align-top;
     overflow-wrap: anywhere;
   }
 
   .reader-table thead th {
-    @apply bg-gray-100/80 font-semibold text-gray-900 dark:bg-white/[0.08] dark:text-gray-100;
+    @apply bg-surface-muted/80 font-semibold text-fg/[0.08] ;
   }
 
   /* 斑马纹：多行表格不再是一片糊在一起的文字 */
@@ -419,7 +447,7 @@ input[type='range']::-webkit-slider-thumb:hover {
   }
 
   .reader-table tbody td:first-child {
-    @apply font-medium text-gray-900 dark:text-gray-100;
+    @apply font-medium text-fg;
   }
 
   /* 宽表横向滚动时靠行 hover 定位，避免看串行 */
@@ -432,11 +460,11 @@ input[type='range']::-webkit-slider-thumb:hover {
   }
 
   .reader-table-caption {
-    @apply mb-1 text-xs text-gray-500 dark:text-gray-400;
+    @apply mb-1 text-xs text-fg-muted;
   }
 
   .reader-table-note {
-    @apply mt-1 text-xs text-gray-400 dark:text-gray-500;
+    @apply mt-1 text-xs text-fg-subtle;
   }
 
   /* ── LaTeX（KaTeX）：行内跟随字号，独立公式横向滚动不撑破卡片 ── */

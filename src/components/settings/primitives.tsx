@@ -2,14 +2,14 @@ import type { ReactNode } from 'react'
 import { cn } from '../../utils/cn'
 
 export const settingsInputClass =
-  'w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 outline-none focus:border-primary dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100'
+  'w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg outline-none focus:border-primary '
 
 export const settingsBtnClass =
   'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors'
 
 /** 与 .field-input 同高（text-sm + py-2 + 边框 = 38px）的行内次级按钮：和输入框同排时用，避免 30/38 混排 */
 export const settingsFieldBtnClass =
-  'inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:pointer-events-none disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200'
+  'inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium text-fg transition-colors hover:bg-surface-muted disabled:pointer-events-none disabled:opacity-50 '
 
 export function SettingsPageHeader({
   title,
@@ -20,9 +20,9 @@ export function SettingsPageHeader({
 }) {
   return (
     <div className="mb-5">
-      <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">{title}</h3>
+      <h3 className="text-base font-semibold text-fg">{title}</h3>
       {description ? (
-        <p className="mt-1 text-[12px] leading-relaxed text-gray-400">{description}</p>
+        <p className="mt-1 text-[12px] leading-relaxed text-fg-subtle">{description}</p>
       ) : null}
     </div>
   )
@@ -45,15 +45,15 @@ export function SettingsSection({
   return (
     <section data-settings-anchor={id} className="mb-6">
       <div className="mb-2.5">
-        <h4 className="text-sm font-medium text-gray-800 dark:text-gray-100">{title}</h4>
+        <h4 className="text-sm font-medium text-fg">{title}</h4>
         {description ? (
-          <p className="mt-0.5 text-[11px] leading-relaxed text-gray-400">{description}</p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-fg-subtle">{description}</p>
         ) : null}
       </div>
       {bare ? (
         children
       ) : (
-        <div className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200/80 bg-white/40 dark:divide-gray-700/60 dark:border-gray-600/80 dark:bg-white/5">
+        <div className="divide-y divide-line overflow-hidden rounded-xl border border-line/80 bg-surface/40">
           {children}
         </div>
       )}
@@ -80,8 +80,8 @@ export function SettingsRow({
       )}
     >
       <div className="min-w-0">
-        <div className="text-sm text-gray-700 dark:text-gray-200">{label}</div>
-        {description ? <div className="mt-0.5 text-[11px] leading-relaxed text-gray-400">{description}</div> : null}
+        <div className="text-sm text-fg">{label}</div>
+        {description ? <div className="mt-0.5 text-[11px] leading-relaxed text-fg-subtle">{description}</div> : null}
       </div>
       <div className="shrink-0">{children}</div>
     </div>
@@ -144,7 +144,7 @@ export function SettingsSegmented<T extends string>({
             'rounded-lg border px-3 py-1.5 text-xs transition-colors',
             value === opt.value
               ? 'border-primary bg-primary/10 font-medium text-primary'
-              : 'border-gray-200 text-gray-600 hover:border-primary/30 dark:border-gray-700 dark:text-gray-300'
+              : 'border-line text-fg-muted hover:border-primary/30'
           )}
         >
           {opt.label}
@@ -167,7 +167,7 @@ export function SettingsCard({
     <div
       data-settings-anchor={id}
       className={cn(
-        'rounded-xl border border-gray-200/80 bg-white/50 p-3 shadow-sm dark:border-gray-600/80 dark:bg-white/5',
+        'rounded-xl border border-line/80 bg-surface/50 p-3 shadow-sm',
         className
       )}
     >

@@ -222,14 +222,14 @@ export default function ToolsSection({ value, onChange }: Props) {
           type="button"
           onClick={() => void probeChannel(backend)}
           disabled={state?.status === 'loading'}
-          className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+          className={`${settingsBtnClass} border border-line bg-surface text-fg`}
         >
           <Zap className="h-3 w-3" />
           测试连接
         </button>
-        {state?.status === 'loading' && <span className="text-[10px] text-gray-400">测试中…</span>}
+        {state?.status === 'loading' && <span className="text-[10px] text-fg-subtle">测试中…</span>}
         {state && state.status !== 'loading' && (
-          <span className={`text-[10px] ${state.status === 'ready' ? tone : 'text-gray-500'}`}>
+          <span className={`text-[10px] ${state.status === 'ready' ? tone : 'text-fg-muted'}`}>
             {state.message || state.hint}
           </span>
         )}
@@ -243,10 +243,10 @@ export default function ToolsSection({ value, onChange }: Props) {
       <div className={`${cardClass} space-y-2.5`} data-settings-anchor="mcp">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <div className="text-xs font-medium text-gray-800 dark:text-gray-100">
+            <div className="text-xs font-medium text-fg">
               我的文献库 / 自定义服务（MCP 协议）
             </div>
-            <p className="text-[10px] text-gray-400">
+            <p className="text-[10px] text-fg-subtle">
               可接 Zotero 等外部工具（自填 command/URL）。工具名形如 mcp_服务名_工具名，对话中可被模型调用。
             </p>
           </div>
@@ -256,8 +256,8 @@ export default function ToolsSection({ value, onChange }: Props) {
             label="MCP 总开关"
           />
         </div>
-        <details className="group rounded-lg border border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40">
-          <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+        <details className="group rounded-lg border border-line bg-surface-muted">
+          <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-fg-muted hover:text-fg dark:hover:text-fg-subtle">
             服务配置
           </summary>
           <div className="space-y-2 px-2.5 pb-2.5 pt-1">
@@ -266,7 +266,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                 type="button"
                 onClick={() => void listMcpTools()}
                 disabled={mcpListState.status === 'loading'}
-                className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                className={`${settingsBtnClass} border border-line bg-surface text-fg`}
               >
                 <RefreshCw className={`h-3 w-3 ${mcpListState.status === 'loading' ? 'animate-spin' : ''}`} />
                 列出已启用工具
@@ -281,15 +281,15 @@ export default function ToolsSection({ value, onChange }: Props) {
             {(value.mcp?.servers || []).map((server) => (
               <div
                 key={server.id}
-                className="space-y-2 rounded-lg border border-gray-100 bg-gray-50 p-2.5 dark:border-gray-700 dark:bg-gray-900/40"
+                className="space-y-2 rounded-lg border border-line bg-surface-muted p-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-medium text-gray-800 dark:text-gray-100">
+                    <div className="text-xs font-medium text-fg">
                       {server.name || server.id}
                     </div>
                     {server.description ? (
-                      <p className="text-[10px] text-gray-400">{server.description}</p>
+                      <p className="text-[10px] text-fg-subtle">{server.description}</p>
                     ) : null}
                   </div>
                   <label className="flex shrink-0 items-center gap-1.5 text-xs">
@@ -303,7 +303,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   </label>
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <label className="text-[10px] text-gray-500">
+                  <label className="text-[10px] text-fg-muted">
                     传输
                     <select
                       value={server.transport}
@@ -320,7 +320,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   </label>
                   {server.transport === 'stdio' ? (
                     <>
-                      <label className="text-[10px] text-gray-500">
+                      <label className="text-[10px] text-fg-muted">
                         command
                         <input
                           type="text"
@@ -331,7 +331,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                           spellCheck={false}
                         />
                       </label>
-                      <label className="text-[10px] text-gray-500 sm:col-span-2">
+                      <label className="text-[10px] text-fg-muted sm:col-span-2">
                         args（空格分隔）
                         <input
                           type="text"
@@ -348,7 +348,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                       </label>
                     </>
                   ) : (
-                    <label className="text-[10px] text-gray-500 sm:col-span-2">
+                    <label className="text-[10px] text-fg-muted sm:col-span-2">
                       URL
                       <input
                         type="text"
@@ -366,7 +366,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                     type="button"
                     onClick={() => void probeMcpServer(server)}
                     disabled={mcpProbe[server.id]?.status === 'loading'}
-                    className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                    className={`${settingsBtnClass} border border-line bg-surface text-fg`}
                   >
                     <Zap className="h-3 w-3" />
                     测试连通
@@ -401,7 +401,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   ]
                 })
               }}
-              className={`${settingsBtnClass} border border-dashed border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-300`}
+              className={`${settingsBtnClass} border border-dashed border-line-strong text-fg-muted `}
             >
               <Plus className="h-3 w-3" />
               添加 MCP 服务
@@ -413,13 +413,13 @@ export default function ToolsSection({ value, onChange }: Props) {
       {/* 外部信息源：网页 / 论文 两条意图入口；MCP（自定义服务）在上方 */}
       <div className="space-y-2">
         <div className="flex items-center gap-2">
-          <h4 className="text-xs font-semibold text-gray-700 dark:text-gray-200">外部信息源</h4>
-          <span className="truncate text-[10px] text-gray-400">
+          <h4 className="text-xs font-semibold text-fg">外部信息源</h4>
+          <span className="truncate text-[10px] text-fg-subtle">
             {value.webSearch?.enabled ? '网页开' : '网页关'} ·{' '}
             {value.webSearch?.academicEnabled || value.webSearch?.sciverseEnabled ? '论文开' : '论文关'}
           </span>
         </div>
-        <p className="text-[10px] leading-5 text-gray-400">
+        <p className="text-[10px] leading-5 text-fg-subtle">
           开关即用；渠道、条数与 Key 收进各条目的展开区，平时不用看。
         </p>
 
@@ -429,10 +429,10 @@ export default function ToolsSection({ value, onChange }: Props) {
             <div className="flex min-w-0 items-center gap-2">
               <Globe className="h-4 w-4 shrink-0 text-sky-600" />
               <div className="min-w-0">
-                <span className="text-xs font-medium text-gray-800 dark:text-gray-100">
+                <span className="text-xs font-medium text-fg">
                   网页（外部搜索）
                 </span>
-                <p className="mt-0.5 truncate text-[10px] text-gray-400">
+                <p className="mt-0.5 truncate text-[10px] text-fg-subtle">
                   {value.webSearch?.enabled ? '已启用' : '已关闭'}
                   {value.webSearch?.enabled && value.webSearch?.backend && value.webSearch.backend !== 'auto'
                     ? ` · ${value.webSearch.backend}`
@@ -447,14 +447,14 @@ export default function ToolsSection({ value, onChange }: Props) {
             />
           </div>
 
-          <details className="group rounded-lg border border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40">
-            <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+          <details className="group rounded-lg border border-line bg-surface-muted">
+            <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-fg-muted hover:text-fg dark:hover:text-fg-subtle">
               渠道与 Key 配置
             </summary>
             <div className="space-y-2 px-2.5 pb-2.5 pt-1">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label className="block">
-                  <span className="mb-1 block text-[11px] font-medium text-gray-500">搜索渠道</span>
+                  <span className="mb-1 block text-[11px] font-medium text-fg-muted">搜索渠道</span>
                   <select
                     value={value.webSearch?.backend || 'auto'}
                     onChange={(e) =>
@@ -474,7 +474,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   </select>
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[11px] font-medium text-gray-500">每次条数（1～10）</span>
+                  <span className="mb-1 block text-[11px] font-medium text-fg-muted">每次条数（1～10）</span>
                   <input
                     type="number"
                     min={1}
@@ -501,7 +501,7 @@ export default function ToolsSection({ value, onChange }: Props) {
               />
 
               <label className="block">
-                <span className="mb-1 block text-[11px] font-medium text-gray-500">联网提示词</span>
+                <span className="mb-1 block text-[11px] font-medium text-fg-muted">联网提示词</span>
                 <textarea
                   rows={2}
                   value={value.webSearch?.prompt || ''}
@@ -511,7 +511,7 @@ export default function ToolsSection({ value, onChange }: Props) {
               </label>
             </div>
           </details>
-          <p className="text-[10px] leading-5 text-gray-400">
+          <p className="text-[10px] leading-5 text-fg-subtle">
             开启后每轮对话前宿主自动预取（搜索词由你的问题自动提炼，聚焦主题）。提示词只影响回答时的引用风格，不改变搜索词本身；闲聊可关闭本开关。
           </p>
         </div>
@@ -522,10 +522,10 @@ export default function ToolsSection({ value, onChange }: Props) {
             <div className="flex min-w-0 items-center gap-2">
               <GraduationCap className="h-4 w-4 shrink-0 text-amber-600" />
               <div className="min-w-0">
-                <span className="text-xs font-medium text-gray-800 dark:text-gray-100">
+                <span className="text-xs font-medium text-fg">
                   论文（学术检索）
                 </span>
-                <p className="mt-0.5 truncate text-[10px] text-gray-400">
+                <p className="mt-0.5 truncate text-[10px] text-fg-subtle">
                   {value.webSearch?.academicEnabled || value.webSearch?.sciverseEnabled
                     ? '已启用'
                     : '已关闭'}
@@ -549,13 +549,13 @@ export default function ToolsSection({ value, onChange }: Props) {
             />
           </div>
 
-          <details className="group rounded-lg border border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40">
-            <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+          <details className="group rounded-lg border border-line bg-surface-muted">
+            <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-fg-muted hover:text-fg dark:hover:text-fg-subtle">
               论文来源与 Token 配置
             </summary>
             <div className="space-y-2 px-2.5 pb-2.5 pt-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
+                <span className="text-[11px] font-medium text-fg-muted">
                   免费论文库（Semantic Scholar，无需 Key）
                 </span>
                 <label className="flex items-center gap-1.5 text-xs">
@@ -580,7 +580,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                 <button
                   type="button"
                   onClick={() => toggleKey('s2-key')}
-                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
+                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-fg-subtle"
                 >
                   {showKeys.has('s2-key') ? (
                     <EyeOff className="h-3.5 w-3.5" />
@@ -590,9 +590,9 @@ export default function ToolsSection({ value, onChange }: Props) {
                 </button>
               </div>
               {renderAcademicProbe('semantic-scholar')}
-              <div className="space-y-1.5 border-t border-gray-100 pt-2 dark:border-gray-700">
+              <div className="space-y-1.5 border-t border-line pt-2 ">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
+                  <span className="text-[11px] font-medium text-fg-muted">
                     第二来源（SciVerse，需 Token）
                   </span>
                   <label className="flex items-center gap-1.5 text-xs">
@@ -617,7 +617,7 @@ export default function ToolsSection({ value, onChange }: Props) {
                   <button
                     type="button"
                     onClick={() => toggleKey('sciverse-key')}
-                    className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
+                    className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-fg-subtle"
                   >
                     {showKeys.has('sciverse-key') ? (
                       <EyeOff className="h-3.5 w-3.5" />

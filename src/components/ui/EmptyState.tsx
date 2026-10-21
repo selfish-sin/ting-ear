@@ -21,8 +21,8 @@ export function EmptyState({
           {icon}
         </div>
       ) : null}
-      <div className="text-base font-semibold text-gray-800 dark:text-gray-100">{title}</div>
-      {description ? <div className="text-sm text-gray-400">{description}</div> : null}
+      <div className="text-base font-semibold text-fg">{title}</div>
+      {description ? <div className="text-sm text-fg-subtle">{description}</div> : null}
       {action ? <div className="mt-1">{action}</div> : null}
     </div>
   )

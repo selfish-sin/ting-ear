@@ -92,7 +92,7 @@ function SingleRulePreview({ rule, text }: { rule: CleanRule; text: string }) {
         <span
           className={`px-1.5 py-0.5 rounded ${
             !rule.enabled
-              ? 'bg-gray-100 dark:bg-gray-700 text-gray-400'
+              ? 'bg-surface-muted text-fg-subtle'
               : matched > 0
               ? 'bg-green-100 dark:bg-green-900/40 text-green-600 dark:text-green-300'
               : 'bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-300'
@@ -114,14 +114,14 @@ function SingleRulePreview({ rule, text }: { rule: CleanRule; text: string }) {
         )}
       </div>
       <div className="grid grid-cols-2 gap-2 text-xs">
-        <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-2 bg-gray-50 dark:bg-gray-900">
-          <div className="text-gray-400 mb-1">原文（测试文本）</div>
-          <pre className="whitespace-pre-wrap break-words text-gray-600 dark:text-gray-300 font-mono max-h-40 overflow-auto">
+        <div className="rounded-lg border border-line p-2 bg-surface-muted">
+          <div className="text-fg-subtle mb-1">原文（测试文本）</div>
+          <pre className="whitespace-pre-wrap break-words text-fg-muted font-mono max-h-40 overflow-auto">
             {text || '（测试文本为空）'}
           </pre>
         </div>
-        <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-2 bg-gray-50 dark:bg-gray-900">
-          <div className="text-gray-400 mb-1">应用后</div>
+        <div className="rounded-lg border border-line p-2 bg-surface-muted">
+          <div className="text-fg-subtle mb-1">应用后</div>
           <pre className="whitespace-pre-wrap break-words text-primary font-mono max-h-40 overflow-auto">
             {after || '（无内容）'}
           </pre>
@@ -293,7 +293,7 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
       <div className="flex items-center justify-end gap-2">
         <button
           onClick={() => setShowImport((v) => !v)}
-          className="flex items-center gap-1 px-2.5 py-1.5 text-xs border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+          className="flex items-center gap-1 px-2.5 py-1.5 text-xs border border-line text-fg-muted rounded-lg hover:bg-surface-muted dark:hover:bg-surface-raised"
         >
           <ClipboardPaste className="w-3.5 h-3.5" />
           从 AI 导入
@@ -315,13 +315,13 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
             <div className="flex items-center gap-2">
               <button
                 onClick={handleCopyPrompt}
-                className="flex items-center gap-1 px-2 py-1 text-xs border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+                className="flex items-center gap-1 px-2 py-1 text-xs border border-line text-fg-muted rounded-lg hover:bg-surface-muted dark:hover:bg-surface-raised"
                 title="复制提示词，发给任意大模型"
               >
                 <Copy className="w-3.5 h-3.5" />
                 复制提示词
               </button>
-              <span className="text-xs text-gray-400">
+              <span className="text-xs text-fg-subtle">
                 模板见 <code className="font-mono">prompts/clean-rule-import.md</code>
               </span>
             </div>
@@ -332,7 +332,7 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
             placeholder={'把自然语言丢给 AI（配合 prompts/clean-rule-import.md 的提示词），把返回的 JSON 粘到这里：\n[\n  { "name": "去除星号", "pattern": "\\\\*", "replacement": "", "flags": "g" }\n]'}
             spellCheck={false}
             rows={5}
-            className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
+            className="w-full px-2.5 py-2 text-xs font-mono bg-surface border border-line rounded-lg text-fg focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
           />
           <div className="flex justify-end">
             <button
@@ -347,15 +347,15 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
       )}
 
       {/* 测试文本 + 试跑全部规则（用于诊断“为什么没效果”）：默认折叠 */}
-      <details className="group rounded-lg border border-gray-200 dark:border-gray-700 p-3">
-        <summary className="cursor-pointer select-none text-sm font-medium text-gray-600 hover:text-gray-800 dark:text-gray-300 dark:hover:text-gray-100">
+      <details className="group rounded-lg border border-line p-3">
+        <summary className="cursor-pointer select-none text-sm font-medium text-fg-muted hover:text-fg dark:hover:text-fg-subtle">
           试跑（测试文本 + 全量规则预览）
         </summary>
       {(() => {
         const run = traceRules(testText, rules)
         return (
           <div className="mt-3 space-y-3">
-        <div className="text-xs font-medium text-gray-600 dark:text-gray-300">
+        <div className="text-xs font-medium text-fg-muted">
           测试文本（粘贴你真实遇到问题的文本，下方预览与试跑都用它）
         </div>
         <textarea
@@ -364,22 +364,22 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
           placeholder="把实际没被清洗掉的文本粘到这里，逐条/全部试跑看效果"
           spellCheck={false}
           rows={3}
-          className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
+          className="w-full px-2.5 py-2 text-xs font-mono bg-surface border border-line rounded-lg text-fg focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
         />
 
         <div>
-          <div className="text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+          <div className="text-xs font-medium text-fg-muted mb-1">
             试跑全部规则（按列表顺序，仅启用规则生效）
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-2 bg-gray-50 dark:bg-gray-900">
-              <div className="text-gray-400 mb-1">运行前</div>
-              <pre className="whitespace-pre-wrap break-words text-gray-600 dark:text-gray-300 font-mono max-h-48 overflow-auto">
+            <div className="rounded-lg border border-line p-2 bg-surface-muted">
+              <div className="text-fg-subtle mb-1">运行前</div>
+              <pre className="whitespace-pre-wrap break-words text-fg-muted font-mono max-h-48 overflow-auto">
                 {testText || '（测试文本为空）'}
               </pre>
             </div>
-            <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-2 bg-gray-50 dark:bg-gray-900">
-              <div className="text-gray-400 mb-1">运行后（当前列表，未保存也生效）</div>
+            <div className="rounded-lg border border-line p-2 bg-surface-muted">
+              <div className="text-fg-subtle mb-1">运行后（当前列表，未保存也生效）</div>
               <pre className="whitespace-pre-wrap break-words text-primary font-mono max-h-48 overflow-auto">
                 {run.out || '（无内容）'}
               </pre>
@@ -391,13 +391,13 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
             {run.traces.map((t, i) => (
               <li
                 key={t.rule.id}
-                className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400"
+                className="flex items-center gap-2 text-xs text-fg-muted"
               >
-                <span className="w-4 text-right text-gray-400">{i + 1}.</span>
+                <span className="w-4 text-right text-fg-subtle">{i + 1}.</span>
                 <span
                   className={`px-1.5 py-0.5 rounded shrink-0 ${
                     t.skipped
-                      ? 'bg-gray-100 dark:bg-gray-700 text-gray-400'
+                      ? 'bg-surface-muted text-fg-subtle'
                       : t.matched > 0
                       ? 'bg-green-100 dark:bg-green-900/40 text-green-600 dark:text-green-300'
                       : 'bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-300'
@@ -412,12 +412,12 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
                   </code>
                 </span>
                 {!t.skipped && t.matched > 0 && !t.changed && (
-                  <span className="text-gray-400 shrink-0">（匹配到但替换后无变化）</span>
+                  <span className="text-fg-subtle shrink-0">（匹配到但替换后无变化）</span>
                 )}
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-gray-400">
+          <p className="mt-2 text-xs text-fg-subtle">
             提示：保存后才对真实导入的文本生效；结构性清洗（合并断行、CJK 空格、空行压缩、重复页眉）始终在规则之后额外执行，规则里无需处理。
           </p>
           </div>
@@ -429,7 +429,7 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
       {/* 规则列表 */}
       <div className="space-y-2">
         {rules.length === 0 && (
-          <div className="text-xs text-gray-400 text-center py-6 border border-dashed border-gray-200 dark:border-gray-700 rounded-lg">
+          <div className="text-xs text-fg-subtle text-center py-6 border border-dashed border-line rounded-lg">
             暂无规则，点击右上角“添加规则”
           </div>
         )}
@@ -437,9 +437,9 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
           const err = validateRule(rule)
           const isEditing = editingId === rule.id
           return (
-            <div key={rule.id} className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+            <div key={rule.id} className="border border-line rounded-lg overflow-hidden">
               {/* 行摘要 */}
-              <div className="flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-900/50">
+              <div className="flex items-center gap-2 px-3 py-2 bg-surface-muted">
                 <span title={rule.enabled ? '已启用' : '已停用'} className="shrink-0">
                   <SettingsSwitch
                     on={rule.enabled}
@@ -449,10 +449,10 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
                 </span>
 
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm text-gray-700 dark:text-gray-200 truncate">
-                    {rule.name || <span className="text-gray-400">未命名规则</span>}
+                  <div className="text-sm text-fg truncate">
+                    {rule.name || <span className="text-fg-subtle">未命名规则</span>}
                   </div>
-                  <div className="text-xs font-mono text-gray-400 truncate">
+                  <div className="text-xs font-mono text-fg-subtle truncate">
                     /{rule.pattern || '—'}/{rule.flags}
                   </div>
                 </div>
@@ -468,7 +468,7 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
                   <button
                     onClick={() => move(index, -1)}
                     disabled={index === 0}
-                    className="p-1 text-gray-400 hover:text-primary rounded disabled:opacity-30"
+                    className="p-1 text-fg-subtle hover:text-primary rounded disabled:opacity-30"
                     title="上移"
                   >
                     <ArrowUp className="w-3.5 h-3.5" />
@@ -476,21 +476,21 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
                   <button
                     onClick={() => move(index, 1)}
                     disabled={index === rules.length - 1}
-                    className="p-1 text-gray-400 hover:text-primary rounded disabled:opacity-30"
+                    className="p-1 text-fg-subtle hover:text-primary rounded disabled:opacity-30"
                     title="下移"
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => setEditingId(isEditing ? null : rule.id)}
-                    className="p-1 text-gray-400 hover:text-primary rounded"
+                    className="p-1 text-fg-subtle hover:text-primary rounded"
                     title="编辑"
                   >
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => handleDelete(rule.id)}
-                    className="p-1 text-gray-400 hover:text-red-500 rounded"
+                    className="p-1 text-fg-subtle hover:text-red-500 rounded"
                     title="删除"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -500,28 +500,28 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
 
               {/* 编辑区 */}
               {isEditing && (
-                <div className="p-3 space-y-3 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-dark-surface">
+                <div className="p-3 space-y-3 border-t border-line bg-surface">
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">规则说明</label>
+                    <label className="block text-xs font-medium text-fg-muted mb-1">规则说明</label>
                     <input
                       value={rule.name}
                       onChange={(e) => updateRule(rule.id, { name: e.target.value })}
                       placeholder="如：删除纯页码行"
-                      className="w-full px-2.5 py-1.5 text-sm bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                      className="w-full px-2.5 py-1.5 text-sm bg-surface-muted border border-line rounded-lg text-fg focus:outline-none focus:ring-2 focus:ring-primary/30"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
-                      正则表达式 <span className="text-gray-400">（必填）</span>
+                    <label className="block text-xs font-medium text-fg-muted mb-1">
+                      正则表达式 <span className="text-fg-subtle">（必填）</span>
                     </label>
                     <input
                       value={rule.pattern}
                       onChange={(e) => updateRule(rule.id, { pattern: e.target.value })}
                       placeholder="如：^\d{1,3}$"
                       spellCheck={false}
-                      className={`w-full px-2.5 py-1.5 text-sm font-mono bg-gray-50 dark:bg-gray-900 border rounded-lg text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 ${
-                        err ? 'border-red-400 focus:ring-red-300' : 'border-gray-200 dark:border-gray-700 focus:ring-primary/30'
+                      className={`w-full px-2.5 py-1.5 text-sm font-mono bg-surface-muted border rounded-lg text-fg focus:outline-none focus:ring-2 ${
+                        err ? 'border-red-400 focus:ring-red-300' : 'border-line focus:ring-primary/30'
                       }`}
                     />
                     {err ? (
@@ -539,37 +539,37 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">替换为</label>
+                      <label className="block text-xs font-medium text-fg-muted mb-1">替换为</label>
                       <input
                         value={rule.replacement}
                         onChange={(e) => updateRule(rule.id, { replacement: e.target.value })}
                         placeholder="留空=删除匹配内容"
                         spellCheck={false}
-                        className="w-full px-2.5 py-1.5 text-sm font-mono bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                        className="w-full px-2.5 py-1.5 text-sm font-mono bg-surface-muted border border-line rounded-lg text-fg focus:outline-none focus:ring-2 focus:ring-primary/30"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">标志</label>
+                      <label className="block text-xs font-medium text-fg-muted mb-1">标志</label>
                       <input
                         value={rule.flags}
                         onChange={(e) => updateRule(rule.id, { flags: e.target.value })}
                         placeholder="gm"
                         spellCheck={false}
-                        className="w-full px-2.5 py-1.5 text-sm font-mono bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                        className="w-full px-2.5 py-1.5 text-sm font-mono bg-surface-muted border border-line rounded-lg text-fg focus:outline-none focus:ring-2 focus:ring-primary/30"
                       />
                     </div>
                   </div>
 
                   {/* 实时预览 */}
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">规则预览</label>
+                    <label className="block text-xs font-medium text-fg-muted mb-1">规则预览</label>
                     <SingleRulePreview rule={rule} text={testText} />
                   </div>
 
                   <div className="flex justify-end">
                     <button
                       onClick={() => setEditingId(null)}
-                      className="px-3 py-1 text-xs text-gray-500 dark:text-gray-400 hover:underline"
+                      className="px-3 py-1 text-xs text-fg-muted hover:underline"
                     >
                       收起
                     </button>
@@ -585,7 +585,7 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
       <div className="flex items-center justify-between pt-1">
         <button
           onClick={handleReset}
-          className="flex items-center gap-1 px-2.5 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+          className="flex items-center gap-1 px-2.5 py-1.5 text-xs text-fg-muted hover:text-fg dark:hover:text-fg-subtle rounded-lg hover:bg-surface-muted dark:hover:bg-surface-raised"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           恢复默认
@@ -593,7 +593,7 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
         <div className="flex gap-2">
           <button
             onClick={handleCancel}
-            className="px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:underline"
+            className="px-3 py-1.5 text-xs text-fg-muted hover:underline"
           >
             取消
           </button>

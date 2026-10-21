@@ -194,7 +194,7 @@ function ActionButton({
       type="button"
       onClick={onClick}
       className={cn(
-        'inline-flex h-7 items-center justify-center rounded px-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary dark:text-gray-400 dark:hover:bg-white/5',
+        'inline-flex h-7 items-center justify-center rounded px-1.5 text-fg-muted transition-colors hover:bg-surface-muted hover:text-primary  dark:hover:bg-surface/5',
         danger &&
           'hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30 dark:hover:text-red-400'
       )}
@@ -295,8 +295,8 @@ const MessageRow = memo(function MessageRow({
                   isUser ? 'ml-auto' : 'mr-auto',
                   isUser && isEditing && 'w-[min(480px,92%)]',
                   isUser
-                    ? 'rounded-lg bg-primary/10 px-3 py-2 text-gray-800 dark:text-gray-100'
-                    : 'rounded-lg bg-black/[0.03] px-3 py-2 text-gray-700 shadow-sm dark:bg-white/5 dark:text-gray-200'
+                    ? 'rounded-lg bg-primary/10 px-3 py-2 text-fg'
+                    : 'rounded-lg bg-black/[0.03] px-3 py-2 text-fg shadow-sm'
                 )}
               >
                 {isUser ? (
@@ -307,7 +307,7 @@ const MessageRow = memo(function MessageRow({
                         onChange={(e) => setEditDraft(e.target.value)}
                         rows={4}
                         autoFocus
-                        className="max-h-72 w-full resize-y overflow-auto rounded-md border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-primary/50 dark:border-dark-border dark:bg-dark-surface dark:text-gray-100"
+                        className="max-h-72 w-full resize-y overflow-auto rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-fg placeholder:text-fg-subtle focus:outline-none focus:ring-1 focus:ring-primary/50 "
                       />
                       <div className="flex justify-end gap-2">
                         <button
@@ -316,7 +316,7 @@ const MessageRow = memo(function MessageRow({
                             setEditingId(null)
                             setEditDraft('')
                           }}
-                          className="rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5"
+                          className="rounded px-2 py-1 text-xs text-fg-muted hover:bg-surface-muted dark:hover:bg-surface/5"
                         >
                           取消
                         </button>
@@ -351,7 +351,7 @@ const MessageRow = memo(function MessageRow({
                                 'inline-flex h-5 items-center gap-0.5 rounded px-1.5 font-mono text-[10px] transition-colors',
                                 active
                                   ? 'bg-primary text-white'
-                                  : 'bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-primary dark:bg-white/10 dark:text-gray-400 dark:hover:bg-white/15',
+                                  : 'bg-surface-muted text-fg-muted hover:bg-line hover:text-primary dark:hover:bg-surface/15',
                                 unfinished && active && 'bg-amber-500'
                               )}
                               title={
@@ -372,7 +372,7 @@ const MessageRow = memo(function MessageRow({
                             'inline-flex h-5 items-center rounded px-1.5 font-mono text-[10px] transition-colors',
                             versionIndex === 0
                               ? 'bg-primary text-white'
-                              : 'bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-primary dark:bg-white/10 dark:text-gray-400 dark:hover:bg-white/15'
+                              : 'bg-surface-muted text-fg-muted hover:bg-line hover:text-primary dark:hover:bg-surface/15'
                           )}
                           title="最新版"
                         >
@@ -392,7 +392,7 @@ const MessageRow = memo(function MessageRow({
                       onNavigateSource={onNavigateSource}
                     />
                     {involvedBooks.length > 0 && (
-                      <p className="mt-1 text-[10px] leading-4 text-gray-400 dark:text-gray-500">
+                      <p className="mt-1 text-[10px] leading-4 text-fg-subtle">
                         本轮涉及 {involvedBooks.length} 本：{involvedBooks.join('、')}
                       </p>
                     )}
@@ -499,7 +499,7 @@ const MessageRow = memo(function MessageRow({
                 onSuggestion && (
                   <div className="mr-auto mt-1.5 flex max-w-[92%] flex-wrap items-center gap-1.5">
                     <span
-                      className="flex items-center gap-1 text-[10px] text-gray-400 dark:text-gray-500"
+                      className="flex items-center gap-1 text-[10px] text-fg-subtle"
                       title={
                         message.suggestionsMeta?.engineName
                           ? `由 ${message.suggestionsMeta.engineName} 生成`
@@ -514,7 +514,7 @@ const MessageRow = memo(function MessageRow({
                         key={`${message.id}-sug-${i}`}
                         type="button"
                         onClick={() => onSuggestion(text)}
-                        className="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-500 transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary dark:border-dark-border dark:bg-dark-surface dark:text-gray-400"
+                        className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary "
                       >
                         {text}
                       </button>
@@ -523,7 +523,7 @@ const MessageRow = memo(function MessageRow({
                       <button
                         type="button"
                         onClick={() => onRegenerateSuggestions(message.id)}
-                        className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] text-gray-400 transition-colors hover:bg-gray-50 hover:text-primary dark:hover:bg-white/5"
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] text-fg-subtle transition-colors hover:bg-surface-muted hover:text-primary dark:hover:bg-surface/5"
                         title="换一批：重新生成推荐追问（消耗少量 token）"
                       >
                         <RefreshCw className="h-3 w-3" />
@@ -690,7 +690,7 @@ export default function ChatMessages({
                     key={text}
                     type="button"
                     onClick={() => onStarter(text)}
-                    className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-600 transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary dark:border-dark-border dark:bg-dark-surface dark:text-gray-300"
+                    className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary "
                   >
                     {text}
                   </button>
@@ -711,7 +711,7 @@ export default function ChatMessages({
             type="button"
             data-chat-load-earlier="true"
             onClick={() => setShowAllHistory(true)}
-            className="mx-auto block rounded-md px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-100 hover:text-primary dark:hover:bg-white/5"
+            className="mx-auto block rounded-md px-3 py-1.5 text-xs text-fg-muted hover:bg-surface-muted hover:text-primary dark:hover:bg-surface/5"
           >
             显示更早的 {hiddenCount} 条
           </button>

@@ -72,7 +72,7 @@ export default function QuickTextPanel({ showToast, onRead }: QuickTextPanelProp
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-transparent">
       {/* Toolbar */}
-      <div className="panel-chrome flex items-center gap-2 px-4 py-2 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-dark-surface flex-shrink-0">
+      <div className="panel-chrome flex items-center gap-2 px-4 py-2 border-b border-line bg-surface flex-shrink-0">
         <button
           onClick={handlePaste}
           disabled={pasting}
@@ -107,7 +107,7 @@ export default function QuickTextPanel({ showToast, onRead }: QuickTextPanelProp
           清空
         </button>
         <div className="flex-1" />
-        <span className="text-xs text-gray-400 dark:text-gray-500">
+        <span className="text-xs text-fg-subtle">
           {charCount} 字
           {charCount > 0 && ` · 约 ${readingMinutes} 分钟`}
         </span>
@@ -115,12 +115,12 @@ export default function QuickTextPanel({ showToast, onRead }: QuickTextPanelProp
 
       {/* Text area：半透明面板叠在真背景上 */}
       <div className="flex-1 overflow-hidden p-4">
-        <div className="panel-surface h-full overflow-hidden rounded-xl border border-gray-200/60 dark:border-dark-border bg-white/80 dark:bg-dark-surface/80">
+        <div className="panel-surface h-full overflow-hidden rounded-xl border border-line/60 bg-surface/80">
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="OCR 识别结果将自动填入此处...&#10;也可点击「粘贴」从剪贴板导入"
-            className="w-full h-full resize-none bg-transparent px-3 py-3 text-gray-800 dark:text-gray-200 text-sm leading-relaxed focus:outline-none placeholder:text-gray-300 dark:placeholder:text-gray-600"
+            className="w-full h-full resize-none bg-transparent px-3 py-3 text-fg text-sm leading-relaxed focus:outline-none placeholder:text-fg-subtle dark:placeholder:text-fg-muted"
             style={{ fontSize: '16px', lineHeight: '1.8' }}
           />
         </div>

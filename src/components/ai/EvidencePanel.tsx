@@ -103,7 +103,7 @@ export default function EvidencePanel({
     label: hasBook ? `书内 ${sources.length}` : status === 'offline' ? '书内·离线' : '书内 0',
     tone: hasBook
       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-      : 'bg-gray-100 text-gray-500 dark:bg-dark-muted dark:text-gray-400',
+      : 'bg-surface-muted text-fg-muted ',
     icon: <BookOpen className="h-3 w-3" />
   })
   chips.push({
@@ -125,7 +125,7 @@ export default function EvidencePanel({
     tone:
       hasWeb || webSearchUsed
         ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300'
-        : 'bg-gray-100 text-gray-500 dark:bg-dark-muted dark:text-gray-400',
+        : 'bg-surface-muted text-fg-muted ',
     icon: <Globe className="h-3 w-3" />
   })
   if (hasAcademic || otherTraces.some((t) => toolKind(t.name) === 'academic')) {
@@ -134,7 +134,7 @@ export default function EvidencePanel({
       label: hasAcademic ? `学术 ${academicSources.length}` : '学术 0',
       tone: hasAcademic
         ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-300'
-        : 'bg-gray-100 text-gray-500 dark:bg-dark-muted dark:text-gray-400',
+        : 'bg-surface-muted text-fg-muted ',
       icon: <GraduationCap className="h-3 w-3" />
     })
   }
@@ -144,7 +144,7 @@ export default function EvidencePanel({
       label: hasMcp ? `MCP ${mcpTraces.length}` : 'MCP 0',
       tone: hasMcp
         ? 'bg-violet-100 text-violet-800 dark:bg-violet-950/50 dark:text-violet-300'
-        : 'bg-gray-100 text-gray-500 dark:bg-dark-muted dark:text-gray-400',
+        : 'bg-surface-muted text-fg-muted ',
       icon: <Plug className="h-3 w-3" />
     })
   }
@@ -181,7 +181,7 @@ export default function EvidencePanel({
   }
 
   return (
-    <div className="mb-2 rounded-md border border-gray-200 bg-gray-50 text-xs text-gray-600 dark:border-dark-border dark:bg-dark-muted dark:text-gray-300">
+    <div className="mb-2 rounded-md border border-line bg-surface-muted text-xs text-fg-muted ">
       <div className="flex items-start gap-2 px-2.5 py-2">
         {isSearching ? (
           <Loader2 className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 animate-spin text-primary" />
@@ -192,14 +192,14 @@ export default function EvidencePanel({
         )}
         <div className="min-w-0 flex-1">
           <div className="mb-1 flex flex-wrap items-center gap-1">
-            <span className="font-medium text-gray-700 dark:text-gray-200">本轮过程</span>
+            <span className="font-medium text-fg">本轮过程</span>
             {hasError && (
               <span className="text-[10px] text-red-500">
                 {error || (status === 'offline' ? '知识库离线' : '检索异常')}
               </span>
             )}
             {!isSearching && !hasBook && !hasWeb && !hasAcademic && !hasMcp && (
-              <span className="text-[10px] text-gray-400">
+              <span className="text-[10px] text-fg-subtle">
                 {webSearchUsed
                   ? '已检索但无命中片段'
                   : '未引用外部片段（可能仅用本章正文）'}
@@ -233,7 +233,7 @@ export default function EvidencePanel({
       </div>
 
       {(hasReasoning || toolTraces.length > 0) && (
-        <div className="space-y-2 border-t border-gray-200 px-2.5 py-2 dark:border-dark-border">
+        <div className="space-y-2 border-t border-line px-2.5 py-2">
           {hasReasoning ? (
             <ReasoningBlock reasoning={reasoning || ''} defaultOpen={streaming} />
           ) : null}
@@ -255,12 +255,12 @@ export default function EvidencePanel({
       )}
 
       {expanded && canExpand && toolTraces.length === 0 && (
-        <div className="space-y-2.5 border-t border-gray-200 px-2.5 py-2 dark:border-dark-border">
+        <div className="space-y-2.5 border-t border-line px-2.5 py-2">
 
           {/* 书内（无工具痕迹时的旧块保留，避免行为回退） */}
           {hasBook && toolTraces.length === 0 && (
             <section>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-fg-subtle">
                 书内记忆（Nowledge Mem / 本地向量）
               </div>
               <BookSourceList sources={sources} onNavigate={onNavigateSource} />
@@ -270,11 +270,11 @@ export default function EvidencePanel({
           {/* 联网（无工具痕迹时兜底） */}
           {(hasWeb || webSearchUsed) && toolTraces.length === 0 && (
             <section>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-fg-subtle">
                 联网搜索
               </div>
               {plainWebSources.length === 0 ? (
-                <p className="text-[10px] text-gray-400">已调用联网，但未命中可用结果</p>
+                <p className="text-[10px] text-fg-subtle">已调用联网，但未命中可用结果</p>
               ) : (
                 <WebSourceList sources={plainWebSources} />
               )}
@@ -284,7 +284,7 @@ export default function EvidencePanel({
           {/* 学术（无工具痕迹时兜底） */}
           {hasAcademic && toolTraces.length === 0 && (
             <section>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-fg-subtle">
                 学术检索
               </div>
               <WebSourceList sources={academicSources} academic />

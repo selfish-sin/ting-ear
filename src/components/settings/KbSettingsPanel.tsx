@@ -294,7 +294,7 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
               ? 'bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300'
               : online === false
                 ? 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
-                : 'bg-gray-50 text-gray-500 dark:bg-gray-700/30 dark:text-gray-400'
+                : 'bg-surface-muted text-fg-muted '
           }`}>
             {online === true ? (
               <Cloud className="h-3.5 w-3.5" aria-hidden />
@@ -306,9 +306,9 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
             {online === true ? '远程在线' : online === false ? 'Nowledge Mem 离线' : '对账中…'}
           </span>
           {(data?.checkedAt || overview?.checkedAt) && (
-            <span className="text-xs text-gray-400">
+            <span className="text-xs text-fg-subtle">
               {new Date(data?.checkedAt || overview?.checkedAt || '').toLocaleTimeString()}
-              {refreshing && data && <span className="text-gray-300"> · 刷新中</span>}
+              {refreshing && data && <span className="text-fg-subtle"> · 刷新中</span>}
             </span>
           )}
         </div>
@@ -317,7 +317,7 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
             type="button"
             onClick={handleDedupe}
             disabled={syncState !== 'idle'}
-            className="rounded-md border border-gray-300 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+            className="rounded-md border border-line-strong px-3 py-1.5 text-xs text-fg-muted hover:bg-surface-muted disabled:opacity-50 dark:hover:bg-surface-raised"
           >
             全部去重
           </button>
@@ -333,7 +333,7 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
             type="button"
             onClick={refresh}
             disabled={loading}
-            className="rounded-md border border-gray-300 p-1.5 text-gray-500 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-400 dark:hover:bg-gray-700"
+            className="rounded-md border border-line-strong p-1.5 text-fg-muted hover:bg-surface-muted disabled:opacity-50 dark:hover:bg-surface-raised"
             title="重新对账：去 Nowledge Mem 查询每本书的最新远程状态 + 刷新孤儿/游离源列表"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
@@ -342,19 +342,19 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
       </div>
 
       {/* 图标图例 */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-100 pb-2 text-[10px] text-gray-400 dark:border-gray-700/50">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-2 text-[10px] text-fg-subtle">
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-green-500" />Nowledge Mem 已就绪</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-blue-500" />索引中/向量化中</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-400" />需重建/状态未知/离线</span>
         <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-red-500" />同步失败</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-gray-300" />未上传/未建</span>
-        <span className="inline-flex items-center gap-1 text-gray-400">账本=灰字历史记录</span>
+        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-line-strong" />未上传/未建</span>
+        <span className="inline-flex items-center gap-1 text-fg-subtle">账本=灰字历史记录</span>
       </div>
 
       {/* 书籍列表 */}
       <div className="space-y-1.5">
         {rows.length === 0 && !loading && (
-          <div className="py-8 text-center text-sm text-gray-400">
+          <div className="py-8 text-center text-sm text-fg-subtle">
             {data ? '书架为空' : '状态未加载 · 正在读取本地书架…'}
           </div>
         )}
@@ -378,23 +378,23 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
       {/* 游离源：nmem 中不带 [bookId=] 标签的源 — 听伴识别不了，只能展示 + 提示用户去 nmem 处理 */}
       {unrecognized.length > 0 && (
         <div className="space-y-2">
-          <div className="flex items-center justify-between border-t border-gray-200 pt-3 dark:border-gray-700"
+          <div className="flex items-center justify-between border-t border-line pt-3 "
             title="游离源 = 你在 Nowledge Mem web 界面直接添加、未带 [bookId=] 标签的源。听伴的对账靠 [bookId=] 来识别哪本书的源——没有这个标签就无法确定它属于谁，不会代为同步/删除。请去 Nowledge Mem 界面自行管理。">
-            <div className="flex items-center gap-1.5 text-sm font-medium text-gray-500 dark:text-gray-400">
+            <div className="flex items-center gap-1.5 text-sm font-medium text-fg-muted">
               <Cloud className="h-4 w-4" aria-hidden />
               游离源 ({unrecognized.length}) · 听伴未识别
             </div>
           </div>
-          <div className="rounded bg-gray-50 px-3 py-1.5 text-xs text-gray-400 dark:bg-gray-700/30 dark:text-gray-500">
+          <div className="rounded bg-surface-muted px-3 py-1.5 text-xs text-fg-subtle ">
             这些源在 Nowledge Mem 远程里，但名字未带 [bookId=…] 标签（可能是你在 Nowledge Mem 网页直接加的资料）。听伴不会自动管理这类源——如需同步/删除请去 Nowledge Mem 界面手动操作。
           </div>
           <div className="space-y-1">
             {unrecognized.map((src) => (
-              <div key={src.id} className="flex items-center gap-2 rounded px-3 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700/30">
-                <Cloud className="h-3.5 w-3.5 text-gray-400" aria-hidden />
-                <span className="flex-1 truncate text-xs text-gray-500 dark:text-gray-400">{src.name}</span>
-                <span className="text-xs text-gray-400">{src.status}</span>
-                {src.version !== undefined && <span className="text-xs text-gray-400">v{src.version}</span>}
+              <div key={src.id} className="flex items-center gap-2 rounded px-3 py-1.5 hover:bg-surface-muted dark:hover:bg-surface-raised/30">
+                <Cloud className="h-3.5 w-3.5 text-fg-subtle" aria-hidden />
+                <span className="flex-1 truncate text-xs text-fg-muted">{src.name}</span>
+                <span className="text-xs text-fg-subtle">{src.status}</span>
+                {src.version !== undefined && <span className="text-xs text-fg-subtle">v{src.version}</span>}
               </div>
             ))}
           </div>
@@ -404,7 +404,7 @@ export default function KbSettingsPanel({ showToast }: KbSettingsPanelProps) {
       {/* 孤儿源：默认折叠，展开后逐条勾选删除 */}
       {orphans.length > 0 && (
         <details className="group space-y-2">
-          <summary className="flex cursor-pointer select-none items-center gap-1.5 border-t border-gray-200 pt-3 text-sm font-medium text-amber-600 hover:text-amber-500 dark:border-gray-700 dark:text-amber-400">
+          <summary className="flex cursor-pointer select-none items-center gap-1.5 border-t border-line pt-3 text-sm font-medium text-amber-600 hover:text-amber-500  dark:text-amber-400">
             <AlertTriangle className="h-4 w-4" aria-hidden />
             孤儿源 ({orphans.length})
           </summary>
@@ -492,7 +492,7 @@ function BookRow({
   // ── 远程点（云端知识库真实状态） ──
   const nmemDot = () => {
     if (checking) {
-      return <span className="inline-flex items-center gap-1 text-gray-400"><Loader2 className="h-3 w-3 animate-spin" aria-hidden />检查中</span>
+      return <span className="inline-flex items-center gap-1 text-fg-subtle"><Loader2 className="h-3 w-3 animate-spin" aria-hidden />检查中</span>
     }
     if (!online) {
       return <span className="inline-flex items-center gap-1 text-amber-500" title="云端知识库离线，以下为本地记录"><CloudOff className="h-3 w-3" aria-hidden />离线</span>
@@ -505,7 +505,7 @@ function BookRow({
       case 'failed':
         return <span className="inline-flex items-center gap-1 text-red-500" title={row.remoteError || '远程上次同步出错'}><span className="h-2 w-2 rounded-full bg-red-500" aria-hidden />失败</span>
       case 'missing':
-        return <span className="inline-flex items-center gap-1 text-gray-400" title="远程没有这本书的源"><span className="h-2 w-2 rounded-full bg-gray-300" aria-hidden />未上传</span>
+        return <span className="inline-flex items-center gap-1 text-fg-subtle" title="远程没有这本书的源"><span className="h-2 w-2 rounded-full bg-line-strong" aria-hidden />未上传</span>
       default:
         return <span className="inline-flex items-center gap-1 text-amber-500" title="远程状态未知"><span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden />未知</span>
     }
@@ -517,7 +517,7 @@ function BookRow({
       return <span className="inline-flex items-center gap-1 text-blue-500"><Loader2 className="h-3 w-3 animate-spin" aria-hidden />向量化中</span>
     }
     if (!row.vector.exists) {
-      return <span className="inline-flex items-center gap-1 text-gray-400" title="本地向量库未建立，展开详情可建立"><span className="h-2 w-2 rounded-full bg-gray-300" aria-hidden />未建向量</span>
+      return <span className="inline-flex items-center gap-1 text-fg-subtle" title="本地向量库未建立，展开详情可建立"><span className="h-2 w-2 rounded-full bg-line-strong" aria-hidden />未建向量</span>
     }
     if (vecMismatch) {
       return <span className="inline-flex items-center gap-1 text-amber-500" title={`向量库用 ${row.vector.model} 建的，当前嵌入模型是 ${embeddingModel}，检索结果不可信，需重建`}><span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden />需重建</span>
@@ -536,7 +536,7 @@ function BookRow({
         <button
           type="button"
           disabled
-          className="cursor-default rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-300 dark:border-gray-700 dark:text-gray-500"
+          className="cursor-default rounded-md border border-line px-2.5 py-1 text-xs text-fg-subtle "
           title="远程已是这本书的最新内容"
         >
           已是最新
@@ -557,10 +557,10 @@ function BookRow({
   }
 
   return (
-    <div className="rounded-lg border border-gray-100 dark:border-gray-700/50">
+    <div className="rounded-lg border border-line">
       {/* 紧凑行：书名 + 徽标 + 远程点 + 向量点 + 主按钮 + 详情 */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2">
-        <span className="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-200" title={row.title}>
+        <span className="min-w-0 flex-1 truncate text-sm text-fg" title={row.title}>
           {row.title}
         </span>
         {row.duplicateCount > 0 && (
@@ -573,12 +573,12 @@ function BookRow({
             内容已变更
           </span>
         )}
-        <span className="inline-flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
-          <Cloud className="h-3 w-3 text-gray-400" aria-hidden />
+        <span className="inline-flex items-center gap-1 text-xs text-fg-muted">
+          <Cloud className="h-3 w-3 text-fg-subtle" aria-hidden />
           {nmemDot()}
         </span>
-        <span className="inline-flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
-          <Database className="h-3 w-3 text-gray-400" aria-hidden />
+        <span className="inline-flex items-center gap-1 text-xs text-fg-muted">
+          <Database className="h-3 w-3 text-fg-subtle" aria-hidden />
           {vecDot()}
         </span>
         {syncAction()}
@@ -587,7 +587,7 @@ function BookRow({
       {/* 详情：账本 hash / 强制重传 / 向量操作等全部折叠 */}
       <details
         open={expanded}
-        className="group border-t border-gray-100 dark:border-gray-700/50"
+        className="group border-t border-line"
       >
         <summary
           onClick={(e) => {
@@ -597,14 +597,14 @@ function BookRow({
             e.preventDefault()
             onToggleExpand()
           }}
-          className="cursor-pointer select-none px-3 py-1.5 text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+          className="cursor-pointer select-none px-3 py-1.5 text-xs text-fg-muted hover:text-fg dark:hover:text-fg-subtle"
         >
           <span className="group-open:hidden">▸ </span>
           <span className="hidden group-open:inline">▾ </span>
           详情
         </summary>
         <div className="space-y-2 px-3 pb-2.5">
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-fg-muted">
             <div>远程状态: <span className="font-medium">{online === true ? row.remoteStatus : online === false ? 'offline' : 'checking'}</span></div>
             {row.remoteVersion !== undefined && <div>远程版本: v{row.remoteVersion}</div>}
             {row.remoteError && <div className="col-span-2 text-red-500">错误: {row.remoteError}</div>}
@@ -612,7 +612,7 @@ function BookRow({
             {row.local?.updatedAt && <div>账本更新: {new Date(row.local.updatedAt).toLocaleString()}</div>}
             <div className="col-span-2">
               账本 hash: <code className="font-mono">{row.local ? row.local.contentHash.slice(0, 8) : '—'}</code>
-              {row.local?.fingerprint ? <span className="text-gray-400"> · 指纹 <code className="font-mono">{row.local.fingerprint.slice(0, 8)}</code></span> : null}
+              {row.local?.fingerprint ? <span className="text-fg-subtle"> · 指纹 <code className="font-mono">{row.local.fingerprint.slice(0, 8)}</code></span> : null}
             </div>
             {row.vector.exists && (
               <>
@@ -623,12 +623,12 @@ function BookRow({
               </>
             )}
           </div>
-          <div className="flex flex-wrap gap-2 border-t border-gray-100 pt-2 dark:border-gray-700/50">
+          <div className="flex flex-wrap gap-2 border-t border-line pt-2 ">
             <button
               type="button"
               onClick={() => onSync(true)}
               disabled={disabled}
-              className="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700"
+              className="rounded border border-line-strong px-2 py-1 text-xs hover:bg-surface-muted disabled:opacity-50  dark:hover:bg-surface-raised"
               title="忽略本地账本 hash，强制上传覆盖远程"
             >
               强制重传
@@ -637,7 +637,7 @@ function BookRow({
               <button
                 type="button"
                 disabled
-                className="cursor-default rounded border border-gray-200 px-2 py-1 text-xs text-gray-300 dark:border-gray-700 dark:text-gray-500"
+                className="cursor-default rounded border border-line px-2 py-1 text-xs text-fg-subtle "
               >
                 向量化中…
               </button>
@@ -646,10 +646,10 @@ function BookRow({
                 type="button"
                 onClick={onVecIngest}
                 disabled={disabled}
-                className={`rounded border px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-700 ${
+                className={`rounded border px-2 py-1 text-xs hover:bg-surface-muted disabled:opacity-50  dark:hover:bg-surface-raised ${
                   vecMismatch
                     ? 'border-amber-300 text-amber-600 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-400 dark:hover:bg-amber-900/30'
-                    : 'border-gray-300 dark:border-gray-600'
+                    : 'border-line-strong'
                 }`}
               >
                 {row.vector.exists ? '重建向量库' : '建立向量库'}
@@ -682,17 +682,17 @@ function OrphanRow({
   onToggle: () => void
 }) {
   return (
-    <div className="flex items-center gap-2 rounded px-3 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700/30">
+    <div className="flex items-center gap-2 rounded px-3 py-1.5 hover:bg-surface-muted dark:hover:bg-surface-raised/30">
       <input
         type="checkbox"
         checked={selected}
         onChange={onToggle}
-        className="h-4 w-4 rounded border-gray-300"
+        className="h-4 w-4 rounded border-line-strong"
       />
-      <span title="孤儿源：听伴书架已无此书，但 Nowledge Mem 远程仍残留它的源（可单条删除或勾选后「全部清理」）"><XCircle className="h-3.5 w-3.5 text-gray-400" aria-hidden /></span>
-      <span className="flex-1 truncate text-xs text-gray-500 dark:text-gray-400">{orphan.name}</span>
-      <span className="text-xs text-gray-400">{orphan.status}</span>
-      {orphan.version !== undefined && <span className="text-xs text-gray-400">v{orphan.version}</span>}
+      <span title="孤儿源：听伴书架已无此书，但 Nowledge Mem 远程仍残留它的源（可单条删除或勾选后「全部清理」）"><XCircle className="h-3.5 w-3.5 text-fg-subtle" aria-hidden /></span>
+      <span className="flex-1 truncate text-xs text-fg-muted">{orphan.name}</span>
+      <span className="text-xs text-fg-subtle">{orphan.status}</span>
+      {orphan.version !== undefined && <span className="text-xs text-fg-subtle">v{orphan.version}</span>}
     </div>
   )
 }

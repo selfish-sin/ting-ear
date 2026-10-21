@@ -175,11 +175,11 @@ export default function KnowledgeBaseButton() {
             aria-hidden
             onClick={() => setMenuOpen(false)}
           />
-          <div className="absolute right-0 top-9 z-50 w-28 overflow-hidden rounded-lg border border-gray-200 bg-white py-1 text-xs shadow-lg dark:border-dark-border dark:bg-dark-raised">
+          <div className="absolute right-0 top-9 z-50 w-28 overflow-hidden rounded-lg border border-line bg-surface py-1 text-xs shadow-lg">
             <button
               type="button"
               onClick={handleRebuild}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-fg hover:bg-surface-muted dark:hover:bg-surface-raised"
             >
               <RotateCw className="h-3.5 w-3.5" />
               重建

@@ -40,10 +40,10 @@ export class ErrorBoundary extends Component<Props, State> {
   render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="flex h-screen w-screen flex-col items-center justify-center bg-white p-8 text-gray-700 dark:bg-dark-bg dark:text-gray-300">
+        <div className="flex h-screen w-screen flex-col items-center justify-center bg-surface p-8 text-fg ">
           <div className="max-w-md text-center">
-            <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-100">页面出错了</h1>
-            <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+            <h1 className="text-lg font-semibold text-fg">页面出错了</h1>
+            <p className="mt-2 text-sm text-fg-muted">
               渲染过程发生未预期的错误。请重新加载，或复制详情反馈。
             </p>
             <div className="mt-5 flex items-center justify-center gap-2">
@@ -55,16 +55,16 @@ export class ErrorBoundary extends Component<Props, State> {
               </button>
               <button
                 onClick={() => void this.handleCopyDetails()}
-                className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 transition-colors hover:bg-gray-50 dark:border-dark-border dark:text-gray-300 dark:hover:bg-white/5"
+                className="rounded-lg border border-line px-4 py-2 text-sm text-fg-muted transition-colors hover:bg-surface-muted  dark:hover:bg-surface/5"
               >
                 复制详情
               </button>
             </div>
-            <details className="mt-6 rounded-lg bg-gray-100 p-3 text-left dark:bg-dark-surface">
-              <summary className="cursor-pointer select-none text-xs text-gray-500 dark:text-gray-400">
+            <details className="mt-6 rounded-lg bg-surface-muted p-3 text-left">
+              <summary className="cursor-pointer select-none text-xs text-fg-muted">
                 技术详情
               </summary>
-              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs text-gray-600 dark:text-gray-300">
+              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs text-fg-muted">
                 {this.state.error?.message}
                 {this.state.error?.stack ? `\n\n${this.state.error.stack}` : ''}
                 {this.state.componentStack ? `\n\n${this.state.componentStack}` : ''}

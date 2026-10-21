@@ -71,7 +71,7 @@ export default function AiPlaybackCapsule({
   const isHeader = variant === 'header'
   // 胶囊整体中性透明；只有主播放键用主题色点缀
   const sideBtn =
-    'flex h-6 w-6 items-center justify-center rounded text-gray-500 transition-colors hover:bg-primary/10 hover:text-primary dark:text-gray-400'
+    'flex h-6 w-6 items-center justify-center rounded text-fg-muted transition-colors hover:bg-primary/10 hover:text-primary '
 
   return (
     <div
@@ -79,8 +79,8 @@ export default function AiPlaybackCapsule({
       data-playback-variant={variant}
       className={
         isHeader
-          ? 'flex h-7 max-w-[min(18rem,42vw)] items-center gap-0.5 rounded-md border border-black/5 bg-black/[0.03] px-0.5 dark:border-white/10 dark:bg-white/[0.06]'
-          : 'flex h-9 items-center gap-0.5 rounded-lg border border-black/5 bg-black/[0.03] px-1 dark:border-white/10 dark:bg-white/[0.06]'
+          ? 'flex h-7 max-w-[min(18rem,42vw)] items-center gap-0.5 rounded-md border border-line/5 bg-black/[0.03] px-0.5'
+          : 'flex h-9 items-center gap-0.5 rounded-lg border border-line/5 bg-black/[0.03] px-1'
       }
       title={preview || '点击正文句子设定播放起点，再按播放'}
     >
@@ -101,7 +101,7 @@ export default function AiPlaybackCapsule({
       </button>
       <span
         data-playback-preview="true"
-        className="mr-1 hidden w-[9rem] min-w-0 truncate text-xs text-gray-500 dark:text-gray-400 md:inline"
+        className="mr-1 hidden w-[9rem] min-w-0 truncate text-xs text-fg-muted md:inline"
       >
         {previewText}
       </span>

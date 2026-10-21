@@ -146,12 +146,12 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
         left={
           <div className="flex items-center gap-5 min-w-0">
             <div className="flex-shrink-0">
-              <p className="text-xs text-gray-500 dark:text-gray-400">累计收听</p>
+              <p className="text-xs text-fg-muted">累计收听</p>
               <p className="text-lg font-bold text-primary">{fmtDuration(totalSec)}</p>
             </div>
             <div className="flex-shrink-0">
-              <p className="text-xs text-gray-500 dark:text-gray-400">活跃天数</p>
-              <p className="text-lg font-bold text-gray-700 dark:text-gray-200">{activeDays} 天</p>
+              <p className="text-xs text-fg-muted">活跃天数</p>
+              <p className="text-lg font-bold text-fg">{activeDays} 天</p>
             </div>
             {hasData && (
               <div className="flex items-center gap-2 ml-2 min-w-0">
@@ -225,9 +225,9 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
             {grouped.map(([day, entries]) => (
               <div key={day}>
                 <div className="flex items-center gap-2 mb-2">
-                  <div className="flex-1 h-px bg-gray-200 dark:bg-gray-700" />
-                  <span className="text-xs text-gray-400 px-2">{day}</span>
-                  <div className="flex-1 h-px bg-gray-200 dark:bg-gray-700" />
+                  <div className="flex-1 h-px bg-line" />
+                  <span className="text-xs text-fg-subtle px-2">{day}</span>
+                  <div className="flex-1 h-px bg-line" />
                 </div>
                 <div className="flex flex-col gap-2">
                   {entries.map((e) => {
@@ -235,7 +235,7 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
                     return (
                       <div
                         key={e.id}
-                        className="panel-surface flex items-start gap-3 px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-lg hover:shadow-sm transition-shadow bg-white/80 dark:bg-dark-surface/80"
+                        className="panel-surface flex items-start gap-3 px-4 py-3 border border-line rounded-lg hover:shadow-sm transition-shadow bg-surface/80"
                       >
                         <img
                           src={coverProtocolUrl(e.bookId)}
@@ -247,22 +247,22 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
                             )
                           }}
                           alt=""
-                          className="w-8 h-10 rounded flex-shrink-0 object-cover border border-gray-100 dark:border-gray-800"
+                          className="w-8 h-10 rounded flex-shrink-0 object-cover border border-line"
                         />
-                        <div className="flex-shrink-0 text-xs text-gray-400 whitespace-nowrap w-32">
+                        <div className="flex-shrink-0 text-xs text-fg-subtle whitespace-nowrap w-32">
                           {fmtTime(e.startTime)} · {fmtMinutes(e.durationSeconds)}
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-0.5">
-                            <span className="text-sm font-medium text-gray-700 dark:text-gray-200 truncate">
+                            <span className="text-sm font-medium text-fg truncate">
                               {e.bookTitle}
                             </span>
-                            <span className="text-xs text-gray-400 truncate">{e.chapterTitle}</span>
+                            <span className="text-xs text-fg-subtle truncate">{e.chapterTitle}</span>
                           </div>
-                          <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-1">
+                          <p className="text-xs text-fg-muted line-clamp-1">
                             {e.contentPreview}
                           </p>
-                          <p className="text-[10px] text-gray-400 mt-1">
+                          <p className="text-[10px] text-fg-subtle mt-1">
                             第 {e.startSentenceIndex + 1} →{' '}
                             {e.endSentenceIndex != null ? e.endSentenceIndex + 1 : '?'} 句
                           </p>
@@ -277,7 +277,7 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
                           </button>
                           <button
                             onClick={() => setDeleteTarget(e)}
-                            className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
+                            className="p-1.5 text-fg-subtle hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
                             title="删除此条记录"
                           >
                             <Trash2 className="w-3.5 h-3.5" />

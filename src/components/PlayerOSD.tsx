@@ -47,9 +47,9 @@ export default function PlayerOSD() {
         <Icon className="w-8 h-8" />
         <div className="text-2xl font-semibold tabular-nums">{text}</div>
         {barRatio !== null && (
-          <div className="w-40 h-1.5 rounded-full bg-white/20 overflow-hidden">
+          <div className="w-40 h-1.5 rounded-full bg-surface/20 overflow-hidden">
             <div
-              className="h-full bg-white rounded-full transition-all duration-150"
+              className="h-full bg-surface rounded-full transition-all duration-150"
               style={{ width: `${Math.max(0, Math.min(1, barRatio)) * 100}%` }}
             />
           </div>

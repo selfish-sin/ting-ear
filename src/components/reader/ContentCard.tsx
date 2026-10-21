@@ -145,9 +145,9 @@ function ContentCard({
             className={cn(
               // 与听书一致的「选中框」：圆角底块 + 加粗，保留原来的被读句提示
               'rounded px-0.5 py-0.5',
-              isRead && 'text-gray-400 dark:text-gray-500',
+              isRead && 'text-fg-subtle',
               isCurrent &&
-                'bg-black/[0.07] font-semibold text-gray-950 dark:bg-white/[0.14] dark:text-white'
+                'bg-black/[0.07] font-semibold text-fg/[0.14] dark:text-white'
             )}
             title={
               onSeekToSentence
@@ -247,14 +247,14 @@ function ContentCard({
           'group relative scroll-mt-16 border-l-4 px-4 py-3',
           // 间距走 padding：offsetHeight 计入，虚拟列表垫片才不会算错
           isActive
-            ? 'border-gray-400/70 bg-black/[0.03] dark:border-white/30 dark:bg-white/[0.05]'
+            ? 'border-line-strong/70 bg-black/[0.03]'
             : 'border-transparent'
         )}
       >
         {rawSpeechButton}
         <HeadingTag
           className={cn(
-            'reader-heading font-semibold text-gray-950 dark:text-gray-50',
+            'reader-heading font-semibold text-fg',
             rawSpeechButton && 'pr-8',
             headingSizes[level]
           )}
@@ -281,15 +281,15 @@ function ContentCard({
         block.type === 'list' && 'reader-list',
         isPlainReadingBlock &&
           (isActive
-            ? 'border-l-gray-400/70 bg-black/[0.03] dark:border-l-white/30 dark:bg-white/[0.05]'
+            ? 'border-l-gray-400/70 bg-black/[0.03] dark:border-l-white/30'
             : 'border-l-transparent'),
         !isPlainReadingBlock &&
           (isActive
-            ? 'border-gray-400/70 bg-black/[0.02] shadow-soft dark:border-white/30 dark:bg-white/[0.06]'
-            : 'panel-surface border-gray-200 bg-white/85 dark:border-dark-border dark:bg-dark-surface/85'),
+            ? 'border-line-strong/70 bg-black/[0.02] shadow-soft'
+            : 'panel-surface border-line bg-surface/85'),
         block.type === 'quote' && 'border-l-4 border-l-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/10',
-        block.type === 'code' && 'border-gray-800 bg-gray-950 text-gray-100 dark:bg-black',
-        isNote && 'bg-gray-50 text-gray-500 dark:bg-dark-muted dark:text-gray-400'
+        block.type === 'code' && 'border-line-strong bg-inverse text-inverse-fg/80',
+        isNote && 'bg-surface-muted text-fg-muted '
       )}
     >
       {rawSpeechButton}
@@ -297,7 +297,7 @@ function ContentCard({
         <button
           type="button"
           onClick={() => setCollapsed((value) => !value)}
-          className="flex w-full items-center gap-2 text-left text-xs font-medium text-gray-500 hover:text-primary dark:text-gray-400"
+          className="flex w-full items-center gap-2 text-left text-xs font-medium text-fg-muted hover:text-primary "
           aria-expanded={!collapsed}
         >
           {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -308,11 +308,11 @@ function ContentCard({
       {!collapsed && (
         <div
           className={cn(
-            'text-[17px] leading-[1.9] text-gray-800 dark:text-gray-200',
+            'text-[17px] leading-[1.9] text-fg',
             !block.ttsSkip && onSpeakRaw && 'pr-8',
-            isNote && 'mt-2 text-sm leading-7 text-gray-500 dark:text-gray-400',
-            block.type === 'quote' && 'flex gap-3 italic text-gray-700 dark:text-gray-200',
-            block.type === 'code' && 'flex gap-3 font-mono text-sm leading-6 text-gray-100'
+            isNote && 'mt-2 text-sm leading-7 text-fg-muted',
+            block.type === 'quote' && 'flex gap-3 italic text-fg',
+            block.type === 'code' && 'flex gap-3 font-mono text-sm leading-6 text-fg-subtle'
           )}
         >
           {block.type === 'quote' && <Quote className="mt-1 h-4 w-4 flex-shrink-0 text-emerald-600" />}

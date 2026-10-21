@@ -91,16 +91,16 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="设置">
       <div className="absolute inset-0 bg-black/50" aria-hidden="true" onClick={requestClose} />
 
-      <div className="panel-surface panel-dialog relative z-10 flex h-[85vh] w-full max-w-5xl overflow-hidden rounded-xl bg-white shadow-2xl dark:bg-dark-surface">
-        <nav className="flex w-44 shrink-0 flex-col border-r border-gray-200/80 dark:border-gray-700">
-          <div className="px-3 pb-1 pt-4 text-sm font-semibold text-gray-800 dark:text-gray-100">设置</div>
+      <div className="panel-surface panel-dialog relative z-10 flex h-[85vh] w-full max-w-5xl overflow-hidden rounded-xl bg-surface shadow-2xl">
+        <nav className="flex w-44 shrink-0 flex-col border-r border-line/80">
+          <div className="px-3 pb-1 pt-4 text-sm font-semibold text-fg">设置</div>
           <div className="flex-1 overflow-y-auto px-2 pb-3">
             {SETTINGS_GROUPS.map((group) => {
               const items = filtered.filter((i) => i.group === group.id)
               if (items.length === 0) return null
               return (
                 <div key={group.id} className="mt-3">
-                  <div className="px-2 pb-1 text-[10px] font-medium tracking-wide text-gray-400">{group.label}</div>
+                  <div className="px-2 pb-1 text-[10px] font-medium tracking-wide text-fg-subtle">{group.label}</div>
                   {items.map((item) => (
                     <button
                       key={item.id}
@@ -109,7 +109,7 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
                       className={`mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
                         activePage === item.id
                           ? 'bg-primary/10 font-medium text-primary'
-                          : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5'
+                          : 'text-fg-muted hover:bg-surface-muted dark:hover:bg-surface/5'
                       }`}
                     >
                       <item.icon className="h-4 w-4 shrink-0" />
@@ -120,19 +120,19 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
               )
             })}
             {filtered.length === 0 && (
-              <p className="px-2 pt-4 text-[11px] text-gray-400">没有匹配「{query}」的设置项</p>
+              <p className="px-2 pt-4 text-[11px] text-fg-subtle">没有匹配「{query}」的设置项</p>
             )}
             {hits.length > 0 && (
-              <div className="mt-2 border-t border-gray-200/80 pt-2 dark:border-gray-700">
-                <div className="px-2 pb-1 text-[10px] font-medium tracking-wide text-gray-400">匹配位置</div>
+              <div className="mt-2 border-t border-line/80 pt-2 ">
+                <div className="px-2 pb-1 text-[10px] font-medium tracking-wide text-fg-subtle">匹配位置</div>
                 {hits.map(({ item, anchor }) => (
                   <button
                     key={`hit-${item.id}-${anchor.id}`}
                     type="button"
                     onClick={() => goTo(item.id)}
-                    className="mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5"
+                    className="mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-fg-muted transition-colors hover:bg-surface-muted dark:hover:bg-surface/5"
                   >
-                    <item.icon className="h-3.5 w-3.5 shrink-0 text-gray-400" />
+                    <item.icon className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
                     <span className="truncate">
                       {item.label} · {anchor.label}
                     </span>
@@ -144,9 +144,9 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
         </nav>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center gap-3 border-b border-gray-200/80 px-4 py-2.5 dark:border-gray-700">
+          <div className="flex items-center gap-3 border-b border-line/80 px-4 py-2.5 ">
             <label className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
               <input
                 type="search"
                 value={query}
@@ -155,13 +155,13 @@ export default function SettingsModal({ onClose, showToast }: SettingsModalProps
                   if (e.key === 'Enter') submitSearch()
                 }}
                 placeholder="搜索设置…"
-                className="w-full rounded-lg border border-gray-200 bg-white/70 py-1.5 pl-8 pr-3 text-sm text-gray-700 outline-none focus:border-primary dark:border-gray-600 dark:bg-dark-muted/70 dark:text-gray-200"
+                className="w-full rounded-lg border border-line bg-surface/70 py-1.5 pl-8 pr-3 text-sm text-fg outline-none focus:border-primary "
               />
             </label>
             <button
               type="button"
               onClick={requestClose}
-              className="rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+              className="rounded p-1.5 text-fg-subtle hover:bg-surface-muted hover:text-fg-muted dark:hover:bg-surface-raised dark:hover:text-fg-subtle"
               aria-label="关闭设置"
               title="关闭设置"
             >

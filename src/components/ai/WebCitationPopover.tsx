@@ -30,8 +30,8 @@ export default function WebCitationPopover({ source }: WebCitationPopoverProps) 
       }
       triggerContent={<span>[{key}]</span>}
     >
-      <div className="mb-1 font-semibold text-gray-800 dark:text-gray-100">{source.title}</div>
-      <div className="mb-1 text-[10px] text-gray-400">
+      <div className="mb-1 font-semibold text-fg">{source.title}</div>
+      <div className="mb-1 text-[10px] text-fg-subtle">
         {hostLabel(source.url, source.title)}
         {source.sourceType ? ` · ${source.sourceType}` : ''}
       </div>

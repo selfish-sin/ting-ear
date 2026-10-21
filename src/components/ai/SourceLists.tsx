@@ -48,7 +48,7 @@ export function WebSourceList({
       {sources.map((source) => (
         <li
           key={`web-src-${source.index}-${source.url || source.title}`}
-          className="rounded-md border border-gray-100 bg-white/80 px-2 py-1.5 dark:border-dark-border dark:bg-dark-surface/60"
+          className="rounded-md border border-line bg-surface/80 px-2 py-1.5"
         >
           <div className="flex items-start gap-1.5">
             <span
@@ -66,19 +66,19 @@ export function WebSourceList({
                 ) : (
                   <Globe className="h-3 w-3 flex-shrink-0 text-sky-600" />
                 )}
-                <span className="text-[11px] font-medium text-gray-800 dark:text-gray-100">
+                <span className="text-[11px] font-medium text-fg">
                   {source.title}
                 </span>
-                <span className="text-[10px] text-gray-400">
+                <span className="text-[10px] text-fg-subtle">
                   {hostLabel(source.url, source.title)}
                 </span>
-                <span className="text-[10px] text-gray-400">· {source.sourceType}</span>
+                <span className="text-[10px] text-fg-subtle">· {source.sourceType}</span>
                 {source.provider && (
-                  <span className="text-[10px] text-gray-400">· {source.provider}</span>
+                  <span className="text-[10px] text-fg-subtle">· {source.provider}</span>
                 )}
               </div>
               {source.snippet && (
-                <p className="mt-0.5 max-h-24 overflow-y-auto whitespace-pre-wrap text-[11px] leading-5 text-gray-500 dark:text-gray-400">
+                <p className="mt-0.5 max-h-24 overflow-y-auto whitespace-pre-wrap text-[11px] leading-5 text-fg-muted">
                   {source.snippet}
                 </p>
               )}
@@ -114,24 +114,24 @@ export function BookSourceList({
       {sources.map((source) => (
         <li
           key={`book-src-${source.index}-${source.memoryId}`}
-          className="rounded-md border border-gray-100 bg-white/80 px-2 py-1.5 dark:border-dark-border dark:bg-dark-surface/60"
+          className="rounded-md border border-line bg-surface/80 px-2 py-1.5"
         >
           <div className="flex items-start gap-1.5">
             <BookOpen className="mt-0.5 h-3 w-3 flex-shrink-0 text-emerald-600" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1">
                 <CitationPopover source={source} onNavigate={onNavigate ?? (() => undefined)} />
-                <span className="font-medium text-gray-800 dark:text-gray-100">
+                <span className="font-medium text-fg">
                   {source.chapterTitle ||
                     (source.chapterIndex < 0 ? '全书' : `第 ${source.chapterIndex + 1} 章`)}
                 </span>
                 {Number.isFinite(source.score) && source.score > 0 && (
-                  <span className="text-[10px] text-gray-400">
+                  <span className="text-[10px] text-fg-subtle">
                     相关度 {(source.score * 100).toFixed(0)}%
                   </span>
                 )}
               </div>
-              <p className="mt-0.5 line-clamp-3 text-[11px] leading-5 text-gray-500 dark:text-gray-400">
+              <p className="mt-0.5 line-clamp-3 text-[11px] leading-5 text-fg-muted">
                 {source.content}
               </p>
               {onNavigate && (

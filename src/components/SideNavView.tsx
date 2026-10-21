@@ -63,7 +63,7 @@ function NavItem({ id, label, icon: Icon, currentView, expanded, onViewChange, t
 
 /** 分组小标题：仅展开时显示 */
 function GroupTitle({ text }: { text: string }): JSX.Element {
-  return <div className="text-[11px] text-gray-400 px-3 pt-3 pb-1">{text}</div>
+  return <div className="text-[11px] text-fg-subtle px-3 pt-3 pb-1">{text}</div>
 }
 
 export function SideNavView({
@@ -83,7 +83,7 @@ export function SideNavView({
 
   return (
     <aside
-      className={`panel-nav h-full flex flex-col bg-surface/80 dark:bg-dark-surface/80 border-r border-gray-200 dark:border-dark-border shrink-0 transition-[width] duration-200 ease-in-out ${
+      className={`panel-nav h-full flex flex-col bg-surface/80 border-r border-line shrink-0 transition-[width] duration-200 ease-in-out ${
         expanded ? 'w-52' : 'w-14'
       }`}
     >
@@ -91,7 +91,7 @@ export function SideNavView({
       <div className={`px-2 pt-3 pb-2 flex items-center gap-2 ${expanded ? 'justify-start' : 'justify-center'}`}>
         {logoUrl && <img src={logoUrl} alt="听伴" className="w-8 h-8 rounded-xl shrink-0" />}
         {expanded && (
-          <span className="font-semibold text-sm text-gray-800 dark:text-gray-100 leading-tight truncate">
+          <span className="font-semibold text-sm text-fg leading-tight truncate">
             听伴
           </span>
         )}

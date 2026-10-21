@@ -37,9 +37,9 @@ export default function TitleBar({ immersive = false, onToggleImmersive }: Title
   const handleClose = () => window.api?.windowClose()
 
   const btn =
-    'w-10 h-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10 transition-colors'
+    'w-10 h-full flex items-center justify-center text-fg-muted hover:bg-black/5 dark:hover:bg-surface/10 transition-colors'
   const btnWide =
-    'w-11 h-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10 transition-colors'
+    'w-11 h-full flex items-center justify-center text-fg-muted hover:bg-black/5 dark:hover:bg-surface/10 transition-colors'
 
   if (immersive) {
     return (
@@ -63,7 +63,7 @@ export default function TitleBar({ immersive = false, onToggleImmersive }: Title
           <button
             type="button"
             onClick={handleClose}
-            className="flex h-full w-11 items-center justify-center text-gray-500 transition-colors hover:bg-red-500 hover:text-white dark:text-gray-400"
+            className="flex h-full w-11 items-center justify-center text-fg-muted transition-colors hover:bg-red-500 hover:text-white "
             title="关闭"
           >
             <X className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -74,7 +74,7 @@ export default function TitleBar({ immersive = false, onToggleImmersive }: Title
   }
 
   return (
-    <div className="panel-chrome titlebar-drag flex h-8 select-none items-stretch border-b border-black/5 bg-white/55 dark:border-white/10 dark:bg-dark-surface/55">
+    <div className="panel-chrome titlebar-drag flex h-8 select-none items-stretch border-b border-line/5 bg-surface/55">
       <div className="min-w-0 flex-1" />
       <div className="titlebar-no-drag flex h-full flex-shrink-0 items-stretch">
         {onToggleImmersive && (
@@ -95,7 +95,7 @@ export default function TitleBar({ immersive = false, onToggleImmersive }: Title
         <button
           type="button"
           onClick={handleClose}
-          className="flex h-full w-11 items-center justify-center text-gray-500 transition-colors hover:bg-red-500 hover:text-white dark:text-gray-400"
+          className="flex h-full w-11 items-center justify-center text-fg-muted transition-colors hover:bg-red-500 hover:text-white "
           title="关闭"
         >
           <X className="h-3.5 w-3.5" strokeWidth={1.75} />

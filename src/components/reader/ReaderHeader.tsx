@@ -18,7 +18,7 @@ function ReaderHeaderImpl({ left, right, immersive = false }: ReaderHeaderProps)
   if (immersive) return null
 
   return (
-    <header className="panel-chrome flex h-11 flex-shrink-0 items-center gap-2 border-b border-black/5 bg-white/50 px-3 backdrop-blur-sm dark:border-white/10 dark:bg-dark-surface/45">
+    <header className="panel-chrome flex h-11 flex-shrink-0 items-center gap-2 border-b border-line/5 bg-surface/50 px-3 backdrop-blur-sm">
       {/* 左：章节选择等 */}
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {left}

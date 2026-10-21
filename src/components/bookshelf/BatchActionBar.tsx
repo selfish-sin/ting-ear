@@ -156,7 +156,7 @@ export default function BatchActionBar({
       <button
         type="button"
         onClick={onExitSelection}
-        className="px-2 py-1 text-xs font-medium text-gray-700 dark:text-gray-200 hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1"
+        className="px-2 py-1 text-xs font-medium text-fg hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1"
         title="退出多选"
       >
         <X className="w-3.5 h-3.5" /> 退出
@@ -168,7 +168,7 @@ export default function BatchActionBar({
       <button
         type="button"
         onClick={allSelected ? onClearSelection : onSelectAll}
-        className="px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-primary rounded hover:bg-primary/10 transition-colors"
+        className="px-2 py-1 text-xs text-fg-muted hover:text-primary rounded hover:bg-primary/10 transition-colors"
       >
         {allSelected ? '取消全选' : '全选'}
       </button>
@@ -182,13 +182,13 @@ export default function BatchActionBar({
             setNewTitle('')
           }}
           disabled={selectedCount === 0}
-          className="px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-2 py-1 text-xs text-fg-muted hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
           title="把选中书籍加入专辑"
         >
           <FolderInput className="w-3 h-3" /> 加入专辑
         </button>
         {albumMenuOpen && (
-          <div className="absolute right-0 top-full mt-1 z-40 w-56 max-h-72 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-dark-raised shadow-xl py-1">
+          <div className="absolute right-0 top-full mt-1 z-40 w-56 max-h-72 overflow-y-auto rounded-lg border border-line bg-surface shadow-xl py-1">
             <button
               type="button"
               onClick={() => setCreating(true)}
@@ -197,7 +197,7 @@ export default function BatchActionBar({
               <FolderPlus className="w-3.5 h-3.5" /> 新建专辑并放入…
             </button>
             {creating && (
-              <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-700 space-y-2">
+              <div className="px-3 py-2 border-b border-line space-y-2">
                 <input
                   ref={inputRef}
                   value={newTitle}
@@ -214,7 +214,7 @@ export default function BatchActionBar({
                     }
                   }}
                   placeholder="专辑名称"
-                  className="w-full px-2 py-1.5 text-xs rounded border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-2 py-1.5 text-xs rounded border border-line bg-surface-muted text-fg focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
                 <div className="flex justify-end gap-1">
                   <button
@@ -223,7 +223,7 @@ export default function BatchActionBar({
                       setCreating(false)
                       setNewTitle('')
                     }}
-                    className="px-2 py-0.5 text-[11px] text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                    className="px-2 py-0.5 text-[11px] text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised rounded"
                   >
                     取消
                   </button>
@@ -239,7 +239,7 @@ export default function BatchActionBar({
               </div>
             )}
             {otherAlbums.length === 0 && !creating && (
-              <p className="px-3 py-2 text-[11px] text-gray-400">暂无其他专辑，可新建</p>
+              <p className="px-3 py-2 text-[11px] text-fg-subtle">暂无其他专辑，可新建</p>
             )}
             {otherAlbums.map((album) => (
               <button
@@ -249,14 +249,14 @@ export default function BatchActionBar({
                   onAddToAlbum(album.id)
                   setAlbumMenuOpen(false)
                 }}
-                className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 truncate"
+                className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs text-fg hover:bg-surface-muted dark:hover:bg-surface-raised/60 truncate"
                 title={album.title}
               >
                 {isFavoritesAlbum(album) ? (
                   <Star className="w-3 h-3 text-amber-400 fill-amber-400 flex-shrink-0" />
                 ) : null}
                 <span className="truncate">{album.title}</span>
-                <span className="ml-auto text-[10px] text-gray-400 flex-shrink-0">
+                <span className="ml-auto text-[10px] text-fg-subtle flex-shrink-0">
                   {album.items.filter((i) => i.resourceType === 'book' && bookIdSet.has(i.resourceId)).length}
                 </span>
               </button>
@@ -270,7 +270,7 @@ export default function BatchActionBar({
           type="button"
           onClick={onRemoveFromCurrentAlbum}
           disabled={selectedCount === 0}
-          className="px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-primary rounded hover:bg-primary/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-2 py-1 text-xs text-fg-muted hover:text-primary rounded hover:bg-primary/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           移出专辑
         </button>
@@ -280,13 +280,13 @@ export default function BatchActionBar({
         type="button"
         onClick={onBatchAskInChat}
         disabled={selectedCount === 0}
-        className="px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="px-2 py-1 text-xs text-fg-muted hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
         title="到全库对话中询问这几本书"
       >
         <MessagesSquare className="w-3 h-3" /> 到对话中询问
       </button>
 
-      <div className="w-px h-4 bg-gray-300 dark:bg-gray-600" />
+      <div className="w-px h-4 bg-line-strong" />
 
       <div className="relative">
         <button
@@ -294,7 +294,7 @@ export default function BatchActionBar({
           type="button"
           onClick={toggleMoreMenu}
           disabled={selectedCount === 0}
-          className="px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-2 py-1 text-xs text-fg-muted hover:text-primary rounded hover:bg-primary/10 transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
           title="更多批量操作"
         >
           {moreIcon}
@@ -314,7 +314,7 @@ export default function BatchActionBar({
               onBatchKbSync()
             }}
             disabled={kbSyncProgress !== null || selectedCount === 0}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg hover:bg-surface-muted dark:hover:bg-surface/5 disabled:opacity-50 disabled:cursor-not-allowed"
             title="把选中的书同步到远程知识库（nmem）"
           >
             <CloudUpload className={`w-3.5 h-3.5 ${kbSyncProgress ? 'animate-spin' : ''}`} />
@@ -329,7 +329,7 @@ export default function BatchActionBar({
               onBatchReprocess()
             }}
             disabled={reprocessProgress !== null || selectedCount === 0}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg hover:bg-surface-muted dark:hover:bg-surface/5 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${reprocessProgress ? 'animate-spin' : ''}`} />
             {reprocessProgress
@@ -343,7 +343,7 @@ export default function BatchActionBar({
               onBatchExportBookmarks()
             }}
             disabled={selectedCount === 0}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg hover:bg-surface-muted dark:hover:bg-surface/5 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Upload className="w-3.5 h-3.5" /> 导出书签
           </button>
@@ -354,7 +354,7 @@ export default function BatchActionBar({
               onBatchExportAudio()
             }}
             disabled={selectedCount === 0}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg hover:bg-surface-muted dark:hover:bg-surface/5 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Download className="w-3.5 h-3.5" /> 导出音频
           </button>

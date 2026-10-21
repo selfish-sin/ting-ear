@@ -366,15 +366,15 @@ export default function RangeSelector({
         onClick={onCancel}
       >
         <div
-          className="w-full max-w-md bg-white dark:bg-dark-raised rounded-xl shadow-2xl overflow-hidden"
+          className="w-full max-w-md bg-surface rounded-xl shadow-2xl overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-700">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-line">
             <div className="flex items-center gap-2">
               <History className="w-5 h-5 text-primary" />
-              <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100">编辑记录</h2>
+              <h2 className="text-base font-semibold text-fg">编辑记录</h2>
             </div>
-            <button onClick={onCancel} className="p-1 text-gray-400 hover:text-gray-600 rounded">
+            <button onClick={onCancel} className="p-1 text-fg-subtle hover:text-fg-muted rounded">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -386,7 +386,7 @@ export default function RangeSelector({
                   selectedRecordId === item.key ||
                   (!selectedRecordId && item.key === (currentDiffersFromOriginal ? '__current__' : '__original__'))
                     ? 'bg-primary/5 border border-primary/20'
-                    : 'hover:bg-gray-50 dark:hover:bg-gray-700/50 border border-transparent'
+                    : 'hover:bg-surface-muted dark:hover:bg-surface-raised/50 border border-transparent'
                 }`}
               >
                 <input
@@ -401,14 +401,14 @@ export default function RangeSelector({
                 />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm text-gray-700 dark:text-gray-200">{item.label}</span>
+                    <span className="text-sm text-fg">{item.label}</span>
                     <span
                       className={`text-[10px] px-1.5 py-0.5 rounded flex-shrink-0 ${
                         item.type === 'ai-clean'
                           ? 'bg-purple-100 text-purple-700'
                           : item.type === 'trim-spaces'
                             ? 'bg-amber-100 text-amber-700'
-                            : 'bg-gray-100 text-gray-500'
+                            : 'bg-surface-muted text-fg-muted'
                       }`}
                     >
                       {item.type === 'ai-clean'
@@ -424,15 +424,15 @@ export default function RangeSelector({
                                 : '原文'}
                     </span>
                   </div>
-                  <p className="text-xs text-gray-400 mt-0.5">{item.extra}</p>
+                  <p className="text-xs text-fg-subtle mt-0.5">{item.extra}</p>
                 </div>
               </label>
             ))}
           </div>
-          <div className="flex justify-end gap-2 px-5 py-3 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900">
+          <div className="flex justify-end gap-2 px-5 py-3 border-t border-line bg-surface-muted">
             <button
               onClick={onCancel}
-              className="px-4 py-1.5 text-sm text-gray-500 hover:bg-gray-100 rounded-lg"
+              className="px-4 py-1.5 text-sm text-fg-muted hover:bg-surface-muted rounded-lg"
             >
               取消
             </button>
@@ -455,24 +455,24 @@ export default function RangeSelector({
       onClick={onCancel}
     >
       <div
-        className="w-full max-w-md bg-white dark:bg-dark-raised rounded-xl shadow-2xl overflow-hidden"
+        className="w-full max-w-md bg-surface rounded-xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-700">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-line">
           <div className="flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-primary" />
-            <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100">选择章节</h2>
+            <h2 className="text-base font-semibold text-fg">选择章节</h2>
             {isPending && (
-              <span className="text-[10px] text-gray-400 animate-pulse">切换中…</span>
+              <span className="text-[10px] text-fg-subtle animate-pulse">切换中…</span>
             )}
           </div>
-          <button onClick={onCancel} className="p-1 text-gray-400 hover:text-gray-600 rounded">
+          <button onClick={onCancel} className="p-1 text-fg-subtle hover:text-fg-muted rounded">
             <X className="w-5 h-5" />
           </button>
         </div>
         <div className="px-5 py-3">
           <div className="flex items-center justify-between mb-2">
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-fg-subtle">
               {mode === 'merged'
                 ? `原始 ${originalCount} 章 → 合并 ${displayChapters.length} 章`
                 : mode === 'smart'
@@ -482,14 +482,14 @@ export default function RangeSelector({
                     : `${displayChapters.length} 章（原始）`}
             </p>
             <div className="flex items-center gap-2">
-              <div className="flex rounded-md border border-gray-200 dark:border-gray-600 overflow-hidden text-xs">
+              <div className="flex rounded-md border border-line overflow-hidden text-xs">
                 <button
                   type="button"
                   onClick={() => switchMode('original')}
                   className={`px-2 py-0.5 ${
                     mode === 'original'
                       ? 'bg-primary text-white'
-                      : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700'
+                      : 'text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised'
                   }`}
                 >
                   原始
@@ -500,7 +500,7 @@ export default function RangeSelector({
                   className={`px-2 py-0.5 flex items-center gap-0.5 ${
                     mode === 'merged'
                       ? 'bg-primary text-white'
-                      : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700'
+                      : 'text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised'
                   }`}
                 >
                   <Combine className="w-3 h-3" />
@@ -512,7 +512,7 @@ export default function RangeSelector({
                   className={`px-2 py-0.5 flex items-center gap-0.5 ${
                     mode === 'smart'
                       ? 'bg-primary text-white'
-                      : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700'
+                      : 'text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised'
                   }`}
                 >
                   <Combine className="w-3 h-3" />
@@ -524,7 +524,7 @@ export default function RangeSelector({
                   className={`px-2 py-0.5 flex items-center gap-0.5 ${
                     mode === 'custom'
                       ? 'bg-primary text-white'
-                      : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700'
+                      : 'text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised'
                   }`}
                 >
                   <GitMerge className="w-3 h-3" />
@@ -559,13 +559,13 @@ export default function RangeSelector({
                 <>
                   <button
                     onClick={undoLastMerge}
-                    className="px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                    className="px-2 py-1 text-xs text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised rounded"
                   >
                     撤销合并
                   </button>
                   <button
                     onClick={clearAllMerges}
-                    className="px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                    className="px-2 py-1 text-xs text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised rounded"
                   >
                     清除全部
                   </button>
@@ -586,14 +586,14 @@ export default function RangeSelector({
                         className={`px-2 py-1 text-xs rounded ${
                           activePlanName === plan.name
                             ? 'bg-primary/10 text-primary border border-primary/20'
-                            : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'
+                            : 'text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised'
                         }`}
                       >
                         {plan.name}
                       </button>
                       <button
                         onClick={() => deletePlan(plan.name)}
-                        className="text-gray-300 hover:text-red-400"
+                        className="text-fg-subtle hover:text-red-400"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -602,7 +602,7 @@ export default function RangeSelector({
                 </div>
               )}
               {mergeSelection.length > 0 && mergeSelection.length < 2 && (
-                <span className="text-xs text-gray-400">再选 1 章即可合并</span>
+                <span className="text-xs text-fg-subtle">再选 1 章即可合并</span>
               )}
             </div>
           )}
@@ -615,7 +615,7 @@ export default function RangeSelector({
                 value={planName}
                 onChange={(e) => setPlanName(e.target.value)}
                 placeholder="方案名称"
-                className="flex-1 px-2 py-1 text-xs border border-gray-200 dark:border-gray-600 rounded bg-transparent"
+                className="flex-1 px-2 py-1 text-xs border border-line rounded bg-transparent"
                 autoFocus
               />
               <button
@@ -627,7 +627,7 @@ export default function RangeSelector({
               </button>
               <button
                 onClick={() => { setShowSavePlan(false); setPlanName('') }}
-                className="px-2 py-1 text-xs text-gray-400 hover:bg-gray-100 rounded"
+                className="px-2 py-1 text-xs text-fg-subtle hover:bg-surface-muted rounded"
               >
                 取消
               </button>
@@ -651,7 +651,7 @@ export default function RangeSelector({
                   className={`flex items-center gap-3 px-3 rounded-lg cursor-pointer ${
                     isMergeCandidate
                       ? 'bg-primary/10 border border-primary/30'
-                      : 'hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                      : 'hover:bg-surface-muted dark:hover:bg-surface-raised/50'
                   }`}
                   style={{ height: ROW_H }}
                 >
@@ -665,12 +665,12 @@ export default function RangeSelector({
                         toggleChapter(idx)
                       }
                     }}
-                    className="w-4 h-4 rounded border-gray-300 text-primary"
+                    className="w-4 h-4 rounded border-line-strong text-primary"
                   />
-                  <span className="flex-1 text-sm text-gray-700 dark:text-gray-200 truncate">
+                  <span className="flex-1 text-sm text-fg truncate">
                     {ch.title}
                   </span>
-                  <span className="text-xs text-gray-400">{ch.sentenceCount}句</span>
+                  <span className="text-xs text-fg-subtle">{ch.sentenceCount}句</span>
                 </label>
               )
             })}
@@ -679,7 +679,7 @@ export default function RangeSelector({
 
           {/* 自定义模式下显示合并提示 */}
           {mode === 'custom' && (
-            <p className="text-xs text-gray-400 mt-2">
+            <p className="text-xs text-fg-subtle mt-2">
               {mergeSelection.length === 0
                 ? '勾选相邻章节后点「合并」按钮'
                 : mergeSelection.length === 1
@@ -701,10 +701,10 @@ export default function RangeSelector({
             </p>
           )}
         </div>
-        <div className="flex justify-between gap-2 px-5 py-3 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900">
+        <div className="flex justify-between gap-2 px-5 py-3 border-t border-line bg-surface-muted">
           <button
             onClick={() => setPage(0)}
-            className="flex items-center gap-1 px-3 py-1.5 text-sm text-gray-500 hover:bg-gray-100 rounded-lg"
+            className="flex items-center gap-1 px-3 py-1.5 text-sm text-fg-muted hover:bg-surface-muted rounded-lg"
           >
             <ChevronLeft className="w-4 h-4" /> 上一页
           </button>

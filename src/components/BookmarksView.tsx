@@ -168,7 +168,7 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
               options={bookFilterOptions}
             />
             <div className="relative flex-1 max-w-xs">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle pointer-events-none" />
               <input
                 type="text"
                 placeholder="搜索书签备注或内容"
@@ -218,19 +218,19 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
               return (
                 <div
                   key={bookId}
-                  className="panel-surface border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden bg-white/80 dark:bg-dark-surface/80"
+                  className="panel-surface border border-line rounded-lg overflow-hidden bg-surface/80"
                 >
                   {/* Book header */}
                   <button
                     onClick={() => toggleCollapse(bookId)}
-                    className="w-full flex items-center gap-2 px-4 py-2.5 bg-gray-50 dark:bg-dark-surface text-left"
+                    className="w-full flex items-center gap-2 px-4 py-2.5 bg-surface-muted text-left"
                   >
                     {isCollapsed ? (
                       <ChevronRight className="w-4 h-4" />
                     ) : (
                       <ChevronDown className="w-4 h-4" />
                     )}
-                    <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                    <span className="text-sm font-medium text-fg">
                       {group.bookTitle}
                     </span>
                     <span className="text-xs px-1.5 py-0.5 bg-primary/10 text-primary rounded">
@@ -244,16 +244,16 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
                       {group.bookmarks.map((bm) => (
                         <div
                           key={bm.id}
-                          className="flex items-start gap-3 px-4 py-3 border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50"
+                          className="flex items-start gap-3 px-4 py-3 border-t border-line hover:bg-surface-muted"
                         >
                           {/* Content */}
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 text-xs text-gray-400 dark:text-gray-500 mb-1">
+                            <div className="flex items-center gap-2 text-xs text-fg-subtle mb-1">
                               <span>第 {bm.sentenceIndex + 1} 句</span>
                               <span>·</span>
                               <span>{formatRelativeTime(bm.createdAt)}</span>
                             </div>
-                            <p className="text-sm text-gray-700 dark:text-gray-200 line-clamp-2">
+                            <p className="text-sm text-fg line-clamp-2">
                               {bm.content}
                             </p>
                             {editingId === bm.id ? (
@@ -270,7 +270,7 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
                                       setEditValue('')
                                     }
                                   }}
-                                  className="flex-1 text-xs px-2 py-1 border rounded bg-white dark:bg-dark-muted text-gray-700 dark:text-gray-200"
+                                  className="flex-1 text-xs px-2 py-1 border rounded bg-surface text-fg"
                                   placeholder="书签备注"
                                 />
                                 <button
@@ -284,13 +284,13 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
                                     setEditingId(null)
                                     setEditValue('')
                                   }}
-                                  className="text-xs text-gray-400 hover:underline"
+                                  className="text-xs text-fg-subtle hover:underline"
                                 >
                                   取消
                                 </button>
                               </div>
                             ) : bm.note ? (
-                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 italic">
+                              <p className="text-xs text-fg-muted mt-1 italic">
                                 {bm.note}
                               </p>
                             ) : null}
@@ -307,14 +307,14 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
                             </button>
                             <button
                               onClick={() => startEdit(bm)}
-                              className="p-1.5 text-gray-400 hover:text-primary hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                              className="p-1.5 text-fg-subtle hover:text-primary hover:bg-surface-muted dark:hover:bg-surface-raised rounded"
                               title="编辑备注"
                             >
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
                             <button
                               onClick={() => handleDelete(bm)}
-                              className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
+                              className="p-1.5 text-fg-subtle hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
                               title="删除"
                             >
                               <Trash2 className="w-3.5 h-3.5" />

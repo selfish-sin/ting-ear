@@ -60,7 +60,7 @@ export default function AnchoredDropdown({
       <div className="fixed inset-0 z-[99]" onClick={onClose} />
       <div
         data-dropdown-panel="true"
-        className={`fixed z-[100] ${spacingClass} rounded-xl border border-gray-200 bg-white py-1 shadow-card dark:border-dark-border dark:bg-dark-raised ${
+        className={`fixed z-[100] ${spacingClass} rounded-xl border border-line bg-surface py-1 shadow-card ${
           overflowVisible ? 'overflow-visible' : 'max-h-72 overflow-y-auto'
         }`}
         style={positionStyle}

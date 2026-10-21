@@ -48,20 +48,20 @@ export default function NewConversationScopeDialog({
               'flex items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors',
               scope === value
                 ? 'border-primary/50 bg-primary/5'
-                : 'border-gray-200 hover:border-gray-300 dark:border-dark-border dark:hover:border-gray-600'
+                : 'border-line hover:border-line-strong dark:hover:border-line-strong'
             )}
           >
             <span
               className={cn(
                 'mt-0.5 flex h-3.5 w-3.5 flex-shrink-0 items-center justify-center rounded-full border',
-                scope === value ? 'border-primary' : 'border-gray-300 dark:border-gray-500'
+                scope === value ? 'border-primary' : 'border-line-strong'
               )}
             >
               {scope === value && <span className="h-2 w-2 rounded-full bg-primary" />}
             </span>
             <span className="min-w-0">
-              <span className="block text-sm font-medium text-gray-800 dark:text-gray-100">{label}</span>
-              <span className="block text-xs leading-relaxed text-gray-400">{hint}</span>
+              <span className="block text-sm font-medium text-fg">{label}</span>
+              <span className="block text-xs leading-relaxed text-fg-subtle">{hint}</span>
             </span>
           </button>
         ))}

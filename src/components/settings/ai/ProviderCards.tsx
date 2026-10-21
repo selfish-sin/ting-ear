@@ -48,7 +48,7 @@ const TONE_CLASS: Record<string, string> = {
   ok: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
   warn: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
   bad: 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300',
-  idle: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+  idle: 'bg-surface-muted text-fg-muted '
 }
 
 /** 该源声明的全部下拉插槽（按固定顺序渲染：子渠道/模型 → 档位） */
@@ -115,21 +115,21 @@ function ProviderCard({
 
   return (
     <div
-      className={`space-y-1.5 rounded-lg border p-2 dark:border-gray-700 ${
-        retired ? 'border-gray-200 bg-gray-50/60 dark:border-gray-700 dark:bg-gray-900/30' : 'border-gray-100 dark:border-gray-700'
+      className={`space-y-1.5 rounded-lg border p-2  ${
+        retired ? 'border-line bg-surface-muted/60' : 'border-line'
       }`}
     >
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[11px] font-medium text-gray-700 dark:text-gray-200">{meta.label}</span>
+        <span className="text-[11px] font-medium text-fg">{meta.label}</span>
         <Badge meta={meta} status={retired ? 'retired' : status} />
-        {state?.status === 'loading' && <span className="text-[10px] text-gray-400">测试中…</span>}
-        <span className="ml-auto flex items-center gap-2 text-[10px] text-gray-400">
+        {state?.status === 'loading' && <span className="text-[10px] text-fg-subtle">测试中…</span>}
+        <span className="ml-auto flex items-center gap-2 text-[10px] text-fg-subtle">
           {meta.keyUrl && (
             <a
               href={meta.keyUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-0.5 hover:text-gray-600 dark:hover:text-gray-200"
+              className="inline-flex items-center gap-0.5 hover:text-fg-muted dark:hover:text-fg-subtle"
             >
               申请 Key <ExternalLink className="h-2.5 w-2.5" />
             </a>
@@ -138,14 +138,14 @@ function ProviderCard({
             href={meta.docsUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-0.5 hover:text-gray-600 dark:hover:text-gray-200"
+            className="inline-flex items-center gap-0.5 hover:text-fg-muted dark:hover:text-fg-subtle"
           >
             文档 <ExternalLink className="h-2.5 w-2.5" />
           </a>
         </span>
       </div>
 
-      <p className="text-[10px] leading-relaxed text-gray-500 dark:text-gray-400">
+      <p className="text-[10px] leading-relaxed text-fg-muted">
         {meta.description}
         <br />
         {meta.quota.freeNote}
@@ -168,7 +168,7 @@ function ProviderCard({
           <button
             type="button"
             onClick={() => setShowKey((v) => !v)}
-            className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
+            className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-fg-subtle"
           >
             {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
           </button>
@@ -188,7 +188,7 @@ function ProviderCard({
       {/* 声明式插槽：下拉（智谱引擎 / 豆包模型 / 豆包档位…）——按 meta.settingKey 读写，无按源硬编码 */}
       {selectSlots(meta).map((slot) => (
         <label key={slot.settingKey} className="block">
-          <span className="mb-1 block text-[10px] font-medium text-gray-500">{slot.label}</span>
+          <span className="mb-1 block text-[10px] font-medium text-fg-muted">{slot.label}</span>
           <select
             value={String(readSlot(value.webSearch, slot.settingKey) || slot.options[0]?.value || '')}
             onChange={(e) => onUpdate({ [slot.settingKey]: e.target.value } as never)}
@@ -205,7 +205,7 @@ function ProviderCard({
 
       {/* 声明式插槽：成本敏感开关（抓正文按页计费，默认关）——同样按 settingKey 读写 */}
       {meta.scrapeOption && (
-        <label className="flex items-start gap-2 text-[10px] text-gray-600 dark:text-gray-300">
+        <label className="flex items-start gap-2 text-[10px] text-fg-muted">
           <input
             type="checkbox"
             checked={readSlot(value.webSearch, meta.scrapeOption.settingKey) === true}
@@ -224,7 +224,7 @@ function ProviderCard({
           type="button"
           onClick={() => onProbe(meta.id)}
           disabled={state?.status === 'loading'}
-          className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+          className={`${settingsBtnClass} border border-line bg-surface text-fg`}
         >
           <Zap className="h-3 w-3" />
           测试连接
@@ -237,7 +237,7 @@ function ProviderCard({
             disabled={!canMoveUp}
             aria-label={`上移 ${meta.label}`}
             title="上移（自动切换时更早被尝试）"
-            className="rounded border border-gray-200 px-1 py-0.5 text-gray-500 disabled:opacity-30 dark:border-gray-600 dark:text-gray-400"
+            className="rounded border border-line px-1 py-0.5 text-fg-muted disabled:opacity-30"
           >
             <ArrowUp className="h-3 w-3" />
           </button>
@@ -247,13 +247,13 @@ function ProviderCard({
             disabled={!canMoveDown}
             aria-label={`下移 ${meta.label}`}
             title="下移（自动切换时更晚被尝试）"
-            className="rounded border border-gray-200 px-1 py-0.5 text-gray-500 disabled:opacity-30 dark:border-gray-600 dark:text-gray-400"
+            className="rounded border border-line px-1 py-0.5 text-fg-muted disabled:opacity-30"
           >
             <ArrowDown className="h-3 w-3" />
           </button>
         </span>
         {meta.auth !== 'none' && (
-          <label className="flex items-center gap-1 text-[10px] text-gray-500">
+          <label className="flex items-center gap-1 text-[10px] text-fg-muted">
             <input
               type="checkbox"
               checked={config.enabled !== false}
@@ -278,7 +278,7 @@ function ProviderCard({
       </div>
 
       {hint && state?.status !== 'ready' && (
-        <p className="text-[10px] leading-relaxed text-gray-400 dark:text-gray-500">{hint}</p>
+        <p className="text-[10px] leading-relaxed text-fg-subtle">{hint}</p>
       )}
     </div>
   )
@@ -382,12 +382,12 @@ export default function ProviderCards(props: ProviderCardsProps) {
           type="button"
           onClick={onProbeAll}
           disabled={probingAll}
-          className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+          className={`${settingsBtnClass} border border-line bg-surface text-fg`}
         >
           <Zap className="h-3 w-3" />
           {probingAll ? '测试中…' : '全部测试'}
         </button>
-        <span className="text-[10px] text-gray-500 dark:text-gray-400">
+        <span className="text-[10px] text-fg-muted">
           自动切换顺序：
           {ordered.map((m, i) => (
             <span key={m.id}>
@@ -404,8 +404,8 @@ export default function ProviderCards(props: ProviderCardsProps) {
       {ordered.filter((m) => m.status !== 'retired').map(renderCard)}
 
       {retired.length > 0 && (
-        <details className="group rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/30">
-          <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+        <details className="group rounded-lg border border-line bg-surface-muted">
+          <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-fg-muted hover:text-fg dark:hover:text-fg-subtle">
             已停用渠道（{retired.map((m) => m.label.replace(/（.*?）/g, '')).join('、')}）
           </summary>
           <div className="space-y-2 px-2.5 pb-2.5 pt-1">{retired.map(renderCard)}</div>
@@ -417,7 +417,7 @@ export default function ProviderCards(props: ProviderCardsProps) {
         <button
           type="button"
           onClick={handleExport}
-          className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+          className={`${settingsBtnClass} border border-line bg-surface text-fg`}
         >
           <Download className="h-3 w-3" />
           导出渠道配置
@@ -425,17 +425,17 @@ export default function ProviderCards(props: ProviderCardsProps) {
         <button
           type="button"
           onClick={() => void handleImport()}
-          className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+          className={`${settingsBtnClass} border border-line bg-surface text-fg`}
         >
           <Upload className="h-3 w-3" />
           导入渠道配置
         </button>
-        {bundleNote && <span className="text-[10px] text-gray-500">{bundleNote}</span>}
+        {bundleNote && <span className="text-[10px] text-fg-muted">{bundleNote}</span>}
       </div>
 
       {/* 自定义渠道：注册表之外的能力，用户运行时增删（与内置渠道同等待遇） */}
-      <details className="rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/30">
-        <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+      <details className="rounded-lg border border-line bg-surface-muted">
+        <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-fg-muted hover:text-fg dark:hover:text-fg-subtle">
           自定义渠道（{channels.length}）
         </summary>
         <div className="px-2.5 pb-2.5 pt-1">
@@ -449,8 +449,8 @@ export default function ProviderCards(props: ProviderCardsProps) {
       </details>
 
       {/* 健康看板：只读进程内熔断状态（不打网络），并提供免重启的清除入口 */}
-      <details className="rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/30">
-        <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+      <details className="rounded-lg border border-line bg-surface-muted">
+        <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-fg-muted hover:text-fg dark:hover:text-fg-subtle">
           渠道健康与熔断状态
         </summary>
         <div className="px-2.5 pb-2.5 pt-1">

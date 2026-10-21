@@ -22,8 +22,8 @@ export default function KbSettingsPage({ showToast }: Props) {
         value={mergeAiSettings(settings.ai)}
         onChange={(ai) => setSettings({ ai })}
       />
-      <div data-settings-anchor="kb-board" className="mt-6 border-t border-gray-200/80 pt-5 dark:border-gray-700">
-        <h4 className="mb-2.5 text-sm font-medium text-gray-800 dark:text-gray-100">同步看板</h4>
+      <div data-settings-anchor="kb-board" className="mt-6 border-t border-line/80 pt-5 ">
+        <h4 className="mb-2.5 text-sm font-medium text-fg">同步看板</h4>
         <KbSettingsPanel showToast={showToast} />
       </div>
     </div>

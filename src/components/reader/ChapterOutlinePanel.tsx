@@ -62,7 +62,7 @@ function ChapterOutlinePanelImpl({
 
   if (collapsed) {
     return (
-      <aside className="panel-surface flex h-full w-7 flex-shrink-0 flex-col items-center border-r border-gray-200 bg-white/80 pt-2 dark:border-dark-border dark:bg-dark-surface/80">
+      <aside className="panel-surface flex h-full w-7 flex-shrink-0 flex-col items-center border-r border-line bg-surface/80 pt-2">
         <button type="button" className="icon-btn h-6 w-6" title="展开本章简述" onClick={() => onCollapsedChange?.(false)}>
           <PanelLeftOpen className="h-3.5 w-3.5" />
         </button>
@@ -87,10 +87,10 @@ function ChapterOutlinePanelImpl({
   const busy = generating
 
   return (
-    <aside className="outline-panel panel-surface flex h-full w-56 flex-shrink-0 flex-col border-r border-gray-200 bg-white/80 dark:border-dark-border dark:bg-dark-surface/80 sm:w-60">
+    <aside className="outline-panel panel-surface flex h-full w-56 flex-shrink-0 flex-col border-r border-line bg-surface/80 sm:w-60">
       {/* Header */}
-      <div className="flex min-h-9 items-center justify-between border-b border-gray-200 dark:border-dark-border">
-        <span className="px-3 text-[11px] font-medium text-gray-500 dark:text-gray-400">本章简述</span>
+      <div className="flex min-h-9 items-center justify-between border-b border-line">
+        <span className="px-3 text-[11px] font-medium text-fg-muted">本章简述</span>
         <div className="flex items-center">
           {record?.summary && (
             <button
@@ -110,8 +110,8 @@ function ChapterOutlinePanelImpl({
 
       <div className="flex min-h-0 flex-1 flex-col">
         {/* 字数选择器 */}
-        <div className="flex items-center gap-1 border-b border-gray-100 px-2 py-1.5 dark:border-dark-border">
-          <span className="shrink-0 text-[10px] text-gray-400">字数</span>
+        <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
+          <span className="shrink-0 text-[10px] text-fg-subtle">字数</span>
           <div className="flex flex-wrap gap-0.5">
             {LENGTH_OPTIONS.map((opt) => (
               <button
@@ -121,7 +121,7 @@ function ChapterOutlinePanelImpl({
                   'rounded px-1.5 py-0.5 text-[10px] transition-colors ' +
                   (selectedLength === opt.value
                     ? 'bg-primary text-white'
-                    : 'text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5')
+                    : 'text-fg-muted hover:bg-surface-muted dark:hover:bg-surface/5')
                 }
                 onClick={() => setSelectedLength(opt.value)}
                 disabled={busy}
@@ -132,28 +132,28 @@ function ChapterOutlinePanelImpl({
           </div>
         </div>
         {generating && (
-          <div className="border-b border-gray-100 px-3 py-2 dark:border-dark-border" data-outline-progress="true">
-            <div className="flex items-center justify-between text-[10px] text-gray-500 dark:text-gray-400">
+          <div className="border-b border-line px-3 py-2" data-outline-progress="true">
+            <div className="flex items-center justify-between text-[10px] text-fg-muted">
               <span className="inline-flex items-center gap-1">
                 <Loader2 className="h-3 w-3 animate-spin text-primary" />
                 正在生成本章简述
               </span>
               <span className="tabular-nums">{Math.round(progressPct)}% · {elapsed}s</span>
             </div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-muted">
               <div
                 className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
-            <p className="mt-1 text-[9px] leading-snug text-gray-400">
+            <p className="mt-1 text-[9px] leading-snug text-fg-subtle">
               生成仍在后台进行，可继续阅读；完成后会自动显示结果
             </p>
           </div>
         )}
         {/* 仅首次无缓存时显示加载条，避免已有简述时闪烁 */}
         {!generating && loading && !record?.summary && (
-          <div className="flex items-center gap-2 border-b border-gray-100 px-3 py-2 text-[10px] text-gray-400 dark:border-dark-border">
+          <div className="flex items-center gap-2 border-b border-line px-3 py-2 text-[10px] text-fg-subtle">
             <Loader2 className="h-3 w-3 animate-spin" />
             加载简述缓存…
           </div>
@@ -164,7 +164,7 @@ function ChapterOutlinePanelImpl({
           </div>
         )}
         {record?.status === 'short_chapter' && (
-          <div className="border-b border-gray-100 px-3 py-2 text-[10px] text-gray-500 dark:border-dark-border">
+          <div className="border-b border-line px-3 py-2 text-[10px] text-fg-muted">
             本章较短，无需简述
           </div>
         )}
@@ -173,7 +173,7 @@ function ChapterOutlinePanelImpl({
             className="min-h-0 flex-1 select-text overflow-y-auto px-3 py-2"
             onDragStart={(event) => event.preventDefault()}
           >
-            <div className="ai-markdown text-[13px] leading-relaxed text-gray-700 dark:text-gray-200">
+            <div className="ai-markdown text-[13px] leading-relaxed text-fg">
               <ReactMarkdown
                 remarkPlugins={[remarkGfm, remarkMath]}
                 rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
@@ -185,15 +185,15 @@ function ChapterOutlinePanelImpl({
           </div>
         ) : (
           !generating && !loading && !error && record?.status !== 'short_chapter' && (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-[10px] text-gray-400">
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-[10px] text-fg-subtle">
               <p>本章尚未生成简述</p>
-              <p className="text-gray-300">展开时自动生成</p>
+              <p className="text-fg-subtle">展开时自动生成</p>
             </div>
           )
         )}
         <button
           type="button"
-          className="mx-2 mb-2 inline-flex items-center justify-center gap-1.5 rounded border border-gray-200 px-2 py-1.5 text-[10px] text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-border dark:text-gray-300 dark:hover:bg-white/5"
+          className="mx-2 mb-2 inline-flex items-center justify-center gap-1.5 rounded border border-line px-2 py-1.5 text-[10px] text-fg-muted hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50  dark:hover:bg-surface/5"
           onClick={regenerate}
           disabled={busy}
         >

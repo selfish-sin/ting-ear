@@ -87,14 +87,14 @@ function ModelComboInput({ value, onChange, suggestions, placeholder }: ModelCom
           type="button"
           onClick={togglePanel}
           title="选择已获取的模型"
-          className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10"
+          className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-fg-subtle hover:bg-surface-muted dark:hover:bg-surface/10"
         >
           <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
       </div>
       <AnchoredDropdown open={open} anchor={anchor} onClose={() => setOpen(false)} minWidth={260}>
         {suggestions.length === 0 ? (
-          <p className="px-3 py-2 text-xs text-gray-400">还没有候选模型，先点「获取模型」</p>
+          <p className="px-3 py-2 text-xs text-fg-subtle">还没有候选模型，先点「获取模型」</p>
         ) : (
           suggestions.map((modelId) => (
             <button
@@ -104,8 +104,8 @@ function ModelComboInput({ value, onChange, suggestions, placeholder }: ModelCom
                 onChange(modelId)
                 setOpen(false)
               }}
-              className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-gray-100 dark:hover:bg-white/10 ${
-                modelId === value ? 'text-primary' : 'text-gray-700 dark:text-gray-200'
+              className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-surface-muted dark:hover:bg-surface/10 ${
+                modelId === value ? 'text-primary' : 'text-fg'
               }`}
             >
               <span className="truncate font-mono">{modelId}</span>
@@ -370,8 +370,8 @@ export default function ModelsSection({ value, onChange }: Props) {
     <section className="space-y-2.5" data-settings-anchor="ai-engines">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">AI 引擎</h3>
-          <span className="truncate text-[11px] text-gray-400">
+          <h3 className="text-sm font-semibold text-fg">AI 引擎</h3>
+          <span className="truncate text-[11px] text-fg-subtle">
             {engines.length} 个 · 对话 {chatEngineName} · 辅助 {auxEngineName}
           </span>
         </div>
@@ -398,10 +398,10 @@ export default function ModelsSection({ value, onChange }: Props) {
                 <div key={engine.id} className={cardClass}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
+                      <div className="truncate text-sm font-medium text-fg">
                         {engineDisplayName(engine)}
                       </div>
-                      <div className="mt-0.5 truncate text-[11px] text-gray-400">
+                      <div className="mt-0.5 truncate text-[11px] text-fg-subtle">
                         {providerLabel(engine)} · {hostHint(engine.baseUrl)} · {maskKey(engine.apiKey)}
                       </div>
                       {roles.length > 0 && (
@@ -427,7 +427,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                           setEditingEmbeddingId(null)
                           setEditingEngineId(engine.id)
                         }}
-                        className={`${settingsBtnClass} border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                        className={`${settingsBtnClass} border border-line bg-surface-muted text-fg hover:bg-surface-muted`}
                         title="编辑引擎"
                       >
                         <Pencil className="h-3 w-3" />
@@ -437,7 +437,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                         <button
                           type="button"
                           onClick={() => removeEngine(engine.id)}
-                          className="flex h-7 w-full items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20"
+                          className="flex h-7 w-full items-center justify-center rounded-lg text-fg-subtle hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20"
                           title="删除引擎"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -458,17 +458,17 @@ export default function ModelsSection({ value, onChange }: Props) {
               <button
                 type="button"
                 onClick={() => setEditingEngineId(null)}
-                className={`${settingsBtnClass} text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700`}
+                className={`${settingsBtnClass} text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised`}
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 返回列表
               </button>
-              <span className="truncate text-xs text-gray-400">编辑引擎</span>
+              <span className="truncate text-xs text-fg-subtle">编辑引擎</span>
               {engines.length > 1 && (
                 <button
                   type="button"
                   onClick={() => removeEngine(editingEngine.id)}
-                  className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500"
+                  className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-fg-subtle hover:bg-red-50 hover:text-red-500"
                   title="删除引擎"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -477,7 +477,7 @@ export default function ModelsSection({ value, onChange }: Props) {
             </div>
 
             <label className="block">
-              <span className="mb-1 block text-[11px] text-gray-500">引擎名称</span>
+              <span className="mb-1 block text-[11px] text-fg-muted">引擎名称</span>
               <input
                 type="text"
                 value={editingEngine.name}
@@ -512,7 +512,7 @@ export default function ModelsSection({ value, onChange }: Props) {
             </select>
 
             <label className="block">
-              <span className="mb-1 block text-[11px] text-gray-500">API 地址</span>
+              <span className="mb-1 block text-[11px] text-fg-muted">API 地址</span>
               <input
                 type="text"
                 value={editingEngine.baseUrl}
@@ -540,7 +540,7 @@ export default function ModelsSection({ value, onChange }: Props) {
               />
             </label>
             {editingEngine.baseUrl?.trim() ? (
-              <p className="truncate text-[11px] text-gray-400 dark:text-gray-500">
+              <p className="truncate text-[11px] text-fg-subtle">
                 实际请求：
                 {editingEngine.baseUrl.replace(/^["']|["']$/g, '').replace(/\/+$/, '')}
                 /chat/completions
@@ -552,7 +552,7 @@ export default function ModelsSection({ value, onChange }: Props) {
             )}
 
             <div className="space-y-1.5">
-              <span className="block text-[11px] text-gray-500">API Key</span>
+              <span className="block text-[11px] text-fg-muted">API Key</span>
               <div className="relative">
                 <input
                   type={showKeys.has(editingEngine.id) ? 'text' : 'password'}
@@ -565,7 +565,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                 <button
                   type="button"
                   onClick={() => toggleKey(editingEngine.id)}
-                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
+                  className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-fg-subtle"
                 >
                   {showKeys.has(editingEngine.id) ? (
                     <EyeOff className="h-3.5 w-3.5" />
@@ -596,7 +596,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                     </button>
 
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                      <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+                      <span className="shrink-0 text-xs text-fg-muted">
                         模型名
                       </span>
                       <ModelComboInput
@@ -620,7 +620,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                       测试连接
                     </button>
                   </div>
-                  <p className="text-[10px] text-gray-400 dark:text-gray-500">
+                  <p className="text-[10px] text-fg-subtle">
                     可直接输入任意模型名，不限于下拉列表
                   </p>
 
@@ -630,10 +630,10 @@ export default function ModelsSection({ value, onChange }: Props) {
                     tState?.status === 'ok') && (
                     <div className="flex items-center gap-3 text-xs">
                       {mState && mState.status !== 'idle' && (
-                        <span className="text-gray-500">模型：{statusDot(mState)}</span>
+                        <span className="text-fg-muted">模型：{statusDot(mState)}</span>
                       )}
                       {tState && tState.status !== 'idle' && (
-                        <span className="text-gray-500">连接：{statusDot(tState)}</span>
+                        <span className="text-fg-muted">连接：{statusDot(tState)}</span>
                       )}
                     </div>
                   )}
@@ -642,7 +642,7 @@ export default function ModelsSection({ value, onChange }: Props) {
             })()}
 
             <label className="block">
-              <span className="mb-1 block text-[11px] text-gray-500">备用模型（可选）</span>
+              <span className="mb-1 block text-[11px] text-fg-muted">备用模型（可选）</span>
               <input
                 type="text"
                 value={editingEngine.fallbackModel}
@@ -656,7 +656,7 @@ export default function ModelsSection({ value, onChange }: Props) {
 
             <div className="grid grid-cols-2 gap-2">
               <label className="block">
-                <span className="mb-1 block text-[11px] text-gray-500">温度</span>
+                <span className="mb-1 block text-[11px] text-fg-muted">温度</span>
                 <input
                   type="number"
                   min="0"
@@ -670,7 +670,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                 />
               </label>
               <label className="block">
-                <span className="mb-1 block text-[11px] text-gray-500">超时（秒）</span>
+                <span className="mb-1 block text-[11px] text-fg-muted">超时（秒）</span>
                 <input
                   type="number"
                   min="5"
@@ -699,7 +699,7 @@ export default function ModelsSection({ value, onChange }: Props) {
         {/* 任务分配：始终紧凑一行 */}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1 block text-[11px] font-medium text-gray-500">AI 对话使用</span>
+            <span className="mb-1 block text-[11px] font-medium text-fg-muted">AI 对话使用</span>
             <select
               value={value.taskAssignment?.chat || engines[0]?.id}
               onChange={(e) => updateTaskAssignment('chat', e.target.value)}
@@ -713,7 +713,7 @@ export default function ModelsSection({ value, onChange }: Props) {
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11px] font-medium text-gray-500">
+            <span className="mb-1 block text-[11px] font-medium text-fg-muted">
               辅助任务使用（大纲生成 / AI 章节名 / 推荐追问）
             </span>
             <select
@@ -730,7 +730,7 @@ export default function ModelsSection({ value, onChange }: Props) {
             </select>
           </label>
         </div>
-        <p className="text-[10px] text-gray-400">
+        <p className="text-[10px] text-fg-subtle">
           辅助任务建议选免费或便宜档（如 glm-4-flash、deepseek-v4-flash），省 token 也够用；大纲生成按此引擎执行。
         </p>
 
@@ -738,8 +738,8 @@ export default function ModelsSection({ value, onChange }: Props) {
         <div data-settings-anchor="embedding" className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">嵌入模型</h3>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-gray-400">
+              <h3 className="text-sm font-semibold text-fg">嵌入模型</h3>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-fg-subtle">
                 给书做本地向量检索。走 /embeddings。换模型或维度后，已建向量库必须重建。
               </p>
             </div>
@@ -754,7 +754,7 @@ export default function ModelsSection({ value, onChange }: Props) {
           </div>
 
           <label className="block">
-            <span className="mb-1 block text-[11px] font-medium text-gray-500">
+            <span className="mb-1 block text-[11px] font-medium text-fg-muted">
               当前嵌入模型（知识库检索使用这一台）
             </span>
             <select
@@ -780,19 +780,19 @@ export default function ModelsSection({ value, onChange }: Props) {
                   <div key={engine.id} className={cardClass}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
+                        <div className="truncate text-sm font-medium text-fg">
                           {engine.model
                             ? `${engine.name || '嵌入引擎'} · ${engine.model}`
                             : engine.name || '未配置嵌入模型'}
                         </div>
-                        <div className="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400">
+                        <div className="mt-0.5 truncate text-[11px] text-fg-muted">
                           {engine.local
                             ? '本地模型 · 进程内 GGUF'
                             : `${PROVIDER_PRESETS.find(
                                 (p) => p.provider === (engine.provider || detectProvider(engine.baseUrl))
                               )?.label || '自定义'} · ${hostHint(engine.baseUrl)}`}
                         </div>
-                        <div className="mt-0.5 truncate text-[11px] text-gray-400">
+                        <div className="mt-0.5 truncate text-[11px] text-fg-subtle">
                           {engine.local
                             ? engine.modelPath || '未选择模型文件'
                             : maskKey(engine.apiKey)}
@@ -806,7 +806,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                               {r}
                             </span>
                           ))}
-                          <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-gray-700 dark:text-gray-300">
+                          <span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] text-fg-muted ">
                             {engine.dimension > 0 ? `${engine.dimension} 维` : '默认维度'}
                           </span>
                         </div>
@@ -818,7 +818,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                             setEditingEngineId(null)
                             setEditingEmbeddingId(engine.id)
                           }}
-                          className={`${settingsBtnClass} border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                          className={`${settingsBtnClass} border border-line bg-surface-muted text-fg hover:bg-surface-muted`}
                           title="编辑嵌入模型"
                         >
                           <Pencil className="h-3 w-3" />
@@ -828,7 +828,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                           <button
                             type="button"
                             onClick={() => updateTaskAssignment('embedding', engine.id)}
-                            className={`${settingsBtnClass} border border-gray-200 bg-gray-50 text-primary hover:bg-primary/10 dark:border-gray-600 dark:bg-gray-700`}
+                            className={`${settingsBtnClass} border border-line bg-surface-muted text-primary hover:bg-primary/10`}
                             title="设为当前嵌入模型（知识库检索使用）"
                           >
                             <Check className="h-3 w-3" />
@@ -839,7 +839,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                           <button
                             type="button"
                             onClick={() => removeEmbedEngine(engine.id)}
-                            className="flex h-7 w-full items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20"
+                            className="flex h-7 w-full items-center justify-center rounded-lg text-fg-subtle hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20"
                             title="删除嵌入模型"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -857,17 +857,17 @@ export default function ModelsSection({ value, onChange }: Props) {
                 <button
                   type="button"
                   onClick={() => setEditingEmbeddingId(null)}
-                  className={`${settingsBtnClass} text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700`}
+                  className={`${settingsBtnClass} text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised`}
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                   返回列表
                 </button>
-                <span className="truncate text-xs text-gray-400">编辑嵌入模型</span>
+                <span className="truncate text-xs text-fg-subtle">编辑嵌入模型</span>
                 {embedEngines.length > 1 && (
                   <button
                     type="button"
                     onClick={() => removeEmbedEngine(editingEmbed.id)}
-                    className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500"
+                    className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-fg-subtle hover:bg-red-50 hover:text-red-500"
                     title="删除嵌入模型"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -876,7 +876,7 @@ export default function ModelsSection({ value, onChange }: Props) {
               </div>
 
               <label className="block">
-                <span className="mb-1 block text-[11px] text-gray-500">名称（可选）</span>
+                <span className="mb-1 block text-[11px] text-fg-muted">名称（可选）</span>
                 <input
                   type="text"
                   value={editingEmbed.name}
@@ -919,11 +919,11 @@ export default function ModelsSection({ value, onChange }: Props) {
                       浏览…
                     </button>
                   </div>
-                  <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                  <p className="text-[11px] text-fg-subtle">
                     进程内加载 GGUF 计算向量，不经过任何服务。首次加载约需十几秒，之后常驻内存。
                   </p>
                   {editingEmbed.model && (
-                    <p className="text-[11px] text-gray-400">
+                    <p className="text-[11px] text-fg-subtle">
                       模型标识：{editingEmbed.model}（用于向量库兼容校验，换模型后旧向量库需重建）
                     </p>
                   )}
@@ -970,7 +970,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                   </select>
 
                   <label className="block">
-                    <span className="mb-1 block text-[11px] text-gray-500">API 地址（/embeddings）</span>
+                    <span className="mb-1 block text-[11px] text-fg-muted">API 地址（/embeddings）</span>
                     <input
                       type="text"
                       value={editingEmbed.baseUrl}
@@ -998,7 +998,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                     />
                   </label>
                   {editingEmbed.baseUrl?.trim() ? (
-                    <p className="truncate text-[11px] text-gray-400 dark:text-gray-500">
+                    <p className="truncate text-[11px] text-fg-subtle">
                       实际请求：
                       {editingEmbed.baseUrl.replace(/^["']|["']$/g, '').replace(/\/+$/, '')}
                       /embeddings
@@ -1010,7 +1010,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                   )}
 
                   <div className="space-y-1.5">
-                    <span className="block text-[11px] text-gray-500">API Key</span>
+                    <span className="block text-[11px] text-fg-muted">API Key</span>
                     <div className="relative">
                       <input
                         type={showKeys.has(editingEmbed.id) ? 'text' : 'password'}
@@ -1023,7 +1023,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                       <button
                         type="button"
                         onClick={() => toggleKey(editingEmbed.id)}
-                        className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-400"
+                        className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-fg-subtle"
                       >
                         {showKeys.has(editingEmbed.id) ? (
                           <EyeOff className="h-3.5 w-3.5" />
@@ -1047,7 +1047,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                       获取模型
                     </button>
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                      <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">嵌入模型</span>
+                      <span className="shrink-0 text-xs text-fg-muted">嵌入模型</span>
                       <ModelComboInput
                         value={editingEmbed.model}
                         onChange={(next) =>
@@ -1086,7 +1086,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                       测试连接
                     </button>
                   </div>
-                  <p className="text-[10px] text-gray-400">
+                  <p className="text-[10px] text-fg-subtle">
                     必须填嵌入模型名。对话模型（如 gpt-4o、glm-4）不能用来建向量库。
                   </p>
                   {editingEmbed.model && !looksLikeEmbeddingModel(editingEmbed.model) && (
@@ -1100,17 +1100,17 @@ export default function ModelsSection({ value, onChange }: Props) {
               {(embedTest.status !== 'idle' || embedModelsState.status !== 'idle') && (
                 <div className="flex items-center gap-3 text-xs">
                   {embedModelsState.status !== 'idle' && (
-                    <span className="text-gray-500">模型：{statusDot(embedModelsState)}</span>
+                    <span className="text-fg-muted">模型：{statusDot(embedModelsState)}</span>
                   )}
                   {embedTest.status !== 'idle' && (
-                    <span className="text-gray-500">连接：{statusDot(embedTest)}</span>
+                    <span className="text-fg-muted">连接：{statusDot(embedTest)}</span>
                   )}
                 </div>
               )}
 
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
-                  <span className="mb-1 block text-[11px] text-gray-500">向量维度（0=模型默认）</span>
+                  <span className="mb-1 block text-[11px] text-fg-muted">向量维度（0=模型默认）</span>
                   <input
                     type="number"
                     min={0}
@@ -1124,7 +1124,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[11px] text-gray-500">批量条数</span>
+                  <span className="mb-1 block text-[11px] text-fg-muted">批量条数</span>
                   <input
                     type="number"
                     min={1}
@@ -1138,7 +1138,7 @@ export default function ModelsSection({ value, onChange }: Props) {
                   />
                 </label>
               </div>
-              <p className="text-[10px] text-gray-400">
+              <p className="text-[10px] text-fg-subtle">
                 改模型或维度后，知识库里已建的书要点「重建向量库」，否则检索分数不可信。
               </p>
 

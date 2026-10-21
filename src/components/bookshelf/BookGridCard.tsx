@@ -77,8 +77,8 @@ function BookGridCardImpl({
           selected
             ? 'bg-primary text-white shadow-sm'
             : multiSelectMode
-              ? 'bg-white/90 dark:bg-dark-raised/90 text-gray-400 hover:text-primary'
-              : 'bg-white/80 dark:bg-dark-raised/80 text-gray-300 hover:text-primary opacity-0 group-hover:opacity-100'
+              ? 'bg-surface/90 text-fg-subtle hover:text-primary'
+              : 'bg-surface/80 text-fg-subtle hover:text-primary opacity-0 group-hover:opacity-100'
         }`}
         title={selected ? '取消选择' : '选择'}
       >
@@ -90,7 +90,7 @@ function BookGridCardImpl({
         data-no-drag-select
         onClick={(e) => onMenuButtonClick(e, book)}
         onPointerDown={(e) => e.stopPropagation()}
-        className="absolute left-10 top-2 z-10 flex h-6 w-6 items-center justify-center rounded bg-white/85 text-gray-500 opacity-0 shadow-sm transition group-hover:opacity-100 hover:opacity-100 focus-visible:opacity-100 dark:bg-dark-raised/85 dark:text-gray-300"
+        className="absolute left-10 top-2 z-10 flex h-6 w-6 items-center justify-center rounded bg-surface/85 text-fg-muted opacity-0 shadow-sm transition group-hover:opacity-100 hover:opacity-100 focus-visible:opacity-100 "
         aria-label="更多书籍操作"
         title="更多操作"
       >
@@ -98,7 +98,7 @@ function BookGridCardImpl({
       </button>
 
       <div
-        className="w-full aspect-[3/4] rounded-xl bg-gradient-to-br from-slate-100 to-slate-50 dark:from-slate-800 dark:to-slate-900 flex items-center justify-center mb-2.5 overflow-hidden cursor-pointer shadow-sm ring-1 ring-black/[0.06] dark:ring-white/[0.08]"
+        className="w-full aspect-[3/4] rounded-xl bg-gradient-to-br from-slate-100 to-slate-50 flex items-center justify-center mb-2.5 overflow-hidden cursor-pointer shadow-sm ring-1 ring-line/[0.06]"
         onClick={(e) => {
           // 修饰键点击不吞：冒泡到整卡 onClick 走桌面多选/范围选
           if (e.ctrlKey || e.metaKey || e.shiftKey) return
@@ -133,20 +133,20 @@ function BookGridCardImpl({
       >
         <div className="flex items-center gap-1">
           <h4
-            className={`${SCALE_TO_TITLE[shelfScale]} font-medium text-gray-800 dark:text-gray-100 truncate min-w-0`}
+            className={`${SCALE_TO_TITLE[shelfScale]} font-medium text-fg truncate min-w-0`}
             title={book.title}
           >
             {book.title}
           </h4>
           <span
             className={`flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded ${
-              FORMAT_BADGE_COLORS[book.format] || 'bg-gray-100 text-gray-600'
+              FORMAT_BADGE_COLORS[book.format] || 'bg-surface-muted text-fg-muted'
             }`}
           >
             {book.format.toUpperCase()}
           </span>
         </div>
-        <p className={`${SCALE_TO_META[shelfScale]} text-gray-400 dark:text-gray-500 truncate`}>
+        <p className={`${SCALE_TO_META[shelfScale]} text-fg-subtle truncate`}>
           {book.author}
         </p>
         <button
@@ -157,20 +157,20 @@ function BookGridCardImpl({
           className={`absolute bottom-14 right-2 p-1 rounded transition-opacity ${
             favorited
               ? 'text-amber-400 opacity-100'
-              : 'text-gray-300 dark:text-gray-600 opacity-0 group-hover:opacity-100'
+              : 'text-fg-subtle opacity-0 group-hover:opacity-100'
           }`}
           title={favorited ? '取消收藏' : '收藏'}
         >
           <Star className={`w-4 h-4 ${favorited ? 'fill-amber-400' : ''}`} />
         </button>
         <div className="mt-2">
-          <div className="h-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+          <div className="h-1 bg-line rounded-full overflow-hidden">
             <div
               className="h-full bg-primary rounded-full"
               style={{ width: `${book.progressPercent}%` }}
             />
           </div>
-          <p className={`${SCALE_TO_META[shelfScale]} text-gray-400 dark:text-gray-500 mt-0.5 truncate`}>
+          <p className={`${SCALE_TO_META[shelfScale]} text-fg-subtle mt-0.5 truncate`}>
             {formatBookProgress(chapterTitle, book.progressPercent)}
           </p>
         </div>

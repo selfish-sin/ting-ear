@@ -67,7 +67,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
 
   return (
     <div className="space-y-2">
-      <p className="text-[10px] leading-5 text-gray-400">
+      <p className="text-[10px] leading-5 text-fg-subtle">
         自定义渠道用来接注册表里没有的搜索服务（自建 SearXNG、公司检索网关等）：填地址与返回字段即可，
         与内置渠道共用同一套自动切换、健康看板与导出导入。占位符：
         <code className="mx-0.5">{'{query}'}</code>搜索词、
@@ -77,10 +77,10 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
       {channels.map((c) => {
         const state = probe[c.id]
         return (
-          <div key={c.id} className="space-y-1.5 rounded-lg border border-gray-100 p-2 dark:border-gray-700">
+          <div key={c.id} className="space-y-1.5 rounded-lg border border-line p-2 ">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-gray-700 dark:text-gray-200">{c.label}</span>
-              <span className="text-[10px] text-gray-400">
+              <span className="text-[11px] font-medium text-fg">{c.label}</span>
+              <span className="text-[10px] text-fg-subtle">
                 {c.method} · {c.url}
               </span>
               <span className="ml-auto flex items-center gap-2">
@@ -88,7 +88,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
                   type="button"
                   onClick={() => onProbe(c.id)}
                   disabled={state?.status === 'loading'}
-                  className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                  className={`${settingsBtnClass} border border-line bg-surface text-fg`}
                 >
                   <Zap className="h-3 w-3" />
                   测试连接
@@ -96,7 +96,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
                 <button
                   type="button"
                   onClick={() => setDraft({ ...c })}
-                  className="text-[10px] text-gray-500 underline underline-offset-2 hover:text-gray-700 dark:hover:text-gray-200"
+                  className="text-[10px] text-fg-muted underline underline-offset-2 hover:text-fg dark:hover:text-fg-subtle"
                 >
                   编辑
                 </button>
@@ -104,14 +104,14 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
                   type="button"
                   onClick={() => updateList(channels.filter((x) => x.id !== c.id))}
                   aria-label={`删除 ${c.label}`}
-                  className="text-gray-400 hover:text-red-500"
+                  className="text-fg-subtle hover:text-red-500"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </span>
             </div>
             {state?.message && (
-              <p className="text-[10px] text-gray-500">{state.message}</p>
+              <p className="text-[10px] text-fg-muted">{state.message}</p>
             )}
             {state?.hint && (
               <p className="text-[10px] text-amber-600 dark:text-amber-400">{state.hint}</p>
@@ -121,10 +121,10 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
       })}
 
       {draft ? (
-        <div className="space-y-2 rounded-lg border border-gray-200 p-2 dark:border-gray-600">
+        <div className="space-y-2 rounded-lg border border-line p-2 ">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 block text-[10px] font-medium text-gray-500">名称</span>
+              <span className="mb-1 block text-[10px] font-medium text-fg-muted">名称</span>
               <input
                 className="field-input"
                 value={draft.label}
@@ -133,7 +133,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[10px] font-medium text-gray-500">方法</span>
+              <span className="mb-1 block text-[10px] font-medium text-fg-muted">方法</span>
               <select
                 className="field-input"
                 value={draft.method}
@@ -146,7 +146,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
           </div>
 
           <label className="block">
-            <span className="mb-1 block text-[10px] font-medium text-gray-500">请求地址（可含 {'{query}'}）</span>
+            <span className="mb-1 block text-[10px] font-medium text-fg-muted">请求地址（可含 {'{query}'}）</span>
             <input
               className="field-input"
               spellCheck={false}
@@ -157,7 +157,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
           </label>
 
           <label className="block">
-            <span className="mb-1 block text-[10px] font-medium text-gray-500">
+            <span className="mb-1 block text-[10px] font-medium text-fg-muted">
               API Key（可选，自动加 Authorization: Bearer）
             </span>
             <input
@@ -172,7 +172,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
 
           {draft.method === 'POST' && (
             <label className="block">
-              <span className="mb-1 block text-[10px] font-medium text-gray-500">请求体 JSON 模板</span>
+              <span className="mb-1 block text-[10px] font-medium text-fg-muted">请求体 JSON 模板</span>
               <textarea
                 rows={3}
                 className="field-input resize-y leading-6"
@@ -186,7 +186,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 block text-[10px] font-medium text-gray-500">结果数组路径</span>
+              <span className="mb-1 block text-[10px] font-medium text-fg-muted">结果数组路径</span>
               <input
                 className="field-input"
                 spellCheck={false}
@@ -196,7 +196,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[10px] font-medium text-gray-500">标题字段</span>
+              <span className="mb-1 block text-[10px] font-medium text-fg-muted">标题字段</span>
               <input
                 className="field-input"
                 spellCheck={false}
@@ -206,7 +206,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[10px] font-medium text-gray-500">链接字段</span>
+              <span className="mb-1 block text-[10px] font-medium text-fg-muted">链接字段</span>
               <input
                 className="field-input"
                 spellCheck={false}
@@ -216,7 +216,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[10px] font-medium text-gray-500">摘要字段</span>
+              <span className="mb-1 block text-[10px] font-medium text-fg-muted">摘要字段</span>
               <input
                 className="field-input"
                 spellCheck={false}
@@ -231,7 +231,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
             <button type="button" onClick={saveDraft} className={`${settingsBtnClass} btn-primary`}>
               保存渠道
             </button>
-            <button type="button" onClick={() => setDraft(null)} className={`${settingsBtnClass} border border-gray-200 text-gray-600 dark:border-gray-600 dark:text-gray-300`}>
+            <button type="button" onClick={() => setDraft(null)} className={`${settingsBtnClass} border border-line text-fg-muted `}>
               取消
             </button>
           </div>
@@ -240,7 +240,7 @@ export default function CustomChannelEditor({ value, onChange, probe, onProbe }:
         <button
           type="button"
           onClick={() => setDraft(blankChannel())}
-          className={`${settingsBtnClass} border border-dashed border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-300`}
+          className={`${settingsBtnClass} border border-dashed border-line-strong text-fg-muted `}
         >
           <Plus className="h-3 w-3" />
           添加自定义渠道

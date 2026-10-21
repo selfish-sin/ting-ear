@@ -78,24 +78,24 @@ export default function BookPickerDialog({
   return (
     <div className="fixed inset-0 z-modal flex items-center justify-center p-4" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-black/50" aria-hidden="true" onClick={onCancel} />
-      <div className="panel-surface panel-dialog relative z-10 flex max-h-[80vh] w-full max-w-md flex-col rounded-2xl bg-white/80 p-5 outline-none dark:bg-dark-surface/80">
-        <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">指定检索的书</h3>
-        <p className="mt-1 text-xs leading-relaxed text-gray-400">
+      <div className="panel-surface panel-dialog relative z-10 flex max-h-[80vh] w-full max-w-md flex-col rounded-2xl bg-surface/80 p-5 outline-none">
+        <h3 className="text-base font-semibold text-fg">指定检索的书</h3>
+        <p className="mt-1 text-xs leading-relaxed text-fg-subtle">
           只在这些书里检索（对当前对话持久）；清空则恢复全库检索。
         </p>
         <div className="relative mt-3">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
           <input
             ref={searchRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜书名或作者"
-            className="w-full rounded-lg border border-gray-200 bg-white/70 py-1.5 pl-8 pr-3 text-sm text-gray-700 outline-none transition-colors placeholder:text-gray-400 focus:border-primary/50 dark:border-dark-border dark:bg-white/5 dark:text-gray-200"
+            className="w-full rounded-lg border border-line bg-surface/70 py-1.5 pl-8 pr-3 text-sm text-fg outline-none transition-colors placeholder:text-fg-subtle focus:border-primary/50"
           />
         </div>
         <div className="mt-3 min-h-0 flex-1 overflow-y-auto" style={{ maxHeight: '46vh' }}>
           {filtered.length === 0 ? (
-            <div className="py-8 text-center text-xs text-gray-400">没有匹配的书</div>
+            <div className="py-8 text-center text-xs text-fg-subtle">没有匹配的书</div>
           ) : (
             <ul className="flex flex-col gap-0.5">
               {filtered.map((b) => {
@@ -113,22 +113,22 @@ export default function BookPickerDialog({
                           'flex h-4 w-4 flex-shrink-0 items-center justify-center rounded border transition-colors ' +
                           (checked
                             ? 'border-primary bg-primary text-white'
-                            : 'border-gray-300 bg-transparent text-transparent dark:border-gray-500')
+                            : 'border-line-strong bg-transparent text-transparent ')
                         }
                       >
                         <Check className="h-3 w-3" />
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-200">
+                      <span className="min-w-0 flex-1 truncate text-sm text-fg">
                         {b.title}
                       </span>
                       {b.author ? (
-                        <span className="max-w-28 flex-shrink-0 truncate text-[11px] text-gray-400">
+                        <span className="max-w-28 flex-shrink-0 truncate text-[11px] text-fg-subtle">
                           {b.author}
                         </span>
                       ) : null}
                       {retrievableById.get(b.id) === false ? (
                         <span
-                          className="flex-shrink-0 rounded bg-gray-100 px-1 py-px text-[9px] text-gray-400 dark:bg-white/10"
+                          className="flex-shrink-0 rounded bg-surface-muted px-1 py-px text-[9px] text-fg-subtle"
                           title="这本书未在知识库中，全库检索找不到它；勾选指定不会报错，只是检不到内容"
                         >
                           未入库
@@ -146,12 +146,12 @@ export default function BookPickerDialog({
             type="button"
             onClick={() => setDraft(new Set())}
             disabled={draft.size === 0}
-            className="text-xs text-gray-400 transition-colors hover:text-gray-600 disabled:opacity-40 dark:hover:text-gray-300"
+            className="text-xs text-fg-subtle transition-colors hover:text-fg-muted disabled:opacity-40 dark:hover:text-fg-subtle"
           >
             清空
           </button>
           <div className="flex items-center gap-2">
-            <span className="text-xs text-gray-400">
+            <span className="text-xs text-fg-subtle">
               {draft.size > 0 ? `已选 ${draft.size} 本` : '未指定（全库检索）'}
             </span>
             <button type="button" onClick={onCancel} className="btn-secondary px-3 py-1.5 text-sm">

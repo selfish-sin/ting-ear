@@ -32,7 +32,7 @@ const TONE_CLASS: Record<string, string> = {
   ok: 'text-emerald-600 dark:text-emerald-400',
   warn: 'text-amber-600 dark:text-amber-400',
   bad: 'text-red-600 dark:text-red-400',
-  idle: 'text-gray-500 dark:text-gray-400'
+  idle: 'text-fg-muted'
 }
 
 function relativeTime(at?: number): string {
@@ -93,7 +93,7 @@ export default function ProviderHealthPanel({
     return <p className="text-[10px] text-red-500">{error}</p>
   }
   if (!snapshot) {
-    return <p className="text-[10px] text-gray-400">读取中…</p>
+    return <p className="text-[10px] text-fg-subtle">读取中…</p>
   }
 
   const rows: string[] = snapshot.order.length > 0 ? snapshot.order : Object.keys(SEARCH_PROVIDER_MAP)
@@ -114,19 +114,19 @@ export default function ProviderHealthPanel({
           type="button"
           onClick={() => void clearAll()}
           disabled={busy || tripped.length === 0}
-          className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 disabled:opacity-40 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+          className={`${settingsBtnClass} border border-line bg-surface text-fg disabled:opacity-40 `}
         >
           <RotateCcw className="h-3 w-3" />
           {tripped.length > 0 ? `清除熔断（${tripped.length} 个）` : '全部可用'}
         </button>
-        <span className="text-[10px] text-gray-400">
+        <span className="text-[10px] text-fg-subtle">
           熔断只存在内存中，重启应用也会自动清空；这里只是免掉重启这一步
         </span>
       </div>
 
       <table className="w-full table-auto border-collapse text-[10px]">
         <thead>
-          <tr className="text-left text-gray-400">
+          <tr className="text-left text-fg-subtle">
             <th className="py-0.5 pr-2 font-medium">渠道</th>
             <th className="py-0.5 pr-2 font-medium">状态</th>
             <th className="py-0.5 pr-2 font-medium">上次</th>
@@ -151,24 +151,24 @@ export default function ProviderHealthPanel({
               ? labels.hint
               : (availability.skipHint || labels.hint || '当前不可用')
             return (
-              <tr key={id} className="border-t border-gray-100 dark:border-gray-700/60">
-                <td className="py-0.5 pr-2 text-gray-600 dark:text-gray-300">
+              <tr key={id} className="border-t border-line">
+                <td className="py-0.5 pr-2 text-fg-muted">
                   {meta ? meta.label.replace(/（.*?）/g, '') : id}
                 </td>
                 <td className={`py-0.5 pr-2 ${TONE_CLASS[labels.tone] || TONE_CLASS.idle}`}>
                   {labels.badge}
                   {!availability.usable && health?.until && health.until > Date.now() && (
-                    <span className="ml-1 text-gray-400">
+                    <span className="ml-1 text-fg-subtle">
                       {Math.max(1, Math.ceil((health.until - Date.now()) / 60_000))} 分钟后重试
                     </span>
                   )}
                 </td>
-                <td className="py-0.5 pr-2 text-gray-400">{relativeTime(health?.at)}</td>
-                <td className="py-0.5 pr-2 text-gray-400">
+                <td className="py-0.5 pr-2 text-fg-subtle">{relativeTime(health?.at)}</td>
+                <td className="py-0.5 pr-2 text-fg-subtle">
                   {health?.durationMs != null ? `${health.durationMs}ms` : '—'}
                 </td>
-                <td className="py-0.5 pr-2 text-gray-400">{health?.creditsUsed ?? '—'}</td>
-                <td className="py-0.5 text-gray-400">
+                <td className="py-0.5 pr-2 text-fg-subtle">{health?.creditsUsed ?? '—'}</td>
+                <td className="py-0.5 text-fg-subtle">
                   {note}
                   {health?.code ? `（${health.code}）` : ''}
                   {health?.message && health.status !== 'ready' ? ` ${health.message.slice(0, 40)}` : ''}
@@ -177,7 +177,7 @@ export default function ProviderHealthPanel({
                       type="button"
                       onClick={() => void clearOne(id)}
                       disabled={busy}
-                      className="ml-1 underline underline-offset-2 hover:text-gray-600 dark:hover:text-gray-200"
+                      className="ml-1 underline underline-offset-2 hover:text-fg-muted dark:hover:text-fg-subtle"
                     >
                       清除
                     </button>

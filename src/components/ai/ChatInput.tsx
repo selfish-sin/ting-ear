@@ -113,8 +113,8 @@ export default function ChatInput({
   }
 
   return (
-    <div className="border-t border-gray-200 px-3 pb-3 pt-2 dark:border-dark-border">
-      <div className="rounded-2xl border border-gray-200 p-2.5 focus-within:border-primary dark:border-dark-border">
+    <div className="border-t border-line px-3 pb-3 pt-2">
+      <div className="rounded-2xl border border-line p-2.5 focus-within:border-primary">
         <QuoteChips quotes={quotes} onRemove={onRemoveQuote} />
         <textarea
           ref={textareaRef}
@@ -142,7 +142,7 @@ export default function ChatInput({
               : '请先配置 AI'
           }
           style={{ height: COMPOSER_MIN_PX }}
-          className="min-h-[72px] w-full resize-none overflow-y-auto bg-transparent text-sm leading-6 text-gray-800 outline-none placeholder:text-gray-400 disabled:cursor-not-allowed dark:text-gray-100"
+          className="min-h-[72px] w-full resize-none overflow-y-auto bg-transparent text-sm leading-6 text-fg outline-none placeholder:text-fg-subtle disabled:cursor-not-allowed "
         />
         <div className="mt-1.5 flex items-center gap-2">
           <button
@@ -152,7 +152,7 @@ export default function ChatInput({
             aria-expanded={menuOpen}
             title="能力设置"
             aria-label="能力设置"
-            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-gray-200 text-gray-500 transition-colors hover:border-primary hover:text-primary dark:border-dark-border dark:text-gray-400"
+            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-line text-fg-muted transition-colors hover:border-primary hover:text-primary "
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -170,7 +170,7 @@ export default function ChatInput({
             className={
               thinkingOff
                 ? 'ml-auto flex h-7 flex-shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/5 px-2 text-[11px] text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40 dark:text-primary-300'
-                : 'ml-auto flex h-7 flex-shrink-0 items-center gap-1 rounded-full border border-gray-200 px-2 text-[11px] text-gray-500 transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 dark:border-dark-border dark:text-gray-400'
+                : 'ml-auto flex h-7 flex-shrink-0 items-center gap-1 rounded-full border border-line px-2 text-[11px] text-fg-muted transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 '
             }
           >
             <Brain className="h-3 w-3" />
@@ -213,7 +213,7 @@ export default function ChatInput({
           )}
         </div>
       </div>
-      <p className="mt-1 px-1 text-xs text-gray-400 dark:text-gray-500">
+      <p className="mt-1 px-1 text-xs text-fg-subtle">
         Enter 发送 · Shift+Enter 换行
       </p>
       <AnchoredDropdown

@@ -23,9 +23,9 @@ export default function ModelsSettingsPage({ showToast }: Props) {
         value={mergeAiSettings(settings.ai)}
         onChange={(ai) => setSettings({ ai })}
       />
-      <div data-settings-anchor="tts" className="mt-6 border-t border-gray-200/80 pt-5 dark:border-gray-700">
-        <h4 className="mb-2.5 text-sm font-medium text-gray-800 dark:text-gray-100">朗读</h4>
-        <p className="mb-3 text-[11px] leading-relaxed text-gray-400">
+      <div data-settings-anchor="tts" className="mt-6 border-t border-line/80 pt-5 ">
+        <h4 className="mb-2.5 text-sm font-medium text-fg">朗读</h4>
+        <p className="mb-3 text-[11px] leading-relaxed text-fg-subtle">
           默认音色、朗读引擎与自定义引擎配置。选音色会自动切到对应引擎。
         </p>
         <TtsSettingsPanel showToast={showToast} />

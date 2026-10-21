@@ -132,7 +132,7 @@ export default function ToolTraceCard({
   }
 
   return (
-    <div className="rounded-lg border border-gray-200 bg-white/90 dark:border-dark-border dark:bg-dark-surface/70">
+    <div className="rounded-lg border border-line bg-surface/90">
       <button
         type="button"
         onClick={() => hasBody && setUserOpen((v) => (v === null ? !open : !v))}
@@ -141,11 +141,11 @@ export default function ToolTraceCard({
           hasBody ? 'cursor-pointer' : 'cursor-default'
         )}
       >
-        <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-gray-100 text-[10px] font-semibold text-gray-500 dark:bg-white/10">
+        <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-surface-muted text-[10px] font-semibold text-fg-muted">
           {index}
         </span>
         <ToolIcon name={trace.name} />
-        <span className="text-xs font-medium text-gray-800 dark:text-gray-100">
+        <span className="text-xs font-medium text-fg">
           {toolLabel(trace.name)}
         </span>
         {running ? (
@@ -167,40 +167,40 @@ export default function ToolTraceCard({
           </span>
         )}
         {typeof trace.durationMs === 'number' && !running && (
-          <span className="text-[10px] text-gray-400">{trace.durationMs}ms</span>
+          <span className="text-[10px] text-fg-subtle">{trace.durationMs}ms</span>
         )}
         {trace.summary && !running && (
-          <span className="min-w-0 flex-1 truncate text-[10px] text-gray-500">{trace.summary}</span>
+          <span className="min-w-0 flex-1 truncate text-[10px] text-fg-muted">{trace.summary}</span>
         )}
         {hasBody &&
           (open ? (
-            <ChevronDown className="ml-auto h-3.5 w-3.5 flex-shrink-0 text-gray-400" />
+            <ChevronDown className="ml-auto h-3.5 w-3.5 flex-shrink-0 text-fg-subtle" />
           ) : (
-            <ChevronRight className="ml-auto h-3.5 w-3.5 flex-shrink-0 text-gray-400" />
+            <ChevronRight className="ml-auto h-3.5 w-3.5 flex-shrink-0 text-fg-subtle" />
           ))}
       </button>
       {open && hasBody && (
-        <div className="space-y-2 border-t border-gray-100 px-2.5 py-2 dark:border-dark-border">
+        <div className="space-y-2 border-t border-line px-2.5 py-2">
           {argRows ? (
             <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-fg-subtle">
                 如何调用
               </div>
-              <dl className="space-y-0.5 rounded-md bg-gray-50 px-2 py-1.5 dark:bg-black/20">
+              <dl className="space-y-0.5 rounded-md bg-surface-muted px-2 py-1.5">
                 {argRows.map(([key, value]) => (
                   <div key={key} className="flex items-baseline gap-1.5 text-[11px] leading-5">
-                    <dt className="flex-shrink-0 text-gray-400">{key}</dt>
-                    <dd className="min-w-0 break-words text-gray-700 dark:text-gray-200">{value}</dd>
+                    <dt className="flex-shrink-0 text-fg-subtle">{key}</dt>
+                    <dd className="min-w-0 break-words text-fg">{value}</dd>
                   </div>
                 ))}
               </dl>
             </div>
           ) : args ? (
             <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-fg-subtle">
                 如何调用
               </div>
-              <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 px-2 py-1.5 text-[11px] leading-5 text-gray-700 dark:bg-black/20 dark:text-gray-200">
+              <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted px-2 py-1.5 text-[11px] leading-5 text-fg ">
                 {args}
               </pre>
             </div>
@@ -208,17 +208,17 @@ export default function ToolTraceCard({
 
           {hits ? (
             <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-fg-subtle">
                 命中内容
               </div>
               <div>{hits}</div>
             </div>
           ) : result ? (
             <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-fg-subtle">
                 返回结果
               </div>
-              <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 px-2 py-1.5 text-[11px] leading-5 text-gray-700 dark:bg-black/30 dark:text-gray-200">
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted px-2 py-1.5 text-[11px] leading-5 text-fg ">
                 {result}
               </pre>
             </div>

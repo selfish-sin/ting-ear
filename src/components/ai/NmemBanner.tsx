@@ -158,11 +158,11 @@ export default function NmemBanner({
       : ''
 
     return (
-      <div className="border-b border-gray-200 bg-gray-50 px-3 py-2 dark:border-dark-border dark:bg-dark-muted">
+      <div className="border-b border-line bg-surface-muted px-3 py-2">
         {/* 本地向量化：真实进度条 */}
         {vecBuilding && (
           <div className={nmemActive ? 'mb-1.5' : ''}>
-            <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+            <div className="flex items-center gap-2 text-xs text-fg-muted">
               <Loader2 className="h-3.5 w-3.5 animate-spin flex-shrink-0" />
               <span className="min-w-0 flex-1 truncate">
                 本地知识库 · {phaseLabel}
@@ -176,13 +176,13 @@ export default function NmemBanner({
                 type="button"
                 onClick={handleCancel}
                 title="取消本地索引"
-                className="flex-shrink-0 rounded p-0.5 text-gray-400 hover:bg-gray-200 hover:text-gray-600 dark:hover:bg-gray-600 dark:hover:text-gray-200"
+                className="flex-shrink-0 rounded p-0.5 text-fg-subtle hover:bg-line hover:text-fg-muted dark:hover:bg-surface-raised dark:hover:text-fg-subtle"
               >
                 <X className="h-3 w-3" />
               </button>
             </div>
             {vecProgress.total > 0 && (
-              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-600">
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-line">
                 <div
                   className="h-full rounded-full bg-primary transition-all duration-300"
                   style={{ width: `${vecPct}%` }}
@@ -194,15 +194,15 @@ export default function NmemBanner({
         {/* nmem 远程索引：不确定进度条 */}
         {nmemActive && (
           <div>
-            <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+            <div className="flex items-center gap-2 text-xs text-fg-muted">
               {!vecBuilding && <Loader2 className="h-3.5 w-3.5 animate-spin flex-shrink-0" />}
               <span className="min-w-0 flex-1">
                 {bookIngestStatus === 'submitting' ? '正在上传到远程知识库…' : '远程知识库索引中…'}
               </span>
             </div>
             {!vecBuilding && (
-              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-600">
-                <div className="h-full w-1/3 animate-pulse rounded-full bg-gray-400 dark:bg-gray-500" />
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-line">
+                <div className="h-full w-1/3 animate-pulse rounded-full bg-line-strong" />
               </div>
             )}
           </div>
@@ -216,7 +216,7 @@ export default function NmemBanner({
 
   if (status === 'checking' || effectiveBookStatus === 'checking') {
     return (
-      <div className="flex items-center gap-2 border-b border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:border-dark-border dark:bg-dark-muted dark:text-gray-400">
+      <div className="flex items-center gap-2 border-b border-line bg-surface-muted px-3 py-2 text-xs text-fg-muted ">
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
         正在检查知识库…
       </div>

@@ -13,7 +13,7 @@ export default function ModeSwitch({ className }: ModeSwitchProps) {
   return (
     <div
       className={cn(
-        'flex h-8 items-center rounded-lg border border-black/5 bg-black/[0.04] p-0.5 dark:border-white/10 dark:bg-white/[0.06]',
+        'flex h-8 items-center rounded-lg border border-line/5 bg-black/[0.04] p-0.5',
         className
       )}
       role="group"
@@ -27,7 +27,7 @@ export default function ModeSwitch({ className }: ModeSwitchProps) {
           'flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
           readerMode === 'ai-reading'
             ? 'bg-primary text-white shadow-sm'
-            : 'text-gray-500 hover:bg-primary/10 hover:text-primary dark:text-gray-400'
+            : 'text-fg-muted hover:bg-primary/10 hover:text-primary '
         )}
       >
         <BookOpenText className="h-3.5 w-3.5" />
@@ -41,7 +41,7 @@ export default function ModeSwitch({ className }: ModeSwitchProps) {
           'flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
           readerMode === 'listening'
             ? 'bg-primary text-white shadow-sm'
-            : 'text-gray-500 hover:bg-primary/10 hover:text-primary dark:text-gray-400'
+            : 'text-fg-muted hover:bg-primary/10 hover:text-primary '
         )}
       >
         <Headphones className="h-3.5 w-3.5" />

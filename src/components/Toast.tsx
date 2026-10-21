@@ -66,15 +66,15 @@ function Toast({ toast, onRemove }: { toast: ToastItem; onRemove: (id: string) =
     <div
       className={`pointer-events-auto relative overflow-hidden flex items-center gap-3
         pl-3 pr-2 py-2.5 rounded-2xl min-w-[280px] max-w-[400px]
-        bg-white/90 dark:bg-dark-raised/95
-        border border-gray-200/80 dark:border-dark-border
+        bg-surface/90
+        border border-line/80
         shadow-card backdrop-blur-md
         ${isExiting ? 'toast-exit' : 'toast-enter'}`}
     >
       <div className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${styles.icon}`}>
         <Icon className="w-4 h-4" strokeWidth={2.2} />
       </div>
-      <span className="text-[13px] leading-snug text-gray-800 dark:text-gray-100 flex-1 font-medium">
+      <span className="text-[13px] leading-snug text-fg flex-1 font-medium">
         {toast.message}
       </span>
       <button

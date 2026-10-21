@@ -88,15 +88,15 @@ export function ConfirmDialog({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="panel-surface panel-dialog relative z-10 w-full max-w-md rounded-2xl p-5 bg-white/80 dark:bg-dark-surface/80 outline-none"
+        className="panel-surface panel-dialog relative z-10 w-full max-w-md rounded-2xl p-5 bg-surface/80 outline-none"
       >
-        <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">{title}</h3>
+        <h3 className="text-base font-semibold text-fg">{title}</h3>
         {description ? (
-          <p className="mt-1 text-sm leading-relaxed whitespace-pre-line text-gray-400">{description}</p>
+          <p className="mt-1 text-sm leading-relaxed whitespace-pre-line text-fg-subtle">{description}</p>
         ) : null}
         {checkboxLabel ? (
           <label className="mt-4 flex items-center justify-between gap-3">
-            <span className="text-sm text-gray-700 dark:text-gray-200">{checkboxLabel}</span>
+            <span className="text-sm text-fg">{checkboxLabel}</span>
             <Switch
               on={Boolean(checkboxChecked)}
               onChange={(v) => onCheckboxChange?.(v)}

@@ -92,7 +92,7 @@ export default function SourcePopover({
               ref={popoverRef}
               role="dialog"
               style={{ top: pos.top, left: pos.left }}
-              className={`fixed z-[300] ${popoverClassName} rounded-md border border-gray-200 bg-white p-3 text-left text-xs font-normal leading-5 text-gray-700 shadow-lg dark:border-dark-border dark:bg-dark-surface dark:text-gray-200`}
+              className={`fixed z-[300] ${popoverClassName} rounded-md border border-line bg-surface p-3 text-left text-xs font-normal leading-5 text-fg shadow-lg `}
             >
               {children}
             </div>,

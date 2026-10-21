@@ -1265,7 +1265,7 @@ export default function App() {
                   }`}
                 >
                   {/* 与正文 reader-stage 同左右边距；半透明；主题色只点缀播放/进度 */}
-                  <div className="overflow-hidden rounded-xl border border-black/5 bg-white/40 shadow-soft backdrop-blur-md dark:border-white/10 dark:bg-dark-surface/35">
+                  <div className="overflow-hidden rounded-xl border border-line/5 bg-surface/40 shadow-soft backdrop-blur-md">
                     <ProgressBar onSeek={tts.seekTo} onPause={tts.pause} onResume={tts.play} />
                     <ControlBar
                       onPlay={tts.play}

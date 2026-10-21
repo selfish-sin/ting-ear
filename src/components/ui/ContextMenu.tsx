@@ -97,7 +97,7 @@ function itemClassName(item: ContextMenuItem): string {
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50',
     item.danger
       ? 'text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30'
-      : 'text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/5',
+      : 'text-fg hover:bg-surface-muted dark:hover:bg-surface/5',
     item.disabled && 'cursor-not-allowed opacity-40'
   )
 }
@@ -146,7 +146,7 @@ export function ContextMenuSurface({
         ref={menuRef}
         role="menu"
         aria-label={ariaLabel}
-        className="fixed z-dropdown min-w-52 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-card dark:border-dark-border dark:bg-dark-raised"
+        className="fixed z-dropdown min-w-52 overflow-y-auto rounded-lg border border-line bg-surface py-1 text-sm shadow-card"
         style={{
         left: `${position.left}px`,
         top: `${position.top}px`,
@@ -160,7 +160,7 @@ export function ContextMenuSurface({
         return (
           <div key={group.id} role="group">
             {groupIndex > 0 && (
-              <div role="separator" className="mx-2 my-1 border-t border-gray-100 dark:border-gray-700" />
+              <div role="separator" className="mx-2 my-1 border-t border-line" />
             )}
             {group.items.map((item) => {
               if (item.submenu && item.submenu.length > 0) {
@@ -188,7 +188,7 @@ export function ContextMenuSurface({
                   >
                     {item.icon && <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center">{item.icon}</span>}
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {item.shortcut && <span className="text-[11px] text-gray-400">{item.shortcut}</span>}
+                    {item.shortcut && <span className="text-[11px] text-fg-subtle">{item.shortcut}</span>}
                     <ChevronRight className="h-3.5 w-3.5 flex-shrink-0 opacity-50" />
                   </button>
                 )
@@ -208,7 +208,7 @@ export function ContextMenuSurface({
                 >
                   {item.icon && <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center">{item.icon}</span>}
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  {item.shortcut && <span className="text-[11px] text-gray-400">{item.shortcut}</span>}
+                  {item.shortcut && <span className="text-[11px] text-fg-subtle">{item.shortcut}</span>}
                 </button>
               )
             })}

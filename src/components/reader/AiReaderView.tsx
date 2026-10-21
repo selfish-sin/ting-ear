@@ -898,7 +898,7 @@ export function AiReaderContent({
   // isLoading 仅用于禁用重操作（见大纲/全书按钮），不阻断首屏渲染。
   if (!currentBook || sentences.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center text-gray-400">
+      <div className="flex flex-1 items-center justify-center text-fg-subtle">
         <div className="text-center">
           <BookOpenText className="mx-auto mb-3 h-12 w-12 opacity-40" />
           <p className="text-sm">请从书架选择一本书开始阅读</p>
@@ -925,7 +925,7 @@ export function AiReaderContent({
     <div className="relative flex min-h-0 flex-1 flex-col bg-transparent">
       <ReaderHeader
         immersive={immersive}
-        left={hasMultipleChapters ? <div className="relative"><button type="button" onClick={(event) => { const r = (event.currentTarget as HTMLButtonElement).getBoundingClientRect(); setChapterDropdownRect({ top: r.bottom, left: r.left, width: r.width }); setChapterDropdownOpen((value) => !value) }} className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/5"><span className="max-w-[12rem] truncate">{chapterTitle}</span><ChevronDown className="h-3 w-3 opacity-50" /></button></div> : undefined}
+        left={hasMultipleChapters ? <div className="relative"><button type="button" onClick={(event) => { const r = (event.currentTarget as HTMLButtonElement).getBoundingClientRect(); setChapterDropdownRect({ top: r.bottom, left: r.left, width: r.width }); setChapterDropdownOpen((value) => !value) }} className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-fg hover:bg-surface-muted dark:hover:bg-surface/5"><span className="max-w-[12rem] truncate">{chapterTitle}</span><ChevronDown className="h-3 w-3 opacity-50" /></button></div> : undefined}
         right={
           <>
             {onPlay && onPause && onPrevSentence && onNextSentence && (
@@ -937,7 +937,7 @@ export function AiReaderContent({
                 variant="header"
               />
             )}
-            <span className="mr-1 hidden truncate text-[11px] text-gray-400 xl:inline" style={{ maxWidth: '8rem' }}>
+            <span className="mr-1 hidden truncate text-[11px] text-fg-subtle xl:inline" style={{ maxWidth: '8rem' }}>
               {currentBook.title}
             </span>
             <button
@@ -1002,7 +1002,7 @@ export function AiReaderContent({
                       setVersionDropdownOpen(false)
                       onSelectVersion?.()
                     }}
-                    className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5"
+                    className="w-full text-left px-3 py-1.5 text-xs text-fg hover:bg-surface-muted dark:hover:bg-surface/5"
                   >
                     当前正文 · {baseSentenceCount}句
                   </button>
@@ -1013,7 +1013,7 @@ export function AiReaderContent({
                       setVersionDropdownOpen(false)
                       onSelectVersion?.('__original__')
                     }}
-                    className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5"
+                    className="w-full text-left px-3 py-1.5 text-xs text-fg hover:bg-surface-muted dark:hover:bg-surface/5"
                   >
                     原始版本 · {(currentBook?.originalSentences ?? sentences).length}句
                   </button>
@@ -1029,10 +1029,10 @@ export function AiReaderContent({
                                 setVersionDropdownOpen(false)
                                 onSelectVersion?.(r.id)
                               }}
-                              className="flex-1 min-w-0 w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center justify-between gap-2"
+                              className="flex-1 min-w-0 w-full text-left px-3 py-1.5 text-xs text-fg hover:bg-surface-muted dark:hover:bg-surface/5 flex items-center justify-between gap-2"
                             >
                               <span className="truncate">{r.label}</span>
-                              <span className="text-gray-400 flex-shrink-0">{r.sentenceCount}句</span>
+                              <span className="text-fg-subtle flex-shrink-0">{r.sentenceCount}句</span>
                             </button>
                             <button
                               type="button"
@@ -1041,7 +1041,7 @@ export function AiReaderContent({
                                 event.stopPropagation()
                                 setDeleteVersionRecord(r)
                               }}
-                              className="p-1.5 mr-1 text-gray-400 hover:text-red-500 rounded hover:bg-red-50 dark:hover:bg-red-900/20 flex-shrink-0"
+                              className="p-1.5 mr-1 text-fg-subtle hover:text-red-500 rounded hover:bg-red-50 dark:hover:bg-red-900/20 flex-shrink-0"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -1084,8 +1084,8 @@ export function AiReaderContent({
       />
       {/* 搜索栏 */}
       {searchOpen && !immersive && (
-        <div className="panel-chrome px-3 sm:px-4 py-2 bg-gray-50 dark:bg-dark-muted border-b border-gray-200 dark:border-dark-border flex-shrink-0 flex items-center gap-2 z-30">
-          <Search className="w-4 h-4 text-gray-400 flex-shrink-0" />
+        <div className="panel-chrome px-3 sm:px-4 py-2 bg-surface-muted border-b border-line flex-shrink-0 flex items-center gap-2 z-30">
+          <Search className="w-4 h-4 text-fg-subtle flex-shrink-0" />
           <input
             ref={searchInputRef}
             type="text"
@@ -1102,17 +1102,17 @@ export function AiReaderContent({
               }
             }}
             placeholder="搜索文本..."
-            className="flex-1 max-w-xs text-sm px-2 py-1 rounded border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 outline-none focus:border-primary"
+            className="flex-1 max-w-xs text-sm px-2 py-1 rounded border border-line bg-surface text-fg outline-none focus:border-primary"
           />
           {searchQuery && (
-            <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">
+            <span className="text-xs text-fg-muted whitespace-nowrap">
               {searchMatches.length > 0 ? `${searchCurrent + 1}/${searchMatches.length}` : '无匹配'}
             </span>
           )}
           <button
             onClick={() => goToMatch(searchCurrent - 1)}
             disabled={searchMatches.length === 0}
-            className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-500 disabled:opacity-30"
+            className="p-1 rounded hover:bg-line dark:hover:bg-surface-raised text-fg-muted disabled:opacity-30"
             title="上一个 (Shift+Enter)"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -1120,7 +1120,7 @@ export function AiReaderContent({
           <button
             onClick={() => goToMatch(searchCurrent + 1)}
             disabled={searchMatches.length === 0}
-            className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-500 disabled:opacity-30"
+            className="p-1 rounded hover:bg-line dark:hover:bg-surface-raised text-fg-muted disabled:opacity-30"
             title="下一个 (Enter)"
           >
             <ChevronRight className="w-4 h-4" />
@@ -1128,7 +1128,7 @@ export function AiReaderContent({
           <button
             onClick={handleSearchReturn}
             disabled={searchOriginRef.current == null}
-            className="text-xs text-gray-500 hover:text-primary px-1.5 py-0.5 rounded hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-30 whitespace-nowrap"
+            className="text-xs text-fg-muted hover:text-primary px-1.5 py-0.5 rounded hover:bg-line dark:hover:bg-surface-raised disabled:opacity-30 whitespace-nowrap"
             title="返回搜索前的位置"
           >
             返回
@@ -1138,7 +1138,7 @@ export function AiReaderContent({
               setSearchOpen(false)
               setSearchQuery('')
             }}
-            className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-400"
+            className="p-1 rounded hover:bg-line dark:hover:bg-surface-raised text-fg-subtle"
             title="关闭 (Esc)"
           >
             <X className="w-4 h-4" />
@@ -1152,16 +1152,16 @@ export function AiReaderContent({
         >
           <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-primary" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2 text-[10px] text-gray-600 dark:text-gray-300">
+            <div className="flex items-center justify-between gap-2 text-[10px] text-fg-muted">
               <span className="truncate">
                 全书大纲 {bookOutlineJob.current}/{bookOutlineJob.total}：{bookOutlineJob.chapterTitle}
               </span>
-              <span className="flex-shrink-0 tabular-nums text-gray-400">
+              <span className="flex-shrink-0 tabular-nums text-fg-subtle">
                 完成{bookOutlineJob.done} 跳过{bookOutlineJob.skipped}
                 {bookOutlineJob.failed > 0 ? ` 失败${bookOutlineJob.failed}` : ''} · {bookJobPct}%
               </span>
             </div>
-            <div className="mt-1 h-1 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-line">
               <div
                 className="h-full rounded-full bg-primary transition-[width] duration-300"
                 style={{ width: `${Math.max(4, bookJobPct)}%` }}
@@ -1212,14 +1212,14 @@ export function AiReaderContent({
             />
           </div>
           {!immersive && (
-            <div className="mt-2 flex flex-shrink-0 items-center gap-2 rounded-xl border border-black/5 bg-white/40 px-3 py-1.5 backdrop-blur-sm dark:border-white/10 dark:bg-dark-surface/35">
+            <div className="mt-2 flex flex-shrink-0 items-center gap-2 rounded-xl border border-line/5 bg-surface/40 px-3 py-1.5 backdrop-blur-sm">
               {hasMultipleChapters ? (
                 <>
                   <button
                     type="button"
                     disabled={activeChapter === 0}
                     onClick={() => navigateToChapter(activeChapter - 1)}
-                    className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-gray-600 disabled:opacity-30"
+                    className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-fg-muted disabled:opacity-30"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                     <span className="max-w-[8rem] truncate sm:max-w-[10rem]">
@@ -1230,7 +1230,7 @@ export function AiReaderContent({
                     type="button"
                     disabled={activeChapter === structure.length - 1}
                     onClick={() => navigateToChapter(activeChapter + 1)}
-                    className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-gray-600 disabled:opacity-30"
+                    className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-fg-muted disabled:opacity-30"
                   >
                     <span className="max-w-[8rem] truncate sm:max-w-[10rem]">
                       {structure[activeChapter + 1]?.title || '下一章'}
@@ -1239,12 +1239,12 @@ export function AiReaderContent({
                   </button>
                 </>
               ) : (
-                <span className="text-[10px] text-gray-400">正文</span>
+                <span className="text-[10px] text-fg-subtle">正文</span>
               )}
               <div className="flex-1" />
               <span
                 data-reader-char-count="true"
-                className="flex-shrink-0 tabular-nums text-[10px] text-gray-400 dark:text-gray-500"
+                className="flex-shrink-0 tabular-nums text-[10px] text-fg-subtle"
                 title={
                   chapterCharCount > 50000
                     ? '本章超过 5 万字，对话不注入本章正文（仍会检索）'
@@ -1290,12 +1290,12 @@ export function AiReaderContent({
             className={`flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs ${
               index === activeChapter
                 ? 'bg-primary font-semibold text-white'
-                : 'text-gray-400 hover:bg-gray-50 dark:text-gray-500 dark:hover:bg-white/5'
+                : 'text-fg-subtle hover:bg-surface-muted dark:hover:bg-surface/5'
             }`}
           >
             <span className="min-w-0 flex-1 truncate">{item.title}</span>
             {index === activeChapter && (
-              <span className="flex-shrink-0 rounded-full bg-white/25 px-1.5 py-px text-[10px] leading-4 text-white">
+              <span className="flex-shrink-0 rounded-full bg-surface/25 px-1.5 py-px text-[10px] leading-4 text-white">
                 当前
               </span>
             )}

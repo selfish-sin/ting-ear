@@ -365,7 +365,7 @@ function ContentCards({
 
   if (!chapter || chapter.blocks.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center text-gray-400 dark:text-gray-500">
+      <div className="flex h-full items-center justify-center text-fg-subtle">
         <div className="text-center">
           <FileText className="mx-auto mb-3 h-10 w-10 opacity-40" />
           <p className="text-sm">当前章节没有可显示的内容</p>
@@ -386,10 +386,10 @@ function ContentCards({
         {!hasEquivalentChapterHeading(chapter) && (
           <header
             data-chapter-title="true"
-            className="mb-2 border-b border-gray-200 pb-4 dark:border-dark-border"
+            className="mb-2 border-b border-line pb-4"
           >
-            <p className="mb-1 text-xs font-medium text-gray-400 dark:text-gray-500">当前章节</p>
-            <h1 className="reader-heading text-[1.5em] font-semibold leading-snug tracking-tight text-gray-950 dark:text-gray-50">
+            <p className="mb-1 text-xs font-medium text-fg-subtle">当前章节</p>
+            <h1 className="reader-heading text-[1.5em] font-semibold leading-snug tracking-tight text-fg">
               {chapter.title}
             </h1>
           </header>

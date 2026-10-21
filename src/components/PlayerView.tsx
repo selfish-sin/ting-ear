@@ -86,7 +86,7 @@ export const SentenceRow = memo(function SentenceRow({
       className={`group relative flex items-start gap-3 px-3.5 py-2.5 rounded-xl cursor-pointer transition-all duration-200 ${isTtsSkipped ? 'opacity-50' : ''} ${
         isActive
           ? `bg-primary/20 dark:bg-primary/25 shadow-soft ${isPlaying ? 'sentence-active' : ''}`
-          : 'hover:bg-gray-50/90 dark:hover:bg-white/[0.04]'
+          : 'hover:bg-surface-muted/90 dark:hover:bg-surface/[0.04]'
       }`}
       onClick={() => onSentenceClick(index)}
       style={{ fontSize: `${fontSize}px`, lineHeight: 1.8 }}
@@ -95,13 +95,13 @@ export const SentenceRow = memo(function SentenceRow({
       {(isActive || isPast) && (
         <span
           className={`pointer-events-none absolute left-0 top-1.5 bottom-1.5 w-[3px] ${
-            isActive ? 'bg-primary' : 'bg-gray-200/80 dark:bg-white/[0.08]'
+            isActive ? 'bg-primary' : 'bg-line/80/[0.08]'
           }`}
         />
       )}
       <span
         className={`flex-shrink-0 w-8 text-right text-[11px] mt-1 select-none tabular-nums ${
-          isActive ? 'text-primary font-bold' : 'text-gray-300 dark:text-gray-600'
+          isActive ? 'text-primary font-bold' : 'text-fg-subtle'
         }`}
       >
         {index + 1}
@@ -111,10 +111,10 @@ export const SentenceRow = memo(function SentenceRow({
           isActive
             ? 'text-primary font-semibold'
             : isTtsSkipped
-              ? 'text-gray-400 dark:text-gray-500'
+              ? 'text-fg-subtle'
               : isPast
-                ? 'text-gray-500/80'
-                : 'text-gray-700 dark:text-gray-300'
+                ? 'text-fg-muted/80'
+                : 'text-fg'
         }`}
       >
         {sentenceBody}
@@ -131,7 +131,7 @@ export const SentenceRow = memo(function SentenceRow({
       <div className="flex-shrink-0 flex items-center gap-0.5">
         <button
           onClick={(e) => onCopy(index, e)}
-          className="p-1 rounded text-gray-300 dark:text-gray-600 opacity-0 group-hover:opacity-100 hover:text-primary transition-all"
+          className="p-1 rounded text-fg-subtle opacity-0 group-hover:opacity-100 hover:text-primary transition-all"
           title="复制此句"
         >
           <Copy className="w-3.5 h-3.5" />
@@ -148,7 +148,7 @@ export const SentenceRow = memo(function SentenceRow({
                 if (e.key === 'Enter') onBookmarkSubmit(index)
                 if (e.key === 'Escape') onBookmarkCancel()
               }}
-              className="w-32 text-xs px-2 py-1 border rounded bg-white dark:bg-dark-muted text-gray-700 dark:text-gray-200"
+              className="w-32 text-xs px-2 py-1 border rounded bg-surface text-fg"
             />
             <button
               onClick={() => onBookmarkSubmit(index)}
@@ -167,7 +167,7 @@ export const SentenceRow = memo(function SentenceRow({
             className={`p-1 rounded transition-all ${
               bookmarked
                 ? 'text-primary opacity-100'
-                : 'text-gray-300 dark:text-gray-600 opacity-0 group-hover:opacity-100 hover:text-primary'
+                : 'text-fg-subtle opacity-0 group-hover:opacity-100 hover:text-primary'
             }`}
             title={bookmarked ? '点击取消书签' : '添加书签'}
           >
@@ -668,9 +668,9 @@ export default function PlayerView({
 
   if (!currentBook || sentences.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center bg-transparent text-gray-400 dark:text-gray-500">
+      <div className="flex flex-1 flex-col items-center justify-center bg-transparent text-fg-subtle">
         <BookOpen className="mb-4 h-16 w-16 text-primary/40" />
-        <p className="text-lg text-gray-600 dark:text-gray-300">请从书架选择一本书开始阅读</p>
+        <p className="text-lg text-fg-muted">请从书架选择一本书开始阅读</p>
         <p className="mt-2 text-sm">或拖拽文件到书架导入</p>
       </div>
     )
@@ -684,10 +684,10 @@ export default function PlayerView({
     >
       {/* Loading overlay */}
       {isLoading && (
-        <div className="absolute inset-0 bg-black/10 dark:bg-black/30 flex items-center justify-center z-10">
-          <div className="bg-white dark:bg-dark-raised rounded-lg px-4 py-3 shadow-lg flex items-center gap-2">
+        <div className="absolute inset-0 bg-fg/10 flex items-center justify-center z-10">
+          <div className="bg-surface rounded-lg px-4 py-3 shadow-lg flex items-center gap-2">
             <Loader2 className="w-5 h-5 animate-spin text-primary" />
-            <span className="text-sm text-gray-700 dark:text-gray-200">加载音频中...</span>
+            <span className="text-sm text-fg">加载音频中...</span>
           </div>
         </div>
       )}
@@ -703,7 +703,7 @@ export default function PlayerView({
                 setVersionDropdownOpen(false)
                 setChapterDropdownOpen((v) => !v)
               }}
-              className="flex items-center gap-1 max-w-full h-8 px-1.5 sm:px-2 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-dark-muted transition-colors"
+              className="flex items-center gap-1 max-w-full h-8 px-1.5 sm:px-2 rounded-lg text-fg hover:bg-surface-muted transition-colors"
               title={currentChapter?.title || currentBook.title || '章节'}
             >
               <BookOpen className="w-4 h-4 flex-shrink-0 text-primary" />
@@ -733,21 +733,21 @@ export default function PlayerView({
                         ? handleChapterSelect(ch)
                         : (setChapterDropdownOpen(false), onReselectRange?.(1))
                     }
-                    className={`flex w-full items-center text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-white/5 ${
+                    className={`flex w-full items-center text-left px-3 py-2 text-sm hover:bg-surface-muted dark:hover:bg-surface/5 ${
                       ch === currentChapter
                         ? 'bg-primary text-white font-semibold'
-                        : 'text-gray-400 dark:text-gray-500'
+                        : 'text-fg-subtle'
                     } ${!inRange ? 'opacity-40' : ''}`}
                   >
                     <span className="min-w-0 flex-1 truncate">{ch.title}</span>
                     {ch === currentChapter && (
-                      <span className="flex-shrink-0 rounded-full bg-white/25 px-1.5 py-px text-[10px] font-normal text-white">
+                      <span className="flex-shrink-0 rounded-full bg-surface/25 px-1.5 py-px text-[10px] font-normal text-white">
                         当前
                       </span>
                     )}
                     <span
                       className={`flex-shrink-0 text-xs ml-1.5 ${
-                        ch === currentChapter ? 'text-white/70' : 'text-gray-400 dark:text-gray-500'
+                        ch === currentChapter ? 'text-white/70' : 'text-fg-subtle'
                       }`}
                     >
                       ({ch.sentenceCount})
@@ -755,7 +755,7 @@ export default function PlayerView({
                   </button>
                 )
               })}
-              <div className="border-t border-gray-100 dark:border-dark-border mt-1 pt-1">
+              <div className="border-t border-line mt-1 pt-1">
                 <button
                   onClick={() => {
                     setChapterDropdownOpen(false)
@@ -809,7 +809,7 @@ export default function PlayerView({
                     setVersionDropdownOpen(false)
                     onSelectVersion?.()
                   }}
-                  className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5"
+                  className="w-full text-left px-3 py-1.5 text-xs text-fg hover:bg-surface-muted dark:hover:bg-surface/5"
                 >
                   当前正文 · {baseSentenceCount}句
                 </button>
@@ -819,7 +819,7 @@ export default function PlayerView({
                     setVersionDropdownOpen(false)
                     onSelectVersion?.('__original__')
                   }}
-                  className="w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5"
+                  className="w-full text-left px-3 py-1.5 text-xs text-fg hover:bg-surface-muted dark:hover:bg-surface/5"
                 >
                   原始版本 · {originalSentences.length}句
                 </button>
@@ -835,10 +835,10 @@ export default function PlayerView({
                             setVersionDropdownOpen(false)
                             onSelectVersion?.(r.id)
                           }}
-                          className="flex-1 min-w-0 w-full text-left px-3 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center justify-between gap-2"
+                          className="flex-1 min-w-0 w-full text-left px-3 py-1.5 text-xs text-fg hover:bg-surface-muted dark:hover:bg-surface/5 flex items-center justify-between gap-2"
                         >
                           <span className="truncate">{r.label}</span>
-                          <span className="text-gray-400 flex-shrink-0">{r.sentenceCount}句</span>
+                          <span className="text-fg-subtle flex-shrink-0">{r.sentenceCount}句</span>
                         </button>
                         <button
                           type="button"
@@ -847,14 +847,14 @@ export default function PlayerView({
                             event.stopPropagation()
                             setDeleteVersionRecord(r)
                           }}
-                          className="p-1.5 mr-1 text-gray-400 hover:text-red-500 rounded hover:bg-red-50 dark:hover:bg-red-900/20 flex-shrink-0"
+                          className="p-1.5 mr-1 text-fg-subtle hover:text-red-500 rounded hover:bg-red-50 dark:hover:bg-red-900/20 flex-shrink-0"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     ))
                 ) : (
-                  <div className="px-3 py-1.5 text-xs text-gray-400">尚无清洗记录</div>
+                  <div className="px-3 py-1.5 text-xs text-fg-subtle">尚无清洗记录</div>
                 )}
               </AnchoredDropdown>
             </div>
@@ -908,8 +908,8 @@ export default function PlayerView({
 
       {/* 搜索栏 */}
       {searchOpen && !immersive && (
-        <div className="panel-chrome px-3 sm:px-4 py-2 bg-gray-50 dark:bg-dark-muted border-b border-gray-200 dark:border-dark-border flex-shrink-0 flex items-center gap-2 z-30">
-          <Search className="w-4 h-4 text-gray-400 flex-shrink-0" />
+        <div className="panel-chrome px-3 sm:px-4 py-2 bg-surface-muted border-b border-line flex-shrink-0 flex items-center gap-2 z-30">
+          <Search className="w-4 h-4 text-fg-subtle flex-shrink-0" />
           <input
             ref={searchInputRef}
             type="text"
@@ -926,17 +926,17 @@ export default function PlayerView({
               }
             }}
             placeholder="搜索文本..."
-            className="flex-1 max-w-xs text-sm px-2 py-1 rounded border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 outline-none focus:border-primary"
+            className="flex-1 max-w-xs text-sm px-2 py-1 rounded border border-line bg-surface text-fg outline-none focus:border-primary"
           />
           {searchQuery && (
-            <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">
+            <span className="text-xs text-fg-muted whitespace-nowrap">
               {searchMatches.length > 0 ? `${searchCurrent + 1}/${searchMatches.length}` : '无匹配'}
             </span>
           )}
           <button
             onClick={() => goToMatch(searchCurrent - 1)}
             disabled={searchMatches.length === 0}
-            className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-500 disabled:opacity-30"
+            className="p-1 rounded hover:bg-line dark:hover:bg-surface-raised text-fg-muted disabled:opacity-30"
             title="上一个 (Shift+Enter)"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -944,7 +944,7 @@ export default function PlayerView({
           <button
             onClick={() => goToMatch(searchCurrent + 1)}
             disabled={searchMatches.length === 0}
-            className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-500 disabled:opacity-30"
+            className="p-1 rounded hover:bg-line dark:hover:bg-surface-raised text-fg-muted disabled:opacity-30"
             title="下一个 (Enter)"
           >
             <ChevronRight className="w-4 h-4" />
@@ -952,7 +952,7 @@ export default function PlayerView({
           <button
             onClick={handleSearchReturn}
             disabled={searchOriginRef.current == null}
-            className="text-xs text-gray-500 hover:text-primary px-1.5 py-0.5 rounded hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-30 whitespace-nowrap"
+            className="text-xs text-fg-muted hover:text-primary px-1.5 py-0.5 rounded hover:bg-line dark:hover:bg-surface-raised disabled:opacity-30 whitespace-nowrap"
             title="返回搜索前的位置"
           >
             返回
@@ -962,7 +962,7 @@ export default function PlayerView({
               setSearchOpen(false)
               setSearchQuery('')
             }}
-            className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-400"
+            className="p-1 rounded hover:bg-line dark:hover:bg-surface-raised text-fg-subtle"
             title="关闭 (Esc)"
           >
             <X className="w-4 h-4" />
@@ -980,7 +980,7 @@ export default function PlayerView({
       >
         {/* Top page nav — only for non-chaptered books */}
         {!hasChapters && (
-          <div className="flex items-center justify-center gap-2 mb-2 text-xs text-gray-400">
+          <div className="flex items-center justify-center gap-2 mb-2 text-xs text-fg-subtle">
             <button
               onClick={() => goToPage(-1)}
               disabled={!canPrevPage}
@@ -1017,7 +1017,7 @@ export default function PlayerView({
           const rows: ReactNode[] = []
           if (useWindow && winStart > bounds.start) {
             rows.push(
-              <div key="win-head" className="text-center py-2 text-[11px] text-gray-400">
+              <div key="win-head" className="text-center py-2 text-[11px] text-fg-subtle">
                 … 上方还有 {winStart - bounds.start} 句（点句子或翻章可跳转）
               </div>
             )
@@ -1051,7 +1051,7 @@ export default function PlayerView({
           }
           if (useWindow && winEnd < bounds.end) {
             rows.push(
-              <div key="win-tail" className="text-center py-2 text-[11px] text-gray-400">
+              <div key="win-tail" className="text-center py-2 text-[11px] text-fg-subtle">
                 … 下方还有 {bounds.end - winEnd} 句
               </div>
             )
@@ -1061,7 +1061,7 @@ export default function PlayerView({
 
         {/* End of page/chapter: show appropriate message */}
         {currentSentenceIndex === bounds.end - 1 && playState !== 'idle' && (
-          <div className="text-center py-8 text-gray-400 dark:text-gray-500">
+          <div className="text-center py-8 text-fg-subtle">
             {!hasChapters && pageIndex < totalPages - 1 ? (
               <>
                 <p className="text-lg">📖 第 {pageIndex + 1} 页读完</p>
@@ -1083,19 +1083,19 @@ export default function PlayerView({
 
         {/* Bottom page nav — only for non-chaptered books */}
         {!hasChapters && (
-          <div className="flex items-center justify-center gap-4 py-6 border-t border-gray-100 dark:border-gray-700 mt-4">
+          <div className="flex items-center justify-center gap-4 py-6 border-t border-line mt-4">
             <button
               onClick={() => goToPage(-1)}
               disabled={!canPrevPage}
               className={`flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg transition-colors ${
                 canPrevPage
-                  ? 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
-                  : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+                  ? 'text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised'
+                  : 'text-fg-subtle cursor-not-allowed'
               }`}
             >
               <ChevronLeft className="w-4 h-4" /> 上一页
             </button>
-            <span className="text-sm text-gray-500 dark:text-gray-400">
+            <span className="text-sm text-fg-muted">
               第 {pageIndex + 1} / {totalPages} 页
             </span>
             <button
@@ -1103,8 +1103,8 @@ export default function PlayerView({
               disabled={!canNextPage}
               className={`flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg transition-colors ${
                 canNextPage
-                  ? 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
-                  : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+                  ? 'text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised'
+                  : 'text-fg-subtle cursor-not-allowed'
               }`}
             >
               下一页 <ChevronRight className="w-4 h-4" />
@@ -1136,7 +1136,7 @@ export default function PlayerView({
           className={`absolute bottom-4 right-4 z-20 w-9 h-9 rounded-full flex items-center justify-center shadow-lg border transition-all ${
             autoScroll
               ? 'bg-primary text-white border-primary hover:opacity-90'
-              : 'bg-white dark:bg-dark-raised text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-600 hover:text-primary hover:border-primary/50'
+              : 'bg-surface text-fg-subtle border-line hover:text-primary hover:border-primary/50'
           }`}
           title={autoScroll ? '自动滚动：开（点击关闭）' : '自动滚动：关（点击开启）'}
         >

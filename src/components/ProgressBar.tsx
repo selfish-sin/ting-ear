@@ -185,7 +185,7 @@ export default function ProgressBar({ onSeek, onPause, onResume }: ProgressBarPr
     <div className="flex-shrink-0 bg-transparent px-3 sm:px-4 pt-1.5 pb-0.5">
       <div
         ref={trackRef}
-        className="group relative h-1.5 cursor-pointer rounded-full bg-black/10 dark:bg-white/15"
+        className="group relative h-1.5 cursor-pointer rounded-full bg-fg/10"
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
@@ -196,12 +196,12 @@ export default function ProgressBar({ onSeek, onPause, onResume }: ProgressBarPr
           style={{ width: `${displayProgress}%` }}
         />
         <div
-          className="absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-2 border-white bg-primary shadow-sm dark:border-white/90"
+          className="absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-2 border-line bg-primary shadow-sm "
           style={{ left: `${displayProgress}%`, marginLeft: '-6px' }}
         />
         {hoverTimeMs !== null && totalDurationMs > 0 && (
           <div
-            className="pointer-events-none absolute -top-8 z-20 -translate-x-1/2 whitespace-nowrap rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-white shadow"
+            className="pointer-events-none absolute -top-8 z-20 -translate-x-1/2 whitespace-nowrap rounded bg-inverse px-1.5 py-0.5 text-[10px] text-inverse-fg shadow"
             style={{ left: `${(hoverTimeMs / totalDurationMs) * 100}%` }}
           >
             {formatTime(hoverTimeMs)}
@@ -209,7 +209,7 @@ export default function ProgressBar({ onSeek, onPause, onResume }: ProgressBarPr
           </div>
         )}
       </div>
-      <div className="mt-1 flex items-center justify-between text-[10px] tabular-nums text-gray-500 dark:text-gray-400 sm:text-[11px]">
+      <div className="mt-1 flex items-center justify-between text-[10px] tabular-nums text-fg-muted sm:text-[11px]">
         <span>
           {formatTime(isDragging && hoverTimeMs != null ? hoverTimeMs : currentTimeMs)} /{' '}
           {formatTime(totalDurationMs)}

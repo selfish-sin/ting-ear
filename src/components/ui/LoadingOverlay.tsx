@@ -29,7 +29,7 @@ export default function LoadingOverlay({
     return (
       <div
         className={cn(
-          'flex items-center justify-center gap-2 py-8 text-sm text-gray-500 dark:text-gray-400',
+          'flex items-center justify-center gap-2 py-8 text-sm text-fg-muted',
           className
         )}
         role="status"
@@ -45,7 +45,7 @@ export default function LoadingOverlay({
     return (
       <div
         className={cn(
-          'absolute inset-0 z-30 flex items-center justify-center bg-white/80 backdrop-blur-[2px] dark:bg-dark-bg/80',
+          'absolute inset-0 z-30 flex items-center justify-center bg-surface/80 backdrop-blur-[2px]',
           className
         )}
         role="status"
@@ -57,9 +57,9 @@ export default function LoadingOverlay({
             <Loader2 className="absolute inset-0 m-auto h-12 w-12 animate-spin text-primary" />
           </div>
           <div>
-            <p className="text-sm font-medium text-gray-700 dark:text-gray-200">{message}</p>
+            <p className="text-sm font-medium text-fg">{message}</p>
             {detail ? (
-              <p className="mt-1 max-w-xs text-xs text-gray-400 dark:text-gray-500">{detail}</p>
+              <p className="mt-1 max-w-xs text-xs text-fg-subtle">{detail}</p>
             ) : null}
           </div>
         </div>
@@ -71,7 +71,7 @@ export default function LoadingOverlay({
   return (
     <div
       className={cn(
-        'fixed inset-0 z-[100] flex items-center justify-center bg-gray-50/95 dark:bg-dark-bg/95',
+        'fixed inset-0 z-[100] flex items-center justify-center bg-surface-muted/95',
         className
       )}
       role="status"
@@ -83,14 +83,14 @@ export default function LoadingOverlay({
           <Loader2 className="relative h-9 w-9 animate-spin text-primary" />
         </div>
         <div>
-          <p className="text-base font-semibold text-gray-800 dark:text-gray-100">听伴</p>
-          <p className="mt-1.5 text-sm text-gray-600 dark:text-gray-300">{message}</p>
+          <p className="text-base font-semibold text-fg">听伴</p>
+          <p className="mt-1.5 text-sm text-fg-muted">{message}</p>
           {detail ? (
-            <p className="mt-1 max-w-sm text-xs text-gray-400 dark:text-gray-500">{detail}</p>
+            <p className="mt-1 max-w-sm text-xs text-fg-subtle">{detail}</p>
           ) : null}
         </div>
         {/* 轻量进度感：不确定进度条 */}
-        <div className="h-1 w-40 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+        <div className="h-1 w-40 overflow-hidden rounded-full bg-line">
           <div className="h-full w-1/2 animate-[loading-bar_1.2s_ease-in-out_infinite] rounded-full bg-primary" />
         </div>
       </div>

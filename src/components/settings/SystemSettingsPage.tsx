@@ -213,7 +213,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
   }
 
   const dangerBtn =
-    'rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-red-900/20'
+    'rounded-lg border border-line px-3 py-1.5 text-xs text-fg-muted hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20'
 
   const handleImportConfirmed = async () => {
     setImportConfirmOpen(false)
@@ -301,18 +301,18 @@ export default function SystemSettingsPage({ showToast }: Props) {
       <SettingsPageHeader title="系统" description="快捷键、数据目录和维护任务。危险操作在最下面。" />
 
       <SettingsSection id="shortcuts" title="快捷键" description="单击设置 · 双击清除 · Esc 取消" bare>
-        <div className="overflow-hidden rounded-xl border border-gray-200/80 dark:border-gray-600/80">
+        <div className="overflow-hidden rounded-xl border border-line/80">
           {SHORTCUT_ACTION_LIST.map((item) => {
             const current = settings.shortcuts?.[item.key] || ''
             const isCapturing = capturingKey === item.key
             return (
               <div
                 key={item.key}
-                className="flex items-center justify-between gap-4 border-b border-gray-100 px-3.5 py-2.5 last:border-b-0 dark:border-gray-700/60"
+                className="flex items-center justify-between gap-4 border-b border-line px-3.5 py-2.5 last:border-b-0 "
               >
                 <div className="min-w-0">
-                  <div className="text-sm text-gray-700 dark:text-gray-200">{item.label}</div>
-                  <div className="truncate text-[11px] text-gray-400">{item.description}</div>
+                  <div className="text-sm text-fg">{item.label}</div>
+                  <div className="truncate text-[11px] text-fg-subtle">{item.description}</div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
@@ -335,7 +335,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
                     className={`flex h-8 min-w-[110px] items-center justify-center gap-1 rounded-lg border px-2.5 transition-all ${
                       isCapturing
                         ? 'border-primary bg-primary/10 text-primary'
-                        : 'border-gray-200 hover:border-primary/40 dark:border-gray-700'
+                        : 'border-line hover:border-primary/40 '
                     }`}
                   >
                     {isCapturing ? (
@@ -358,20 +358,20 @@ export default function SystemSettingsPage({ showToast }: Props) {
                       acceleratorToKeys(current).map((k, i) => (
                         <kbd
                           key={i}
-                          className="inline-flex h-5 min-w-[20px] items-center justify-center rounded border border-gray-200 bg-gray-100 px-1 text-[11px] font-medium text-gray-700 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
+                          className="inline-flex h-5 min-w-[20px] items-center justify-center rounded border border-line bg-surface-muted px-1 text-[11px] font-medium text-fg"
                         >
                           {k}
                         </kbd>
                       ))
                     ) : (
-                      <span className="text-xs text-gray-400">未设置</span>
+                      <span className="text-xs text-fg-subtle">未设置</span>
                     )}
                   </button>
                   {current && !isCapturing && (
                     <button
                       type="button"
                       onClick={() => setShortcuts({ ...(settings.shortcuts || {}), [item.key]: '' })}
-                      className="rounded p-1 text-gray-400 hover:text-red-500"
+                      className="rounded p-1 text-fg-subtle hover:text-red-500"
                       title="清除"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -389,7 +389,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
               setShortcuts({})
               showToast('success', '已恢复默认快捷键')
             }}
-            className={`${settingsBtnClass} border border-gray-200 text-gray-500 dark:border-gray-600 dark:text-gray-400`}
+            className={`${settingsBtnClass} border border-line text-fg-muted `}
           >
             恢复默认
           </button>
@@ -397,14 +397,14 @@ export default function SystemSettingsPage({ showToast }: Props) {
       </SettingsSection>
 
       <SettingsSection id="datadir" title="数据目录" bare>
-        <div className="rounded-xl border border-gray-200/80 bg-white/40 p-3 dark:border-gray-600/80 dark:bg-white/5">
+        <div className="rounded-xl border border-line/80 bg-surface/40 p-3">
           {!editingDir ? (
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs">
-                <Database className="h-4 w-4 shrink-0 text-gray-400" />
-                <span className="shrink-0 text-gray-400">当前使用</span>
+                <Database className="h-4 w-4 shrink-0 text-fg-subtle" />
+                <span className="shrink-0 text-fg-subtle">当前使用</span>
                 <code
-                  className="flex-1 cursor-pointer truncate rounded bg-gray-100 px-2 py-1.5 text-gray-600 hover:bg-gray-200 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800"
+                  className="flex-1 cursor-pointer truncate rounded bg-surface-muted px-2 py-1.5 text-fg-muted hover:bg-line"
                   title={dataDir || '加载中...'}
                   onClick={() => handleOpenDir(dataDir)}
                 >
@@ -413,7 +413,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
                 <button
                   type="button"
                   onClick={() => handleOpenDir(dataDir)}
-                  className="rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-primary dark:hover:bg-gray-700"
+                  className="rounded p-1.5 text-fg-subtle hover:bg-surface-muted hover:text-primary dark:hover:bg-surface-raised"
                   title="在文件管理器中打开"
                 >
                   <FolderOpen className="h-4 w-4" />
@@ -438,7 +438,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
                   <button
                     type="button"
                     onClick={() => setShowHistory((v) => !v)}
-                    className="text-[11px] text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                    className="text-[11px] text-fg-subtle hover:text-fg-muted dark:hover:text-fg-subtle"
                   >
                     历史路径 ({dirHistory.length})
                   </button>
@@ -447,9 +447,9 @@ export default function SystemSettingsPage({ showToast }: Props) {
                       {dirHistory.map((p, i) => (
                         <div
                           key={i}
-                          className="flex items-center gap-2 rounded bg-gray-50 px-2 py-1 text-[11px] dark:bg-gray-900/50"
+                          className="flex items-center gap-2 rounded bg-surface-muted px-2 py-1 text-[11px]"
                         >
-                          <code className="flex-1 truncate text-gray-500 dark:text-gray-400">{p}</code>
+                          <code className="flex-1 truncate text-fg-muted">{p}</code>
                           <button
                             type="button"
                             onClick={() => {
@@ -477,19 +477,19 @@ export default function SystemSettingsPage({ showToast }: Props) {
                   value={dirInput}
                   onChange={(e) => handleDirInputChange(e.target.value)}
                   placeholder="输入或选择文件夹路径..."
-                  className="flex-1 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 font-mono text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-primary/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                  className="flex-1 rounded-lg border border-line bg-surface-muted px-2 py-1.5 font-mono text-xs text-fg focus:outline-none focus:ring-2 focus:ring-primary/30 "
                 />
                 <button
                   type="button"
                   onClick={() => void handleSelectDir()}
-                  className="flex shrink-0 items-center gap-1 rounded-lg border border-gray-200 px-2 py-1.5 text-xs text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+                  className="flex shrink-0 items-center gap-1 rounded-lg border border-line px-2 py-1.5 text-xs text-fg-muted hover:bg-surface-muted  dark:hover:bg-surface-raised"
                 >
                   <FolderOpen className="h-3.5 w-3.5" />
                   浏览
                 </button>
               </div>
               {dirValidating && (
-                <div className="flex items-center gap-1 text-[11px] text-gray-400">
+                <div className="flex items-center gap-1 text-[11px] text-fg-subtle">
                   <span className="animate-pulse">●</span> 验证中...
                 </div>
               )}
@@ -524,7 +524,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
                     setDirInput('')
                     setDirValid(null)
                   }}
-                  className="px-3 py-1 text-xs text-gray-500 hover:underline dark:text-gray-400"
+                  className="px-3 py-1 text-xs text-fg-muted hover:underline "
                 >
                   取消
                 </button>
@@ -535,7 +535,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
                       setDirInput(defaultDataDir)
                       validateDir(defaultDataDir)
                     }}
-                    className="ml-auto flex items-center gap-1 px-2 py-1 text-[11px] text-gray-400 hover:text-primary"
+                    className="ml-auto flex items-center gap-1 px-2 py-1 text-[11px] text-fg-subtle hover:text-primary"
                   >
                     <RotateCcw className="h-3 w-3" /> 恢复默认
                   </button>
@@ -556,14 +556,14 @@ export default function SystemSettingsPage({ showToast }: Props) {
                 if (result?.success) showToast('success', result.filePath ? `设置已导出：${result.filePath}` : '设置已导出')
                 else if (result?.error && result.error !== '已取消') showToast('error', result.error)
               }}
-              className={`${settingsBtnClass} border border-gray-200 dark:border-gray-600`}
+              className={`${settingsBtnClass} border border-line`}
             >
               导出设置
             </button>
             <button
               type="button"
               onClick={() => setImportConfirmOpen(true)}
-              className={`${settingsBtnClass} border border-gray-200 dark:border-gray-600`}
+              className={`${settingsBtnClass} border border-line`}
             >
               导入设置
             </button>
@@ -589,7 +589,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
                 type="button"
                 onClick={() => void outlineBatch.start(outlineForce)}
                 disabled={outlineBatch.running}
-                className={`${settingsBtnClass} border border-gray-200 dark:border-gray-600 disabled:opacity-50`}
+                className={`${settingsBtnClass} border border-line disabled:opacity-50`}
               >
                 <RefreshCw className={`h-3 w-3 ${outlineBatch.running ? 'animate-spin' : ''}`} />
                 {outlineBatch.running ? '生成中…' : '开始批量生成'}
@@ -598,13 +598,13 @@ export default function SystemSettingsPage({ showToast }: Props) {
                 type="button"
                 onClick={() => void outlineBatch.cancel()}
                 disabled={!outlineBatch.running}
-                className={`${settingsBtnClass} border border-gray-200 dark:border-gray-600 disabled:opacity-50`}
+                className={`${settingsBtnClass} border border-line disabled:opacity-50`}
               >
                 <Ban className="h-3 w-3" />
                 停止
               </button>
             </div>
-            <label className="flex items-center gap-2 text-[11px] text-gray-500">
+            <label className="flex items-center gap-2 text-[11px] text-fg-muted">
               <SettingsSwitch
                 on={outlineForce}
                 onChange={setOutlineForce}
@@ -618,16 +618,16 @@ export default function SystemSettingsPage({ showToast }: Props) {
           <div className="space-y-2 px-3.5 py-2.5 text-xs">
             {outlineBatch.progress && (
               <div>
-                <div className="text-gray-700 dark:text-gray-200">
+                <div className="text-fg">
                   {outlineBatch.progress.bookTitle}
-                  <span className="ml-1 text-gray-400">
+                  <span className="ml-1 text-fg-subtle">
                     （第 {outlineBatch.progress.bookIndex + 1} / {outlineBatch.progress.bookTotal} 本）
                   </span>
                 </div>
-                <div className="mt-1 text-gray-500">
+                <div className="mt-1 text-fg-muted">
                   章节 {outlineBatch.progress.chapterIndex} / {outlineBatch.progress.chapterTotal}
                 </div>
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-line">
                   <div
                     className="h-full bg-primary transition-all"
                     style={{
@@ -638,7 +638,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
                 <div className="mt-2 flex gap-3">
                   <span className="text-green-600">成功 {outlineBatch.progress.succeeded}</span>
                   <span className="text-red-500">失败 {outlineBatch.progress.failed}</span>
-                  <span className="text-gray-400">跳过 {outlineBatch.progress.skipped}</span>
+                  <span className="text-fg-subtle">跳过 {outlineBatch.progress.skipped}</span>
                 </div>
               </div>
             )}
@@ -648,7 +648,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
                 <div className="mt-1 flex gap-3">
                   <span className="text-green-600">成功 {outlineBatch.result.succeeded}</span>
                   <span className="text-red-500">失败 {outlineBatch.result.failed}</span>
-                  <span className="text-gray-400">跳过 {outlineBatch.result.skipped}</span>
+                  <span className="text-fg-subtle">跳过 {outlineBatch.result.skipped}</span>
                 </div>
               </div>
             )}
@@ -691,7 +691,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
               setCoverRegen({ running: false, done, total: books.length })
               showToast('success', `已重新生成 ${done} 本书的封面`)
             }}
-            className={`${settingsBtnClass} border border-gray-200 dark:border-gray-600 disabled:opacity-50`}
+            className={`${settingsBtnClass} border border-line disabled:opacity-50`}
           >
             <RefreshCw className={`h-3 w-3 ${coverRegen.running ? 'animate-spin' : ''}`} />
             {coverRegen.running ? '生成中…' : '重新生成全部封面'}
@@ -699,7 +699,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
         </SettingsRow>
         {coverRegen.running && (
           <div className="px-3.5 pb-3">
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-line">
               <div
                 className="h-full bg-primary transition-all"
                 style={{ width: `${coverRegen.total > 0 ? Math.round((coverRegen.done / coverRegen.total) * 100) : 0}%` }}

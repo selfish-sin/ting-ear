@@ -60,7 +60,7 @@ function BookListRowImpl({
       } ${
         selected
           ? 'border-transparent ring-2 ring-primary/30'
-          : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-dark-surface hover:shadow-md hover:border-primary/30'
+          : 'border-line bg-surface hover:shadow-md hover:border-primary/30'
       }`}
       style={{ WebkitUserSelect: 'none', userSelect: 'none' }}
     >
@@ -73,8 +73,8 @@ function BookListRowImpl({
           selected
             ? 'bg-primary text-white shadow-sm'
             : multiSelectMode
-              ? 'bg-white/90 dark:bg-dark-raised/90 text-gray-400 hover:text-primary'
-              : 'bg-white/80 dark:bg-dark-raised/80 text-gray-300 hover:text-primary opacity-0 group-hover:opacity-100'
+              ? 'bg-surface/90 text-fg-subtle hover:text-primary'
+              : 'bg-surface/80 text-fg-subtle hover:text-primary opacity-0 group-hover:opacity-100'
         }`}
         title={selected ? '取消选择' : '选择'}
       >
@@ -112,18 +112,18 @@ function BookListRowImpl({
         }}
       >
         <div className="flex items-center gap-2">
-          <h4 className="text-sm font-medium text-gray-800 dark:text-gray-100 truncate">
+          <h4 className="text-sm font-medium text-fg truncate">
             {book.title}
           </h4>
           <span
             className={`text-[10px] px-1.5 py-0.5 rounded ${
-              FORMAT_BADGE_COLORS[book.format] || 'bg-gray-100 text-gray-600'
+              FORMAT_BADGE_COLORS[book.format] || 'bg-surface-muted text-fg-muted'
             }`}
           >
             {book.format.toUpperCase()}
           </span>
         </div>
-        <p className="text-xs text-gray-400 dark:text-gray-500 truncate">{book.author}</p>
+        <p className="text-xs text-fg-subtle truncate">{book.author}</p>
       </div>
       <button
         type="button"
@@ -133,7 +133,7 @@ function BookListRowImpl({
         className={`flex-shrink-0 p-1 rounded ${
           favorited
             ? 'text-amber-400'
-            : 'text-gray-300 dark:text-gray-600 opacity-0 group-hover:opacity-100'
+            : 'text-fg-subtle opacity-0 group-hover:opacity-100'
         }`}
         title={favorited ? '取消收藏' : '收藏'}
       >
@@ -151,13 +151,13 @@ function BookListRowImpl({
         <MoreHorizontal className="h-4 w-4" />
       </button>
       <div className="w-32 flex-shrink-0">
-        <div className="h-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+        <div className="h-1 bg-line rounded-full overflow-hidden">
           <div
             className="h-full bg-primary rounded-full"
             style={{ width: `${book.progressPercent}%` }}
           />
         </div>
-        <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5 text-right truncate">
+        <p className="text-[10px] text-fg-subtle mt-0.5 text-right truncate">
           {formatBookProgress(chapterTitle, book.progressPercent)}
         </p>
       </div>

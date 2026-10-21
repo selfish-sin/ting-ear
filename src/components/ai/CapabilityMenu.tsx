@@ -33,7 +33,7 @@ export function CapabilityMenu(props: {
       'rounded-full border px-2 py-0.5 text-[11px] transition-colors',
       pressed
         ? 'border-primary bg-primary text-white'
-        : 'border-gray-300 bg-transparent text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:border-gray-600 dark:text-gray-400 dark:hover:bg-gray-800',
+        : 'border-line-strong bg-transparent text-fg-muted hover:bg-surface-muted hover:text-fg',
       disabled && 'cursor-not-allowed opacity-40'
     )
 
@@ -53,7 +53,7 @@ export function CapabilityMenu(props: {
 
   return (
     <div className="space-y-2 text-sm">
-      <div className="text-[11px] leading-4 text-gray-500 dark:text-gray-400">
+      <div className="text-[11px] leading-4 text-fg-muted">
         默认自动调用（模型按需使用）；点「强制」则每轮调用，直到手动解除
       </div>
       <div className="space-y-1">
@@ -63,9 +63,9 @@ export function CapabilityMenu(props: {
           return (
             <div key={row.name} className="flex items-center justify-between gap-2 py-0.5">
               <div className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate text-gray-700 dark:text-gray-300">{row.name}</span>
+                <span className="truncate text-fg">{row.name}</span>
                 {row.note && (
-                  <span className="shrink-0 text-[10px] text-gray-400 dark:text-gray-500">
+                  <span className="shrink-0 text-[10px] text-fg-subtle">
                     {row.note}
                   </span>
                 )}

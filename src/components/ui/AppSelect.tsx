@@ -98,7 +98,7 @@ export function AppSelect<T extends string>({
             openMenu()
           }
         }}
-        className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/5"
+        className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-fg hover:bg-surface-muted dark:hover:bg-surface/5"
       >
         <span className="max-w-[12rem] truncate">{current?.label ?? value}</span>
         <ChevronDown className="h-3 w-3 opacity-50" />
@@ -123,7 +123,7 @@ export function AppSelect<T extends string>({
                 'flex w-full items-center px-3 py-2 text-left text-sm transition-colors',
                 index === highlight
                   ? 'bg-primary/10 font-medium text-primary'
-                  : 'text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5'
+                  : 'text-fg hover:bg-surface-muted dark:hover:bg-surface/5'
               )}
             >
               {opt.label}

@@ -164,12 +164,12 @@ function AiPanelMoreMenu({
           {variant !== 'global' && (
             <>
               <div className="flex items-center justify-between gap-2 px-2 py-1">
-                <span className="min-w-0 flex-1 truncate text-xs text-gray-600 dark:text-gray-300">
+                <span className="min-w-0 flex-1 truncate text-xs text-fg-muted">
                   知识库
                 </span>
                 <KnowledgeBaseButton />
               </div>
-              <div className="my-1 border-t border-gray-100 dark:border-dark-border" />
+              <div className="my-1 border-t border-line" />
             </>
           )}
           <button
@@ -384,7 +384,7 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
   return (
     <aside
       className={cn(
-        'panel-surface relative flex flex-shrink-0 flex-col select-text border-l border-gray-200 bg-white transition-[width] dark:border-dark-border dark:bg-dark-surface',
+        'panel-surface relative flex flex-shrink-0 flex-col select-text border-l border-line bg-surface transition-[width]',
         standalone ? 'w-full max-w-none min-h-0 flex-1 border-l-0' : collapsed && 'w-11'
       )}
       style={
@@ -440,7 +440,7 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
           )}
         >
           {/* 顶栏：当前章名 + 会话工具（新建 / 历史 / ⋯更多 / 收起） */}
-          <div className="flex flex-shrink-0 flex-col gap-1.5 border-b border-gray-200 px-2 py-1.5 dark:border-dark-border">
+          <div className="flex flex-shrink-0 flex-col gap-1.5 border-b border-line px-2 py-1.5">
             <div className="flex items-center gap-1">
               <Sparkles className="h-4 w-4 flex-shrink-0 text-primary dark:text-primary-300" />
               <div className="min-w-0 flex-1">
@@ -462,7 +462,7 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
                     }}
                     autoFocus
                     maxLength={60}
-                    className="w-full rounded border border-primary/40 bg-white px-1.5 py-0.5 text-sm font-semibold leading-tight text-gray-800 outline-none dark:bg-gray-900 dark:text-gray-100"
+                    className="w-full rounded border border-primary/40 bg-surface px-1.5 py-0.5 text-sm font-semibold leading-tight text-fg outline-none "
                   />
                 ) : (
                   <button
@@ -471,7 +471,7 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
                       setTitleDraft(conversationTitle || activeChapterTitle || '')
                       setEditingTitle(true)
                     }}
-                    className="flex w-full items-center gap-1 truncate text-left text-sm font-semibold leading-tight text-gray-700 hover:text-primary dark:text-gray-200 dark:hover:text-primary-300"
+                    className="flex w-full items-center gap-1 truncate text-left text-sm font-semibold leading-tight text-fg hover:text-primary  dark:hover:text-primary-300"
                     title={
                       conversationTitle
                         ? `对话：${conversationTitle}（点击重命名）`
@@ -487,14 +487,14 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
                           ? 'bg-primary/15 text-primary dark:bg-primary/20 dark:text-primary-300'
                           : activeScope === 'book'
                             ? 'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary-300'
-                            : 'bg-gray-100 text-gray-400 dark:bg-white/10 dark:text-gray-400'
+                            : 'bg-surface-muted text-fg-subtle '
                       )}
                     >
                       {activeScope === 'global' ? '全库' : activeScope === 'book' ? '全书' : '本章'}
                     </span>
                   </button>
                 )}
-                <div className="truncate text-[10px] leading-tight text-gray-400 dark:text-gray-400">
+                <div className="truncate text-[10px] leading-tight text-fg-subtle">
                   {activeScope === 'global'
                     ? focusedBooks?.length
                       ? `已指定 ${focusedBooks.length} 本 · 仅在这些书内检索`
@@ -516,7 +516,7 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
                   onChange={(e) => e.target.value && onSelectChatEngine(e.target.value)}
                   title="切换对话引擎（写入设置 · 重启保持）"
                   aria-label="切换对话引擎"
-                  className="h-7 max-w-[8.5rem] flex-shrink-0 cursor-pointer rounded-md border border-gray-200 bg-white px-1.5 text-xs text-gray-600 outline-none focus:border-primary/50 dark:border-dark-border dark:bg-gray-900 dark:text-gray-300"
+                  className="h-7 max-w-[8.5rem] flex-shrink-0 cursor-pointer rounded-md border border-line bg-surface px-1.5 text-xs text-fg-muted outline-none focus:border-primary/50 "
                 >
                   {chatEngines.map((e) => (
                     <option key={e.id} value={e.id}>
@@ -562,7 +562,7 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
                 <button
                   type="button"
                   onClick={onOpenSettings}
-                  className="flex-shrink-0 rounded-md border border-amber-300 bg-white/70 px-2 py-0.5 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                  className="flex-shrink-0 rounded-md border border-amber-300 bg-surface/70 px-2 py-0.5 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-200 dark:hover:bg-amber-900/50"
                 >
                   去设置
                 </button>
@@ -617,7 +617,7 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
               <button
                 type="button"
                 onClick={onOpenBookPicker}
-                className="flex h-6 flex-shrink-0 items-center gap-1 rounded-full border border-gray-200 px-2 text-[11px] text-gray-500 transition-colors hover:border-primary/40 hover:text-primary dark:border-dark-border dark:text-gray-400 dark:hover:text-primary-300"
+                className="flex h-6 flex-shrink-0 items-center gap-1 rounded-full border border-line px-2 text-[11px] text-fg-muted transition-colors hover:border-primary/40 hover:text-primary  dark:hover:text-primary-300"
                 title="指定检索的书"
               >
                 <Library className="h-3 w-3" />
@@ -641,7 +641,7 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
               ))}
               {coverage && coverage.total > 0 && (
                 <span
-                  className="ml-auto flex-shrink-0 text-[10px] text-gray-400 dark:text-gray-500"
+                  className="ml-auto flex-shrink-0 text-[10px] text-fg-subtle"
                   title="知识库中当前可被全库对话检索到的书数（远程可检索或本地已建向量）；未同步的书保持原样，不影响使用"
                 >
                   可检索 {coverage.found}/{coverage.total} 本

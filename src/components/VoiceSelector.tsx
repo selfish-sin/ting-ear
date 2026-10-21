@@ -217,7 +217,7 @@ export default function VoiceSelector({
         className={
           iconOnly
             ? 'icon-btn opacity-50'
-            : 'flex items-center gap-1 text-xs text-gray-400'
+            : 'flex items-center gap-1 text-xs text-fg-subtle'
         }
         title="加载音色…"
       >
@@ -229,7 +229,7 @@ export default function VoiceSelector({
 
   if (engines.length === 0) {
     return (
-      <div className="text-xs text-gray-400" title="未配置可用 TTS 引擎">
+      <div className="text-xs text-fg-subtle" title="未配置可用 TTS 引擎">
         {iconOnly ? '—' : '无可用音色'}
       </div>
     )
@@ -255,7 +255,7 @@ export default function VoiceSelector({
         <button
           ref={triggerRef}
           onClick={toggleOpen}
-          className={`flex items-center gap-1.5 text-xs bg-white/70 dark:bg-white/[0.08] border border-gray-200/70 dark:border-white/10 rounded-lg px-2 py-1 text-gray-600 dark:text-gray-300 hover:border-primary/50 transition-colors ${
+          className={`flex items-center gap-1.5 text-xs bg-surface/70/[0.08] border border-line/70 rounded-lg px-2 py-1 text-fg-muted hover:border-primary/50 transition-colors ${
             compact ? 'max-w-[130px]' : 'max-w-[220px]'
           }`}
           title={triggerTitle}
@@ -281,7 +281,7 @@ export default function VoiceSelector({
           <>
             <div className="fixed inset-0 z-[339]" onClick={() => setOpenSafe(false)} />
             <div
-              className="fixed z-[340] w-80 max-h-80 overflow-y-auto rounded-xl border border-gray-200/70 bg-white/75 py-1 shadow-card backdrop-blur-xl dark:border-white/10 dark:bg-dark-surface/60"
+              className="fixed z-[340] w-80 max-h-80 overflow-y-auto rounded-xl border border-line/70 bg-surface/75 py-1 shadow-card backdrop-blur-xl"
               style={
                 iconOnly
                   ? { top: anchorRect.bottom + 6, left: Math.max(8, anchorRect.right - 320) }
@@ -295,8 +295,8 @@ export default function VoiceSelector({
           {engines.map((engine, ei) => (
             <div key={engine.id}>
               {/* 引擎名头部 */}
-              {ei > 0 && <div className="h-px bg-gray-100 dark:bg-white/10 my-1.5 mx-3" />}
-              <div className="px-3 py-1.5 text-[11px] font-semibold text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-white/[0.06] mx-1 rounded">
+              {ei > 0 && <div className="h-px bg-surface-muted my-1.5 mx-3" />}
+              <div className="px-3 py-1.5 text-[11px] font-semibold text-fg-muted bg-surface-muted/[0.06] mx-1 rounded">
                 {engine.name.split('（')[0]}
               </div>
               {/* 音色列表 */}
@@ -312,7 +312,7 @@ export default function VoiceSelector({
                     className={`flex items-center gap-2 px-3 py-2 cursor-pointer transition-colors ${
                       isSelected
                         ? 'bg-primary/10'
-                        : 'hover:bg-gray-50 dark:hover:bg-white/[0.08]'
+                        : 'hover:bg-surface-muted dark:hover:bg-surface/[0.08]'
                     }`}
                   >
                     {/* 选中标记 */}
@@ -320,23 +320,23 @@ export default function VoiceSelector({
                       {isSelected && <Check className="w-3.5 h-3.5 text-primary" />}
                     </div>
                     {/* 音色名 + 徽章 */}
-                    <span className={`text-xs truncate flex-1 ${isSelected ? 'text-primary font-medium' : 'text-gray-700 dark:text-gray-200'}`}>
+                    <span className={`text-xs truncate flex-1 ${isSelected ? 'text-primary font-medium' : 'text-fg'}`}>
                       {voice.name}
                     </span>
                     {g && (
-                      <span className="text-[10px] px-1 rounded bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400 flex-shrink-0">
+                      <span className="text-[10px] px-1 rounded bg-surface-muted text-fg-muted flex-shrink-0">
                         {g.text}
                       </span>
                     )}
                     {lang && (
-                      <span className="text-[10px] px-1 rounded bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400 flex-shrink-0">
+                      <span className="text-[10px] px-1 rounded bg-surface-muted text-fg-muted flex-shrink-0">
                         {lang}
                       </span>
                     )}
                     {/* 试听按钮 */}
                     <button
                       onClick={(e) => handlePreview(engine, voice, e)}
-                      className="flex-shrink-0 w-6 h-6 rounded flex items-center justify-center text-gray-300 dark:text-gray-600 hover:text-primary hover:bg-primary/10 transition-colors"
+                      className="flex-shrink-0 w-6 h-6 rounded flex items-center justify-center text-fg-subtle hover:text-primary hover:bg-primary/10 transition-colors"
                       title="试听"
                       disabled={isPreviewing}
                     >

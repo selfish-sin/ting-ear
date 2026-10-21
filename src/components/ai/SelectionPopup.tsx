@@ -175,7 +175,7 @@ function ToolbarButton({ label, icon, onClick, disabled, primary, title }: Toolb
         'disabled:cursor-not-allowed disabled:opacity-35',
         primary
           ? 'bg-primary text-white hover:opacity-90'
-          : 'text-white/90 hover:bg-white/12'
+          : 'text-white/90 hover:bg-surface/12'
       )}
     >
       {icon}
@@ -359,7 +359,7 @@ export default function SelectionPopup({
       role="toolbar"
       aria-label="选中文本快捷工具栏"
       data-selection-toolbar="true"
-      className="fixed z-[80] flex max-w-[min(96vw,28rem)] items-center gap-0.5 rounded-xl border border-white/10 bg-gray-900/95 p-1 text-xs text-white shadow-xl backdrop-blur-sm dark:bg-dark-bg/95"
+      className="fixed z-[80] flex max-w-[min(96vw,28rem)] items-center gap-0.5 rounded-xl border border-line/10 bg-inverse/95 p-1 text-xs text-inverse-fg shadow-xl backdrop-blur-sm"
       style={{ left: `${position.left}px`, top: `${position.top}px` }}
       onMouseDown={(event) => event.preventDefault()}
     >
@@ -399,7 +399,7 @@ export default function SelectionPopup({
               clearSelection()
             }}
           />
-          <span className="mx-0.5 h-4 w-px flex-shrink-0 bg-white/15" aria-hidden />
+          <span className="mx-0.5 h-4 w-px flex-shrink-0 bg-surface/15" aria-hidden />
           <ToolbarButton
             label="朗读"
             title="朗读选中文本"
@@ -436,7 +436,7 @@ export default function SelectionPopup({
             }}
           />
           <span
-            className="ml-0.5 hidden items-center gap-0.5 rounded-md bg-white/8 px-1.5 py-1 text-[10px] tabular-nums text-white/50 sm:inline-flex"
+            className="ml-0.5 hidden items-center gap-0.5 rounded-md bg-surface/8 px-1.5 py-1 text-[10px] tabular-nums text-white/50 sm:inline-flex"
             title="选中字数"
           >
             <Highlighter className="h-3 w-3 opacity-70" />

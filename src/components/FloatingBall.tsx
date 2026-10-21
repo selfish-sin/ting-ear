@@ -41,7 +41,7 @@ export function FloatingBallWindow() {
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // ====== 透明窗口背景 ======
-  // index.html 的 body 默认带 bg-white，会让 transparent 窗口变成白色矩形。
+  // index.html 的 body 默认带 bg-surface，会让 transparent 窗口变成白色矩形。
   // 悬浮球窗口需要把 body 背景清空，让窗口真正透明。
   useEffect(() => {
     const prev = document.body.style.background
@@ -224,7 +224,7 @@ export function FloatingBallWindow() {
             {state.hasContent ? (
               <span style={{ color: '#93C5FD', fontSize: 16, fontWeight: 600 }}>{cover}</span>
             ) : (
-              <Headphones className="w-4 h-4 text-gray-400" />
+              <Headphones className="w-4 h-4 text-fg-subtle" />
             )}
           </div>
         </div>
@@ -341,17 +341,17 @@ export function FloatingBallWindow() {
             {state.bookTitle || '听伴'}
           </p>
           {state.chapterTitle && (
-            <p className="text-[9px] truncate text-gray-400">{state.chapterTitle}</p>
+            <p className="text-[9px] truncate text-fg-subtle">{state.chapterTitle}</p>
           )}
         </div>
         {/* 收起为小球（不是退出！） */}
         <button
           onClick={collapseToBall}
-          className="ml-1 rounded hover:bg-white/10 flex items-center justify-center"
+          className="ml-1 rounded hover:bg-surface/10 flex items-center justify-center"
           style={{ ...noDragRegion, width: 20, height: 20 }}
           title="收起为胶囊"
         >
-          <Minimize2 className="w-3 h-3 text-gray-400" />
+          <Minimize2 className="w-3 h-3 text-fg-subtle" />
         </button>
       </div>
 
@@ -386,7 +386,7 @@ export function FloatingBallWindow() {
             ))}
           </div>
         ) : (
-          <p className="text-[10px] text-gray-500 text-center">无内容</p>
+          <p className="text-[10px] text-fg-muted text-center">无内容</p>
         )}
       </div>
 
@@ -395,11 +395,11 @@ export function FloatingBallWindow() {
         <button
           onClick={prevSentence}
           disabled={!state.hasContent}
-          className="rounded-full hover:bg-white/10 flex items-center justify-center transition-colors"
+          className="rounded-full hover:bg-surface/10 flex items-center justify-center transition-colors"
           style={{ width: 24, height: 24 }}
           title="上一句"
         >
-          <SkipBack className="w-3 h-3 text-gray-300" />
+          <SkipBack className="w-3 h-3 text-fg-subtle" />
         </button>
         <button
           onClick={togglePlay}
@@ -420,11 +420,11 @@ export function FloatingBallWindow() {
         <button
           onClick={nextSentence}
           disabled={!state.hasContent}
-          className="rounded-full hover:bg-white/10 flex items-center justify-center transition-colors"
+          className="rounded-full hover:bg-surface/10 flex items-center justify-center transition-colors"
           style={{ width: 24, height: 24 }}
           title="下一句"
         >
-          <SkipForward className="w-3 h-3 text-gray-300" />
+          <SkipForward className="w-3 h-3 text-fg-subtle" />
         </button>
       </div>
     </div>
@@ -450,7 +450,7 @@ function CtrlButton({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className="flex items-center justify-center flex-shrink-0 rounded-full hover:bg-white/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+      className="flex items-center justify-center flex-shrink-0 rounded-full hover:bg-surface/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
       style={{ width: 28, height: 28 }}
     >
       {children}

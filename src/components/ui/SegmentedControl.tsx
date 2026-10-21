@@ -18,7 +18,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className={cn('inline-flex items-center rounded-xl bg-black/5 p-0.5 dark:bg-white/5')}
+      className={cn('inline-flex items-center rounded-xl bg-black/5 p-0.5 ')}
     >
       {options.map((opt) => (
         <button
@@ -29,7 +29,7 @@ export function SegmentedControl<T extends string>({
             'rounded-lg px-3 py-1.5 text-sm transition-colors',
             value === opt.value
               ? 'bg-primary font-medium text-white shadow-soft'
-              : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+              : 'text-fg-muted hover:text-fg dark:hover:text-fg-subtle'
           )}
         >
           {opt.label}

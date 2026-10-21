@@ -277,9 +277,9 @@ export default function ScreenshotOverlay() {
 
   if (!bgDataUrl) {
     return (
-      <div className="fixed inset-0 bg-gray-900 flex items-center justify-center">
+      <div className="fixed inset-0 bg-inverse flex items-center justify-center">
         <div className="flex flex-col items-center gap-3 text-white/90">
-          <div className="w-8 h-8 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+          <div className="w-8 h-8 border-2 border-line/30 border-t-white rounded-full animate-spin" />
           <div className="text-sm">正在捕获屏幕…</div>
         </div>
       </div>
@@ -376,20 +376,20 @@ export default function ScreenshotOverlay() {
       {/* 工具栏 */}
       {confirmed && rect && (
         <div
-          className="absolute flex items-center gap-1 bg-gray-900/95 border border-white/10 rounded-xl px-1.5 py-1 shadow-2xl z-20"
+          className="absolute flex items-center gap-1 bg-inverse/95 border border-line/10 rounded-xl px-1.5 py-1 shadow-2xl z-20"
           style={toolbarStyle}
           onMouseDown={(e) => e.stopPropagation()}
         >
           <button
             onClick={handleReset}
-            className="p-2 rounded-lg hover:bg-white/10 text-gray-300 hover:text-white transition-colors"
+            className="p-2 rounded-lg hover:bg-surface/10 text-fg-subtle hover:text-white transition-colors"
             title="重新框选"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
           <button
             onClick={handleCancel}
-            className="p-2 rounded-lg hover:bg-red-500/25 text-gray-300 hover:text-red-400 transition-colors"
+            className="p-2 rounded-lg hover:bg-red-500/25 text-fg-subtle hover:text-red-400 transition-colors"
             title="取消 (Esc)"
           >
             <X className="w-5 h-5" />
@@ -401,7 +401,7 @@ export default function ScreenshotOverlay() {
             title="识别文字 (Enter)"
           >
             {submitting ? (
-              <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+              <span className="w-4 h-4 border-2 border-line/40 border-t-white rounded-full animate-spin" />
             ) : (
               <Check className="w-4 h-4" />
             )}

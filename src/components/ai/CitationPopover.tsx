@@ -15,7 +15,7 @@ export default function CitationPopover({ source, onNavigate }: CitationPopoverP
       triggerClassName="mx-0.5 inline-flex cursor-pointer items-center rounded-full bg-emerald-100 px-1.5 py-0.5 align-baseline text-[11px] font-semibold leading-4 text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300"
       triggerContent={<span>[{source.index}]</span>}
     >
-      <div className="mb-1 font-semibold text-gray-800 dark:text-gray-100">
+      <div className="mb-1 font-semibold text-fg">
         {source.chapterTitle}
       </div>
       <p className="max-h-32 overflow-y-auto">{source.content}</p>

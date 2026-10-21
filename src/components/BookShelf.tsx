@@ -599,12 +599,12 @@ export default function BookShelf({
       {/* Drag-and-drop upload overlay */}
       {isDragOver && isFileDrag && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-primary/10 dark:bg-primary/15 backdrop-blur-sm pointer-events-none">
-          <div className="flex flex-col items-center gap-4 px-10 py-12 rounded-3xl border-2 border-dashed border-primary/60 bg-white/80 dark:bg-dark-raised/80 shadow-card">
+          <div className="flex flex-col items-center gap-4 px-10 py-12 rounded-3xl border-2 border-dashed border-primary/60 bg-surface/80 shadow-card">
             <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center">
               <Upload className="w-8 h-8 text-primary" />
             </div>
             <p className="text-lg font-semibold text-primary">释放以导入书籍</p>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
+            <p className="text-sm text-fg-muted">
               EPUB · TXT · PDF · DOCX · MD · HTML · MOBI
             </p>
           </div>
@@ -654,7 +654,7 @@ export default function BookShelf({
                     e.stopPropagation()
                     setAlbumDeleteTarget(album)
                   }}
-                  className="p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 text-gray-400 hover:text-red-500 flex-shrink-0"
+                  className="p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-surface/10 text-fg-subtle hover:text-red-500 flex-shrink-0"
                   title="删除专辑"
                   aria-label={`删除专辑 ${album.title}`}
                 >
@@ -670,13 +670,13 @@ export default function BookShelf({
       </div>
 
       {activeAlbum && (
-        <div className="flex items-center gap-2 px-4 pt-2 text-xs text-gray-500 dark:text-gray-400 flex-shrink-0">
+        <div className="flex items-center gap-2 px-4 pt-2 text-xs text-fg-muted flex-shrink-0">
           <button type="button" onClick={() => openAlbum(null)} className="hover:text-primary">
             全部书籍
           </button>
           <ChevronRight className="w-3 h-3" />
           <span className="inline-flex items-center gap-1.5 max-w-xs">
-            <span className="truncate font-medium text-gray-600 dark:text-gray-300" title={activeAlbum.title}>
+            <span className="truncate font-medium text-fg-muted" title={activeAlbum.title}>
               {activeAlbum.title}
             </span>
             {!isFavoritesAlbum(activeAlbum) && (
@@ -697,9 +697,9 @@ export default function BookShelf({
       )}
 
       {/* Top toolbar */}
-      <div className="panel-chrome flex items-center gap-3 px-4 py-3 border-b border-gray-200/60 dark:border-dark-border flex-shrink-0">
+      <div className="panel-chrome flex items-center gap-3 px-4 py-3 border-b border-line/60 flex-shrink-0">
         <div className="flex-1 relative max-w-xs">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle pointer-events-none" />
           <input
             type="text"
             placeholder="搜索书名或作者"
@@ -733,7 +733,7 @@ export default function BookShelf({
 
         {/* 书架缩放滑块 — 仅网格视图下显示 */}
         {viewMode === 'grid' && (
-          <div className="flex items-center gap-1 bg-gray-100/90 dark:bg-white/[0.05] rounded-xl px-1.5 py-1">
+          <div className="flex items-center gap-1 bg-surface-muted/90/[0.05] rounded-xl px-1.5 py-1">
             <button
               onClick={() => setShelfScale((s) => Math.max(SHELF_SCALE_MIN, s - 1))}
               disabled={shelfScale <= SHELF_SCALE_MIN}
@@ -802,7 +802,7 @@ export default function BookShelf({
               setToolbarMenuOpen(false)
               void handleSelectFile()
             }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg transition-colors hover:bg-surface-muted dark:hover:bg-surface/5"
           >
             <Upload className="w-4 h-4" />
             <span>导入书籍</span>
@@ -814,7 +814,7 @@ export default function BookShelf({
                 setToolbarMenuOpen(false)
                 setIsAddContentOpen(true)
               }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg transition-colors hover:bg-surface-muted dark:hover:bg-surface/5"
             >
               <Plus className="w-4 h-4" />
               <span>添加内容</span>
@@ -826,14 +826,14 @@ export default function BookShelf({
               setToolbarMenuOpen(false)
               handleCreateAlbum()
             }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 transition-colors hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg transition-colors hover:bg-surface-muted dark:hover:bg-surface/5"
           >
             <FolderPlus className="w-4 h-4" />
             <span>新建专辑</span>
           </button>
         </AnchoredDropdown>
 
-        <span className="ml-auto text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap">
+        <span className="ml-auto text-xs text-fg-subtle whitespace-nowrap">
           共 {displayBooks.length} 本
         </span>
       </div>
@@ -889,7 +889,7 @@ export default function BookShelf({
               className={`h-full flex flex-col items-center justify-center border-2 border-dashed rounded-3xl transition-all mx-1 ${
                 isDragOver
                   ? 'border-primary bg-primary/5'
-                  : 'panel-empty border-gray-200 dark:border-dark-border bg-white/40 dark:bg-dark-surface/40'
+                  : 'panel-empty border-line bg-surface/40'
               }`}
             >
               {shelfEmptyKind === 'library' && (

@@ -13,7 +13,7 @@ interface Props {
 }
 
 const cardClass =
-  'rounded-xl border border-gray-200/80 bg-white/50 p-3 shadow-sm dark:border-gray-600/80 dark:bg-white/5'
+  'rounded-xl border border-line/80 bg-surface/50 p-3 shadow-sm'
 
 function hostHint(url?: string): string {
   const cleaned = (url || '').replace(/^["']|["']$/g, '').trim()
@@ -136,14 +136,14 @@ export default function TtsSettingsPanel({ showToast }: Props) {
   return (
     <div className="space-y-5">
       <div>
-        <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">默认音色</label>
+        <label className="mb-1 block text-sm font-medium text-fg">默认音色</label>
         <VoiceSelector showToast={showToast} />
-        <p className="mt-1 text-xs text-gray-400">选择音色会自动切换所属 TTS 引擎。</p>
+        <p className="mt-1 text-xs text-fg-subtle">选择音色会自动切换所属 TTS 引擎。</p>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className="mb-1 flex items-center justify-between text-xs text-gray-500">
+          <span className="mb-1 flex items-center justify-between text-xs text-fg-muted">
             <span>默认语速</span>
           </span>
           <SettingsSlider
@@ -159,7 +159,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
           />
         </label>
         <label className="block">
-          <span className="mb-1 flex items-center justify-between text-xs text-gray-500">
+          <span className="mb-1 flex items-center justify-between text-xs text-fg-muted">
             <span>默认音量</span>
           </span>
           <SettingsSlider
@@ -173,13 +173,13 @@ export default function TtsSettingsPanel({ showToast }: Props) {
               setVolume(val)
             }}
           />
-          <span className="mt-1 block text-[10px] text-gray-400">播放时可临时增强到 200%</span>
+          <span className="mt-1 block text-[10px] text-fg-subtle">播放时可临时增强到 200%</span>
         </label>
       </div>
 
       <div>
         <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="text-sm font-medium text-gray-800 dark:text-gray-100">朗读引擎</h3>
+          <h3 className="text-sm font-medium text-fg">朗读引擎</h3>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -206,8 +206,8 @@ export default function TtsSettingsPanel({ showToast }: Props) {
         {showDeploy && (
           <div className={`${cardClass} mb-3 space-y-2 border-primary/30`}>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-gray-700 dark:text-gray-200">一键部署引擎</span>
-              <span className="text-[10px] text-gray-400">支持 curl / Python / JSON</span>
+              <span className="text-xs font-medium text-fg">一键部署引擎</span>
+              <span className="text-[10px] text-fg-subtle">支持 curl / Python / JSON</span>
             </div>
             <textarea
               placeholder={`直接粘贴 curl 命令、Python 代码或 JSON 配置…`}
@@ -221,12 +221,12 @@ export default function TtsSettingsPanel({ showToast }: Props) {
               <button
                 type="button"
                 onClick={() => setDeployTemplateExpanded((v) => !v)}
-                className="flex items-center gap-1 text-[11px] text-gray-400 hover:text-gray-600"
+                className="flex items-center gap-1 text-[11px] text-fg-subtle hover:text-fg-muted"
               >
                 {deployTemplateExpanded ? '▾' : '▸'} 还是手动填 JSON？（展开配置模板）
               </button>
               {deployTemplateExpanded && (
-                <pre className="mt-1 overflow-x-auto rounded bg-gray-100 p-2 font-mono text-[10px] leading-relaxed text-gray-500 dark:bg-gray-900 dark:text-gray-400">
+                <pre className="mt-1 overflow-x-auto rounded bg-surface-muted p-2 font-mono text-[10px] leading-relaxed text-fg-muted ">
 {`{
   "name": "引擎名称（必填）",
   "apiUrl": "https://api.example.com/v1/audio/speech（必填）",
@@ -282,7 +282,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
                   setShowDeploy(false)
                   setDeployJson('')
                 }}
-                className="px-3 py-1.5 text-xs text-gray-500 hover:underline"
+                className="px-3 py-1.5 text-xs text-fg-muted hover:underline"
               >
                 取消
               </button>
@@ -294,7 +294,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
   -H "Content-Type: application/json" \\
   -d '{"model":"tts-1","input":"Hello","voice":"alloy"}'`)
                 }}
-                className={`${settingsBtnClass} ml-auto border border-gray-200 text-gray-500 dark:border-gray-600`}
+                className={`${settingsBtnClass} ml-auto border border-line text-fg-muted`}
               >
                 填入模板
               </button>
@@ -310,17 +310,17 @@ export default function TtsSettingsPanel({ showToast }: Props) {
                 <div key={eng.id} className={cardClass}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
+                      <div className="truncate text-sm font-medium text-fg">
                         {eng.name}
                       </div>
                       {plain ? (
-                        <div className="mt-0.5 text-[11px] text-gray-400">内置 · 不用填 Key</div>
+                        <div className="mt-0.5 text-[11px] text-fg-subtle">内置 · 不用填 Key</div>
                       ) : (
                         <>
-                          <div className="mt-0.5 truncate text-[11px] text-gray-500">
+                          <div className="mt-0.5 truncate text-[11px] text-fg-muted">
                             {typeLabel(eng.type)} · {hostHint(eng.apiUrl)}
                           </div>
-                          <div className="mt-0.5 truncate text-[11px] text-gray-400">{maskKey(eng.apiKey)}</div>
+                          <div className="mt-0.5 truncate text-[11px] text-fg-subtle">{maskKey(eng.apiKey)}</div>
                         </>
                       )}
                       <div className="mt-1.5 flex flex-wrap gap-1">
@@ -328,7 +328,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
                           className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
                             settings.ttsEngine === eng.id
                               ? 'bg-primary/10 text-primary'
-                              : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-300'
+                              : 'bg-surface-muted text-fg-muted '
                           }`}
                         >
                           {typeLabel(eng.type)}
@@ -345,7 +345,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
                         <button
                           type="button"
                           onClick={() => startEdit(eng)}
-                          className={`${settingsBtnClass} border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+                          className={`${settingsBtnClass} border border-line bg-surface-muted text-fg hover:bg-surface-muted`}
                         >
                           <Pencil className="h-3 w-3" />
                           编辑
@@ -355,7 +355,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
                         type="button"
                         onClick={() => void testEngine(eng.id, eng.name)}
                         disabled={engineTesting === eng.id}
-                        className={`${settingsBtnClass} border border-gray-200 text-gray-600 disabled:opacity-50 dark:border-gray-600 dark:text-gray-300`}
+                        className={`${settingsBtnClass} border border-line text-fg-muted disabled:opacity-50`}
                       >
                         <Zap className="h-3 w-3" />
                         {engineTesting === eng.id ? '…' : '测试'}
@@ -368,7 +368,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
                             showToast('success', '引擎已删除')
                             loadEngines()
                           }}
-                          className="flex h-7 items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500"
+                          className="flex h-7 items-center justify-center rounded-lg text-fg-subtle hover:bg-red-50 hover:text-red-500"
                           title="删除引擎"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -388,12 +388,12 @@ export default function TtsSettingsPanel({ showToast }: Props) {
               <button
                 type="button"
                 onClick={() => setEditingId(null)}
-                className={`${settingsBtnClass} text-gray-600 hover:bg-gray-100 dark:text-gray-300`}
+                className={`${settingsBtnClass} text-fg-muted hover:bg-surface-muted`}
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 返回列表
               </button>
-              <span className="text-xs text-gray-400">{adding ? '新增朗读引擎' : '编辑朗读引擎'}</span>
+              <span className="text-xs text-fg-subtle">{adding ? '新增朗读引擎' : '编辑朗读引擎'}</span>
               {adding && (
                 <button
                   type="button"
@@ -425,7 +425,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
                       showToast('error', '导出失败')
                     }
                   }}
-                  className="ml-auto rounded p-1 text-gray-400 hover:text-primary"
+                  className="ml-auto rounded p-1 text-fg-subtle hover:text-primary"
                   title="导出部署配置"
                 >
                   <Copy className="h-3.5 w-3.5" />
@@ -469,7 +469,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
                   }
                 }}
                 disabled={engineTesting === '_probe'}
-                className={`${settingsBtnClass} shrink-0 border border-gray-200 text-gray-500 disabled:opacity-50 dark:border-gray-600`}
+                className={`${settingsBtnClass} shrink-0 border border-line text-fg-muted disabled:opacity-50 `}
               >
                 {engineTesting === '_probe' ? '…' : '检测'}
               </button>
@@ -501,7 +501,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
             />
             <div>
               <div className="mb-1 flex items-center justify-between">
-                <span className="text-[11px] text-gray-400">音色列表</span>
+                <span className="text-[11px] text-fg-subtle">音色列表</span>
                 <button
                   type="button"
                   onClick={async () => {
@@ -557,7 +557,7 @@ export default function TtsSettingsPanel({ showToast }: Props) {
               <button
                 type="button"
                 onClick={() => setEditingId(null)}
-                className="px-3 py-1 text-xs text-gray-500 hover:underline"
+                className="px-3 py-1 text-xs text-fg-muted hover:underline"
               >
                 取消
               </button>

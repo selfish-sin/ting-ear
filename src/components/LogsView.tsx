@@ -23,7 +23,7 @@ const LEVEL_CSS = {
   ERROR: 'text-red-600 dark:text-red-400',
   WARN: 'text-yellow-600 dark:text-yellow-400',
   INFO: 'text-blue-500 dark:text-blue-400',
-  DEBUG: 'text-gray-400 dark:text-gray-500'
+  DEBUG: 'text-fg-subtle'
 }
 
 /** 原始即时日志行：HH:mm:ss.SSS [LEVEL] source: message | details */
@@ -117,7 +117,7 @@ export default function LogsView({ showToast }: LogsViewProps) {
               options={levels}
             />
             <div className="relative flex-1 max-w-xs">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle pointer-events-none" />
               <input
                 type="text"
                 placeholder="搜索日志"
@@ -133,14 +133,14 @@ export default function LogsView({ showToast }: LogsViewProps) {
             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 tabular-nums" title="主进程实时推送">
               ● LIVE
             </span>
-            <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+            <div className="flex items-center gap-1.5 text-xs text-fg-muted">
               <Switch on={autoScroll} onChange={setAutoScroll} label="自动滚动" />
               <span>自动滚动</span>
             </div>
             <button
               type="button"
               onClick={handleClear}
-              className="p-1.5 text-gray-400 hover:text-red-500 rounded"
+              className="p-1.5 text-fg-subtle hover:text-red-500 rounded"
               title="清空日志"
             >
               <Trash2 className="w-4 h-4" />
@@ -154,7 +154,7 @@ export default function LogsView({ showToast }: LogsViewProps) {
         ref={scrollRef}
         onScroll={handleScroll}
         data-raw-log-stream="true"
-        className="panel-surface flex-1 overflow-y-auto font-mono text-[11px] leading-relaxed px-3 py-2 select-text bg-gray-50/50 dark:bg-black/20"
+        className="panel-surface flex-1 overflow-y-auto font-mono text-[11px] leading-relaxed px-3 py-2 select-text bg-surface-muted/50"
         style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}
       >
         {displayLogs.length === 0 ? (
@@ -175,17 +175,17 @@ export default function LogsView({ showToast }: LogsViewProps) {
       </div>
 
       {/* Bottom stats bar */}
-      <div className="panel-chrome flex items-center gap-4 px-4 py-2 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 text-[11px] flex-shrink-0">
-        <span className="text-gray-400">
-          共 <b className="text-gray-600 dark:text-gray-300">{stats.total}</b> 条
+      <div className="panel-chrome flex items-center gap-4 px-4 py-2 border-t border-line bg-surface-muted text-[11px] flex-shrink-0">
+        <span className="text-fg-subtle">
+          共 <b className="text-fg-muted">{stats.total}</b> 条
         </span>
         <span className={LEVEL_CSS.ERROR}>错误 {stats.counts.ERROR}</span>
         <span className={LEVEL_CSS.WARN}>警告 {stats.counts.WARN}</span>
         <span className={LEVEL_CSS.INFO}>信息 {stats.counts.INFO}</span>
         <span className={LEVEL_CSS.DEBUG}>调试 {stats.counts.DEBUG}</span>
-        <span className="text-gray-300 dark:text-gray-600 mx-1">|</span>
+        <span className="text-fg-subtle mx-1">|</span>
         {stats.topSources.map(([src, n]) => (
-          <span key={src} className="text-gray-400">{src}:{n}</span>
+          <span key={src} className="text-fg-subtle">{src}:{n}</span>
         ))}
         <div className="flex-1" />
         <button
@@ -193,7 +193,7 @@ export default function LogsView({ showToast }: LogsViewProps) {
             setAutoScroll(true)
             if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
           }}
-          className={`flex items-center gap-1 hover:text-primary transition-colors ${autoScroll ? 'text-primary' : 'text-gray-400'}`}
+          className={`flex items-center gap-1 hover:text-primary transition-colors ${autoScroll ? 'text-primary' : 'text-fg-subtle'}`}
           title={autoScroll ? '自动滚动中' : '点击滚动到底部'}
         >
           <ChevronDown className="w-3 h-3" />

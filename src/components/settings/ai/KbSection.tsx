@@ -52,8 +52,8 @@ export default function KbSection({ value, onChange }: Props) {
       <div className={cardClass} data-settings-anchor="kb-retrieval">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-xs font-medium text-gray-800 dark:text-gray-100">书内检索总开关</div>
-            <div className="text-[10px] text-gray-400">关闭后对话不再查知识库（仍可用本章正文）</div>
+            <div className="text-xs font-medium text-fg">书内检索总开关</div>
+            <div className="text-[10px] text-fg-subtle">关闭后对话不再查知识库（仍可用本章正文）</div>
           </div>
           <SettingsSwitch
             on={value.retrieval.enabled}
@@ -66,10 +66,10 @@ export default function KbSection({ value, onChange }: Props) {
       <div className={`${cardClass} space-y-2.5`} data-settings-anchor="nmem">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-xs font-medium text-gray-700 dark:text-gray-200">
+            <span className="truncate text-xs font-medium text-fg">
               NMEM 外部知识库
             </span>
-            <span className="shrink-0 text-[10px] text-gray-400">{hostHint(value.nmem.baseUrl)}</span>
+            <span className="shrink-0 text-[10px] text-fg-subtle">{hostHint(value.nmem.baseUrl)}</span>
           </div>
           <SettingsSwitch
             on={value.nmem.enabled}
@@ -89,7 +89,7 @@ export default function KbSection({ value, onChange }: Props) {
             type="button"
             onClick={() => void testNmem()}
             disabled={nmemTest.status === 'loading'}
-            className={`${settingsBtnClass} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200`}
+            className={`${settingsBtnClass} border border-line bg-surface text-fg hover:bg-surface-muted disabled:opacity-50 `}
           >
             <Zap className="h-3 w-3" />
             测试连接
@@ -106,7 +106,7 @@ export default function KbSection({ value, onChange }: Props) {
             ] as const
           ).map(([key, label]) => (
             <label key={key} className="block">
-              <span className="mb-1 block text-[11px] font-medium text-gray-500">
+              <span className="mb-1 block text-[11px] font-medium text-fg-muted">
                 {label}（秒）
               </span>
               <input
@@ -124,7 +124,7 @@ export default function KbSection({ value, onChange }: Props) {
         </div>
       </div>
 
-      <p className="text-[11px] text-gray-400">
+      <p className="text-[11px] text-fg-subtle">
         嵌入模型在「模型」页配置
         {value.embedding.model ? `（当前 ${value.embedding.model}）` : '（尚未配置）'}
         。换模型后请在下方重建向量库。
