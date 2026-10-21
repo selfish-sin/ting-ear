@@ -98,7 +98,7 @@ function BookGridCardImpl({
       </button>
 
       <div
-        className="w-full aspect-[3/4] rounded-xl bg-gradient-to-br from-slate-100 to-slate-50 flex items-center justify-center mb-2.5 overflow-hidden cursor-pointer shadow-sm ring-1 ring-line/[0.06]"
+        className="w-full aspect-[3/4] rounded-xl bg-gradient-to-br from-slate-100 to-slate-50 flex items-center justify-center mb-2.5 overflow-hidden cursor-pointer shadow-sm ring-1 ring-line"
         onClick={(e) => {
           // 修饰键点击不吞：冒泡到整卡 onClick 走桌面多选/范围选
           if (e.ctrlKey || e.metaKey || e.shiftKey) return

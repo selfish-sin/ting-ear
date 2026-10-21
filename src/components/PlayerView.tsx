@@ -86,7 +86,7 @@ export const SentenceRow = memo(function SentenceRow({
       className={`group relative flex items-start gap-3 px-3.5 py-2.5 rounded-xl cursor-pointer transition-all duration-200 ${isTtsSkipped ? 'opacity-50' : ''} ${
         isActive
           ? `bg-primary/20 dark:bg-primary/25 shadow-soft ${isPlaying ? 'sentence-active' : ''}`
-          : 'hover:bg-surface-muted/90 dark:hover:bg-surface/[0.04]'
+          : 'hover:bg-surface-muted/90'
       }`}
       onClick={() => onSentenceClick(index)}
       style={{ fontSize: `${fontSize}px`, lineHeight: 1.8 }}

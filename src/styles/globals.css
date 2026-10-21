@@ -259,6 +259,7 @@ input[type='range']::-webkit-slider-thumb:hover {
   background: #2a3142;
 }
 
+
 /* ── 通用工具类 ── */
 @layer components {
   .app-panel {
@@ -366,9 +367,9 @@ input[type='range']::-webkit-slider-thumb:hover {
   .btn-secondary {
     @apply inline-flex items-center justify-center gap-1.5
       px-3.5 py-2 rounded-xl text-sm font-medium
-      bg-surface-muted/[0.06]
+      bg-surface-muted
       text-fg
-      hover:bg-line/90 dark:hover:bg-surface/[0.1]
+      hover:bg-line/90
       transition-all duration-150
       disabled:opacity-40 disabled:pointer-events-none;
   }
@@ -408,7 +409,7 @@ input[type='range']::-webkit-slider-thumb:hover {
   }
 
   .ai-markdown :not(pre) > code {
-    @apply rounded bg-surface-muted px-1 py-0.5 text-xs text-fg ;
+    @apply rounded bg-surface-muted px-1 py-0.5 text-xs text-fg;
   }
 
   .ai-markdown blockquote {
@@ -438,7 +439,7 @@ input[type='range']::-webkit-slider-thumb:hover {
   }
 
   .reader-table thead th {
-    @apply bg-surface-muted/80 font-semibold text-fg/[0.08] ;
+    @apply bg-surface-muted/80 font-semibold text-fg;
   }
 
   /* 斑马纹：多行表格不再是一片糊在一起的文字 */

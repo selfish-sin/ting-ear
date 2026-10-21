@@ -147,7 +147,7 @@ function ContentCard({
               'rounded px-0.5 py-0.5',
               isRead && 'text-fg-subtle',
               isCurrent &&
-                'bg-black/[0.07] font-semibold text-fg/[0.14] dark:text-white'
+                'bg-fg/[0.07] font-semibold text-fg'
             )}
             title={
               onSeekToSentence

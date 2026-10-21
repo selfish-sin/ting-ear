@@ -312,7 +312,7 @@ export default function VoiceSelector({
                     className={`flex items-center gap-2 px-3 py-2 cursor-pointer transition-colors ${
                       isSelected
                         ? 'bg-primary/10'
-                        : 'hover:bg-surface-muted dark:hover:bg-surface/[0.08]'
+                        : 'hover:bg-surface-muted'
                     }`}
                   >
                     {/* 选中标记 */}

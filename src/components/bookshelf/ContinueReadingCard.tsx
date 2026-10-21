@@ -17,7 +17,7 @@ export default function ContinueReadingCard({ book, coverUrl, onOpen, onCoverErr
       className="panel-resume flex items-center gap-3.5 p-3.5 rounded-2xl border border-primary/20 bg-primary/[0.04] dark:bg-primary/[0.08] cursor-pointer hover:border-primary/40 hover:bg-primary/[0.07] dark:hover:bg-primary/[0.12] transition-all group/resume min-w-0"
       onClick={() => onOpen(book)}
     >
-      <div className="w-11 h-14 rounded-lg overflow-hidden flex-shrink-0 bg-gradient-to-br from-slate-100 to-slate-50 shadow-sm ring-1 ring-line/[0.06]">
+      <div className="w-11 h-14 rounded-lg overflow-hidden flex-shrink-0 bg-gradient-to-br from-slate-100 to-slate-50 shadow-sm ring-1 ring-line">
         {coverUrl ? (
           <img
             src={coverUrl}

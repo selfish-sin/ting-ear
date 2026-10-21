@@ -20,7 +20,7 @@ module.exports = {
         /*
          * 语义色（唯一正式出口）：值全部来自 globals.css 的 CSS 变量。
          * 浅色/暗色只改 :root 与 html.dark 里的变量，组件不写 dark: 变体。
-         * 新增 UI 一律使用这些类；text-gray-*/bg-white 等由 lint 拦截。
+         * 新增 UI 一律使用这些类；gray 色阶与 bg-white 由 lint 拦截。
          */
         canvas: 'rgb(var(--app-bg) / <alpha-value>)',
         surface: {
