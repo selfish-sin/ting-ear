@@ -21,7 +21,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/settings/primitives.tsx` | 统一分组/行/开关/滑条 | 改设置控件皮肤 |
 | `src/components/settings/*` | Appearance/Models（对话引擎+可多台嵌入〔远程 API / 本地 GGUF 模式〕+朗读卡片）/Chat/Tools/Kb/System + Background/TTS/Ai/Kb 分面板 | 改各设置页 |
 | `src/components/ui/ContextMenu.tsx` | Portal 右键菜单（视口钳制、键盘、焦点恢复） | 改任何右键/溢出菜单 |
-| `src/components/ui/*` | 共享零件：`ConfirmDialog`（遮罩+Esc+Tab 焦点锁+危险/勾选）、`EmptyState`、`PageToolbar`、`SegmentedControl`（选中实心主色白字）、`AppSelect`（上下键+Enter）、`Switch`、`AnchoredDropdown`；键盘循环在 `utils/uiKeyboard.ts` | 改任何共享 UI 零件 |
+| `src/components/ui/*` | 共享零件：**`Button`（唯一按钮实现，cva 变体 primary/secondary/outline/ghost/danger/link × xs/sm/md/lg/field，另有 `buttonVariants()` 供非 button 元素）**、`ConfirmDialog`（遮罩+Esc+Tab 焦点锁+危险/勾选）、`EmptyState`、`PageToolbar`、`SegmentedControl`（选中实心主色白字）、`AppSelect`（上下键+Enter）、`Switch`、`AnchoredDropdown`；键盘循环在 `utils/uiKeyboard.ts` | 改任何共享 UI 零件 |
 | `src/components/reader/AiReaderView.tsx` | AI 阅读三栏；大纲面板、连续正文、AI 侧栏、顶栏搜索（Ctrl+F）；顶栏 Sparkles=AI 章节名（一键全书，形态过滤见 `chapter-title-kinds` spec）；旧书伪结构 | 改 AI 阅读布局/生命周期/搜索跳转 |
 | `src/components/reader/ContentCards.tsx` / `ContentCard.tsx` | 章节标题去重、正文右键、连续排版、当前句/raw 高亮 | 改正文/高亮/滚动 |
 | `src/components/reader/ChapterOutlinePanel.tsx` | **唯一挂载**的当前章大纲 UI（Brief 渲染/升级/重试/改名）；关系纵览 tab 已删 | 改大纲面板 |
@@ -44,7 +44,9 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/backgroundPresets.ts` / `src/panelSurface.ts` / `src/components/AppBackground.tsx` | 底图预设；组件不透明度+毛玻璃；根层=纯色+图（`useIsDark` 在 `src/hooks/useIsDark.ts`） | 改背景三层 |
 | `src/utils/extractImageColor.ts` | 从底图取样；底层色 resolve | 改底层纯色 |
 | `src/components/settings/BackgroundSettingsPanel.tsx` | 背景 Tab 4 段：①底图（无背景/预设/上传+模糊+压暗）②底层色 ③组件浓度+毛玻璃 ④正文浓度 | 改背景设置 UI |
-| `src/styles/globals.css` | 全局样式 + `data-panel-on` 统一半透明面板（fx 仅 `plain|frost`）；主题色固定太古蓝（静态变量，无 `--on-primary-rgb` 引用） | 改背景叠层样式/主色 |
+| `src/styles/globals.css` | 入口：`@import` 下面两个子样式 + Base（**语义色唯一真理源** `--app-bg/surface/surface-raised/surface-muted/fg/fg-muted/fg-subtle/line/line-strong/inverse/inverse-fg`，浅色在 `:root`、暗色在 `html.dark` 各定义一次）+ 动效变量（`--dur-fast/base/slow`、`--ease-out`）+ 滚动条 + 阅读排版 + keyframes；主题色固定太古蓝 | 改颜色 token / 动效 / 正文排版 |
+| `src/styles/ui-components.css` | `@layer components` 组件语义类：app-panel / app-divider / icon-btn / nav-item / chip / ctrl-group / field-input / btn-primary / btn-secondary / book-card / ai-markdown / reader-table / katex | 改高频公共类 |
+| `src/styles/panel-surface.css` | `data-panel-on` 背景叠层与毛玻璃（fx 仅 `plain\|frost`），靠 `!important` 覆盖组件底色，最后加载 | 改背景叠层样式 |
 | `electron/main.ts` / `preload.ts` | 启动、托盘、`window.api` | 改主进程或桥接 |
 | `electron/ipc/aiHandlers.ts` | `ai:chat/*`（含 `ai:chat:suggestions:regenerate` 换一批）、`ai:nmem:*`、`ai:outline:*`、`ai:chapter-title:generate`（AI 章节名，服务在 `chapter-title.ts`）、`ai:embed:test`；`localIngestRunning` 模块级导出供 kbHandlers 共享；全库检索依赖 `retrieveGlobal`（`globalRetrieve` closure：nmemEnabled/embedReady/embedText/getDataDir/expectedModel 装配）在此接线 | 改 AI/大纲 IPC |
 | `electron/ipc/fileHandlers.ts` / `proofreadHandlers.ts` | 导入/导出、JSON 读写、`getDataDir`（自动 ingest 已移除，同步走手动入口）、`file:show-in-folder`（书架右键「在文件夹中打开」，文件缺失回退打开所在文件夹）、`book:reprocess`（「切除空格」：用户规则重洗 + 重建 structure/contentHash，`structureMeta.sourceFormat='reprocessed'`）、`text:enhancedClean`（快速文本「工整化」与应用清洗规则共用入口）；**校对通道已拆 `proofreadHandlers.ts`**（`registerProofreadHandlers({ libraryStorage, bookTasks, logService })`）：`file:exportProofreadPreview`/`file:exportProofread`/`file:proofreadPreview`/`file:importProofread`（**外部 Agent 校对通道**：导出前确认页=`exportProofreadPreview` 读句数/字符数/抽样（不落盘）；导出=当前文本为每句一行 TXT；预览=选文件→剥标记+分句→统计/抽样不落盘；导入=剥标记（外部 MD 的 `<a id>` 锚点等）→同一套分句重切、首句匹配重建章节、导入前文本备份为 `external` 版本记录、重建伪 structure，进度按 clamp 保留；import 可带预览确认的 filePath） | 改导入/持久化 |
@@ -267,6 +269,9 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 
 ## 当前状态与边界
 
+- **UI 语义 token 体系（2026-10-21）**：新增 `canvas / surface / fg / line / inverse` 五组语义色（Tailwind 键 ← CSS 变量 `--app-*`，支持 `/alpha`），暗色只覆盖 `html.dark` 变量、组件不再写 `dark:`；全库迁移 490 处硬编码色阶 + 630 处暗色变体（`bg-white`→`bg-surface`、`text-gray-400`→`text-fg-subtle`、`bg-black/5 dark:bg-white/5`→`bg-fg/5`、`dark:bg-dark-surface` 直接摘除）。新增 `ui/Button.tsx`（cva 变体），`globals.css` 拆为 `globals / ui-components / panel-surface` 三文件，动效时长收敛到 `--dur-fast/base/slow` + `--ease-out`。
+- **UI token 门禁**：`npm run lint` 末尾跑 `scripts/check-ui-tokens.mjs`，拦 `text-gray-*` / `bg-white` / `dark:bg-dark-*` 与 `border-l-gray-*` 这类方向边框；白名单仅 `text-white`（主色按钮反白）、`bg-black/N`（遮罩）、`border-t-white`（遮罩上 spinner）、`from/to-slate-*`（占位渐变）。新增 UI 先看能否用语义类，写不出来再扩 token，别绕开门禁。
+- **坑（已踩）**：`tailwind.config.js` 块注释里禁止出现 `*/`（例如写成 `text-gray-*/bg-white`）——会提前终止注释，构建报 `Unexpected token, expected ","`，且错误文件指向 `katex.min.css` / `globals.css`，极难定位。
 - **优化任务实施中（2026-10-07）**：`.trellis/tasks/10-07-performance-storage-optimization/` 的 prd/design/implement 已获确认，M2 四切片=存储正确性→后台书籍任务→目标同步/有限全文缓存→AI/TTS；按逻辑单元验证提交；A/B/C/D 已提交并通过 82 文件测试/本地打包/Electron 内测，待用户亲验：后台解析、按目标同步、最多 3 本全文 LRU、定点 save/patch，进度 IPC 无整库兜底。
 - **性能优化内测（2026-10-07）**：定点 worker、3 本全文主本缓存、目标同步、32ms AI chunk 合并、TTS 字节/异步缓存及校对后台事务已完成；84 个测试文件与 build/package 通过。真实 Electron 缓存重开 675→43–45ms（无 ≥50ms 长任务），首次正文长任务 675→74ms；首次加载仍有 157–184ms 复制长任务。原文回看/范围重选不覆盖主本，当前正文入口两模式均可用，Windows 暂时共享锁有界重试。详见 `docs/performance-optimization-results-2026-10-07.md`；个人验收待完成。
 - **存储缺陷（2026-10-07 已修复 A1/A2，待 Electron 串联验收）**：`bookContentFingerprint` 被错误用作完整书持久化判据，正文不变的章节改名/版本记录删除会跳过写盘（真实 store→storage 路径返回成功但重新读盘丢改动）；不能因现有 mock 测试通过认为已落库。`saveLibrary` 声称 merge，实际覆盖未列书的索引/进度。目录切换立即更改路径但 progress/AI history 缓存未失效，后续写入可覆盖新目录历史。现已分离正文 ingest 身份与持久化摘要、修复 merge/stub/整包拒绝，目录统一下次启动生效；真实文件与 IPC handler 回归通过。
