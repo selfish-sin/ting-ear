@@ -13,7 +13,7 @@
 | **书架管理** | 导入 EPUB / TXT / PDF / DOCX / MD / HTML / MOBI(需 Calibre)，多书并存，封面/进度持久化；EPUB 可抽内嵌封面，无封面时浅色调自动生成 |
 | **文档解析** | EPUB(adm-zip)、TXT(编码检测)、PDF(pdf-parse)、DOCX(mammoth)、MD、HTML；MOBI/AZW 经本机 `ebook-convert` 转 EPUB 再解析 |
 | **AI 阅读** | 默认三栏：当前章大纲面板、结构化正文卡片、可折叠/拖拽 AI 侧栏；旧书无 structure 时用伪结构兼容显示 |
-| **章节大纲** | 按当前阅读章按需生成（不自动切章触发）；缓存 `outlines/<bookId>.json`（版本 3）；支持章节名/小节名编辑 |
+| **章节大纲** | 按当前阅读章按需生成（切章不触发，展开面板懒触发）；缓存 `outlines/<bookId>.json`（repository v4，内容简述 schema=3）；支持章节名/小节名编辑 |
 | **书内问答** | OpenAI 兼容 SSE 流式回答、Nowledge Mem 检索、来源定位、防剧透、按书历史、离线降级、最多 5 条选中引用组合提问 |
 | **逐句播放器** | 句子高亮 + 自动滚动、点击跳转、进度条跨章定位、文本搜索（Ctrl+F）、沉浸模式（正文区右上 fixed 悬浮开关） |
 | **AI 模式播放** | AI 阅读时用可拖拽 `AiPlaybackCapsule` 控制播放；听书模式用完整底栏（进度 + ControlBar） |
@@ -74,7 +74,10 @@ npm run package:dir    # 仅打包目录，不生成安装程序
 
 ```
 %APPDATA%/ting-ear/听伴/
-├── books.json            # 书籍、进度、editHistory、structure、timeMap
+├── library/              # 分片书架（旧 books.json 启动时自动迁移）
+│   ├── index.json        # 书架索引（轻量目录：书名/进度摘要/ingest 指纹）
+│   └── books/{id}.json   # 单书全文（句子/章节/structure/editHistory，低频写）
+├── progress.json         # 阅读进度 + timeMap（高频小文件）
 ├── ai-history.json       # 按书 AI 对话、检索状态与来源
 ├── settings.json         # AI / TTS / 快捷键 / 清洗规则 / 外观等
 ├── engines.json          # 自定义 TTS 引擎
@@ -83,9 +86,11 @@ npm run package:dir    # 仅打包目录，不生成安装程序
 ├── albums.json           # 自定义专辑
 ├── logs.json             # 运行日志（上限裁剪）
 ├── ingest-status.json    # 知识库整本同步状态
-├── outlines/             # 按书章节大纲缓存（version=3）
+├── kb-dashboard-cache.json # 知识库看板 SWR 缓存（上次对账快照）
+├── outlines/             # 按书章节大纲缓存（repository v4，内容简述 schema=3）
 ├── covers/               # 封面 PNG
-└── cache/                # TTS 等缓存
+├── cache/                # TTS 等缓存
+└── models/               # 本地嵌入 GGUF 模型（如 bge-m3）
 ```
 
 ### TTS
@@ -99,7 +104,7 @@ npm run package:dir    # 仅打包目录，不生成安装程序
 
 - 设置 → AI：OpenAI 兼容地址、API Key、主/备用模型、Nowledge Mem、超时、检索、防剧透、system prompt、问候路由正则等
 - Nowledge Mem 默认 `http://127.0.0.1:14242`（用户自行启动）；断线显示横幅并降级为无 RAG 直聊
-- 开启自动导入后：书籍保存成功后由 `IngestScheduler` **整本**写入知识库（一书一源，非按章拆分）；旧按章状态会在下次同步时迁移重传
+- 知识库同步为**纯手动**（导入不触发）：入口=书架右键「同步到知识库」+ 批量栏「同步知识库」+ 设置「知识库」页行内；由 `IngestScheduler` **整本**写入（一书一源，非按章拆分），旧按章状态会在下次同步时迁移重传
 
 ### 音量
 
@@ -166,10 +171,11 @@ npm run package     # 打包 NSIS 安装程序
 
 | 快捷键 | 功能 |
 |--------|------|
-| `Space` | 播放 / 暂停 |
-| `Esc` | 停止 |
-| `Ctrl+F` | 搜索文本 |
-| `Ctrl+Z` | 清洗页撤销 |
+| `Space` | 播放 / 暂停（AI 阅读模式不主动开播） |
+| `Esc` | 暂停（不丢进度）；关闭弹层 |
+| `Ctrl+F` | 全文搜索 / 书架搜索 |
+| `F2` | 重命名书籍（书架卡片聚焦时） |
+| `?` | 快捷键帮助面板 |
 
 **全局**（设置中可改，默认 Ctrl+Alt 前缀）：
 
@@ -192,7 +198,7 @@ npm run package     # 打包 NSIS 安装程序
 3. **EPUB 图片/表格** 仅提取纯文本。
 4. **MOBI/AZW** 依赖本机 Calibre `ebook-convert`；未安装时会给出明确错误提示。
 5. **系统 TTS** 不支持 >100% 音量增益。
-6. **章节大纲** 切章只读取缓存，不自动调 AI；需用户手动生成/重试。
+6. **章节大纲** 切章不自动生成；展开大纲面板时若无缓存则懒触发生成，可手动重试。
 
 ---
 
