@@ -9,13 +9,17 @@
 @layer base {
   /* 主题色固定「太古蓝」#4F6EF7；变体由静态变量提供，无运行时切换 */
   :root {
-    --primary-rgb: 79, 110, 247;
-    --primary-300-rgb: 141, 161, 250;
-    --primary-600-rgb: 65, 90, 203;
-    --primary-700-rgb: 54, 75, 168;
+    /*
+     * 必须是「空格分隔」通道值：Tailwind 生成的是 rgb(var(--primary-rgb) / 1)，
+     * 逗号格式（79, 110, 247）会让整条声明失效 → 全应用 bg-primary/text-primary 变透明。
+     */
+    --primary-rgb: 79 110 247;
+    --primary-300-rgb: 141 161 250;
+    --primary-600-rgb: 65 90 203;
+    --primary-700-rgb: 54 75 168;
     --primary-hex: #4f6ef7;
     /* 实心主色按钮前景（图标/文字）：浅色主题用深变体 primary-700 */
-    --on-primary-rgb: 54, 75, 168;
+    --on-primary-rgb: 54 75 168;
 
     /*
      * ── 语义表面 / 文字 / 边框（浅色）──
@@ -25,15 +29,16 @@
      *   border-line（常规）/ border-line-strong（强调分隔）
      * 换肤只改这里的变量值。
      */
-    --app-bg: 248 249 252;
+    --app-bg: 247 248 250;
     --app-surface: 255 255 255;
     --app-surface-raised: 255 255 255;
-    --app-surface-muted: 241 243 249;
-    --app-fg: 30 41 59;
-    --app-fg-muted: 100 116 139;
-    --app-fg-subtle: 148 163 184;
-    --app-line: 226 232 240;
-    --app-line-strong: 203 213 225;
+    --app-surface-muted: 242 244 247;
+    /* 文字三级均按 WCAG AA 起调：fg ≈15:1 / muted ≈6.4:1 / subtle ≈4.0:1（白底） */
+    --app-fg: 24 28 35;
+    --app-fg-muted: 90 98 112;
+    --app-fg-subtle: 133 141 153;
+    --app-line: 228 232 238;
+    --app-line-strong: 208 214 222;
     /* 反色浮层：选中工具栏 / Tooltip / 代码块 / 截屏遮罩 */
     --app-inverse: 15 23 42;
     --app-inverse-fg: 248 250 252;
@@ -88,6 +93,17 @@
     outline: 2px solid rgb(var(--primary-rgb) / 0.72);
     outline-offset: 2px;
   }
+
+  /*
+   * 图标统一：全库 Lucide 图标线宽/端点一致。
+   * 组件里零散写的 strokeWidth 会被这条 CSS 覆盖（CSS 优先于 SVG presentation attribute），
+   * 想更粗时用类名单独覆盖，不要依赖零散 prop。
+   */
+  .lucide {
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
 }
 
 /* ── Scrollbar：悬停浮现（宽度恒定 8px，悬停只淡入滑块；改宽度会收缩内容宽度 → 正文回流跳字） ── */
@@ -100,26 +116,26 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0);
+  background: rgb(var(--app-fg-subtle) / 0);
   border-radius: 9999px;
   border: 2px solid transparent;
   background-clip: padding-box;
   transition: background-color var(--dur-base) ease;
 }
 .dark ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0);
+  background: rgb(var(--app-fg-subtle) / 0);
 }
 :hover::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.4);
+  background: rgb(var(--app-fg-subtle) / 0.45);
 }
 .dark :hover::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgb(var(--app-fg-subtle) / 0.35);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.65);
+  background: rgb(var(--app-fg-muted) / 0.65);
 }
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: rgba(203, 213, 225, 0.55);
+  background: rgb(var(--app-fg-muted) / 0.55);
 }
 
 /* 阅读正文滚动容器恒定留槽：滚动条出现/消失（切章、虚拟垫片变化）不引起正文回流跳字 */
@@ -151,7 +167,7 @@
   display: inline-block;
   width: 1.5em;
   text-indent: 0;
-  color: rgb(156 163 175);
+  color: rgb(var(--app-fg-subtle));
 }
 
 /* 标题：长标题避免单词孤行 */
@@ -264,7 +280,7 @@ input[type='range']::-webkit-slider-thumb:hover {
   transform: scale(1.12);
 }
 .dark input[type='range'] {
-  background: #2a3142;
+  background: rgb(var(--app-line));
 }
 
 

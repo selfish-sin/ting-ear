@@ -1,6 +1,7 @@
 import {
   THEME_BASE_DARK,
   THEME_BASE_LIGHT,
+  ensureLightBase,
   resolveBaseColor,
   rgbToHex
 } from '../src/utils/extractImageColor'
@@ -39,6 +40,13 @@ assert('fromImage 无缓存回退主题', () =>
 )
 
 assert('自定义 hex', () => resolveBaseColor('#AABBCC', false, null) === '#AABBCC')
+
+assert('ensureLightBase：深色缓存/非法值回退浅底，浅色保留', () =>
+  ensureLightBase('#233259') === THEME_BASE_LIGHT &&
+  ensureLightBase('#1C1F28') === THEME_BASE_LIGHT &&
+  ensureLightBase('#E8EEF7') === '#E8EEF7' &&
+  ensureLightBase('oops') === THEME_BASE_LIGHT
+)
 
 assert('非法值回退主题', () => resolveBaseColor('oops', true, null) === THEME_BASE_DARK)
 

@@ -21,6 +21,16 @@ html[data-panel-on] {
   --panel-fx-border: rgba(var(--panel-rgb), 0.35);
 }
 
+/*
+ * 浅色：白卡片配白描边会糊成一片，改用中性描边；阴影压轻，避免整页"灰蒙蒙"。
+ * 深色分支保持原样（白描边在暗底上是必要的层次）。
+ */
+html[data-panel-on]:not(.dark) {
+  /* 0.1 在白底上约 #E6E9ED：侧栏/顶栏/卡片都有清晰但柔和的边界 */
+  --panel-fx-border: rgba(15, 23, 42, 0.1);
+  --panel-fx-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
 /* ── 毛玻璃（更强的滤镜叠色，不改用户选的颜色与不透明度） ── */
 html[data-panel-on][data-panel-fx='frost'] {
   --panel-fx-saturate: 1.25;
@@ -68,10 +78,7 @@ html[data-panel-on] .chip-idle {
   border: 1px solid var(--panel-fx-border);
 }
 
-/* 正文区：轻阴影防花背景吃字 */
-html[data-panel-on] .panel-readable {
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.45);
-}
+/* 正文区：浅色靠白底保证可读（加白阴影会发糊），深色才用暗阴影把字从底图上分离 */
 html.dark[data-panel-on] .panel-readable {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }

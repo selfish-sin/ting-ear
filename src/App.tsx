@@ -211,7 +211,8 @@ export default function App() {
     const base = bg?.baseColor ?? 'auto'
     // 有底图/自定义底层色时开组件半透明；阅读遮罩浓度始终写入
     const panelOn = Boolean(bg?.enabled) || (base !== 'auto')
-    const readerA = clampContentOpacity(bg?.contentOpacity)
+    const isDarkNow = document.documentElement.classList.contains('dark')
+    const readerA = clampContentOpacity(bg?.contentOpacity, isDarkNow)
     const darkReaderA = clampDarkContentOpacity(bg?.darkContentOpacity)
     root.style.setProperty('--reader-a', String(readerA))
     root.style.setProperty('--reader-a-dark', String(darkReaderA))
@@ -230,14 +231,14 @@ export default function App() {
 
     const apply = (isDark: boolean) => {
       const rgb = resolvePanelRgb(isDark)
-      const a = clampPanelOpacity(bg?.panelOpacity)
+      const a = clampPanelOpacity(bg?.panelOpacity, isDark)
       const fx = resolvePanelEffect(bg)
       root.setAttribute('data-panel-on', '1')
       root.setAttribute('data-panel-fx', fx)
       root.style.setProperty('--panel-rgb', rgb)
       root.style.setProperty('--panel-a', String(a))
       root.style.setProperty('--panel-blur', resolvePanelBlur(a, fx))
-      root.style.setProperty('--reader-a', String(readerA))
+      root.style.setProperty('--reader-a', String(clampContentOpacity(bg?.contentOpacity, isDark)))
       root.style.setProperty('--reader-a-dark', String(darkReaderA))
     }
 

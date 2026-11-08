@@ -1,5 +1,8 @@
 import {
   DEFAULT_PANEL_OPACITY,
+  LIGHT_MIN_CONTENT_OPACITY,
+  LIGHT_MIN_PANEL_OPACITY,
+  clampContentOpacity,
   clampPanelOpacity,
   resolvePanelBlur,
   resolvePanelEffect,
@@ -48,6 +51,18 @@ assert('resolvePanelBlur', () =>
   resolvePanelBlur(0.72, 'frost') === '20px' &&
   resolvePanelBlur(0.98, 'plain') === '0px' &&
   resolvePanelBlur(0.72, 'plain') === '12px'
+)
+
+assert('浅色面板不透明度下限（深色保留用户低浓度）', () =>
+  clampPanelOpacity(0.4, false) === LIGHT_MIN_PANEL_OPACITY &&
+  clampPanelOpacity(0.95, false) === 0.95 &&
+  clampPanelOpacity(0.4, true) === 0.4
+)
+
+assert('浅色正文遮罩下限（深色保留 0.5 起）', () =>
+  clampContentOpacity(0.5, false) === LIGHT_MIN_CONTENT_OPACITY &&
+  clampContentOpacity(0.5, true) === 0.5 &&
+  clampContentOpacity(1.4, false) === 1
 )
 
 console.log(`\n${passed} passed, ${failed} failed`)
