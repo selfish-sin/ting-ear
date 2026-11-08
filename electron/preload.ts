@@ -7,6 +7,7 @@ const api = {
   // === File operations ===
   selectFile: () => ipcRenderer.invoke('file:select'),
   importFile: (filePath: string) => ipcRenderer.invoke('file:import', filePath),
+  importCancel: (filePath: string) => ipcRenderer.invoke('file:import-cancel', filePath),
   saveProgress: (data: unknown) => ipcRenderer.invoke('file:saveProgress', data),
   /** 仅写 progress.json（轻量字段），高频进度用此接口，避免整本过 IPC */
   saveProgressOnly: (data: unknown) => ipcRenderer.invoke('file:saveProgressOnly', data),

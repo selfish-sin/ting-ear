@@ -45,7 +45,7 @@ async function findEbookConvert(): Promise<string | null> {
 
 const MOBI_EXT_REGEX = /\.(mobi|azw3?|prc)$/i
 
-export async function prepareMobi(filePath: string): Promise<{ epubPath: string; cleanup: () => void }> {
+export async function prepareMobi(filePath: string, signal?: AbortSignal): Promise<{ epubPath: string; cleanup: () => void }> {
   const converter = await findEbookConvert()
   if (!converter) {
     throw new Error(
@@ -61,7 +61,8 @@ export async function prepareMobi(filePath: string): Promise<{ epubPath: string;
     // 转换可能较慢（大书），给 5 分钟
     await execFileAsync(converter, [filePath, epubPath], {
       timeout: 300000,
-      maxBuffer: 16 * 1024 * 1024
+      maxBuffer: 16 * 1024 * 1024,
+      signal
     })
   } catch (e) {
     cleanup()

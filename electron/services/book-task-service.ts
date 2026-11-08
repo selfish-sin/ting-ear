@@ -120,6 +120,16 @@ export class BookTaskService {
     })
   }
 
+  /** 取消正在进行的导入：worker 按 filePath 识别，检查点在解析/结构化间隙抛出「导入已取消」 */
+  cancelImport(filePath: string): void {
+    this.getWorker().postMessage({ cancelImportPath: filePath })
+  }
+
+  /** 清除 worker 侧取消标志（导入 handler finally 调用，防标志泄漏污染同文件后续导入） */
+  clearCancelImport(filePath: string): void {
+    this.getWorker().postMessage({ clearCancelImportPath: filePath })
+  }
+
   reprocess(bookId: string, rules: CleanRule[]): Promise<BookReprocessReceipt> {
     return this.enqueue(bookId, async () => {
       const receipt = await this.request<BookReprocessReceipt>({ kind: 'reprocess', dataDir: this.dataDir, bookId, rules, context: this.storage.getBookContext(bookId) })

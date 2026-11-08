@@ -39,6 +39,8 @@ export interface TTSEngineConfig {
 export interface Api {
   selectFile: () => Promise<string[] | null>
   importFile: (filePath: string) => Promise<ImportResult>
+  /** 取消正在进行的导入（按文件路径）；主进程归一返回 cancelled 结果 */
+  importCancel: (filePath: string) => Promise<{ ok: boolean }>
   saveProgress: (data: BookData[]) => Promise<{ success: boolean; error?: string }>
   /** 仅写进度（轻量字段数组），高频路径用，避免整本 sentences 过 IPC */
   saveProgressOnly: (
@@ -1442,6 +1444,8 @@ export interface ImportResult {
   success: boolean
   book?: BookData
   error?: string
+  /** 用户主动取消导入（非错误，渲染层据此走 info 提示而非 error toast） */
+  cancelled?: boolean
   /** 非致命提示，如 PDF 仅文字层 */
   warning?: string
 }

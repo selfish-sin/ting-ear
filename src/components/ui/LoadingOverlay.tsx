@@ -11,6 +11,8 @@ interface LoadingOverlayProps {
   detail?: string
   variant?: LoadingOverlayVariant
   className?: string
+  /** 传入时在进度条下渲染「取消」文字按钮（仅 fullscreen 分支），用于可中断的导入 */
+  onCancel?: () => void
 }
 
 /**
@@ -21,7 +23,8 @@ export default function LoadingOverlay({
   message = '加载中…',
   detail,
   variant = 'fullscreen',
-  className
+  className,
+  onCancel
 }: LoadingOverlayProps) {
   if (!visible) return null
 
@@ -93,6 +96,15 @@ export default function LoadingOverlay({
         <div className="h-1 w-40 overflow-hidden rounded-full bg-line">
           <div className="h-full w-1/2 animate-[loading-bar_1.2s_ease-in-out_infinite] rounded-full bg-primary" />
         </div>
+        {onCancel ? (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="text-xs text-fg-subtle transition-colors hover:text-fg"
+          >
+            取消
+          </button>
+        ) : null}
       </div>
       <style>{`
         @keyframes loading-bar {

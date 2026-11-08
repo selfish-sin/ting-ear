@@ -67,6 +67,7 @@ import type { BookData, ToastItem, Chapter, ChapterMode } from './global'
 import type { SettingsPageId } from './components/settings/types'
 import LoadingOverlay from './components/ui/LoadingOverlay'
 import { waitForReaderReady, waitUntilUiSettled } from './utils/uiReady'
+import { setActiveImportPath, requestImportCancel } from './utils/importCancel'
 
 export default function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([])
@@ -785,12 +786,14 @@ export default function App() {
       options?: { quiet?: boolean; holdLoading?: boolean }
     ): Promise<BookData | null> => {
       importInFlightRef.current += 1
+      setActiveImportPath(filePath)
       setLoading(true, '正在解析书籍…')
       try {
         const result = (await window.api?.importFile(filePath)) as {
           success: boolean
           book?: BookData
           error?: string
+          cancelled?: boolean
           warning?: string
         }
 
@@ -819,6 +822,9 @@ export default function App() {
             showToast('success', `已导入《${newBook.title}》`)
           }
           return newBook
+        } else if (result?.cancelled) {
+          showToast('info', '导入已取消')
+          return null
         } else {
           showToast('error', result?.error || '导入失败', undefined, {
             label: '查看日志',
@@ -828,12 +834,17 @@ export default function App() {
         }
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error)
+        if (msg === '导入已取消') {
+          showToast('info', '导入已取消')
+          return null
+        }
         showToast('error', `导入失败：${msg}`, undefined, {
           label: '查看日志',
           onClick: () => setCurrentView('logs')
         })
         return null
       } finally {
+        setActiveImportPath(null)
         importInFlightRef.current = Math.max(0, importInFlightRef.current - 1)
         if (importInFlightRef.current === 0 && !options?.holdLoading) {
           setLoading(false)
@@ -1181,6 +1192,7 @@ export default function App() {
         visible={!appBooting && isLoading}
         message={loadingMessage || '请稍候…'}
         detail="正在完成解析与界面渲染，完成后即可流畅使用"
+        onCancel={importInFlightRef.current > 0 ? () => requestImportCancel() : undefined}
       />
 
       {/* Sidebar：沉浸时收成细条可点回，或保持可导航 */}

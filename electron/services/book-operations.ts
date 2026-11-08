@@ -78,7 +78,7 @@ async function commitBookDocument(dataDir: string, book: BookData): Promise<Book
 }
 
 
-export async function executeBookJob(job: BookWorkerJob, progress: (phase: string, detail?: string) => void = () => {}): Promise<BookReadReceipt | BookWriteReceipt | BookImportReceipt | BookReprocessReceipt | BookCleanReceipt | ProofreadImportReceipt | ProofreadPreviewReceipt | ProofreadExportPreviewReceipt | ProofreadExportReceipt> {
+export async function executeBookJob(job: BookWorkerJob, progress: (phase: string, detail?: string) => void = () => {}, isCancelled?: () => boolean): Promise<BookReadReceipt | BookWriteReceipt | BookImportReceipt | BookReprocessReceipt | BookCleanReceipt | ProofreadImportReceipt | ProofreadPreviewReceipt | ProofreadExportPreviewReceipt | ProofreadExportReceipt> {
   if (job.kind === 'proofread-import' || job.kind === 'proofread-preview' || job.kind === 'proofread-export' || job.kind === 'proofread-export-preview') {
     const book = readBookDocument(job.dataDir, job.bookId, job.context)
     if (!book) throw new Error('书籍不存在')
@@ -102,10 +102,13 @@ export async function executeBookJob(job: BookWorkerJob, progress: (phase: strin
         return { text, originalLength: job.text.length, cleanedLength: text.length }
       }
       if (job.kind === 'import') {
+        if (isCancelled?.()) throw new Error('导入已取消')
         progress('parsing', `正在解析 ${job.ext.toUpperCase()}…`)
         const parsed = await parseBookFile(job.parsePath || job.filePath, job.parsePath ? 'epub' : job.ext, join(job.dataDir, 'cache'))
+        if (isCancelled?.()) throw new Error('导入已取消')
         const existing = job.existingId ? readBookDocument(job.dataDir, job.existingId, job.context) : null
         const book = prepareImportedBook(parsed, existing, job.filePath, job.ext, job.newId, job.dataDir, progress)
+        if (isCancelled?.()) throw new Error('导入已取消')
         return { book, ...await commitBookDocument(job.dataDir, book) }
       }
       const existing = readBookDocument(job.dataDir, job.bookId, job.context)

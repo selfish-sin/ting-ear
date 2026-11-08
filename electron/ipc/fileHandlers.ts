@@ -50,6 +50,11 @@ let ingestSchedulerInstance: IngestScheduler | null = null
 let libraryStorageInstance: LibraryStorage | null = null
 let bookTaskServiceInstance: BookTaskService | null = null
 
+/** 导入取消标志（按 filePath）：file:import-cancel 写入，file:import 检查/finally 清理 */
+const importCancelled = new Set<string>()
+/** MOBI/AZW Calibre 转换的 AbortController（按 filePath）：取消时 abort 即 kill 子进程 */
+const mobiAbortControllers = new Map<string, AbortController>()
+
 export function getBookTaskService(): BookTaskService | null {
   return bookTaskServiceInstance
 }
@@ -278,6 +283,15 @@ export function registerFileHandlers(
     return result.filePaths
   })
 
+  // === Cancel an in-flight import ===
+  ipcMain.handle('file:import-cancel', (_event, filePath: string) => {
+    if (typeof filePath !== 'string' || !filePath) return { ok: false }
+    importCancelled.add(filePath)
+    mobiAbortControllers.get(filePath)?.abort()
+    bookTasks.cancelImport(filePath)
+    return { ok: true }
+  })
+
   // === Import a book file ===
   ipcMain.handle('file:import', async (event, filePath: string) => {
     const ext = filePath.split('.').pop()?.toLowerCase()
@@ -299,7 +313,13 @@ export function registerFileHandlers(
     try {
       if (['mobi', 'azw', 'azw3', 'prc'].includes(ext)) {
         emitProgress('parsing', '正在调用 Calibre 转换…')
-        converted = await prepareMobi(filePath)
+        const ac = new AbortController()
+        mobiAbortControllers.set(filePath, ac)
+        converted = await prepareMobi(filePath, ac.signal)
+      }
+      // 取消可能在 Calibre 转换期间到达（abort 已 kill 子进程）；进 worker 前再挡一次
+      if (importCancelled.has(filePath)) {
+        return { success: false, cancelled: true, error: '导入已取消' }
       }
       const imported = await bookTasks.importFile(filePath, ext, settingsService.getCleanRules(), converted?.epubPath, emitProgress)
       const bookToSave = imported.book
@@ -321,11 +341,18 @@ export function registerFileHandlers(
             : undefined
       return { success: true, book: bookToSave, warning }
     } catch (error: unknown) {
+      // 取消引发的错误（worker 检查点抛出 / Calibre abort）统一归一为 cancelled，不走 error 日志
+      if (importCancelled.has(filePath)) {
+        return { success: false, cancelled: true, error: '导入已取消' }
+      }
       const errMsg = error instanceof Error ? error.message : String(error)
       logService.error('Parser', `导入失败: ${errMsg}`, errMsg)
       return { success: false, error: `解析失败：${errMsg}` }
     } finally {
       converted?.cleanup()
+      mobiAbortControllers.delete(filePath)
+      importCancelled.delete(filePath)
+      bookTasks.clearCancelImport(filePath)
     }
   })
 

@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { useBookStore } from '../../stores/bookStore'
+import { resetBatchCancel, isBatchCancelled } from '../../utils/importCancel'
 import type { BookData } from '../../global'
 
 // 与 electron/ipc/fileHandlers.ts 中的 SUPPORTED_EXTENSIONS 保持一致
@@ -29,6 +30,7 @@ export function useShelfImport({ onImportFile, activeAlbumId, addItem, showToast
       const batch = filePaths.length > 1
       if (batch) showToast('info', `正在导入 ${filePaths.length} 个文件…`)
 
+      resetBatchCancel()
       let ok = 0
       for (let i = 0; i < filePaths.length; i++) {
         if (batch) {
@@ -45,14 +47,20 @@ export function useShelfImport({ onImportFile, activeAlbumId, addItem, showToast
             await addItem(activeAlbumId, { resourceType: 'book', resourceId: book.id })
           }
         }
+        // 用户点了取消：当前文件已由 handleImportFile 中断，剩余文件不再导入
+        if (isBatchCancelled()) break
       }
 
       if (batch) {
-        showToast(
-          ok === filePaths.length ? 'success' : ok > 0 ? 'warning' : 'error',
-          `批量导入完成：成功 ${ok}/${filePaths.length}` +
-            (activeAlbumId && ok > 0 ? '（已加入当前专辑）' : '')
-        )
+        if (isBatchCancelled()) {
+          showToast('info', `已取消：完成 ${ok}/${filePaths.length}`)
+        } else {
+          showToast(
+            ok === filePaths.length ? 'success' : ok > 0 ? 'warning' : 'error',
+            `批量导入完成：成功 ${ok}/${filePaths.length}` +
+              (activeAlbumId && ok > 0 ? '（已加入当前专辑）' : '')
+          )
+        }
       }
     },
     [onImportFile, activeAlbumId, addItem, showToast]
