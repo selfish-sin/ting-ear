@@ -42,7 +42,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/stores/playerStore.ts` / `bookStore.ts` / `settingsStore.ts` / `aiStore.ts` / `aiMessageMapping.ts` | 播放（`prepareForBook`）、书籍（`enterPlayerSession`）、`readerMode`、AI 流状态（32ms chunk 合并、收尾冲刷）；`bookStore` 含 `renameChaptersBatch`（AI 章节名批量落库：customTitle 语义+structure 同步，一次 persist）；`aiStore` 含 `GLOBAL_CHAT_BOOK_ID='__global__'` 全库历史桶与 `initialize(bookId,bookTitle,chapter?,scope?)` 三态 scope；`aiMessageMapping`=消息↔历史纯映射（`toHistoryMessages`/`toChatMessage`/`appendChunkPart` 等） | 改状态默认值 |
 | `src/utils/fullBookCache.ts` / `bookPatches.ts` | 全文主本缓存上限 3、stub 保留句章计数；共享书名/章节名/版本删除规则 | 改缓存淘汰或元信息 patch |
 | `scripts/verify-performance.cjs` | 独立临时副本的 Electron 端到端/长任务/校对版本/播放/流式验证，本地协议 fixture | 改性能路径后做真实运行复核 |
-| `scripts/sync-dev-data.mjs` | 开发版数据桥接：日常版 → dev 目录单向快照（跳过 logs/cache/models，剥 dataDir） | 给开发版刷真实数据测试 |
+| `scripts/sync-dev-data.mjs` | **已停用**（两版完全分离后带防误跑保护；见 `.trellis/spec/two-editions.md`） | 不要运行；确认两版数据不互通时 |
 | `src/cleanRules.ts` / `src/shortcuts.ts` | 默认清洗规则；快捷键定义 | 改规则或键位 |
 | `src/backgroundPresets.ts` / `src/panelSurface.ts` / `src/components/AppBackground.tsx` | 底图预设；组件不透明度+毛玻璃；根层=纯色+图（`useIsDark` 在 `src/hooks/useIsDark.ts`） | 改背景三层 |
 | `src/utils/extractImageColor.ts` | 从底图取样；底层色 resolve | 改底层纯色 |
@@ -81,6 +81,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `electron/ipc/ocrHandlers.ts` + `ScreenshotOverlay.tsx` | RapidOCR 截区 | 改 OCR |
 | `docs/performance-optimization-results-2026-10-07.md` | 四切片成果、真实 Electron 重开 675→87ms、残余首次渲染瓶颈与亲验入口 | 看优化结果/验收/后续性能方向 |
 | `docs/quality-performance-audit-2026-10-07.md` | 真实数据副本性能基准、存储缺陷复现、分阶段优化建议（A–C 已实施，待串联验收） | 改性能、存储判定、数据目录切换前 |
+| `.trellis/spec/two-editions.md` | 双版本目录清单 + 日常处理规范（单一真理源：两版路径、默认动作、红线、验收口径） | 涉及运行 / 打包 / 数据目录 / 两版验收时 |
 
 ## TTS 调用链
 
@@ -206,6 +207,8 @@ npm run dev          # Vite 默认 5191
 npm run build / typecheck / lint / test
 npm run package:daily # 正式使用版 → D:/TingEar/app/win-unpacked/（仓库外，不跑 NSIS）
 ```
+
+**双版本目录清单与日常处理规范见 `.trellis/spec/two-editions.md`**（单一真理源：两版路径、默认动作、红线、验收口径）；本节只保留启动命令与实现机制，改动任一路径 / 启动方式时两处同步。
 
 **两版完全分离（2026-11-08 收尾）**：正式使用版程序 `D:\TingEar\app\win-unpacked\听伴.exe`、书库 `D:\TingEar\data\`（2026-11-08 起从零开始，旧书库全部放弃）；开发版仍是本仓库 `npm run dev` + `%APPDATA%/ting-ear/dev/听伴/`。桌面「听伴·日常版.lnk」→ 正式版 exe，「听伴·开发版.lnk」→ `启动听伴.vbs`。正式版配置（模型/TTS 引擎）固定在 `%APPDATA%/ting-ear/听伴/settings.json`（仅两个配置文件，模型配置未改）。`electron-builder.yml` 排除 `data/`、`dist*/`、`docs/` 与 IDE 目录，asar 只含 `out/`+`node_modules`+资源。`npm run sync:dev-data` 已停用并有防误跑保护：两版书库不再同步。
 

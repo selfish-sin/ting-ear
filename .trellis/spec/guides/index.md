@@ -41,6 +41,7 @@ These guides help you **ask the right questions before coding**.
 
 ### ting-ear 专用提醒
 
+- [ ] 涉及运行 / 打包 / 数据目录 → `spec/two-editions.md`（先认清日常版 vs 开发版）
 - [ ] 句子索引 / range / structure 不变量 → `spec/backend/reading-pipeline-contract.md`
 - [ ] AI / 大纲 / ingest → `spec/ai-sidebar.md`
 - [ ] 本地文件路径 → `getDataDir()`，见 `spec/backend/database-guidelines.md`

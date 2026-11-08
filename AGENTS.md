@@ -25,6 +25,7 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 
 - 改代码前先读 `CONTEXT.md`（架构、文件索引、数据流、坑点）；与源码不一致时先更新文档再改功能。
 - 用户文档入口：`README.md`（安装/功能/数据目录）；开发细节只维护在 `CONTEXT.md`，避免两处细节打架。
+- 涉及运行 / 打包 / 数据目录前先读 `.trellis/spec/two-editions.md`，认清「日常版 vs 开发版」再动手。
 - 优先用 codebase-memory MCP 或 CodeGraph 做代码发现；不可用时再 `rg` + 定点读文件。
 - 改动保持在任务范围内，遵循现有约定；不要提交密钥、本机数据、`out/`、`dist/`、日志、缓存、`*-main.zip` 参考包。
 
@@ -34,9 +35,21 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 - 知识库 ingest 是 **整本一书一源**（`ingest-service` + `ingest-scheduler` → `ingest-status.json`），不是按章拆分。
 - 章节大纲 UI 只挂载 `ChapterOutlinePanel`；`ChapterOutline.tsx` / `SectionNav.tsx` 为未使用遗留。
 - AI 阅读模式播放控件是 `AiPlaybackCapsule`；听书模式才显示完整 ProgressBar + ControlBar。
-- 数据目录默认 `%APPDATA%/ting-ear/听伴/`，含 `outlines/`、`ingest-status.json` 等（见 README/CONTEXT）。
+- 数据目录**分两版**：开发版 `%APPDATA%/ting-ear/dev/听伴/`；日常版由 `settings.json` 的 `dataDir` 指向 `D:/TingEar/data`，默认目录 `%APPDATA%/ting-ear/听伴/` 只放配置。见 `.trellis/spec/two-editions.md`。
 - 设置左导航 7 页：外观 / 模型（含朗读）/ 对话 / 工具 / 知识库 / 清洗 / 系统；主题色固定「太古蓝」`#4F6EF7`（主题色设置已删，纯 CSS 变量）。
 - 知识库同步已改为**纯手动**（导入触发与 30s 探针已移除）：书架右键「同步到知识库」+ 批量栏「同步知识库」+ 设置「知识库」tab 对账/行内操作。
+
+## 双版本环境（每次会话必认）
+
+本仓库同时存在**两套完全独立的运行实体**：日常版（用户真实使用，打包产物）与开发版（本仓库源码，`npm run dev`）。**目录清单与日常处理规范的单一真理源 = `.trellis/spec/two-editions.md`**；`CONTEXT.md`「启动与数据」只留启动命令与实现机制。
+
+| | 日常版 | 开发版 |
+|---|---|---|
+| 程序 | `D:\TingEar\app\win-unpacked\听伴.exe`（打包产物） | `D:\projects\ting-ear\` 源码，无独立 exe |
+| 业务数据 | `D:\TingEar\data\`（`dataDir`） | `%APPDATA%\ting-ear\dev\听伴\` |
+| 配置 | `%APPDATA%\ting-ear\听伴\` | `%APPDATA%\ting-ear\dev\听伴\` |
+
+**红线**：① 代码只改仓库源码，绝不改 `win-unpacked\` 里的打包文件；② 源码改动默认只对开发版生效，日常版需用户本轮明确要求才 `npm run package:daily`；③ 两版数据 / 配置 / Key 互不搬运（`sync:dev-data` 已停用）；④ 测试性导入、删书、改配置只在开发版；⑤ 不得靠窗口标题区分版本（两版都显示「听伴」）；⑥ 报告改动时必须写明生效范围，不得把「开发版正常」说成「日常版已更新」。
 
 ## CONTEXT.md 维护（强制）
 
@@ -212,6 +225,7 @@ npm run lint        # eslint electron/ src/
 npm test            # tests/ 全量（单文件失败不短路）
 npm run test:one -- tests/foo.test.ts
 npm run build       # electron-vite build
+npm run package:daily # 发布到日常版 D:/TingEar/app/win-unpacked/（需用户本轮明确要求）
 
 # Git 提交格式
 <type>(<scope>): <描述>   # type: feat/fix/refactor/docs/test/chore/perf
