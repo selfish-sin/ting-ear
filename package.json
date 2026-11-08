@@ -18,7 +18,8 @@
     "sync:dev-data": "node scripts/sync-dev-data.mjs",
     "postinstall": "electron-builder install-app-deps",
     "package": "electron-vite build && electron-builder --win",
-    "package:dir": "electron-vite build && electron-builder --win --dir"
+    "package:dir": "electron-vite build && electron-builder --win --dir",
+    "package:daily": "electron-vite build && electron-builder --win --dir --config.directories.output=dist-portable"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.1",

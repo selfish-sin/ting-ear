@@ -63,8 +63,11 @@ npm run dev
 ```bash
 npm run build          # 输出到 out/
 npm run package        # NSIS 安装程序 → dist/
-npm run package:dir    # 仅打包目录，不生成安装程序
+npm run package:dir    # 仅打包目录 → dist/win-unpacked/，不生成安装程序
+npm run package:daily  # 日常版便携包 → dist-portable/win-unpacked/，不生成安装程序
 ```
+
+桌面 `听伴·日常版` 指向 `dist-portable/win-unpacked/听伴.exe`，用 `npm run package:daily` 重建即可（路径固定，快捷方式不用改）。`package:dir` 与 `package:daily` 都不跑 NSIS；若旧输出目录里的 `app.asar` 被 IDE 等进程占用，electron-builder 会报「文件被另一进程使用」，重启占用者或改用另一输出目录再试。
 
 ---
 
