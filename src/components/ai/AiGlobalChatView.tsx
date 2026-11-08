@@ -301,6 +301,7 @@ export default function AiGlobalChatView({
         open={deleteConversationOpen}
         title="删除当前对话"
         description="只删这一次，不影响其它全库对话。"
+        danger
         onConfirm={() => {
           setDeleteConversationOpen(false)
           const convId = useAiStore.getState().activeConvId

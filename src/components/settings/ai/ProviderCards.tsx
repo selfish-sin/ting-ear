@@ -341,7 +341,7 @@ export default function ProviderCards(props: ProviderCardsProps) {
     const count = res.restored ?? 0
     setConfirm({
       title: '导入渠道配置',
-      description: `将用文件中的 ${count} 个渠道覆盖当前的渠道配置（Key、接口地址、启用状态与顺序）。确认后请先核对，再点保存生效。`,
+      description: `将用文件中的 ${count} 个渠道覆盖当前的渠道配置（Key、接口地址、启用状态与顺序）。确认后立即生效，可在下方各渠道卡片中核对。`,
       confirmLabel: '覆盖并合并',
       danger: true,
       onConfirm: () => {
@@ -357,7 +357,7 @@ export default function ProviderCards(props: ProviderCardsProps) {
           ...(channels.doubaoModel ? { doubaoModel: channels.doubaoModel } : {}),
           ...(channels.doubaoMode ? { doubaoMode: channels.doubaoMode as never } : {})
         })
-        setBundleNote(`已合并 ${count} 个渠道，检查无误后保存`)
+        setBundleNote(`已合并 ${count} 个渠道并生效`)
       }
     })
   }

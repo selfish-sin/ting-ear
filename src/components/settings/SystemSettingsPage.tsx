@@ -776,6 +776,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
         title="导入设置"
         description="导入将覆盖当前设置（数据目录保持不变）。继续？"
         confirmLabel="导入"
+        danger
         onConfirm={() => void handleImportConfirmed()}
         onCancel={() => setImportConfirmOpen(false)}
       />
