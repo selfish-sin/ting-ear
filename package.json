@@ -15,6 +15,7 @@
     "format": "prettier --write \"electron/**/*.ts\" \"src/**/*.{ts,tsx,css}\"",
     "test": "node scripts/run-tests.mjs",
     "test:one": "tsx",
+    "sync:dev-data": "node scripts/sync-dev-data.mjs",
     "postinstall": "electron-builder install-app-deps",
     "package": "electron-vite build && electron-builder --win",
     "package:dir": "electron-vite build && electron-builder --win --dir"

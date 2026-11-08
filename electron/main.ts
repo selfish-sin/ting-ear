@@ -9,6 +9,14 @@ if (is.dev) {
   app.commandLine.appendSwitch('remote-debugging-port', '9222')
 }
 
+// 开发版数据隔离：dev 模式 userData 指到独立子目录——settings.json、书库/进度、
+// 日志与单实例锁全部随之分离，可与日常安装版同时双开（锁基于 userData 派生）。
+// 数据桥接：npm run sync:dev-data 把日常版数据单向快照进 dev 目录。
+// 注意：必须在 requestSingleInstanceLock 之前执行（锁也要用新目录派生）
+if (is.dev) {
+  app.setPath('userData', join(app.getPath('userData'), 'dev'))
+}
+
 // 封面自定义协议：渲染层用 ting-cover://x/{bookId} 直接读盘，避免启动时把 PNG 全转 base64 过 IPC
 protocol.registerSchemesAsPrivileged([
   {
@@ -70,6 +78,7 @@ function createWindow(): BrowserWindow {
     frame: false,
     titleBarStyle: 'hidden',
     transparent: false,
+    title: is.dev ? '听伴 [DEV]' : '听伴',
     alwaysOnTop: preferAlwaysOnTop,
     show: false,
     autoHideMenuBar: true,
