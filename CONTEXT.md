@@ -247,6 +247,7 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 
 ## 当前状态与边界
 
+- **两页空态视觉重构（2026-11-08）**：书架空态从满屏虚线框改为限宽引导卡（书脊装饰 / 格式胶囊 / 拖拽高亮），专辑 tab 与工具栏加分隔与底色；全库问答页头部改页面级标题、离线横幅改圆角提示卡、空态改为专属 `GlobalChatWelcome`（三张提问卡）、指定书行与输入区收成「检索范围 + 悬浮 composer」一组。**只在书架空态与 `variant === 'global'` 分支生效，书内侧栏 book 变体布局及全部逻辑 / IPC 零变更**；`tests/aiComponents.test.ts` 空态文案断言同步。
 - **UI 语义 token 体系（2026-10-21）**：新增 `canvas / surface / fg / line / inverse` 五组语义色（Tailwind 键 ← CSS 变量 `--app-*`，支持 `/alpha`），暗色只覆盖 `html.dark` 变量、组件不再写 `dark:`；全库迁移 490 处硬编码色阶 + 630 处暗色变体（`bg-white`→`bg-surface`、`text-gray-400`→`text-fg-subtle`、`bg-black/5 dark:bg-white/5`→`bg-fg/5`、`dark:bg-dark-surface` 直接摘除）。新增 `ui/Button.tsx`（cva 变体），`globals.css` 拆为 `globals / ui-components / panel-surface` 三文件，动效时长收敛到 `--dur-fast/base/slow` + `--ease-out`。
 - **UI token 门禁**：`npm run lint` 末尾跑 `scripts/check-ui-tokens.mjs`，拦 `text-gray-*` / `bg-white` / `dark:bg-dark-*` 与 `border-l-gray-*` 这类方向边框；白名单仅 `text-white`（主色按钮反白）、`bg-black/N`（遮罩）、`border-t-white`（遮罩上 spinner）、`from/to-slate-*`（占位渐变）。新增 UI 先看能否用语义类，写不出来再扩 token，别绕开门禁。
 - **坑（已修，2026-11-08）：主色变量必须是空格分隔通道值** —— `--primary-rgb` 等原先写成 `79, 110, 247`，Tailwind 生成的 `rgb(var(--primary-rgb) / 1)` 整条声明无效 → 全应用 `bg-primary/text-primary/border-primary` 一直是透明的（表现为选中态白字浮在灰底、图标 hover 不变蓝、整页只剩灰）。改 `79 110 247`（空格）后恢复；CSS 里 `rgb(var(--primary-rgb) / 0.38)` 现代语法同样依赖空格格式。`--panel-rgb` 仍是逗号格式（配旧式 `rgba(var(--panel-rgb), a)`），两套别混。
