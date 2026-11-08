@@ -260,8 +260,9 @@ async function run(): Promise<void> {
     })
   )
   assert.match(globalEmpty, /全库问答/)
-  assert.match(globalEmpty, /跨书检索作答/)
-  assert.match(globalEmpty, /总结一下我全部藏书各自的主题/, '空态芯片用全库向示例问题')
+  assert.match(globalEmpty, /和整座书架聊一聊/, '全库页欢迎区专属标题')
+  assert.match(globalEmpty, /跨书比对观点/, '欢迎区说明跨书检索能力')
+  assert.match(globalEmpty, /总结一下我全部藏书各自的主题/, '空态提问卡用全库向示例问题')
   assert.doesNotMatch(
     globalEmpty,
     /这一章在讲什么/,

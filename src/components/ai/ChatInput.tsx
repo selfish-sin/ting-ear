@@ -113,8 +113,20 @@ export default function ChatInput({
   }
 
   return (
-    <div className="border-t border-line px-3 pb-3 pt-2">
-      <div className="rounded-2xl border border-line p-2.5 focus-within:border-primary">
+    <div
+      className={
+        capabilityVariant === 'global'
+          ? 'px-3 pb-4 pt-0'
+          : 'border-t border-line px-3 pb-3 pt-2'
+      }
+    >
+      <div
+        className={`rounded-2xl border border-line transition-all focus-within:border-primary ${
+          capabilityVariant === 'global'
+            ? 'bg-surface p-3 shadow-soft focus-within:ring-2 focus-within:ring-primary/10'
+            : 'p-2.5'
+        }`}
+      >
         <QuoteChips quotes={quotes} onRemove={onRemoveQuote} />
         <textarea
           ref={textareaRef}

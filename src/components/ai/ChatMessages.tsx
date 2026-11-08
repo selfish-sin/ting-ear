@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownToLine,
+  ArrowUpRight,
   Bot,
   Check,
   Copy,
@@ -43,6 +44,41 @@ const GLOBAL_STARTER_PROMPTS = [
   '我的书里有哪些互相冲突的观点？',
   '在所有书里找一找反复出现的概念或母题'
 ]
+
+/** 全库页专属欢迎区：与书内侧栏的紧凑空态区分，避免整页只剩中央一小块内容 */
+function GlobalChatWelcome({ onStarter }: { onStarter?: (text: string) => void }) {
+  return (
+    <div className="mx-auto flex w-full max-w-xl flex-col items-center py-8 text-center">
+      <div className="relative mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-soft">
+        <div className="pointer-events-none absolute inset-0 rounded-2xl bg-primary/10 blur-xl" />
+        <Library className="relative h-7 w-7" />
+      </div>
+      <p className="text-[11px] font-medium tracking-[0.2em] text-primary">全库问答 · 跨书检索</p>
+      <h2 className="mt-2 text-2xl font-semibold text-fg">和整座书架聊一聊</h2>
+      <p className="mt-2 max-w-md text-sm leading-6 text-fg-muted">
+        一次提问检索全部藏书，跨书比对观点；回答里的引用可以点开，直接跳回原书位置。
+      </p>
+      <div className="mt-8 w-full space-y-2 text-left">
+        <p className="px-1 text-xs font-medium text-fg-subtle">试试这样问</p>
+        {GLOBAL_STARTER_PROMPTS.map((text, index) => (
+          <button
+            key={text}
+            type="button"
+            onClick={() => onStarter?.(text)}
+            className="group flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left text-sm text-fg shadow-soft transition-all duration-150 hover:border-primary/40 hover:bg-primary/5 hover:shadow-card"
+          >
+            <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-semibold text-primary">
+              0{index + 1}
+            </span>
+            <span className="min-w-0 flex-1 truncate">{text}</span>
+            <ArrowUpRight className="h-4 w-4 flex-shrink-0 text-fg-subtle transition-colors group-hover:text-primary" />
+          </button>
+        ))}
+      </div>
+      <p className="mt-5 text-xs text-fg-subtle">也可以直接在下方输入问题</p>
+    </div>
+  )
+}
 
 interface ChatMessagesProps {
   messages: AiChatMessage[]
@@ -665,27 +701,23 @@ export default function ChatMessages({
   }, [messages, isStreaming, showAllHistory])
 
   if (messages.length === 0) {
-    const isGlobal = variant === 'global'
+    if (variant === 'global') {
+      return (
+        <div className="flex flex-1 items-center justify-center overflow-y-auto px-6">
+          <GlobalChatWelcome onStarter={onStarter} />
+        </div>
+      )
+    }
     return (
       <div className="flex flex-1 items-center justify-center overflow-y-auto px-6">
         <EmptyState
-          icon={
-            isGlobal ? (
-              <Library className="h-5 w-5" />
-            ) : (
-              <Bot className="h-5 w-5" />
-            )
-          }
-          title={isGlobal ? '全库问答' : '开始对话'}
-          description={
-            isGlobal
-              ? '向全部藏书提问，跨书检索作答；回答中的引用可点击跳回原书位置'
-              : '可提问当前章节、全书内容，或引用选中文字'
-          }
+          icon={<Bot className="h-5 w-5" />}
+          title="开始对话"
+          description="可提问当前章节、全书内容，或引用选中文字"
           action={
             onStarter ? (
               <div className="flex flex-wrap justify-center gap-2">
-                {(isGlobal ? GLOBAL_STARTER_PROMPTS : STARTER_PROMPTS).map((text) => (
+                {STARTER_PROMPTS.map((text) => (
                   <button
                     key={text}
                     type="button"

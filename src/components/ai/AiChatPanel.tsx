@@ -439,10 +439,16 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
             standalone && 'mx-auto w-full max-w-3xl px-4'
           )}
         >
-          {/* 顶栏：当前章名 + 会话工具（新建 / 历史 / ⋯更多 / 收起） */}
-          <div className="flex flex-shrink-0 flex-col gap-1.5 border-b border-line px-2 py-1.5">
+          {/* 顶栏：全库页=页面级标题；书内侧栏=当前章名 + 会话工具 */}
+          <div className={`flex flex-shrink-0 flex-col border-b border-line ${standalone ? 'px-2 py-2.5' : 'gap-1.5 px-2 py-1.5'}`}>
             <div className="flex items-center gap-1">
-              <Sparkles className="h-4 w-4 flex-shrink-0 text-primary dark:text-primary-300" />
+              {standalone ? (
+                <span className="mr-2 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+                  <Sparkles className="h-5 w-5" />
+                </span>
+              ) : (
+                <Sparkles className="h-4 w-4 flex-shrink-0 text-primary dark:text-primary-300" />
+              )}
               <div className="min-w-0 flex-1">
                 {editingTitle ? (
                   <input
@@ -471,7 +477,7 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
                       setTitleDraft(conversationTitle || activeChapterTitle || '')
                       setEditingTitle(true)
                     }}
-                    className="flex w-full items-center gap-1 truncate text-left text-sm font-semibold leading-tight text-fg hover:text-primary  dark:hover:text-primary-300"
+                    className={`flex w-full items-center gap-1 truncate text-left font-semibold leading-tight text-fg hover:text-primary dark:hover:text-primary-300 ${standalone ? 'text-base' : 'text-sm'}`}
                     title={
                       conversationTitle
                         ? `对话：${conversationTitle}（点击重命名）`
@@ -479,26 +485,28 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
                     }
                   >
                     <span className="truncate">{conversationTitle || activeChapterTitle || 'AI 对话'}</span>
-                    {/* 会话范围小标识：全库/全书/本章（不可交互，仅展示） */}
-                    <span
-                      className={cn(
-                        'flex-shrink-0 rounded px-1 py-px text-[9px] font-medium leading-tight',
-                        activeScope === 'global'
-                          ? 'bg-primary/15 text-primary dark:bg-primary/20 dark:text-primary-300'
-                          : activeScope === 'book'
-                            ? 'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary-300'
-                            : 'bg-surface-muted text-fg-subtle '
-                      )}
-                    >
-                      {activeScope === 'global' ? '全库' : activeScope === 'book' ? '全书' : '本章'}
-                    </span>
+                    {/* 会话范围小标识：全库页标题已说明范围，不再重复 */}
+                    {!standalone && (
+                      <span
+                        className={cn(
+                          'flex-shrink-0 rounded px-1 py-px text-[9px] font-medium leading-tight',
+                          activeScope === 'global'
+                            ? 'bg-primary/15 text-primary dark:bg-primary/20 dark:text-primary-300'
+                            : activeScope === 'book'
+                              ? 'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary-300'
+                              : 'bg-surface-muted text-fg-subtle '
+                        )}
+                      >
+                        {activeScope === 'global' ? '全库' : activeScope === 'book' ? '全书' : '本章'}
+                      </span>
+                    )}
                   </button>
                 )}
-                <div className="truncate text-[10px] leading-tight text-fg-subtle">
+                <div className={`truncate leading-tight text-fg-subtle ${standalone ? 'mt-0.5 text-[11px]' : 'text-[10px]'}`}>
                   {activeScope === 'global'
                     ? focusedBooks?.length
                       ? `已指定 ${focusedBooks.length} 本 · 仅在这些书内检索`
-                      : '全库上下文 · 跨书检索'
+                      : '跨书检索 · 回答中的引用可跳回原书'
                     : activeScope === 'book'
                       ? '全书上下文 · 不随切章切换'
                       : conversationTitle && activeChapterTitle
@@ -620,11 +628,12 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
           />
           {/* 全库页：指定书行——chips 会话级持久；点「指定书」开选择弹窗，chip 上 × 移除单本 */}
           {variant === 'global' && onOpenBookPicker && (
-            <div className="flex flex-shrink-0 flex-wrap items-center gap-1.5 pb-1.5">
+            <div className="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-t border-line/60 px-1 pb-2 pt-2.5">
+              <span className="mr-0.5 text-[11px] text-fg-subtle">检索范围</span>
               <button
                 type="button"
                 onClick={onOpenBookPicker}
-                className="flex h-6 flex-shrink-0 items-center gap-1 rounded-full border border-line px-2 text-[11px] text-fg-muted transition-colors hover:border-primary/40 hover:text-primary  dark:hover:text-primary-300"
+                className="flex h-7 flex-shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[11px] text-fg-muted shadow-soft transition-colors hover:border-primary/40 hover:text-primary dark:hover:text-primary-300"
                 title="指定检索的书"
               >
                 <Library className="h-3 w-3" />
@@ -633,7 +642,7 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
               {(focusedBooks ?? []).map((b) => (
                 <span
                   key={b.id}
-                  className="flex h-6 max-w-40 items-center gap-1 rounded-full bg-primary/10 px-2 text-[11px] text-primary dark:bg-primary/15 dark:text-primary-300"
+                  className="flex h-7 max-w-40 items-center gap-1 rounded-lg bg-primary/10 px-2 text-[11px] text-primary dark:bg-primary/15 dark:text-primary-300"
                 >
                   <span className="truncate">{b.title}</span>
                   <button

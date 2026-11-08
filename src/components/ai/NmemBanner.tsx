@@ -257,7 +257,13 @@ export default function NmemBanner({
   if (status === 'offline') {
     if (dismissed) return null
     return (
-      <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
+      <div
+        className={`flex items-center gap-2 text-xs ${
+          variant === 'global'
+            ? 'mx-1 mt-2 rounded-xl border border-amber-200/80 bg-amber-50/80 px-3 py-2 text-amber-900 shadow-soft dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200'
+            : 'border-b border-amber-200 bg-amber-50 px-3 py-2 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200'
+        }`}
+      >
         <CloudOff className="h-3.5 w-3.5 flex-shrink-0" />
         <span className="min-w-0 flex-1" title={error || undefined}>
           {variant === 'global'
