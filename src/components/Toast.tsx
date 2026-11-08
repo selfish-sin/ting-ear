@@ -49,13 +49,14 @@ function Toast({ toast, onRemove }: { toast: ToastItem; onRemove: (id: string) =
   const styles = styleMap[toast.type]
 
   useEffect(() => {
-    const duration = toast.duration || 3000
+    // 错误信息更需要被读完：默认比其他类型停留更久（可被显式 duration 覆盖）
+    const duration = toast.duration ?? (toast.type === 'error' ? 7000 : 3000)
     const exitTimer = setTimeout(() => {
       setIsExiting(true)
       setTimeout(() => onRemove(toast.id), 280)
     }, duration)
     return () => clearTimeout(exitTimer)
-  }, [toast.id, toast.duration, onRemove])
+  }, [toast.id, toast.duration, toast.type, onRemove])
 
   const handleClose = useCallback(() => {
     setIsExiting(true)
@@ -77,6 +78,18 @@ function Toast({ toast, onRemove }: { toast: ToastItem; onRemove: (id: string) =
       <span className="text-[13px] leading-snug text-fg flex-1 font-medium">
         {toast.message}
       </span>
+      {toast.action && (
+        <button
+          type="button"
+          onClick={() => {
+            toast.action?.onClick()
+            handleClose()
+          }}
+          className="flex-shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button
         onClick={handleClose}
         className="icon-btn-sm flex-shrink-0"

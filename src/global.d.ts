@@ -1585,6 +1585,8 @@ export interface ToastItem {
   type: 'success' | 'error' | 'warning' | 'info'
   message: string
   duration?: number
+  /** 可选动作按钮（如错误提示的「查看日志」）；点按后执行并关闭 toast */
+  action?: { label: string; onClick: () => void }
 }
 
 /** 字幕样式配置 */
