@@ -644,7 +644,7 @@ export default function BookShelf({
       )}
 
       {/* Album tabs：全部 + 收藏(常驻最前) + 其它专辑；仅顶栏展示 */}
-      <div className="flex items-center gap-1.5 px-4 pt-3.5 overflow-x-auto flex-shrink-0">
+      <div className="flex items-center gap-1.5 border-b border-line/60 px-4 pb-3 pt-3.5 overflow-x-auto flex-shrink-0">
         <button
           type="button"
           onClick={() => openAlbum(null)}
@@ -729,7 +729,7 @@ export default function BookShelf({
       )}
 
       {/* Top toolbar */}
-      <div className="panel-chrome flex items-center gap-3 px-4 py-3 border-b border-line/60 flex-shrink-0">
+      <div className="panel-chrome flex items-center gap-3 bg-surface/40 px-4 py-2.5 border-b border-line/60 flex-shrink-0">
         <div className="flex-1 relative max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle pointer-events-none" />
           <input
@@ -873,7 +873,7 @@ export default function BookShelf({
           </button>
         </AnchoredDropdown>
 
-        <span className="ml-auto text-xs text-fg-subtle whitespace-nowrap">
+        <span className="ml-auto border-l border-line pl-3 text-xs text-fg-subtle whitespace-nowrap">
           共 {displayBooks.length} 本
         </span>
       </div>
@@ -925,57 +925,84 @@ export default function BookShelf({
 
         <div className="flex-1 min-h-0 px-4 pb-4">
           {displayBooks.length === 0 ? (
-            <div
-              className={`h-full flex flex-col items-center justify-center border-2 border-dashed rounded-3xl transition-all mx-1 ${
-                isDragOver
-                  ? 'border-primary bg-primary/5'
-                  : 'panel-empty border-line bg-surface/40'
-              }`}
-            >
-              {shelfEmptyKind === 'library' && (
-                <EmptyState
-                  icon={<FileText className="w-6 h-6" />}
-                  title="书架还是空的"
-                  description="拖入 EPUB / TXT / PDF / DOCX / MD / HTML / MOBI"
-                  action={
-                    <button onClick={handleSelectFile} className="btn-primary px-6 py-2.5">
-                      <Upload className="w-4 h-4" />
-                      <span>导入书籍</span>
-                    </button>
-                  }
-                />
-              )}
-              {shelfEmptyKind === 'album' && (
-                <EmptyState
-                  icon={<Folder className="w-6 h-6" />}
-                  title="这个专辑还是空的"
-                  description="从「全部书籍」加入，或导入新书"
-                  action={
-                    <button
-                      type="button"
-                      onClick={() => openAlbum(null)}
-                      className="btn-secondary px-6 py-2.5"
-                    >
-                      返回全部书籍
-                    </button>
-                  }
-                />
-              )}
-              {shelfEmptyKind === 'search' && (
-                <EmptyState
-                  icon={<Search className="w-6 h-6" />}
-                  title={`没有匹配「${searchKeyword.trim()}」的书`}
-                  action={
-                    <button
-                      type="button"
-                      onClick={() => setSearchKeyword('')}
-                      className="btn-secondary px-6 py-2.5"
-                    >
-                      清除搜索
-                    </button>
-                  }
-                />
-              )}
+            <div className="flex h-full items-center justify-center overflow-y-auto">
+              <div
+                className={`w-full max-w-xl rounded-2xl border px-8 py-10 text-center shadow-card transition-all duration-200 ${
+                  isDragOver ? 'border-primary bg-primary/5' : 'border-line bg-surface'
+                }`}
+              >
+                {shelfEmptyKind === 'library' && (
+                  <>
+                    <div className="relative mx-auto mb-7 flex h-20 w-40 items-end justify-center gap-1.5">
+                      <div className="pointer-events-none absolute inset-x-2 bottom-0 h-14 rounded-full bg-primary/10 blur-xl" />
+                      <div className="relative flex h-14 w-9 -rotate-6 items-center justify-center rounded-md border border-primary/20 bg-primary/10 shadow-soft">
+                        <BookOpen className="h-4 w-4 text-primary/70" />
+                      </div>
+                      <div className="relative flex h-20 w-11 items-center justify-center rounded-md border border-primary/30 bg-primary/20 shadow-card">
+                        <Sparkles className="h-5 w-5 text-primary" />
+                      </div>
+                      <div className="relative flex h-14 w-9 rotate-6 items-center justify-center rounded-md border border-primary/20 bg-primary/10 shadow-soft">
+                        <FileText className="h-4 w-4 text-primary/70" />
+                      </div>
+                    </div>
+                    <p className="text-[11px] font-medium tracking-[0.2em] text-primary">
+                      {isDragOver ? '释放即可导入' : '从这里开始'}
+                    </p>
+                    <h2 className="mt-2 text-xl font-semibold text-fg">把第一本书放上书架</h2>
+                    <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-fg-muted">
+                      导入后就能 AI 阅读、听书，也可以让「全库问答」帮你在整座书架里找答案。
+                    </p>
+                    <div className="mt-6 flex items-center justify-center gap-3">
+                      <button onClick={handleSelectFile} className="btn-primary px-5 py-2.5">
+                        <Upload className="h-4 w-4" />
+                        <span>导入书籍</span>
+                      </button>
+                      <span className="text-xs text-fg-subtle">或把文件拖到这里</span>
+                    </div>
+                    <div className="mt-7 flex flex-wrap items-center justify-center gap-1.5 border-t border-line/70 pt-5">
+                      {['EPUB', 'TXT', 'PDF', 'DOCX', 'MD', 'HTML', 'MOBI'].map((format) => (
+                        <span
+                          key={format}
+                          className="rounded-md border border-line bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-fg-muted"
+                        >
+                          {format}
+                        </span>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {shelfEmptyKind === 'album' && (
+                  <EmptyState
+                    icon={<Folder className="w-6 h-6" />}
+                    title="这个专辑还是空的"
+                    description="从「全部书籍」加入，或导入新书"
+                    action={
+                      <button
+                        type="button"
+                        onClick={() => openAlbum(null)}
+                        className="btn-secondary px-6 py-2.5"
+                      >
+                        返回全部书籍
+                      </button>
+                    }
+                  />
+                )}
+                {shelfEmptyKind === 'search' && (
+                  <EmptyState
+                    icon={<Search className="w-6 h-6" />}
+                    title={`没有匹配「${searchKeyword.trim()}」的书`}
+                    action={
+                      <button
+                        type="button"
+                        onClick={() => setSearchKeyword('')}
+                        className="btn-secondary px-6 py-2.5"
+                      >
+                        清除搜索
+                      </button>
+                    }
+                  />
+                )}
+              </div>
             </div>
           ) : viewMode === 'grid' ? (
             displayBooks.length >= VIRTUALIZE_THRESHOLD ? (
