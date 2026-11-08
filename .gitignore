@@ -4,6 +4,7 @@ node_modules/
 # 构建产物（electron-vite 输出，运行前需 npm run build 生成）
 out/
 dist/
+dist-portable/
 
 # 用户数据（书籍、进度、封面等，从 AppData 迁移至项目目录）
 data/
