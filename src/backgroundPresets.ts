@@ -12,5 +12,6 @@ export const PRESET_BACKGROUNDS: PresetBg[] = [
   { id: 'forest', name: '深林', file: 'forest.jpg' },
   { id: 'ocean', name: '远海', file: 'ocean.jpg' },
   { id: 'mountain', name: '山峦', file: 'mountain.jpg' },
-  { id: 'nebula', name: '星云', file: 'nebula.jpg' }
+  { id: 'nebula', name: '星云', file: 'nebula.jpg' },
+  { id: 'mist', name: '晨雾', file: 'mist.jpg' }
 ]

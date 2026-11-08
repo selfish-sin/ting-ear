@@ -71,14 +71,17 @@ export default function AppBackground() {
   ])
 
   const rawBase = resolveBaseColor(background?.baseColor, isDark, background?.baseColorCached)
+  const lightBase = ensureLightBase(rawBase)
   // 浅色模式不继承深色底（夜景取样色/深色纯色会把整页压成脏灰）
-  const baseHex = isDark ? rawBase : ensureLightBase(rawBase)
+  const baseHex = isDark ? rawBase : lightBase
+  // 底色本身足够浅 ⇒ 是浅色系底图（如「晨雾」），只需轻白罩就能保留纹理；
+  // 底色是深色 ⇒ 仍是旧夜景图，必须强压白，否则整页一层灰雾。
+  const isLightImage = !isDark && lightBase === rawBase.toUpperCase()
   const showImage = Boolean(background?.enabled && imgUrl && !failed)
   // 压暗：浅色用白罩、深色用黑罩（不再单独选遮罩色）
   const overlayHex = isDark ? '#000000' : '#ffffff'
   const userDim = typeof background?.overlayOpacity === 'number' ? background.overlayOpacity : 0.55
-  // 浅色底图必须强压白：同一张深色夜景图压不到 0.8 以上就是一层灰雾，白卡片叠上去显脏
-  const dim = isDark ? userDim : Math.max(userDim, 0.82)
+  const dim = isDark ? userDim : Math.max(userDim, isLightImage ? 0.3 : 0.82)
   const blur = background?.blur ?? 0
 
   return (
