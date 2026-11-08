@@ -7,8 +7,9 @@ import {
   ScrollText,
   Settings,
   FileText,
-  Wrench,
   MessageSquare,
+  ChevronDown,
+  ChevronRight,
   ChevronsLeft,
   ChevronsRight
 } from 'lucide-react'
@@ -120,24 +121,28 @@ export function SideNavView({
         <NavItem id="bookmarks" label="书签" icon={BookmarkIcon} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
         <NavItem id="history" label="历史" icon={HistoryIcon} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
 
-        {/* 工具：折叠组 */}
-        {showToolItems && (
-          <>
-            {expanded && <GroupTitle text="工具" />}
-            <NavItem id="quicktext" label="快速文本" icon={FileText} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
-            <NavItem id="logs" label="日志" icon={ScrollText} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
-          </>
-        )}
-        {expanded && !toolsOpen && (
+        {/* 工具：折叠组——展开态点分组头切换开合；收起态全量平铺保可达性 */}
+        {expanded && (
           <button
             type="button"
             onClick={onToggleTools}
-            title="工具"
-            className={`nav-item ${expanded ? 'justify-start' : 'justify-center'} nav-item-idle`}
+            title={toolsOpen ? '折叠工具组' : '展开工具组'}
+            aria-expanded={toolsOpen}
+            className="flex w-full items-center gap-1 px-3 pt-3 pb-1 text-[11px] text-fg-subtle transition-colors hover:text-fg-muted"
           >
-            <Wrench className="w-[18px] h-[18px] shrink-0" strokeWidth={1.9} />
-            {expanded && <span>工具</span>}
+            <span>工具</span>
+            {toolsOpen ? (
+              <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={2.2} />
+            ) : (
+              <ChevronRight className="h-3 w-3 shrink-0" strokeWidth={2.2} />
+            )}
           </button>
+        )}
+        {showToolItems && (
+          <>
+            <NavItem id="quicktext" label="快速文本" icon={FileText} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
+            <NavItem id="logs" label="日志" icon={ScrollText} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
+          </>
         )}
       </nav>
 
