@@ -40,6 +40,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/stores/playerStore.ts` / `bookStore.ts` / `settingsStore.ts` / `aiStore.ts` / `aiMessageMapping.ts` | 播放（`prepareForBook`）、书籍（`enterPlayerSession`）、`readerMode`、AI 流状态（32ms chunk 合并、收尾冲刷）；`bookStore` 含 `renameChaptersBatch`（AI 章节名批量落库：customTitle 语义+structure 同步，一次 persist）；`aiStore` 含 `GLOBAL_CHAT_BOOK_ID='__global__'` 全库历史桶与 `initialize(bookId,bookTitle,chapter?,scope?)` 三态 scope；`aiMessageMapping`=消息↔历史纯映射（`toHistoryMessages`/`toChatMessage`/`appendChunkPart` 等） | 改状态默认值 |
 | `src/utils/fullBookCache.ts` / `bookPatches.ts` | 全文主本缓存上限 3、stub 保留句章计数；共享书名/章节名/版本删除规则 | 改缓存淘汰或元信息 patch |
 | `scripts/verify-performance.cjs` | 独立临时副本的 Electron 端到端/长任务/校对版本/播放/流式验证，本地协议 fixture | 改性能路径后做真实运行复核 |
+| `scripts/sync-dev-data.mjs` | 开发版数据桥接：日常版 → dev 目录单向快照（跳过 logs/cache/models，剥 dataDir） | 给开发版刷真实数据测试 |
 | `src/cleanRules.ts` / `src/shortcuts.ts` | 默认清洗规则；快捷键定义 | 改规则或键位 |
 | `src/backgroundPresets.ts` / `src/panelSurface.ts` / `src/components/AppBackground.tsx` | 底图预设；组件不透明度+毛玻璃；根层=纯色+图（`useIsDark` 在 `src/hooks/useIsDark.ts`） | 改背景三层 |
 | `src/utils/extractImageColor.ts` | 从底图取样；底层色 resolve | 改底层纯色 |
@@ -234,6 +235,8 @@ npm run build / typecheck / lint / test
 ```
 
 数据目录 `%APPDATA%/ting-ear/听伴/`（或自定义）：分片书架 `library/index.json` + `library/books/{id}.json` + `progress.json`（进度高频小文件；旧 `books.json` 启动时自动迁移）；另有 `ai-history.json`、`settings.json`、`engines.json`、`bookmarks.json`、`history.json`、`albums.json`、`logs.json`、`ingest-status.json`、`kb-dashboard-cache.json`（看板 SWR 缓存：上次 reconcile 快照，打开 tab 先读它秒现再后台刷新）、`outlines/`、`covers/`、`cache/`、`models/`（本地嵌入 GGUF）。路径统一 `getDataDir()`。写盘有空数组覆盖保护与 `.bak`；`settings.json` / logs 用原子写（tmp+rename）；日志批量 flush（约 1.5s 或 20 条）。启动时主进程同步活动 TTS 引擎为 `settings.ttsEngine`。默认 `windowAlwaysOnTop=false`。
+
+**开发版数据隔离（2026-11-08）**：dev 模式（`npm run dev`）userData 自动重定向到 `%APPDATA%/ting-ear/dev/听伴/`（`main.ts` 顶部 `app.setPath`，在单实例锁之前）——设置/书库/日志/**单实例锁**与安装版全分离，可与日常安装版同时双开；dev 窗口标题带 `[DEV]`。`npm run sync:dev-data` 把日常版数据**单向**快照到 dev 目录（跳过 logs/cache/models，剥掉 settings.json 的 dataDir 字段防指回生产目录）；开发数据永不写回生产目录。
 
 ## 断点恢复（autoResume）
 
