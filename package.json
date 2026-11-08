@@ -19,7 +19,7 @@
     "postinstall": "electron-builder install-app-deps",
     "package": "electron-vite build && electron-builder --win",
     "package:dir": "electron-vite build && electron-builder --win --dir",
-    "package:daily": "electron-vite build && electron-builder --win --dir --config.directories.output=dist-portable"
+    "package:daily": "electron-vite build && electron-builder --win --dir --config.directories.output=D:/TingEar/app"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.1",

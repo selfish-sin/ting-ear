@@ -17,6 +17,14 @@ files:
   - '!eslint.config.mjs'
   - '!{.eslintignore,.eslintrc.cjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  # 数据目录与构建产物绝不入包：dataDir 由 settings.json 在运行时指向，
+  # dist*/ 是 electron-builder 自己的输出，打进去会自我膨胀并泄漏用户书库。
+  - '!data/**'
+  - '!dist/**'
+  - '!dist-portable/**'
+  - '!docs/**'
+  - '!{.claude,.codebuddy,.codex,.superpowers,.zcode,.zwork}/**'
+  - '!{start.bat,*.vbs,*.lnk,tsconfig.tsbuildinfo,postcss.config.js,tailwind.config.js}'
 extraResources:
   - from: electron/ocr
     to: ocr

@@ -204,14 +204,14 @@ webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置
 .\start.bat          # 可见控制台 → npm run dev
 npm run dev          # Vite 默认 5191
 npm run build / typecheck / lint / test
-npm run package:daily # 日常版便携包 → dist-portable/win-unpacked/（不跑 NSIS）
+npm run package:daily # 正式使用版 → D:/TingEar/app/win-unpacked/（仓库外，不跑 NSIS）
 ```
 
-桌面「听伴·日常版.lnk」指向 `dist-portable/win-unpacked/听伴.exe`；「听伴·开发版.lnk」→ `启动听伴.vbs`。`dist/win-unpacked/` 是旧产物路径，可能被 IDE 锁住 `resources/app.asar` 导致 `package:dir` 删除失败，日常版一律走 `package:daily`（详见 `docs/handoff-2026-11-08-b.md` 第八节）。
+**两版完全分离（2026-11-08 收尾）**：正式使用版程序 `D:\TingEar\app\win-unpacked\听伴.exe`、书库 `D:\TingEar\data\`（2026-11-08 起从零开始，旧书库全部放弃）；开发版仍是本仓库 `npm run dev` + `%APPDATA%/ting-ear/dev/听伴/`。桌面「听伴·日常版.lnk」→ 正式版 exe，「听伴·开发版.lnk」→ `启动听伴.vbs`。正式版配置（模型/TTS 引擎）固定在 `%APPDATA%/ting-ear/听伴/settings.json`（仅两个配置文件，模型配置未改）。`electron-builder.yml` 排除 `data/`、`dist*/`、`docs/` 与 IDE 目录，asar 只含 `out/`+`node_modules`+资源。`npm run sync:dev-data` 已停用并有防误跑保护：两版书库不再同步。
 
 数据目录 `%APPDATA%/ting-ear/听伴/`（或自定义）：分片书架 `library/index.json` + `library/books/{id}.json` + `progress.json`（进度高频小文件；旧 `books.json` 启动时自动迁移）；另有 `ai-history.json`、`settings.json`、`engines.json`、`bookmarks.json`、`history.json`、`albums.json`、`logs.json`、`ingest-status.json`、`kb-dashboard-cache.json`（看板 SWR 缓存：上次 reconcile 快照，打开 tab 先读它秒现再后台刷新）、`outlines/`、`covers/`、`cache/`、`models/`（本地嵌入 GGUF）。路径统一 `getDataDir()`。写盘有空数组覆盖保护与 `.bak`；`settings.json` / logs 用原子写（tmp+rename）；日志批量 flush（约 1.5s 或 20 条）。启动时主进程同步活动 TTS 引擎为 `settings.ttsEngine`。默认 `windowAlwaysOnTop=false`。
 
-**开发版数据隔离（2026-11-08）**：dev 模式（`npm run dev`）userData 自动重定向到 `%APPDATA%/ting-ear/dev/听伴/`（`main.ts` 顶部 `app.setPath`，在单实例锁之前）——设置/书库/日志/**单实例锁**与安装版全分离，可与日常安装版同时双开（2026-11-08 双开实测：两版各 4 进程、各写各的数据目录，互不冲突）。`main.ts:81` 虽给 dev 设了 `听伴 [DEV]` 标题，但 `src/index.html` 的 `<title>听伴</title>` 在页面加载后覆盖窗口标题，实测两窗口均显示「听伴」，**不能靠标题区分版本**。`npm run sync:dev-data` 把日常版数据**单向**快照到 dev 目录（跳过 logs/cache/models，剥掉 settings.json 的 dataDir 字段防指回生产目录）；开发数据永不写回生产目录。
+**开发版数据隔离（2026-11-08）**：dev 模式（`npm run dev`）userData 自动重定向到 `%APPDATA%/ting-ear/dev/听伴/`（`main.ts` 顶部 `app.setPath`，在单实例锁之前）——设置/书库/日志/**单实例锁**与安装版全分离，可与日常安装版同时双开（2026-11-08 双开实测：两版各 4 进程、各写各的数据目录，互不冲突）。`main.ts:81` 虽给 dev 设了 `听伴 [DEV]` 标题，但 `src/index.html` 的 `<title>听伴</title>` 在页面加载后覆盖窗口标题，实测两窗口均显示「听伴」，**不能靠标题区分版本**。旧的 `npm run sync:dev-data` 是生产→dev 单向快照（跳过 logs/cache/models，剥 settings.json 的 dataDir），**2026-11-08 两版完全分离后已停用**：日常版书库迁到 `D:/TingEar/data` 且从零开始，默认目录只剩配置，脚本检测到无 `library/index.json` 会直接拒绝，防止把空目录快照过去清空开发版书架。开发数据永不写回生产目录。
 
 ## 断点恢复（autoResume）
 

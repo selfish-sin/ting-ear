@@ -36,6 +36,14 @@ if (!existsSync(prodDir)) {
   console.error('先启动一次日常使用版（安装版）生成数据后再试。')
   process.exit(1)
 }
+// 2026-11-08 起两版完全分离：日常版书库由 settings.json 的 dataDir 指向 D:/TingEar/data，
+// 默认目录只剩配置。此时继续跑会用「空配置目录」清空开发版书架，故直接停用。
+if (!existsSync(join(prodDir, 'library', 'index.json'))) {
+  console.error('[sync-dev-data] 日常版书库已迁出默认目录，本脚本已停用。')
+  console.error('日常版数据：D:/TingEar/data；开发版数据：%APPDATA%/ting-ear/dev/听伴。')
+  console.error('两版书库互不同步；请勿运行本脚本，否则会清空开发版书架。')
+  process.exit(1)
+}
 // 防御：开发目录必须落在 .../ting-ear/dev/听伴，绝不误删其他路径
 if (!devDir.includes(join('ting-ear', 'dev', '听伴'))) {
   console.error(`[sync-dev-data] 开发目录路径异常：${devDir}，中止。`)

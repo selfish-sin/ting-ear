@@ -64,10 +64,12 @@ npm run dev
 npm run build          # 输出到 out/
 npm run package        # NSIS 安装程序 → dist/
 npm run package:dir    # 仅打包目录 → dist/win-unpacked/，不生成安装程序
-npm run package:daily  # 日常版便携包 → dist-portable/win-unpacked/，不生成安装程序
+npm run package:daily  # 正式使用版 → D:/TingEar/app/win-unpacked/（仓库外，不跑 NSIS）
 ```
 
-桌面 `听伴·日常版` 指向 `dist-portable/win-unpacked/听伴.exe`，用 `npm run package:daily` 重建即可（路径固定，快捷方式不用改）。`package:dir` 与 `package:daily` 都不跑 NSIS；若旧输出目录里的 `app.asar` 被 IDE 等进程占用，electron-builder 会报「文件被另一进程使用」，重启占用者或改用另一输出目录再试。
+**两版完全分离（2026-11-08）**：正式使用版程序在 `D:\TingEar\app\win-unpacked\听伴.exe`、书库在 `D:\TingEar\data\`；开发版仍是源码仓库 `npm run dev` + `%APPDATA%/ting-ear/dev/听伴/`，两边互不读写对方数据。桌面「听伴·日常版」指向正式版 exe，「听伴·开发版」指向 `启动听伴.vbs`。重建正式版用 `npm run package:daily`（路径固定，快捷方式不用改）。`electron-builder.yml` 已排除 `data/`、`dist*/`、`docs/` 与 IDE 目录，应用包只含运行时必要内容。
+
+正式版配置（模型、TTS 引擎等）仍固定放在 `%APPDATA%/ting-ear/听伴/settings.json`；`npm run sync:dev-data` 已停用（两版书库不再同步，误跑会清空开发版书架，脚本内有保护）。
 
 ---
 
