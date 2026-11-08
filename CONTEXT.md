@@ -22,6 +22,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/settings/*` | Appearance/Models（对话引擎+可多台嵌入〔远程 API / 本地 GGUF 模式〕+朗读卡片）/Chat/Tools/Kb/System + Background/TTS/Ai/Kb 分面板 | 改各设置页 |
 | `src/components/ui/ContextMenu.tsx` | Portal 右键菜单（视口钳制、键盘、焦点恢复） | 改任何右键/溢出菜单 |
 | `src/components/ui/*` | 共享零件：**`Button`（唯一按钮实现，cva 变体 primary/secondary/outline/ghost/danger/link × xs/sm/md/lg/field，另有 `buttonVariants()` 供非 button 元素）**、`ConfirmDialog`（遮罩+Esc+Tab 焦点锁+危险/勾选）、`EmptyState`、`PageToolbar`、`SegmentedControl`（选中实心主色白字）、`AppSelect`（上下键+Enter）、`Switch`、`AnchoredDropdown`；键盘循环在 `utils/uiKeyboard.ts` | 改任何共享 UI 零件 |
+| `src/components/ui/ShortcutHelpDialog.tsx` | 快捷键帮助面板（应用内 `APP_SHORTCUTS` + 全局当前设置加速器；TitleBar 键盘按钮 / `?` 唤起，Esc/遮罩关 + Tab 焦点锁） | 改快捷键帮助 |
 | `src/components/reader/AiReaderView.tsx` | AI 阅读三栏；大纲面板、连续正文、AI 侧栏、顶栏搜索（Ctrl+F）；顶栏 Sparkles=AI 章节名（一键全书，形态过滤见 `chapter-title-kinds` spec）；旧书伪结构 | 改 AI 阅读布局/生命周期/搜索跳转 |
 | `src/components/reader/ContentCards.tsx` / `ContentCard.tsx` | 章节标题去重、正文右键、连续排版、当前句/raw 高亮 | 改正文/高亮/滚动 |
 | `src/components/reader/ChapterOutlinePanel.tsx` | **唯一挂载**的当前章大纲 UI（Brief 渲染/升级/重试/改名）；关系纵览 tab 已删 | 改大纲面板 |
@@ -35,6 +36,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/hooks/useTTS.ts` | 书籍播放、ttsSkip、唯一 Audio、`speakRaw`/`stopRaw`、系统兜底 | 改 TTS 生命周期 |
 | `src/utils/ttsAudio.ts` / `electron/services/tts-engines/audio-cache.ts` | MP3/WAV 字节优先、旧 base64 单次解码、异步缓存原子写与降级日志 | 改播放/朗读/试听音频或缓存 |
 | `src/utils/audioOutput.ts` / `ttsSkip.ts` / `ttsSession.ts` / `contentHash.ts` / `uiReady.ts` | GainNode、跳过导航、raw 互斥、SHA-256 前 16 位、`waitForReaderReady` | 改音量/跳过/哈希/打开就绪 |
+| `src/utils/importCancel.ts` | 渲染层导入取消状态（`activePath` + `batchCancelled`，桥接 `file:import-cancel`；LoadingOverlay 取消按钮 / 批量中断 / App info 提示共用） | 改导入取消交互 |
 | `src/utils/bookData.ts` | 分句/章节/structure 校验/pseudo 重建/PlayPref/`healBookLayoutForReading`/`normalizeAndHealBook`/`mapChaptersToNewSentences`（文本替换后按首句 20 字前缀匹配重建章节，比例兜底，供切除空格/导入校对稿复用）；`collectAiChapterTitleTargets`=AI 章节名目标收集单点（阅读页/书架共用） | 改文本数据或结构一致性 |
 | `src/utils/tableBlock.ts` | 正文表格单点定义（`normalizeTableRows`/`toTableBlockFields`/`readTableBlock`）：`meta.table` JSON；`colspan/rowspan` 展开成矩形网格并留 `merges` 锚点；`<caption>` 进 `text` 首行；300 行/16 列/500 字上限 + `truncated` 标记 | 改表格解析/渲染或调上限 |
 | `src/stores/playerStore.ts` / `bookStore.ts` / `settingsStore.ts` / `aiStore.ts` / `aiMessageMapping.ts` | 播放（`prepareForBook`）、书籍（`enterPlayerSession`）、`readerMode`、AI 流状态（32ms chunk 合并、收尾冲刷）；`bookStore` 含 `renameChaptersBatch`（AI 章节名批量落库：customTitle 语义+structure 同步，一次 persist）；`aiStore` 含 `GLOBAL_CHAT_BOOK_ID='__global__'` 全库历史桶与 `initialize(bookId,bookTitle,chapter?,scope?)` 三态 scope；`aiMessageMapping`=消息↔历史纯映射（`toHistoryMessages`/`toChatMessage`/`appendChunkPart` 等） | 改状态默认值 |
@@ -50,7 +52,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/styles/panel-surface.css` | `data-panel-on` 背景叠层与毛玻璃（fx 仅 `plain\|frost`），靠 `!important` 覆盖组件底色，最后加载 | 改背景叠层样式 |
 | `electron/main.ts` / `preload.ts` | 启动、托盘、`window.api` | 改主进程或桥接 |
 | `electron/ipc/aiHandlers.ts` | `ai:chat/*`（含 `ai:chat:suggestions:regenerate` 换一批）、`ai:nmem:*`、`ai:outline:*`、`ai:chapter-title:generate`（AI 章节名，服务在 `chapter-title.ts`）、`ai:embed:test`；`localIngestRunning` 模块级导出供 kbHandlers 共享；全库检索依赖 `retrieveGlobal`（`globalRetrieve` closure：nmemEnabled/embedReady/embedText/getDataDir/expectedModel 装配）在此接线 | 改 AI/大纲 IPC |
-| `electron/ipc/fileHandlers.ts` / `proofreadHandlers.ts` | 导入/导出、JSON 读写、`getDataDir`（自动 ingest 已移除，同步走手动入口）、`file:show-in-folder`（书架右键「在文件夹中打开」，文件缺失回退打开所在文件夹）、`book:reprocess`（「切除空格」：用户规则重洗 + 重建 structure/contentHash，`structureMeta.sourceFormat='reprocessed'`）、`text:enhancedClean`（快速文本「工整化」与应用清洗规则共用入口）；**校对通道已拆 `proofreadHandlers.ts`**（`registerProofreadHandlers({ libraryStorage, bookTasks, logService })`）：`file:exportProofreadPreview`/`file:exportProofread`/`file:proofreadPreview`/`file:importProofread`（**外部 Agent 校对通道**：导出前确认页=`exportProofreadPreview` 读句数/字符数/抽样（不落盘）；导出=当前文本为每句一行 TXT；预览=选文件→剥标记+分句→统计/抽样不落盘；导入=剥标记（外部 MD 的 `<a id>` 锚点等）→同一套分句重切、首句匹配重建章节、导入前文本备份为 `external` 版本记录、重建伪 structure，进度按 clamp 保留；import 可带预览确认的 filePath） | 改导入/持久化 |
+| `electron/ipc/fileHandlers.ts` / `proofreadHandlers.ts` | 导入/导出、JSON 读写、`file:import-cancel`（导入可取消：按 filePath 归一 `cancelled` 结果，worker 检查点抛「导入已取消」+ MOBI Calibre `AbortController` kill 子进程，finally 双重清标志）、`getDataDir`（自动 ingest 已移除，同步走手动入口）、`file:show-in-folder`（书架右键「在文件夹中打开」，文件缺失回退打开所在文件夹）、`book:reprocess`（「切除空格」：用户规则重洗 + 重建 structure/contentHash，`structureMeta.sourceFormat='reprocessed'`）、`text:enhancedClean`（快速文本「工整化」与应用清洗规则共用入口）；**校对通道已拆 `proofreadHandlers.ts`**（`registerProofreadHandlers({ libraryStorage, bookTasks, logService })`）：`file:exportProofreadPreview`/`file:exportProofread`/`file:proofreadPreview`/`file:importProofread`（**外部 Agent 校对通道**：导出前确认页=`exportProofreadPreview` 读句数/字符数/抽样（不落盘）；导出=当前文本为每句一行 TXT；预览=选文件→剥标记+分句→统计/抽样不落盘；导入=剥标记（外部 MD 的 `<a id>` 锚点等）→同一套分句重切、首句匹配重建章节、导入前文本备份为 `external` 版本记录、重建伪 structure，进度按 clamp 保留；import 可带预览确认的 filePath） | 改导入/持久化 |
 | `electron/utils/proofreadText.ts` | `stripProofreadMarkup`（HTML 注释/全部标签/pandoc `{#id}`）、`diffSentenceStats`（句子多重集求交统计）——主进程纯函数 | 改校对稿剥标记或预览统计 |
 | `electron/ipc/kbHandlers.ts` | **知识库手动同步**：`kb:reconcile`（远程对账）/`kb:overview`（本地即时总览，不打网络）/`kb:sync-books`（含 skipped 语义）/`remove-book/delete-sources/vec-ingest` + `kb:sync-progress` 事件 | 改知识库同步/对账入口 |
 | `electron/services/ai/llm-caller.ts` / `ai-service.ts` / `chat-prompt.ts` / `tool-trace-utils.ts` / `suggestions-parser.ts` | SSE、错误分类、路由；`ai-service`=AiService 编排类（re-export 兼容旧导入）；`chat-prompt`=纯函数区（问题分类/force caps/`buildPromptMessages` 预算守卫/检索词）；`tool-trace-utils`=工具痕迹格式化与 sources 合并；RAG 编排（含 **scope=global 全库分支**：`prefetchEvidence` 走 `retrieveGlobal` 互斥于书内检索、工具池过滤 search_book、`buildRetrievalQuery`/建议追问对 global 去书化）、模型请求传输自动路由（proxy↔直连，见「当前状态与边界」）、智谱别名；推荐追问健壮解析（`parseSuggestionList`：拆行/单行编号/问句切分/句读切分/前缀清理/去重）+ 兜底补位；`resolveEngine(settings, 'aux')` 取辅助任务引擎 | 改模型请求/检索编排 |
@@ -118,23 +120,7 @@ useTTS.playSentence
 
 ## 播放器 UI 约定
 
-| 区域 | 内容 |
-|---|---|
-| 根布局 | 外层 `flex-row`：侧栏**通顶全高**占左列，主区列 `flex-1 flex-col min-w-0 min-h-0`（TitleBar + 视图） |
-| TitleBar | 拖拽 + 窗控；非沉浸 `h-8` 只盖主区，沉浸时透明细条仅窗控 |
-| 侧边栏 | 通顶列；宽度 `w-52`/`w-14` 在 `SideNavView` 内部 |
-| 播放器顶栏 | 章节/版本/搜索/字幕等；**无**沉浸按钮 |
-| 沉浸开关 | TitleBar 按钮（仅播放器视图传 `onToggleImmersive`）；沉浸时侧栏 `w-0`、TitleBar 透明窗控 |
-| AI 阅读底栏 | `AiPlaybackCapsule`（可拖拽）；隐藏完整 ProgressBar+ControlBar |
-| 听书底栏 | 左倍速/音量 · 中播放包绕 · 右音色/在线离线 |
-
-沉浸：侧栏/顶栏/底栏隐藏；离开 `player` 视图自动退出。
-
-### 侧栏 IA（SideNav）
-
-- 分组：书架（首页）→ 「正在读」（有书才显示）→ 「我的」（书签/历史）→ 「工具」（快速文本/日志，折叠组；「清洗格式」页已删）→ 底部设置 + 展开/收起
-- 展开 `w-52` / 收起 `w-14`（图标栏）；展开状态 + 工具组折叠持久化到 localStorage（`utils/navChrome.ts`），数据/持久化在 `SideNav` 包装层，`SideNavView` 纯展示（可 SSR）
-- 收起时工具图标全量展示（可达性），展开时按 `toolsOpen` 折叠；正在工具视图时视为工具组打开
+> 整节已拆至 `.trellis/spec/player-ui.md`（布局区域表 / 沉浸规则 / 侧栏 IA / TitleBar 快捷键帮助）。
 
 ## AI 阅读与结构
 
@@ -204,21 +190,7 @@ webSearchUsed 只在真的调过联网/学术后为 true（不再用开关预置
 
 ## 章节大纲（repository v4，纯文本内容简述 schema=3）
 
-| 模块 | 作用 |
-|---|---|
-| `outline-input.ts` | 从分片库重载当前章，校验 chapterKey，不信任 renderer 正文；`sentences: string[]` |
-| `outline-generator.ts` | 纯 LLM 生成（短章策略、整章一次、字数智能路由）；**不落盘**。产出纯文本 `summary` + `summaryLength` |
-| `outline-queue.ts` | 进程级 FIFO 单飞行 |
-| `outline-batch.ts` | 单章/批量生成编排，`generateChapterOutlineRecord` 写 repository；新写入 `schemaVersion=3` |
-| `outline-repository.ts` | `outlines/<bookId>.json`，写入 `OUTLINE_CACHE_VERSION=4`，**可读 v3～当前**；`schemaVersion` 命中标记；`loadBookSummaries(bookId)` 只收 schema>=3 且 status∈{generated,short_chapter} 且有 summary 的记录按 chapterIndex 升序返回（全书模式 prompt 素材） |
-| IPC | `ai:outline:get/generate/regenerate-all/cancel-batch`（update/legacy-generate 已随死代码清理删除） |
-
-切章只读缓存，不自动生成。**展开大纲面板时若无缓存则自动触发（懒触发）**。缓存键：`bookId + chapterKey + sentenceContentHash`。  
-**命中规则**：hash 匹配 + `schemaVersion >= 3` + status∈{generated, short_chapter} → 跳过 LLM。旧 schema（1/2）**有意作废**（形态完全不同）→ 视为 miss，触发重生。日志：`[outline-cache] hit|miss|force|write`。  
-
-**产物形态**：schema=3 = markdown 格式内容简述（`summary` + `summaryLength`），一句总起 + 2~4 个加粗小标题段落 + 小结收束，有实质内容。  
-**生成策略**：整章一次（不分块）；`chooseSummaryLength(charCount, tiers)` 按章字符数智能路由目标字数，路由档位可在设置→AI→大纲编辑（`outlineLengthTiers`，默认：≤2000 不生成 / ≤4000→100 / ≤8000→500 / ≤20000→1000 / ≤50000→2000 / >50000→5000）；阅读器面板也可手动选字数覆盖路由；`maxTokens = 目标字数 × 2.5`（最低 1024）；prompt 含 `{N}` 占位符运行时替换。旧默认 prompt（目录式 + ChapterBrief，含被编辑过的）通过关键词检测自动迁移到新默认。  
-**UI**：`ChapterOutlinePanel` 单面板，默认收起；展开时若无缓存自动生成。有 summary 用 `ReactMarkdown`（复用 `.ai-markdown` 样式）渲染，无缓存显示「展开时自动生成」+ 手动按钮。
+> 整节已拆至 `.trellis/spec/outline-pipeline.md`（模块分工 / 缓存命中 / 产物形态 / 生成策略 / 面板 UI）。
 
 ## 音量注意
 
