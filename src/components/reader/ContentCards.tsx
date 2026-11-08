@@ -226,29 +226,8 @@ function ContentCards({
     [chapter?.blocks]
   )
 
-  // 智能滚动：目标不在可视区时滚动；用估算 offset 先定位虚拟窗口
-  useEffect(() => {
-    if (!chapter) return
-    if (Date.now() - lastUserScrollAtRef.current < 2500) return
-    if (!autoFollowRef.current) return
-    const activeIdx = findBlockIndexForSentence(currentSentenceIndex)
-    if (activeIdx < 0) return
-    const container = containerRef.current
-    if (!container) return
-
-    const top = offsets.tops[activeIdx] ?? activeIdx * ESTIMATED_BLOCK_HEIGHT
-    const height = getBlockHeight(chapter.blocks[activeIdx].blockId)
-    const viewTop = container.scrollTop
-    const viewBottom = viewTop + container.clientHeight
-    const visible = top >= viewTop && top + height <= viewBottom
-    if (!visible) {
-      const next = Math.max(0, top - container.clientHeight * 0.25)
-      container.scrollTo({ top: next, behavior: 'auto' })
-      setScrollTop(next)
-    }
-  }, [currentSentenceIndex, chapter, offsets.tops, getBlockHeight, findBlockIndexForSentence])
-
-  // 切换章节时滚回顶部并清测量缓存
+  // 切换章节时滚回顶部并清测量缓存。
+  // 必须声明在自动跟随之前：同一 commit 内先归零，跟随再把视角定位到当前句
   const chapterStartSentence = chapter?.sentenceRange[0]
   useEffect(() => {
     containerRef.current?.scrollTo({ top: 0 })
@@ -258,6 +237,66 @@ function ContentCards({
     measuredHeightsRef.current = new Map()
     setMeasureTick((n) => n + 1)
   }, [chapter?.title, chapterStartSentence])
+
+  // 估算跳转后的句级居中重试定时器
+  const followRetryTimerRef = useRef<number | null>(null)
+  useEffect(
+    () => () => {
+      if (followRetryTimerRef.current !== null) window.clearTimeout(followRetryTimerRef.current)
+    },
+    []
+  )
+
+  // 自动跟随（句级）：目标句已渲染 → 贴近视口边缘时居中（与听书模式同款 block:'center'）；
+  // 未渲染（虚拟窗口外）→ 先按估算 offset 把所在块拉进窗口，渲染后重试句级居中。
+  // 不做「整块可见」判定：长段落块高普遍超过视口 3/4，旧判定恒为 false，
+  // 每句都滚到同一位置，视角被钉死在段落开头——这是 TTS 跟随失效的主因。
+  useEffect(() => {
+    if (!chapter) return
+    if (Date.now() - lastUserScrollAtRef.current < 2500) return
+    if (!autoFollowRef.current) return
+    const container = containerRef.current
+    if (!container) return
+    if (followRetryTimerRef.current !== null) {
+      window.clearTimeout(followRetryTimerRef.current)
+      followRetryTimerRef.current = null
+    }
+
+    // 句子 span 已在虚拟窗口内：贴边判定（离视口边缘不足 MARGIN 才滚动，避免逐句重心的抖动）
+    const sentenceEl = container.querySelector<HTMLElement>(
+      `[data-sentence-index="${currentSentenceIndex}"]`
+    )
+    if (sentenceEl) {
+      const rect = sentenceEl.getBoundingClientRect()
+      const view = container.getBoundingClientRect()
+      const MARGIN = 48
+      if (rect.top < view.top + MARGIN || rect.bottom > view.bottom - MARGIN) {
+        sentenceEl.scrollIntoView({ behavior: 'auto', block: 'center' })
+      }
+      return
+    }
+
+    // 目标句不在 DOM：按块级估算把窗口拉过去，等渲染后重试精确居中
+    const activeIdx = findBlockIndexForSentence(currentSentenceIndex)
+    if (activeIdx < 0) return
+    const top = offsets.tops[activeIdx] ?? activeIdx * ESTIMATED_BLOCK_HEIGHT
+    const next = Math.max(0, top - container.clientHeight * 0.25)
+    container.scrollTo({ top: next, behavior: 'auto' })
+    setScrollTop(next)
+    let retries = 3
+    const retry = () => {
+      followRetryTimerRef.current = null
+      const el = container.querySelector<HTMLElement>(
+        `[data-sentence-index="${currentSentenceIndex}"]`
+      )
+      if (!el) {
+        if (retries-- > 0) followRetryTimerRef.current = window.setTimeout(retry, 80)
+        return
+      }
+      el.scrollIntoView({ behavior: 'auto', block: 'center' })
+    }
+    followRetryTimerRef.current = window.setTimeout(retry, 80)
+  }, [currentSentenceIndex, chapter, offsets.tops, findBlockIndexForSentence])
 
   const openContextMenu = (
     event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>,
