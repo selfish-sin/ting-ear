@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Minus, Square, X, Copy, Maximize2, Minimize2 } from 'lucide-react'
+import { Minus, Square, X, Copy, Maximize2, Minimize2, Keyboard } from 'lucide-react'
 import { useSettingsStore } from '../stores/settingsStore'
 
 interface TitleBarProps {
@@ -7,13 +7,15 @@ interface TitleBarProps {
   immersive?: boolean
   /** 传入时显示沉浸切换按钮（仅播放器视图传） */
   onToggleImmersive?: () => void
+  /** 传入时显示快捷键帮助按钮（非沉浸分支窗控区左侧） */
+  onShowShortcuts?: () => void
 }
 
 /**
  * 顶栏：拖拽 + 窗控。
  * 半透明叠在真背景上；日夜切换请到「设置 → 常规」（不再放标题栏，避免和背景叠层打架）。
  */
-export default function TitleBar({ immersive = false, onToggleImmersive }: TitleBarProps) {
+export default function TitleBar({ immersive = false, onToggleImmersive, onShowShortcuts }: TitleBarProps) {
   const [isMaximized, setMaximized] = useState(false)
   const settings = useSettingsStore((s) => s.settings)
 
@@ -77,6 +79,11 @@ export default function TitleBar({ immersive = false, onToggleImmersive }: Title
     <div className="panel-chrome titlebar-drag flex h-8 select-none items-stretch border-b border-line/5 bg-surface/55">
       <div className="min-w-0 flex-1" />
       <div className="titlebar-no-drag flex h-full flex-shrink-0 items-stretch">
+        {onShowShortcuts && (
+          <button type="button" onClick={onShowShortcuts} className={btn} title="键盘快捷键（?）">
+            <Keyboard className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </button>
+        )}
         {onToggleImmersive && (
           <button type="button" onClick={onToggleImmersive} className={btn} title="沉浸模式">
             <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.75} />

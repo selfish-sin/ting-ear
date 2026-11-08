@@ -66,12 +66,15 @@ import { v4 as uuidv4 } from 'uuid'
 import type { BookData, ToastItem, Chapter, ChapterMode } from './global'
 import type { SettingsPageId } from './components/settings/types'
 import LoadingOverlay from './components/ui/LoadingOverlay'
+import ShortcutHelpDialog from './components/ui/ShortcutHelpDialog'
 import { waitForReaderReady, waitUntilUiSettled } from './utils/uiReady'
 import { setActiveImportPath, requestImportCancel } from './utils/importCancel'
 
 export default function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const [settingsOpen, setSettingsOpen] = useState(false)
+  /** 快捷键帮助面板（TitleBar 键盘按钮或 `?` 键唤起） */
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
   /** 深链页：指定页打开设置（如 AI 未配置直达「模型」）；null=停在上次页 */
   const [settingsInitialPage, setSettingsInitialPage] = useState<SettingsPageId | null>(null)
   const openSettings = useCallback((page?: SettingsPageId) => {
@@ -324,6 +327,28 @@ export default function App() {
     onPlay: tts.play,
     onPause: tts.pause
   })
+
+  // === `?` 唤起/收起快捷键帮助（焦点不在输入框、且无设置/选章弹层时；守卫抄 useKeyboard）===
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== '?') return
+      const target = e.target as HTMLElement
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      if (settingsOpen || rangeSelectorData) return
+      e.preventDefault()
+      setShortcutHelpOpen((v) => !v)
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [settingsOpen, rangeSelectorData])
 
   // === Start reading arbitrary text (from clipboard/hotkey) ===
   const startReadingText = useCallback(
@@ -1217,6 +1242,7 @@ export default function App() {
         <TitleBar
           immersive={playerImmersive && currentView === 'player'}
           onToggleImmersive={currentView === 'player' ? () => setPlayerImmersive((v) => !v) : undefined}
+          onShowShortcuts={() => setShortcutHelpOpen(true)}
         />
         <div className="flex-1 flex flex-col overflow-hidden min-h-0">
           {currentView === 'shelf' && (
@@ -1356,6 +1382,9 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      {/* 快捷键帮助面板（TitleBar 键盘按钮 / `?` 键） */}
+      <ShortcutHelpDialog open={shortcutHelpOpen} onClose={() => setShortcutHelpOpen(false)} />
 
       {/* Chapter selector (for chaptered books) */}
       {rangeSelectorData && (
