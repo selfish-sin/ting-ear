@@ -30,6 +30,9 @@ extraResources:
     to: ocr
   - from: resources/backgrounds
     to: backgrounds
+  # main.ts 打包版托盘图标读 process.resourcesPath/icon.ico，win.icon 只嵌进 exe 不落盘
+  - from: icon.ico
+    to: icon.ico
 # node-llama-cpp 的原生二进制必须解包到文件系统，不能从 asar 内加载
 asarUnpack:
   - 'node_modules/node-llama-cpp/**'

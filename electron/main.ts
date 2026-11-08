@@ -136,7 +136,7 @@ function createTray(): Tray {
 
   const icon = nativeImage.createFromPath(iconPath)
   if (icon.isEmpty()) {
-    logService?.warn('UI', 'Tray 图标加载失败，使用空图标')
+    logService?.warn('UI', `Tray 图标加载失败（文件缺失或格式无效）：${iconPath}；托盘将使用空图标`)
   }
 
   tray = new Tray(icon)
@@ -211,7 +211,10 @@ function registerCustomShortcuts(shortcuts?: Record<string, string>): void {
       if (ok) {
         registeredShortcuts.push(accelerator)
       } else {
-        logService?.warn('Hotkey', `快捷键注册失败（可能冲突）：${item.key} -> ${accelerator}`)
+        logService?.warn(
+          'Hotkey',
+          `快捷键注册失败（已被其它程序占用）：${item.key} -> ${accelerator}；请在「设置 → 系统 → 快捷键」改成其它组合，或留空禁用`
+        )
       }
     } catch {
       logService?.warn('Hotkey', `快捷键格式无效：${item.key} -> ${accelerator}`)
