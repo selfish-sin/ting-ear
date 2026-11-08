@@ -103,6 +103,31 @@ export default function BookShelf({
   } = useAlbumStore()
   const { loadBookmarks } = useBookmarkStore()
   const [searchKeyword, setSearchKeyword] = useState('')
+  const searchInputRef = useRef<HTMLInputElement>(null)
+
+  // Ctrl+F：书架页聚焦搜索框（本视图独占挂载，window 监听随卸载自动移除）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'f') return
+      const target = e.target as HTMLElement
+      // 弹窗等其它输入框正在编辑时不抢焦点；已在搜索框则重选中
+      if (
+        target &&
+        target !== searchInputRef.current &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      e.preventDefault()
+      searchInputRef.current?.focus()
+      searchInputRef.current?.select()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const [sortBy, setSortBy] = useState<SortBy | 'custom'>('recent')
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
   /** 工具条「导入 / 建专辑」下拉菜单 */
@@ -409,6 +434,12 @@ export default function BookShelf({
       handleBatchDelete()
       return
     }
+    // F2：卡片自身聚焦时打开重命名（与右键菜单「重命名」同路径）
+    if (e.key === 'F2' && e.target === e.currentTarget) {
+      e.preventDefault()
+      handleEditBookTitle(book)
+      return
+    }
     if (!(e.shiftKey && e.key === 'F10')) return
     e.preventDefault()
     const rect = e.currentTarget.getBoundingClientRect()
@@ -418,7 +449,7 @@ export default function BookShelf({
       y: rect.top + Math.min(rect.height, 48),
       triggerElement: e.currentTarget
     })
-  }, [handleBatchDelete, multiSelectMode, onOpenBook])
+  }, [handleBatchDelete, handleEditBookTitle, multiSelectMode, onOpenBook])
 
   const bookMenuGroups: ContextMenuGroup[] = contextMenu
     ? [
@@ -482,6 +513,13 @@ export default function BookShelf({
           id: 'metadata',
           items: [
             {
+              id: 'rename',
+              label: '重命名',
+              icon: <Pencil className="h-4 w-4" />,
+              shortcut: 'F2',
+              onSelect: () => handleEditBookTitle(contextMenu.book)
+            },
+            {
               id: 'cover-upload',
               label: '更换封面',
               icon: <Image className="h-4 w-4" />,
@@ -526,12 +564,6 @@ export default function BookShelf({
               label: '更多',
               onSelect: () => undefined,
               submenu: [
-                {
-                  id: 'rename',
-                  label: '重命名',
-                  icon: <Pencil className="h-4 w-4" />,
-                  onSelect: () => handleEditBookTitle(contextMenu.book)
-                },
                 {
                   id: 'export-bookmarks',
                   label: '导出书签',
@@ -701,10 +733,18 @@ export default function BookShelf({
         <div className="flex-1 relative max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle pointer-events-none" />
           <input
+            ref={searchInputRef}
             type="text"
-            placeholder="搜索书名或作者"
+            placeholder="搜索书名或作者（Ctrl+F）"
             value={searchKeyword}
             onChange={(e) => setSearchKeyword(e.target.value)}
+            onKeyDown={(e) => {
+              // Esc 快速清空；全局 Esc 处理器对输入框让路，无冲突
+              if (e.key === 'Escape' && searchKeyword) {
+                e.stopPropagation()
+                setSearchKeyword('')
+              }
+            }}
             className="field-input pl-9 pr-3 py-1.5"
           />
         </div>

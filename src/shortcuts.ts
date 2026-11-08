@@ -34,6 +34,19 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string> = {
   resetDefaults: 'CommandOrControl+Alt+0'
 }
 
+/** 应用内快捷键（窗口聚焦时生效，非全局注册）——快捷键帮助面板唯一数据源，改动实现时同步这里 */
+export const APP_SHORTCUTS: Array<{ keys: string[]; label: string; scope: string }> = [
+  { keys: ['Space'], label: '播放 / 暂停（AI 阅读模式不主动开播）', scope: '播放' },
+  { keys: ['Esc'], label: '暂停（不丢进度）；关闭弹层；退出多选', scope: '播放' },
+  { keys: ['Ctrl+F'], label: '全文搜索 / 书架搜索', scope: '听书 · AI 阅读 · 书架' },
+  { keys: ['Shift+F10'], label: '段落菜单（朗读 / 复制 / 引用 / 问 AI）', scope: '阅读页' },
+  { keys: ['F2'], label: '重命名书籍', scope: '书架 · 卡片聚焦时' },
+  { keys: ['Enter'], label: '打开书籍', scope: '书架 · 卡片聚焦时' },
+  { keys: ['Delete'], label: '批量删除', scope: '书架 · 多选中' },
+  { keys: ['长按 400ms'], label: '进入多选（拖动刷选 / Ctrl 点选同效）', scope: '书架' },
+  { keys: ['?'], label: '本帮助面板', scope: '全局' }
+]
+
 /** 用默认值补全（缺省动作回退到默认，显式空串表示「禁用」） */
 export function normalizeShortcuts(s?: Partial<Record<ShortcutAction, string>>): Record<ShortcutAction, string> {
   const out = { ...DEFAULT_SHORTCUTS }
