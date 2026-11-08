@@ -64,12 +64,19 @@ import { useFloatingBallStore } from './stores/floatingBallStore'
 import { useQuickTextStore } from './stores/quickTextStore'
 import { v4 as uuidv4 } from 'uuid'
 import type { BookData, ToastItem, Chapter, ChapterMode } from './global'
+import type { SettingsPageId } from './components/settings/types'
 import LoadingOverlay from './components/ui/LoadingOverlay'
 import { waitForReaderReady, waitUntilUiSettled } from './utils/uiReady'
 
 export default function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const [settingsOpen, setSettingsOpen] = useState(false)
+  /** 深链页：指定页打开设置（如 AI 未配置直达「模型」）；null=停在上次页 */
+  const [settingsInitialPage, setSettingsInitialPage] = useState<SettingsPageId | null>(null)
+  const openSettings = useCallback((page?: SettingsPageId) => {
+    setSettingsInitialPage(page ?? null)
+    setSettingsOpen(true)
+  }, [])
   /** 启动首屏：settings + 书架加载完成前盖住卡顿 */
   const [appBooting, setAppBooting] = useState(true)
   const [rangeSelectorData, setRangeSelectorData] = useState<{
@@ -124,10 +131,13 @@ export default function App() {
   }, [currentView, readerMode])
 
   // === Toast helpers ===
-  const showToast = useCallback((type: ToastItem['type'], message: string, duration?: number) => {
-    const id = uuidv4()
-    setToasts((prev) => [...prev, { id, type, message, duration }])
-  }, [])
+  const showToast = useCallback(
+    (type: ToastItem['type'], message: string, duration?: number, action?: ToastItem['action']) => {
+      const id = uuidv4()
+      setToasts((prev) => [...prev, { id, type, message, duration, action }])
+    },
+    []
+  )
 
   const removeToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id))
@@ -810,12 +820,18 @@ export default function App() {
           }
           return newBook
         } else {
-          showToast('error', result?.error || '导入失败')
+          showToast('error', result?.error || '导入失败', undefined, {
+            label: '查看日志',
+            onClick: () => setCurrentView('logs')
+          })
           return null
         }
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error)
-        showToast('error', `导入失败：${msg}`)
+        showToast('error', `导入失败：${msg}`, undefined, {
+          label: '查看日志',
+          onClick: () => setCurrentView('logs')
+        })
         return null
       } finally {
         importInFlightRef.current = Math.max(0, importInFlightRef.current - 1)
@@ -824,7 +840,7 @@ export default function App() {
         }
       }
     },
-    [setLoading, showToast]
+    [setLoading, showToast, setCurrentView]
   )
 
   /** RangeSelector 确认后进入播放器（遮罩盖到阅读器首帧画完） */
@@ -1178,7 +1194,7 @@ export default function App() {
         <SideNav
           currentView={currentView}
           onViewChange={setCurrentView}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => openSettings()}
           settingsActive={settingsOpen}
           currentBookTitle={currentBook?.title ?? null}
         />
@@ -1230,7 +1246,7 @@ export default function App() {
                     if (base) void handleChapterConfirm(base, null, undefined, recordId)
                   }}
                   showToast={showToast}
-                  onOpenSettings={() => setSettingsOpen(true)}
+                  onOpenSettings={() => openSettings('models')}
                 />
               </div>
               {listeningViewMounted ? (
@@ -1294,7 +1310,7 @@ export default function App() {
                 const sentenceIndex = book.chapters[idx]?.startIndex ?? 0
                 activateReadingBook(book, null, sentenceIndex)
               }}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={() => openSettings('models')}
             />
           )}
           {currentView === 'bookmarks' && (
@@ -1321,7 +1337,11 @@ export default function App() {
       {/* Settings modal */}
       {settingsOpen && (
         <Suspense fallback={null}>
-          <SettingsModal onClose={() => setSettingsOpen(false)} showToast={showToast} />
+          <SettingsModal
+            onClose={() => setSettingsOpen(false)}
+            showToast={showToast}
+            initialPage={settingsInitialPage ?? undefined}
+          />
         </Suspense>
       )}
 

@@ -594,7 +594,14 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
             onEdit={onEditMessage}
             onRegenerate={onRegenerate}
             onRetry={onRetryMessage}
-            onStarter={onSend}
+            onStarter={(text) => {
+              // 未配置时点示例问题：与禁用的输入框一致，引导去设置（深链模型页）而非发请求吃错误
+              if (!isConfigured) {
+                onOpenSettings?.()
+                return
+              }
+              onSend(text)
+            }}
             onRegenerateSuggestions={onRegenerateSuggestions}
             selectedVersionMap={selectedVersionMap}
             onSelectVersion={onSelectVersion}
@@ -958,6 +965,7 @@ function AiChatPanel({
         open={deleteConversationOpen}
         title="删除当前对话"
         description="只删这一次，不影响其它会话。"
+        danger
         onConfirm={() => {
           setDeleteConversationOpen(false)
           const convId = useAiStore.getState().activeConvId

@@ -16,13 +16,15 @@ import { ConfirmDialog } from './ui/ConfirmDialog'
 interface SettingsModalProps {
   onClose: () => void
   showToast: SettingsToast
+  /** 深链：打开时直接落到该页（如 AI 未配置引导）；不传则停在上次页 */
+  initialPage?: SettingsPageId
 }
 
 /** 关掉再开停在上次那一页，只记内存 */
 let lastSettingsPage: SettingsPageId = 'appearance'
 
-export default function SettingsModal({ onClose, showToast }: SettingsModalProps) {
-  const [activePage, setActivePage] = useState<SettingsPageId>(lastSettingsPage)
+export default function SettingsModal({ onClose, showToast, initialPage }: SettingsModalProps) {
+  const [activePage, setActivePage] = useState<SettingsPageId>(initialPage ?? lastSettingsPage)
   const [query, setQuery] = useState('')
   const [pendingAnchor, setPendingAnchor] = useState<string | null>(null)
   const [cleanDirty, setCleanDirty] = useState(false)
