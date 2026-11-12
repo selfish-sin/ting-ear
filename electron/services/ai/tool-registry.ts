@@ -9,11 +9,11 @@ import type {
   AiWebSourceRef
 } from '../../../src/global'
 import { resolveWebSearchHttpBackend } from '../../../src/webSearch'
-import { webSearch, type WebSearchResult } from './web-search-service'
+import { webSearch, type WebSearchOptions, type WebSearchResult } from './web-search-service'
 import { semanticScholarSearch } from './semantic-scholar-service'
 import { sciverseMetaSearch } from './sciverse-service'
 import { findOllamaConfig } from './search-config'
-import { webSearchCustomChannels } from '../search/config'
+import { webSearchConfigs, webSearchCustomChannels, webSearchProviderOptions } from '../search/config'
 import type { NmemMemory } from './nmem-bridge'
 import { buildSourceRefs, toWebSourceRefs } from './source-utils'
 import { resolveEngine } from './ai-config'
@@ -203,6 +203,30 @@ export function isBuiltinTool(name: string): boolean {
   return Object.values(BUILTIN_TOOL_NAMES).includes(name as (typeof BUILTIN_TOOL_NAMES)[keyof typeof BUILTIN_TOOL_NAMES])
 }
 
+/**
+ * 工具路径的联网搜索参数组装（**单点**）。
+ *
+ * 必须与预取路径（`ai-service.ts` 的 `runSearchChain`）同源：渠道凭据只能来自
+ * `webSearchConfigs(settings)`，不能只靠旧平铺 `ollama` 字段——否则 agent 模式下
+ * Tavily/豆包等注册表里的源会被 `providerAvailability` 判为 no-key 全部跳过，
+ * 表现为「联网搜索全部失败」（只剩 ollama 402 / firecrawl 免 Key 429 / DDG 不可达）。
+ */
+export function buildWebSearchOptions(
+  settings: AiSettings,
+  maxResults: number,
+  signal: AbortSignal
+): WebSearchOptions {
+  return {
+    maxResults,
+    signal,
+    preferred: resolveWebSearchHttpBackend(settings),
+    configs: webSearchConfigs(settings),
+    providerOptions: webSearchProviderOptions(settings),
+    ollama: findOllamaConfig(settings),
+    customChannels: webSearchCustomChannels(settings)
+  }
+}
+
 export async function executeBuiltinTool(
   name: string,
   argumentsJson: string,
@@ -351,15 +375,11 @@ export async function executeBuiltinTool(
       return { content: JSON.stringify({ error: '联网搜索已关闭' }) }
     }
     try {
-      const preferred = resolveWebSearchHttpBackend(ctx.settings)
-      const results = await webSearch(query, {
-        maxResults,
-        signal: ctx.signal,
-        preferred,
-        ollama: findOllamaConfig(ctx.settings),
-        // 自定义渠道与内置源共用同一套顺序/熔断（顺序单点在 searchProviders）
-        customChannels: webSearchCustomChannels(ctx.settings)
-      })
+      // 配置组装单点：与预取路径同源（含注册表里各源的 Key / 模型档位 / 自定义渠道）
+      const results = await webSearch(
+        query,
+        buildWebSearchOptions(ctx.settings, maxResults, ctx.signal)
+      )
       // 与预取路径共用同一套综合层（web-synthesis）：长正文先由辅助引擎出逐条要点，
       // 主模型拿「要点 + 原文」；3s 超时/失败自动降级为原文，不让综合成为单点。
       let synthesisNote: string | undefined
@@ -381,7 +401,7 @@ export async function executeBuiltinTool(
       return {
         content: JSON.stringify({
           error: error instanceof Error ? error.message : String(error),
-          hint: '联网搜索失败。请检查 Ollama/智谱 Key 与网络；可在设置中切换搜索后端。'
+          hint: '联网搜索失败。请到 设置 → 工具 → 网页搜索 用「测试连接」逐个检查渠道 Key、额度与网络。'
         }),
         webSearchUsed: true
       }

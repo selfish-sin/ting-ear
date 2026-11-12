@@ -12,7 +12,8 @@ import {
   fitToolPayload,
   clipTextHeadTail,
   perItemBudget,
-  formatWebToolResult
+  formatWebToolResult,
+  buildWebSearchOptions
 } from '../electron/services/ai/tool-registry'
 import type { WebSearchResult } from '../electron/services/ai/web-search-service'
 import { FORCE_CAP_TO_TOOL } from '../electron/services/ai/chat-prompt'
@@ -419,6 +420,39 @@ async function runDirectAnswerStreams(): Promise<void> {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+}
+
+/**
+ * web_search 工具路径的配置组装（回归）。
+ * 必须先过 `webSearchConfigs(settings)` 拿到注册表各源 Key——曾只传旧的 ollama
+ * 平铺字段，Tavily/豆包被判 no-key 跳过，链上只剩 402/429/不可达的兜底源，
+ * 表现为对话里「联网搜索全部失败」。
+ */
+async function runWebToolOptionsTest(): Promise<void> {
+  const settings = mergeAiSettings({
+    webSearch: {
+      enabled: true,
+      backend: 'auto',
+      providers: {
+        tavily: { apiKey: 'tvly-test-key', enabled: true, priority: 0 },
+        doubao: { apiKey: 'ark-test-key', priority: 1 }
+      },
+      doubaoModel: 'doubao-seed-2-1-lite-260915',
+      doubaoMode: 'deep'
+    }
+  })
+  const opts = buildWebSearchOptions(settings, 5, new AbortController().signal)
+  assert.equal(opts.preferred, 'auto')
+  assert.equal(opts.maxResults, 5)
+  assert.equal(opts.configs?.tavily?.apiKey, 'tvly-test-key', 'tavily key must reach the chain')
+  assert.equal(opts.configs?.doubao?.apiKey, 'ark-test-key', 'doubao key must reach the chain')
+  assert.equal(
+    opts.providerOptions?.doubao?.model,
+    'doubao-seed-2-1-lite-260915',
+    'doubao model must reach the chain'
+  )
+  assert.equal(opts.providerOptions?.doubao?.deep, true, 'doubao mode must reach the chain')
+  console.log('  ok web_search tool path forwards registry configs + provider options')
 }
 
 async function runBuiltinValidate(): Promise<void> {
@@ -931,6 +965,7 @@ async function runForceAcademicTest(): Promise<void> {
 }
 
 void (async () => {
+  await runWebToolOptionsTest()
   await runBuiltinValidate()
   await runSearchNmemTest()
   await runFitPayloadTest()
