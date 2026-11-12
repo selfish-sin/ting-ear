@@ -133,7 +133,7 @@ function BookGridCardImpl({
       >
         <div className="flex items-center gap-1">
           <h4
-            className={`${SCALE_TO_TITLE[shelfScale]} font-medium text-fg truncate min-w-0`}
+            className={`${SCALE_TO_TITLE[shelfScale]} font-medium text-fg truncate min-w-0 flex-1`}
             title={book.title}
           >
             {book.title}
@@ -145,24 +145,25 @@ function BookGridCardImpl({
           >
             {book.format.toUpperCase()}
           </span>
+          {/* 收藏星标与格式徽标同处标题行：绝对定位会随卡片缩放漂到徽标上 */}
+          <button
+            type="button"
+            data-no-drag-select
+            onClick={(e) => onToggleFavorite(book.id, e)}
+            onPointerDown={(e) => e.stopPropagation()}
+            className={`flex-shrink-0 -mr-1 p-1 rounded transition-opacity ${
+              favorited
+                ? 'text-amber-400 opacity-100'
+                : 'text-fg-subtle opacity-0 group-hover:opacity-100'
+            }`}
+            title={favorited ? '取消收藏' : '收藏'}
+          >
+            <Star className={`w-4 h-4 ${favorited ? 'fill-amber-400' : ''}`} />
+          </button>
         </div>
         <p className={`${SCALE_TO_META[shelfScale]} text-fg-subtle truncate`}>
           {book.author}
         </p>
-        <button
-          type="button"
-          data-no-drag-select
-          onClick={(e) => onToggleFavorite(book.id, e)}
-          onPointerDown={(e) => e.stopPropagation()}
-          className={`absolute bottom-14 right-2 p-1 rounded transition-opacity ${
-            favorited
-              ? 'text-amber-400 opacity-100'
-              : 'text-fg-subtle opacity-0 group-hover:opacity-100'
-          }`}
-          title={favorited ? '取消收藏' : '收藏'}
-        >
-          <Star className={`w-4 h-4 ${favorited ? 'fill-amber-400' : ''}`} />
-        </button>
         <div className="mt-2">
           <div className="h-1 bg-line rounded-full overflow-hidden">
             <div
