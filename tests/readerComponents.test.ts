@@ -233,17 +233,23 @@ async function run(): Promise<void> {
     assert.match(readerSource, /useBookStore\(\(state\) => state\.sentences\)/)
     assert.match(readerSource, /useBookStore\(\(state\) => state\.isLoading\)/)
 
-    // 自由缩放：舞台注入缩放字号、顶栏三控件、沉浸时控件隐藏、正文继承字号、虚拟列表重测
+    // 自由缩放：舞台注入缩放字号、控件在正文底部条（不占拥挤顶栏）、沉浸时隐藏、虚拟列表重测
     assert.match(structuredMarkup, /data-reader-zoom="100%"/)
     assert.match(structuredMarkup, /font-size:17px/)
-    assert.match(structuredMarkup, /data-reader-zoom-out="true"/)
+    assert.match(structuredMarkup, /data-scale-slider="true"/)
     assert.match(structuredMarkup, /data-reader-zoom-reset="true"/)
-    assert.match(structuredMarkup, /data-reader-zoom-in="true"/)
-    assert.doesNotMatch(immersiveMarkup, /data-reader-zoom-out="true"/)
+    assert.doesNotMatch(structuredMarkup, /data-reader-zoom-controls="true"/)
+    assert.match(structuredMarkup, /data-scale-slider="true"[\s\S]*data-reader-char-count="true"/)
+    assert.doesNotMatch(immersiveMarkup, /data-scale-slider="true"/)
     assert.match(immersiveMarkup, /data-reader-zoom="100%"/)
     assert.match(paragraphMarkup, /text-\[1em\]/)
     assert.match(readerSource, /useReaderZoom\(zoomScopeRef\)/)
     assert.match(readerSource, /readerFontPx\(zoom\)/)
+    assert.match(readerSource, /<ScaleSlider/)
+    assert.match(
+      readFileSync(join(process.cwd(), 'src/components/BookShelf.tsx'), 'utf8'),
+      /<ScaleSlider/
+    )
     assert.match(
       readFileSync(join(process.cwd(), 'src/components/reader/ContentCards.tsx'), 'utf8'),
       /\[visibleBlocks, chapter\?\.title, zoom\]/
@@ -252,6 +258,29 @@ async function run(): Promise<void> {
       readFileSync(join(process.cwd(), 'src/shortcuts.ts'), 'utf8'),
       /自由缩放阅读正文/
     )
+
+    // 共享缩放零件：滑条参数与边界禁用态
+    const { ScaleSlider } = await import('../src/components/ui/ScaleSlider')
+    const sliderProps = {
+      min: 0.5,
+      max: 2,
+      step: 0.05,
+      buttonStep: 0.1,
+      onChange: () => undefined,
+      label: '阅读正文缩放'
+    }
+    const sliderMarkup = renderToStaticMarkup(
+      createElement(ScaleSlider, { ...sliderProps, value: 1, valueLabel: '100%' })
+    )
+    assert.match(sliderMarkup, /type="range"/)
+    assert.match(sliderMarkup, /min="0.5"/)
+    assert.match(sliderMarkup, /max="2"/)
+    assert.match(sliderMarkup, /step="0.05"/)
+    assert.match(sliderMarkup, /阅读正文缩放：100%/)
+    // className 里有 Tailwind 的 disabled: 变体字样，必须精确匹配真正的 disabled 属性
+    assert.doesNotMatch(sliderMarkup, /disabled=""/)
+    const minMarkup = renderToStaticMarkup(createElement(ScaleSlider, { ...sliderProps, value: 0.5 }))
+    assert.match(minMarkup, /disabled=""/)
 
     console.log('  ok renders chapter contracts, continuous paragraphs, semantic blocks, and accessible controls')
     console.log('Reader components result: 2 passed')

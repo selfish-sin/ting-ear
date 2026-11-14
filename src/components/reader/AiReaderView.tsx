@@ -9,8 +9,6 @@ import {
   ListTree,
   Loader2,
   MessageSquareText,
-  Minus,
-  Plus,
   Search,
   Sparkles,
   Trash2,
@@ -18,7 +16,15 @@ import {
 } from 'lucide-react'
 import { useSafeTimeout } from '../../hooks/useSafeTimeout'
 import { useReaderZoom } from '../../hooks/useReaderZoom'
-import { formatReaderZoom, readerFontPx, READER_ZOOM_MAX, READER_ZOOM_MIN } from '../../utils/readerZoom'
+import {
+  formatReaderZoom,
+  readerFontPx,
+  READER_ZOOM_MAX,
+  READER_ZOOM_MIN,
+  READER_ZOOM_STEP,
+  READER_ZOOM_WHEEL_STEP
+} from '../../utils/readerZoom'
+import { ScaleSlider } from '../ui/ScaleSlider'
 import { useBookStore } from '../../stores/bookStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useAiStore } from '../../stores/aiStore'
@@ -180,7 +186,7 @@ export function AiReaderContent({
 }: AiReaderContentProps) {
   /** 缩放作用域 = 正文舞台；hook 靠它判断页面是否真的可见（听书模式 DOM 仍挂载） */
   const zoomScopeRef = useRef<HTMLDivElement>(null)
-  const { zoom, zoomIn, zoomOut, resetZoom } = useReaderZoom(zoomScopeRef)
+  const { zoom, setZoom, resetZoom } = useReaderZoom(zoomScopeRef)
   const currentVersionId = useBookStore(s => s.currentVersionId)
   const baseSentenceCount = useBookStore(s => s.books.find(book => book.id === currentBook?.id)?.sentences.length) || sentences.length
   const fullStructure = useMemo(
@@ -1063,43 +1069,6 @@ export function AiReaderContent({
                 <ListChecks className="h-4 w-4" />
               </button>
             )}
-            <div
-              data-reader-zoom-controls="true"
-              className="flex flex-shrink-0 items-center gap-0.5 rounded-lg border border-line/60 bg-surface/40 px-0.5"
-            >
-              <button
-                type="button"
-                data-reader-zoom-out="true"
-                className="icon-btn-sm disabled:pointer-events-none disabled:opacity-30"
-                title="缩小阅读正文（Ctrl+-，最小 50%）"
-                aria-label="缩小阅读正文"
-                disabled={zoom <= READER_ZOOM_MIN}
-                onClick={zoomOut}
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                data-reader-zoom-reset="true"
-                className="min-w-[3.25rem] rounded-md px-1 py-1 text-center text-[11px] font-medium tabular-nums text-fg-muted transition-colors hover:bg-primary/10 hover:text-primary"
-                title={`当前缩放 ${formatReaderZoom(zoom)}；点击恢复 100%（Ctrl+0）`}
-                aria-label={`当前缩放 ${formatReaderZoom(zoom)}，点击恢复 100%`}
-                onClick={resetZoom}
-              >
-                {formatReaderZoom(zoom)}
-              </button>
-              <button
-                type="button"
-                data-reader-zoom-in="true"
-                className="icon-btn-sm disabled:pointer-events-none disabled:opacity-30"
-                title="放大阅读正文（Ctrl++，最大 200%）"
-                aria-label="放大阅读正文"
-                disabled={zoom >= READER_ZOOM_MAX}
-                onClick={zoomIn}
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            </div>
             <button
               type="button"
               onClick={() => {
@@ -1293,6 +1262,30 @@ export function AiReaderContent({
                 <span className="text-[10px] text-fg-subtle">正文</span>
               )}
               <div className="flex-1" />
+              {/* 缩放控件放正文底部条：顶栏右侧已有 8 个按钮，不再往里塞。
+                  与书架共用同一套「− / 滑条 / +」素材，百分比小字点击恢复 100%。 */}
+              <ScaleSlider
+                value={zoom}
+                min={READER_ZOOM_MIN}
+                max={READER_ZOOM_MAX}
+                step={READER_ZOOM_WHEEL_STEP}
+                buttonStep={READER_ZOOM_STEP}
+                onChange={setZoom}
+                label="阅读正文缩放"
+                valueLabel={formatReaderZoom(zoom)}
+                trailing={
+                  <button
+                    type="button"
+                    data-reader-zoom-reset="true"
+                    onClick={resetZoom}
+                    className="min-w-[2.75rem] px-1 text-center text-[10px] tabular-nums text-fg-subtle transition-colors hover:text-primary"
+                    title={`当前 ${formatReaderZoom(zoom)}；点击恢复 100%（Ctrl+0）`}
+                    aria-label={`当前缩放 ${formatReaderZoom(zoom)}，点击恢复 100%`}
+                  >
+                    {formatReaderZoom(zoom)}
+                  </button>
+                }
+              />
               <span
                 data-reader-char-count="true"
                 className="flex-shrink-0 tabular-nums text-[10px] text-fg-subtle"

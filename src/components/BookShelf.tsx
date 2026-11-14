@@ -18,11 +18,11 @@ import {
   FolderPlus,
   Pencil,
   ChevronRight,
-  Minus,
   ListChecks,
   CloudUpload,
   MessagesSquare
 } from 'lucide-react'
+import { ScaleSlider } from './ui/ScaleSlider'
 import { useBookStore } from '../stores/bookStore'
 import { useAlbumStore } from '../stores/albumStore'
 import { useBookmarkStore } from '../stores/bookmarkStore'
@@ -771,36 +771,17 @@ export default function BookShelf({
           ]}
         />
 
-        {/* 书架缩放滑块 — 仅网格视图下显示 */}
+        {/* 书架缩放滑块 — 仅网格视图下显示；与 AI 阅读页共用 ui/ScaleSlider */}
         {viewMode === 'grid' && (
-          <div className="flex items-center gap-1 bg-surface-muted/90/[0.05] rounded-xl px-1.5 py-1">
-            <button
-              onClick={() => setShelfScale((s) => Math.max(SHELF_SCALE_MIN, s - 1))}
-              disabled={shelfScale <= SHELF_SCALE_MIN}
-              className="icon-btn-sm disabled:opacity-30"
-              title="缩小"
-            >
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <input
-              type="range"
-              min={SHELF_SCALE_MIN}
-              max={SHELF_SCALE_MAX}
-              step={1}
-              value={shelfScale}
-              onChange={(e) => setShelfScale(Number(e.target.value))}
-              className="w-20 h-1 accent-primary cursor-pointer"
-              title={`缩放：${shelfScale}/${SHELF_SCALE_MAX}`}
-            />
-            <button
-              onClick={() => setShelfScale((s) => Math.min(SHELF_SCALE_MAX, s + 1))}
-              disabled={shelfScale >= SHELF_SCALE_MAX}
-              className="icon-btn-sm disabled:opacity-30"
-              title="放大"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <ScaleSlider
+            value={shelfScale}
+            min={SHELF_SCALE_MIN}
+            max={SHELF_SCALE_MAX}
+            step={1}
+            onChange={setShelfScale}
+            label="书架缩放"
+            valueLabel={`${shelfScale}/${SHELF_SCALE_MAX}`}
+          />
         )}
 
         {/* 手动刷新数据 */}
