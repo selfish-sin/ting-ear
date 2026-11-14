@@ -24,7 +24,8 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `src/components/ui/*` | 共享零件：**`Button`（唯一按钮实现，cva 变体 primary/secondary/outline/ghost/danger/link × xs/sm/md/lg/field，另有 `buttonVariants()` 供非 button 元素）**、`ConfirmDialog`（遮罩+Esc+Tab 焦点锁+危险/勾选）、`EmptyState`、`PageToolbar`、`SegmentedControl`（选中实心主色白字）、`AppSelect`（上下键+Enter）、`Switch`、`AnchoredDropdown`；键盘循环在 `utils/uiKeyboard.ts` | 改任何共享 UI 零件 |
 | `src/components/ui/ShortcutHelpDialog.tsx` | 快捷键帮助面板（应用内 `APP_SHORTCUTS` + 全局当前设置加速器；TitleBar 键盘按钮 / `?` 唤起，Esc/遮罩关 + Tab 焦点锁） | 改快捷键帮助 |
 | `src/components/reader/AiReaderView.tsx` | AI 阅读三栏；大纲面板、连续正文、AI 侧栏、顶栏搜索（Ctrl+F）；顶栏 Sparkles=AI 章节名（一键全书，形态过滤见 `chapter-title-kinds` spec）；旧书伪结构 | 改 AI 阅读布局/生命周期/搜索跳转 |
-| `src/components/reader/ContentCards.tsx` / `ContentCard.tsx` | 章节标题去重、正文右键、连续排版、当前句/raw 高亮 | 改正文/高亮/滚动 |
+| `src/components/reader/ContentCards.tsx` / `ContentCard.tsx` | 章节标题去重、正文右键、连续排版、当前句/raw 高亮；**JS 虚拟列表**（`offsetHeight` 测块高 + 垫片），测量 effect 依赖含 `zoom` | 改正文/高亮/滚动 |
+| `src/utils/readerZoom.ts` / `src/hooks/useReaderZoom.ts` | **AI 阅读页自由缩放单点**：倍率常量/clamp/step/字号/格式化/localStorage 读写 + 状态 hook（Ctrl+滚轮/快捷键/持久化/隐藏页可见性判断）；舞台 `style.fontSize` 是唯一缩放入口 | 改 AI 阅读缩放 |
 | `src/components/reader/ChapterOutlinePanel.tsx` | **唯一挂载**的当前章大纲 UI（Brief 渲染/升级/重试/改名）；关系纵览 tab 已删 | 改大纲面板 |
 | `src/components/reader/ChapterOutline.tsx` / `SectionNav.tsx` | **已删除**（曾未挂载） | — |
 | `src/components/reader/ModeSwitch.tsx` / `ReaderHeader.tsx` | AI 阅读/听书切换；阅读页顶栏 | 改模式控件/页头 |
@@ -250,6 +251,7 @@ TTS：`ttsSkip`、`ttsSession`、`engineImport`
 
 ## 当前状态与边界
 
+- **AI 阅读页自由缩放（2026-11-14）**：顶栏 −/百分比/+（点击重置）+ `Ctrl+滚轮`(5%/格) + `Ctrl++/-/0`(10%/步)，范围 50%–200%，localStorage 持久化（两版各自独立）；只缩放正文舞台（`.reader-stage` 注入 `fontSize=17×zoom px`），`ContentCard` 正文改 `text-[1em]` 继承、标题/`reader-paragraph` 的 em 自动跟随，`max-w-[38rem]` 列宽固定；**不用 CSS `zoom`/`transform:scale`**（虚拟列表 `offsetHeight`/`scrollTop`/`scrollIntoView` 坐标系会分裂），`ContentCards` 测量 effect 依赖加 `zoom` 以重测块高；`AiReaderView` 在听书/非 player 视图下 `hidden` 仍挂载 → hook 用 `getClientRects()` 判断舞台可见性防误触发。详见 `.trellis/spec/reader-zoom.md`。
 - **两页空态视觉重构（2026-11-08）**：书架空态从满屏虚线框改为限宽引导卡（书脊装饰 / 格式胶囊 / 拖拽高亮），专辑 tab 与工具栏加分隔与底色；全库问答页头部改页面级标题、离线横幅改圆角提示卡、空态改为专属 `GlobalChatWelcome`（三张提问卡）、指定书行与输入区收成「检索范围 + 悬浮 composer」一组。**只在书架空态与 `variant === 'global'` 分支生效，书内侧栏 book 变体布局及全部逻辑 / IPC 零变更**；`tests/aiComponents.test.ts` 空态文案断言同步。
 - **UI 语义 token 体系（2026-10-21）**：新增 `canvas / surface / fg / line / inverse` 五组语义色（Tailwind 键 ← CSS 变量 `--app-*`，支持 `/alpha`），暗色只覆盖 `html.dark` 变量、组件不再写 `dark:`；全库迁移 490 处硬编码色阶 + 630 处暗色变体（`bg-white`→`bg-surface`、`text-gray-400`→`text-fg-subtle`、`bg-black/5 dark:bg-white/5`→`bg-fg/5`、`dark:bg-dark-surface` 直接摘除）。新增 `ui/Button.tsx`（cva 变体），`globals.css` 拆为 `globals / ui-components / panel-surface` 三文件，动效时长收敛到 `--dur-fast/base/slow` + `--ease-out`。
 - **UI token 门禁**：`npm run lint` 末尾跑 `scripts/check-ui-tokens.mjs`，拦 `text-gray-*` / `bg-white` / `dark:bg-dark-*` 与 `border-l-gray-*` 这类方向边框；白名单仅 `text-white`（主色按钮反白）、`bg-black/N`（遮罩）、`border-t-white`（遮罩上 spinner）、`from/to-slate-*`（占位渐变）。新增 UI 先看能否用语义类，写不出来再扩 token，别绕开门禁。
