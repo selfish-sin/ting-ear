@@ -60,3 +60,19 @@ C:\Users\21886\AppData\Roaming\ting-ear\
 | 日常版书库是空的 | 2026-11-08 起有意从零开始；旧书库在 `_legacy\old-book-data\` |
 | 两个窗口都叫「听伴」 | 正常，靠路径 / 书库内容区分 |
 | dev 有书、日常版没书 | 两版不同步是有意设计，不要「顺手同步」 |
+
+## 5. 打包被占用时的降级路径（2026-11-14 实测）
+
+`npm run package:daily` 的 electron-builder 会先清空 `win-unpacked`。若 `resources\app.asar` 被系统级句柄锁住（Defender / SearchIndexer 一类），会报 `remove … app.asar: The process cannot access the file because it is being used by another process`；此时用 `Get-CimInstance Win32_Process` 查不到任何 `听伴` / TingEar 进程也一样，**不要因此去关用户程序**。
+
+排查顺序：① WMI 确认无日常版进程；② `[IO.File]::Open(path, Open, ReadWrite, None)` 判断独占锁；③ 重命名文件 / 目录（通常同样「访问被拒绝」）；④ 轮询等 60s 仍不释放就换输出目录。
+
+降级发布（已验证可用）：
+
+1. `npx electron-builder --win --dir --config.directories.output=D:/TingEar/app-staging`（新目录无需清空，必定成功）。
+2. 验证 `app-staging\win-unpacked\resources\app.asar` 含本次代码标记，exe 与文件数齐全。
+3. 备份旧 `app.asar` + `听伴.exe`，再用 `FileMode.Open + FileAccess.Write + FileShare.ReadWrite` 把 staging 的这两个文件**成对原地覆盖**——锁只禁止删除 / 改名，仍允许共享写。
+4. **必须成对**：asar 完整性哈希嵌在 exe 里，只换 asar 会 `Asar integrity check failed` 起不来。
+5. 校验 asar 逐字节 + exe SHA256 与 staging 一致，再告知用户重启。
+
+红线不变：不替用户启动或关闭日常版进程、不动两版数据；`backup-*` 只作回滚点，`app-staging` 是临时产物，确认无误后由用户决定是否删除（批量删除会触发工具的 500 文件安全阈值，不要绕过）。
