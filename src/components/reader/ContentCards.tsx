@@ -38,6 +38,8 @@ interface ContentCardsProps {
   /** 右键：强制全书重生成 */
   onForceGenerateBookOutlines?: () => void
   bookOutlineRunning?: boolean
+  /** AI 阅读页缩放倍率：字号变化会让实测块高失效，需重新测量虚拟列表 */
+  zoom?: number
 }
 
 interface ReaderContextMenuState {
@@ -76,7 +78,8 @@ function ContentCards({
   onSeekToChapter,
   onGenerateBookOutlines,
   onForceGenerateBookOutlines,
-  bookOutlineRunning = false
+  bookOutlineRunning = false,
+  zoom = 1
 }: ContentCardsProps) {
   // 句子索引自订阅：逐句推进只让正文高亮/滚动自己重渲染，
   // 不再经 props 把高频 currentSentenceIndex 传导给父级整树。
@@ -152,7 +155,8 @@ function ContentCards({
   const padTop = offsets.tops[startIndex] ?? 0
   const padBottom = Math.max(0, offsets.total - (offsets.tops[endIndex] ?? offsets.total))
 
-  // 测量可见块真实高度
+  // 测量可见块真实高度。
+  // zoom 必须进依赖：缩放改变字号 → 块高变化，旧实测值会让虚拟列表垫片错位。
   useEffect(() => {
     const root = containerRef.current
     if (!root || visibleBlocks.length === 0) return
@@ -167,7 +171,7 @@ function ContentCards({
       }
     }
     if (changed) setMeasureTick((n) => n + 1)
-  }, [visibleBlocks, chapter?.title])
+  }, [visibleBlocks, chapter?.title, zoom])
 
   // 视口高度
   useEffect(() => {

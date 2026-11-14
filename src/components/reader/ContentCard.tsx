@@ -179,7 +179,7 @@ function ContentCard({
         <>
           {tableData.caption && <p className="reader-table-caption">{tableData.caption}</p>}
           <div className="-mx-1 max-w-full overflow-x-auto">
-            <table className="reader-table w-full min-w-max border-collapse text-sm">
+            <table className="reader-table w-full min-w-max border-collapse text-[0.85em]">
               {tableData.header && (
                 <thead>
                   <tr>
@@ -308,7 +308,7 @@ function ContentCard({
       {!collapsed && (
         <div
           className={cn(
-            'text-[17px] leading-[1.9] text-fg',
+            'text-[1em] leading-[1.9] text-fg',
             !block.ttsSkip && onSpeakRaw && 'pr-8',
             isNote && 'mt-2 text-sm leading-7 text-fg-muted',
             block.type === 'quote' && 'flex gap-3 italic text-fg',

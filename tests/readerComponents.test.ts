@@ -233,6 +233,26 @@ async function run(): Promise<void> {
     assert.match(readerSource, /useBookStore\(\(state\) => state\.sentences\)/)
     assert.match(readerSource, /useBookStore\(\(state\) => state\.isLoading\)/)
 
+    // 自由缩放：舞台注入缩放字号、顶栏三控件、沉浸时控件隐藏、正文继承字号、虚拟列表重测
+    assert.match(structuredMarkup, /data-reader-zoom="100%"/)
+    assert.match(structuredMarkup, /font-size:17px/)
+    assert.match(structuredMarkup, /data-reader-zoom-out="true"/)
+    assert.match(structuredMarkup, /data-reader-zoom-reset="true"/)
+    assert.match(structuredMarkup, /data-reader-zoom-in="true"/)
+    assert.doesNotMatch(immersiveMarkup, /data-reader-zoom-out="true"/)
+    assert.match(immersiveMarkup, /data-reader-zoom="100%"/)
+    assert.match(paragraphMarkup, /text-\[1em\]/)
+    assert.match(readerSource, /useReaderZoom\(zoomScopeRef\)/)
+    assert.match(readerSource, /readerFontPx\(zoom\)/)
+    assert.match(
+      readFileSync(join(process.cwd(), 'src/components/reader/ContentCards.tsx'), 'utf8'),
+      /\[visibleBlocks, chapter\?\.title, zoom\]/
+    )
+    assert.match(
+      readFileSync(join(process.cwd(), 'src/shortcuts.ts'), 'utf8'),
+      /自由缩放阅读正文/
+    )
+
     console.log('  ok renders chapter contracts, continuous paragraphs, semantic blocks, and accessible controls')
     console.log('Reader components result: 2 passed')
   } catch (error) {

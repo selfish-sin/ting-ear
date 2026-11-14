@@ -9,12 +9,16 @@ import {
   ListTree,
   Loader2,
   MessageSquareText,
+  Minus,
+  Plus,
   Search,
   Sparkles,
   Trash2,
   X
 } from 'lucide-react'
 import { useSafeTimeout } from '../../hooks/useSafeTimeout'
+import { useReaderZoom } from '../../hooks/useReaderZoom'
+import { formatReaderZoom, readerFontPx, READER_ZOOM_MAX, READER_ZOOM_MIN } from '../../utils/readerZoom'
 import { useBookStore } from '../../stores/bookStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useAiStore } from '../../stores/aiStore'
@@ -174,6 +178,9 @@ export function AiReaderContent({
   showToast,
   onOpenSettings
 }: AiReaderContentProps) {
+  /** 缩放作用域 = 正文舞台；hook 靠它判断页面是否真的可见（听书模式 DOM 仍挂载） */
+  const zoomScopeRef = useRef<HTMLDivElement>(null)
+  const { zoom, zoomIn, zoomOut, resetZoom } = useReaderZoom(zoomScopeRef)
   const currentVersionId = useBookStore(s => s.currentVersionId)
   const baseSentenceCount = useBookStore(s => s.books.find(book => book.id === currentBook?.id)?.sentences.length) || sentences.length
   const fullStructure = useMemo(
@@ -1056,6 +1063,43 @@ export function AiReaderContent({
                 <ListChecks className="h-4 w-4" />
               </button>
             )}
+            <div
+              data-reader-zoom-controls="true"
+              className="flex flex-shrink-0 items-center gap-0.5 rounded-lg border border-line/60 bg-surface/40 px-0.5"
+            >
+              <button
+                type="button"
+                data-reader-zoom-out="true"
+                className="icon-btn-sm disabled:pointer-events-none disabled:opacity-30"
+                title="缩小阅读正文（Ctrl+-，最小 50%）"
+                aria-label="缩小阅读正文"
+                disabled={zoom <= READER_ZOOM_MIN}
+                onClick={zoomOut}
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                data-reader-zoom-reset="true"
+                className="min-w-[3.25rem] rounded-md px-1 py-1 text-center text-[11px] font-medium tabular-nums text-fg-muted transition-colors hover:bg-primary/10 hover:text-primary"
+                title={`当前缩放 ${formatReaderZoom(zoom)}；点击恢复 100%（Ctrl+0）`}
+                aria-label={`当前缩放 ${formatReaderZoom(zoom)}，点击恢复 100%`}
+                onClick={resetZoom}
+              >
+                {formatReaderZoom(zoom)}
+              </button>
+              <button
+                type="button"
+                data-reader-zoom-in="true"
+                className="icon-btn-sm disabled:pointer-events-none disabled:opacity-30"
+                title="放大阅读正文（Ctrl++，最大 200%）"
+                aria-label="放大阅读正文"
+                disabled={zoom >= READER_ZOOM_MAX}
+                onClick={zoomIn}
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -1193,8 +1237,14 @@ export function AiReaderContent({
           />
         )}
         <main className="flex min-w-0 flex-1 flex-col p-2 sm:p-2.5">
-          {/* 正文舞台：加厚毛玻璃垫，字可读，四周仍透出底图色彩 */}
-          <div className="reader-stage panel-readable flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
+          {/* 正文舞台：加厚毛玻璃垫，字可读，四周仍透出底图色彩。
+              fontSize 是缩放唯一入口：只改 font-size，不用 CSS zoom（虚拟列表坐标系会分裂）。 */}
+          <div
+            ref={zoomScopeRef}
+            data-reader-zoom={formatReaderZoom(zoom)}
+            className="reader-stage panel-readable flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl"
+            style={{ fontSize: `${readerFontPx(zoom)}px` }}
+          >
             <ContentCards
               chapter={chapter}
               sentences={sentences}
@@ -1209,6 +1259,7 @@ export function AiReaderContent({
                 requestBookOutlines(true)
               }}
               bookOutlineRunning={Boolean(bookOutlineJob)}
+              zoom={zoom}
             />
           </div>
           {!immersive && (
