@@ -332,7 +332,12 @@ app.whenReady().then(async () => {
   })
   registerTtsHandlers(logService, engineManager)
   registerAsrHandlers(logService, asrEngineManager)
-  registerTranscriptHandlers(logService, transcriptService, transcriptAnalysis)
+  registerTranscriptHandlers(
+    logService,
+    transcriptService,
+    transcriptAnalysis,
+    () => activeSettings.get().transcript
+  )
   registerWindowHandlers(logService, mainWindow)
   registerBookmarkHandlers(logService)
   registerLogHandlers(logService)

@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getDataDir } from '../../ipc/fileHandlers'
 import type {
@@ -72,13 +73,20 @@ export class AsrEngineManager {
     }
   }
 
-  /** 保存失败向上抛，不被 IPC 静默吞掉 */
+  /** 保存失败向上抛，不被 IPC 静默吞掉；tmp+rename 原子写 */
   private saveConfig(): void {
     const payload: StoredConfig = {
       activeEngineId: this.activeEngineId,
       engines: this.config
     }
-    writeFileSync(this.getConfigPath(), JSON.stringify(payload, null, 2), 'utf-8')
+    const path = this.getConfigPath()
+    const tmp = `${path}.${randomUUID()}.tmp`
+    writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf-8')
+    try {
+      renameSync(tmp, path)
+    } finally {
+      if (existsSync(tmp)) rmSync(tmp, { force: true })
+    }
   }
 
   private init(): void {

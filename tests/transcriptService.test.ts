@@ -2,7 +2,7 @@
  * 转写会话持久化测试：原子写/.bak/音频/崩溃修复/删除。
  * Run: npx tsx tests/transcriptService.test.ts
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { TranscriptService } from '../electron/services/transcript-service'
@@ -120,6 +120,7 @@ async function main(): Promise<void> {
     })
     const file = join(dataDir, 'transcripts', 'book-2', `${broken.id}.json`)
     writeFileSync(file, JSON.stringify(broken), 'utf-8')
+    utimesSync(file, new Date(0), new Date(0))
     const repaired = service.getSession('book-2', broken.id)
     const persisted = JSON.parse(readFileSync(file, 'utf-8'))
     return (

@@ -223,7 +223,8 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
       if (event.type === 'speech-start') {
         if (!recorderRef.current) startSegment(now)
       } else {
-        restartAfterStopRef.current = event.reason === 'max-duration'
+        restartAfterStopRef.current =
+          event.reason === 'max-duration' && Boolean(recorderRef.current)
         finishSegment(now)
       }
     }

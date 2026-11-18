@@ -7,6 +7,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync
 } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -19,6 +20,8 @@ import { assertSafeBookId } from './library-storage'
 
 const SCHEMA_VERSION = 1
 const AUDIO_EXTENSIONS = new Set(['webm', 'wav', 'mp3', 'm4a', 'ogg'])
+/** 本进程启动时间：只有早于它的 running/transcribing 才视为上次崩溃残留 */
+const PROCESS_STARTED_AT = Date.now()
 
 function assertSafeId(value: unknown, label: string): asserts value is string {
   if (
@@ -125,7 +128,9 @@ export class TranscriptService {
   getSession(bookId: string, sessionId: string): TranscriptSession | null {
     const session = this.readSession(bookId, sessionId)
     if (!session) return null
-    const repaired = repairSession(session)
+    const file = this.sessionPath(bookId, sessionId)
+    const mtime = existsSync(file) ? statSync(file).mtimeMs : 0
+    const repaired = repairSession(session, mtime < PROCESS_STARTED_AT)
     if (repaired) {
       repaired.revision = session.revision + 1
       this.writeSession(bookId, repaired)
@@ -320,7 +325,7 @@ export class TranscriptService {
   private requireSession(bookId: string, sessionId: string): TranscriptSession {
     const session = this.readSession(bookId, sessionId)
     if (!session) throw new Error(`转写会话不存在：${sessionId}`)
-    return repairSession(session) || session
+    return repairSession(session, false) || session
   }
 
   private readSession(bookId: string, sessionId: string): TranscriptSession | null {
@@ -369,8 +374,12 @@ export class TranscriptService {
   }
 }
 
-/** 崩溃恢复：running → pending，transcribing → failed；返回新对象或 null */
-function repairSession(session: TranscriptSession): TranscriptSession | null {
+/** 崩溃恢复：仅修复上次进程残留的 running/transcribing；本进程内进行中的状态不动 */
+function repairSession(
+  session: TranscriptSession,
+  staleFromPreviousProcess: boolean
+): TranscriptSession | null {
+  if (!staleFromPreviousProcess) return null
   let changed = false
   const next: TranscriptSession = {
     ...session,
