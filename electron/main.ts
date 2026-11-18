@@ -38,6 +38,8 @@ interface AppWithQuitFlag {
 }
 import { registerFileHandlers, setCustomDataDir, flushLibraryProgressOnQuit, drainBookTasksOnQuit, getDataDir } from './ipc/fileHandlers'
 import { registerTtsHandlers } from './ipc/ttsHandlers'
+import { registerAsrHandlers } from './ipc/asrHandlers'
+import { AsrEngineManager } from './services/asr-engines/asr-engine-manager'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerBookmarkHandlers } from './ipc/bookmarkHandlers'
 import { registerLogHandlers } from './ipc/logHandlers'
@@ -62,6 +64,7 @@ let tray: Tray | null = null
 let logService: LogService | null = null
 let settingsService: SettingsService | null = null
 let engineManager: EngineManager | null = null
+let asrEngineManager: AsrEngineManager | null = null
 
 function createWindow(): BrowserWindow {
   const iconPath = is.dev
@@ -297,8 +300,10 @@ app.whenReady().then(async () => {
   // then register ALL handlers before the async init — this ensures window controls
   // and other handlers are available immediately when the renderer loads.
   engineManager = new EngineManager()
+  asrEngineManager = new AsrEngineManager()
   registerFileHandlers(logService, settingsService, engineManager)
   registerTtsHandlers(logService, engineManager)
+  registerAsrHandlers(logService, asrEngineManager)
   registerWindowHandlers(logService, mainWindow)
   registerBookmarkHandlers(logService)
   registerLogHandlers(logService)

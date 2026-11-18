@@ -85,6 +85,22 @@ const api = {
   /** 导出引擎为可分享的部署 JSON */
   ttsExportEngine: (engineId: string) => ipcRenderer.invoke('tts:exportEngine', engineId),
 
+  // === ASR operations ===
+  asrGetEngines: () => ipcRenderer.invoke('asr:getEngines'),
+  asrGetActiveEngine: () => ipcRenderer.invoke('asr:getActiveEngine'),
+  asrSetActiveEngine: (engineId: string) => ipcRenderer.invoke('asr:setActiveEngine', engineId),
+  asrTranscribe: (audio: ArrayBuffer, format: string, engineId?: string) =>
+    ipcRenderer.invoke('asr:transcribe', audio, format, engineId),
+  asrTestEngine: (engineId?: string) => ipcRenderer.invoke('asr:testEngine', engineId),
+  asrAddEngine: (config: unknown) => ipcRenderer.invoke('asr:addEngine', config),
+  asrUpdateEngine: (config: unknown) => ipcRenderer.invoke('asr:updateEngine', config),
+  asrDeleteEngine: (engineId: string) => ipcRenderer.invoke('asr:deleteEngine', engineId),
+  asrUpdateSortOrder: (orderedIds: string[]) =>
+    ipcRenderer.invoke('asr:updateSortOrder', orderedIds),
+  asrProbeEngineUrl: (apiUrl: string) => ipcRenderer.invoke('asr:probeEngineUrl', apiUrl),
+  asrImportEngine: (jsonStr: string) => ipcRenderer.invoke('asr:importEngine', jsonStr),
+  asrExportEngine: (engineId: string) => ipcRenderer.invoke('asr:exportEngine', engineId),
+
   // === Bookmark operations ===
   saveBookmarks: (bookmarks: unknown) => ipcRenderer.invoke('bookmark:save', bookmarks),
   loadBookmarks: () => ipcRenderer.invoke('bookmark:load'),

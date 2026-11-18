@@ -36,6 +36,51 @@ export interface TTSEngineConfig {
   maxTextLength?: number
 }
 
+// === 语音识别（ASR）引擎（与 electron/services/asr-engines/adapter 对齐，仅渲染层使用） ===
+
+export interface AsrCapabilities {
+  mode: 'batch' | 'streaming'
+  twoPass: boolean
+  dynamicCorrection: boolean
+  hotwords: boolean
+  languages: string[]
+  maxAudioSeconds?: number
+  maxAudioBytes?: number
+}
+
+export interface AsrEngineConfig {
+  id: string
+  name: string
+  type: 'siliconflow' | 'openai' | 'http' | 'local'
+  enabled: boolean
+  apiUrl?: string
+  apiKey?: string
+  model?: string
+  requestMethod?: 'POST' | 'GET'
+  fileField?: string
+  modelField?: string
+  extraFormFields?: Record<string, string>
+  responseTextField?: string
+  capabilities?: Partial<AsrCapabilities>
+  sortOrder?: number
+  localCommand?: string
+  localWorkDir?: string
+}
+
+export interface AsrResult {
+  success: boolean
+  text?: string
+  error?: string
+  traceId?: string
+}
+
+export interface AsrTestResult {
+  success: boolean
+  error?: string
+}
+
+export type AsrAudioFormat = 'webm' | 'wav' | 'mp3' | 'm4a' | 'ogg'
+
 export interface Api {
   selectFile: () => Promise<string[] | null>
   importFile: (filePath: string) => Promise<ImportResult>
@@ -105,6 +150,32 @@ export interface Api {
     detectedFormat?: string
   }>
   ttsExportEngine: (engineId: string) => Promise<string | null>
+  // ASR（语音识别）引擎
+  asrGetEngines: () => Promise<AsrEngineConfig[]>
+  asrGetActiveEngine: () => Promise<string>
+  asrSetActiveEngine: (engineId: string) => Promise<{ success: boolean; error?: string }>
+  asrTranscribe: (
+    audio: ArrayBuffer,
+    format: AsrAudioFormat,
+    engineId?: string
+  ) => Promise<AsrResult>
+  asrTestEngine: (engineId?: string) => Promise<AsrTestResult>
+  asrAddEngine: (config: AsrEngineConfig) => Promise<{ success: boolean; error?: string }>
+  asrUpdateEngine: (config: AsrEngineConfig) => Promise<{ success: boolean; error?: string }>
+  asrDeleteEngine: (engineId: string) => Promise<{ success: boolean; error?: string }>
+  asrUpdateSortOrder: (orderedIds: string[]) => Promise<{ success: boolean; error?: string }>
+  asrProbeEngineUrl: (apiUrl: string) => Promise<{
+    suggestedName: string
+    suggestedType: 'siliconflow' | 'openai' | 'http'
+    isOpenAICompatible: boolean
+  }>
+  asrImportEngine: (jsonStr: string) => Promise<{
+    success: boolean
+    error?: string
+    config?: AsrEngineConfig
+    detectedFormat?: string
+  }>
+  asrExportEngine: (engineId: string) => Promise<string | null>
   // Bookmark operations
   saveBookmarks: (bookmarks: Bookmark[]) => Promise<void>
   loadBookmarks: () => Promise<Bookmark[]>
