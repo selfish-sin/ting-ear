@@ -458,6 +458,19 @@ export interface Api {
     filePath?: string
     error?: string
   }>
+  /** 书籍索引：读取（含 stale 标记：正文变了但索引还在） */
+  atlasGet: (bookId: string) => Promise<AtlasGetResult>
+  /** 书籍索引：生成单章（force 时忽略缓存） */
+  atlasGenerate: (request: {
+    bookId: string
+    chapterIndex: number
+    force?: boolean
+  }) => Promise<AtlasGenerateResult>
+  /** 书籍索引：全书逐章生成（进度事件 onAtlasProgress，可取消） */
+  atlasBrowse: (request: { bookId: string; force?: boolean }) => Promise<AtlasBrowseResult>
+  atlasCancel: () => Promise<{ cancelled: boolean }>
+  atlasDelete: (bookId: string) => Promise<{ success: boolean; error?: string }>
+  onAtlasProgress: (handler: (progress: AtlasProgress) => void) => () => void
   /** 导出校对稿（当前文本 → TXT，每句一行），供外部 Agent 整本校对 */
   exportProofread: (bookId: string) => Promise<{ success: boolean; filePath?: string; error?: string }>
   /** 预览导出校对稿：当前正文句数/字符数/抽样（不落盘），供导出前确认页 */
@@ -853,6 +866,86 @@ export interface Bookmark {
   quote?: string
   /** 章锚点（`index:startIndex:sentenceCount`）：句子索引漂移时可判断该笔记定位是否还可靠 */
   chapterKey?: string
+}
+
+// === 书籍索引（atlas）：把「谁/什么概念在哪些章出现过」变成可查索引 ===
+
+export type AtlasEntityKind = 'person' | 'concept' | 'term' | 'place' | 'org'
+
+export interface AtlasMention {
+  chapterIndex: number
+  chapterKey: string
+  /** 该章出现次数（确定性统计，不由模型给） */
+  count: number
+}
+
+export interface AtlasEntity {
+  id: string
+  name: string
+  kind: AtlasEntityKind
+  aliases: string[]
+  definition: string
+  firstChapter: number
+  mentions: AtlasMention[]
+}
+
+export interface AtlasRelation {
+  a: string
+  b: string
+  kind: 'cooccur'
+  /** 共现章数 / min(两实体出现章数) */
+  weight: number
+  chapters: number[]
+}
+
+export interface AtlasChapterStatus {
+  status: 'extracted' | 'failed'
+  contentHash: string
+  entityCount: number
+  extractedAt: string
+  error?: string
+}
+
+export interface AtlasFile {
+  version: number
+  bookId: string
+  /** 生成时的 structureMeta.contentHash；变了说明正文已变，索引标记过期 */
+  contentHash: string
+  generatedAt: string
+  entities: AtlasEntity[]
+  relations: AtlasRelation[]
+  chapterStatus: Record<string, AtlasChapterStatus>
+}
+
+export interface AtlasProgress {
+  bookId: string
+  chapterIndex: number
+  chapterTotal: number
+  done: number
+  failed: number
+}
+
+export interface AtlasGetResult {
+  success: boolean
+  atlas?: AtlasFile
+  stale?: boolean
+  chapterCount?: number
+  error?: string
+}
+
+export interface AtlasGenerateResult {
+  success: boolean
+  atlas?: AtlasFile
+  cached?: boolean
+  error?: string
+}
+
+export interface AtlasBrowseResult {
+  success: boolean
+  done?: number
+  failed?: number
+  cancelled?: boolean
+  error?: string
 }
 
 export interface LogEntry {

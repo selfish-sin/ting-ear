@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { PlayerSnapshot, SubtitleStyle } from '../src/global'
+import type { AtlasProgress, PlayerSnapshot, SubtitleStyle } from '../src/global'
 
 // Custom APIs for renderer
 const api = {
@@ -32,6 +32,20 @@ const api = {
   exportBookmarks: (bookId: string) => ipcRenderer.invoke('file:exportBookmarks', bookId),
   /** 导出全部笔记与书签为一个 Markdown（按书分组，含原文片段与批注） */
   exportAllNotes: () => ipcRenderer.invoke('file:exportAllNotes'),
+
+  // === 书籍索引（atlas）：实体/别名/章映射 ===
+  atlasGet: (bookId: string) => ipcRenderer.invoke('atlas:get', { bookId }),
+  atlasGenerate: (request: { bookId: string; chapterIndex: number; force?: boolean }) =>
+    ipcRenderer.invoke('atlas:generate', request),
+  atlasBrowse: (request: { bookId: string; force?: boolean }) =>
+    ipcRenderer.invoke('atlas:browse', request),
+  atlasCancel: () => ipcRenderer.invoke('atlas:cancel'),
+  atlasDelete: (bookId: string) => ipcRenderer.invoke('atlas:delete', { bookId }),
+  onAtlasProgress: (handler: (progress: AtlasProgress) => void) => {
+    const listener = (_event: unknown, progress: AtlasProgress) => handler(progress)
+    ipcRenderer.on('atlas:progress', listener)
+    return () => ipcRenderer.removeListener('atlas:progress', listener)
+  },
   /** 导出校对稿（当前文本 → TXT，每句一行） */
   exportProofread: (bookId: string) => ipcRenderer.invoke('file:exportProofread', bookId),
   /** 预览导出校对稿：当前正文句数/字符数/抽样（不落盘），供导出前确认页 */

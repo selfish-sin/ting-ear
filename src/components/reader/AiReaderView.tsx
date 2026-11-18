@@ -29,6 +29,8 @@ import { useBookStore } from '../../stores/bookStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useAiStore } from '../../stores/aiStore'
 import { useBookmarkStore } from '../../stores/bookmarkStore'
+import { useAtlasStore } from '../../stores/atlasStore'
+import { entitiesForChapter, expandSearchTerms } from '../../utils/atlasView'
 import type {
   AiChapterTitleItem,
   Block,
@@ -48,6 +50,7 @@ import {
 import { generateAndApplyChapterTitles } from '../../utils/aiChapterTitleRun'
 import ReaderHeader from './ReaderHeader'
 import ChapterOutlinePanel from './ChapterOutlinePanel'
+import ChapterEntitiesPanel from './ChapterEntitiesPanel'
 import ContentCards from './ContentCards'
 import AiChatPanel from '../ai/AiChatPanel'
 import AiPlaybackCapsule from './AiPlaybackCapsule'
@@ -242,6 +245,8 @@ export function AiReaderContent({
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [searchMatches, setSearchMatches] = useState<number[]>([])
   const [searchCurrent, setSearchCurrent] = useState(0)
+  /** 本次搜索是否用别名扩展过（结果里包含别名命中） */
+  const [searchAliasHint, setSearchAliasHint] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
   // 搜索前的位置，用于「返回」
   const searchOriginRef = useRef<number | null>(null)
@@ -318,21 +323,7 @@ export function AiReaderContent({
     return () => clearTimeout(timer)
   }, [searchQuery])
 
-  // === 搜索：计算匹配（只对防抖后的查询词全文扫描） ===
-  useEffect(() => {
-    if (!debouncedQuery.trim()) {
-      setSearchMatches([])
-      setSearchCurrent(0)
-      return
-    }
-    const q = debouncedQuery.trim().toLowerCase()
-    const matches: number[] = []
-    for (let i = 0; i < sentences.length; i++) {
-      if (sentences[i].toLowerCase().includes(q)) matches.push(i)
-    }
-    setSearchMatches(matches)
-    setSearchCurrent(0)
-  }, [debouncedQuery, sentences])
+  // （搜索匹配 effect 依赖 atlas，放在索引选择器之后定义，避免 TDZ）
 
   // 正文是「当前章 + 虚拟窗口」渲染：跳转目标句可能还没进 DOM。
   // 返回 true=已精确定位；false=未渲染，顺带滚向目标前方最近的已渲染段逼出目标段。
@@ -495,6 +486,49 @@ export function AiReaderContent({
     },
     [currentBook, sentences, rangeStart, stableIndex, activeChapterKey, addNote, showToast]
   )
+
+  // === 书籍索引（人物与概念）：只读视图，生成走 IPC（aux 引擎） ===
+  const atlas = useAtlasStore((state) => state.atlas)
+  const atlasStale = useAtlasStore((state) => state.stale)
+  const atlasLoading = useAtlasStore((state) => state.loading)
+  const atlasGenerating = useAtlasStore((state) => state.generating)
+  const atlasProgress = useAtlasStore((state) => state.progress)
+  const atlasError = useAtlasStore((state) => state.error)
+  const loadAtlas = useAtlasStore((state) => state.load)
+  const generateAtlasChapter = useAtlasStore((state) => state.generateChapter)
+  const browseAtlas = useAtlasStore((state) => state.browseBook)
+  const cancelAtlas = useAtlasStore((state) => state.cancel)
+  // 实体面板默认展开：大纲默认收起，展开大纲即可直接看到实体
+  const [entitiesCollapsed, setEntitiesCollapsed] = useState(false)
+
+  // === 搜索：计算匹配（只对防抖后的查询词全文扫描；带别名扩展） ===
+  useEffect(() => {
+    if (!debouncedQuery.trim()) {
+      setSearchMatches([])
+      setSearchCurrent(0)
+      setSearchAliasHint(false)
+      return
+    }
+    // 索引存在时把别名一起纳入候选：「老张」也能搜到只写「张三」的句子
+    const terms = expandSearchTerms(atlas, debouncedQuery)
+    const matches: number[] = []
+    for (let i = 0; i < sentences.length; i++) {
+      const lower = sentences[i].toLowerCase()
+      if (terms.some((term) => lower.includes(term))) matches.push(i)
+    }
+    setSearchMatches(matches)
+    setSearchCurrent(0)
+    setSearchAliasHint(terms.length > 1)
+  }, [debouncedQuery, sentences, atlas])
+
+  const chapterEntities = useMemo(
+    () => entitiesForChapter(atlas, stableIndex),
+    [atlas, stableIndex]
+  )
+
+  useEffect(() => {
+    if (currentBook?.id) void loadAtlas(currentBook.id)
+  }, [currentBook?.id, loadAtlas])
 
   useEffect(() => {
     if (!requestBookId || requestChapterIndex < 0 || !window.api?.aiOutlineGet) return
@@ -1151,7 +1185,8 @@ export function AiReaderContent({
             className="flex-1 max-w-xs text-sm px-2 py-1 rounded border border-line bg-surface text-fg outline-none focus:border-primary"
           />
           {searchQuery && (
-            <span className="text-xs text-fg-muted whitespace-nowrap">
+            <span className="text-xs text-fg-muted whitespace-nowrap" title={searchAliasHint ? '结果包含别名命中' : undefined}>
+              {searchAliasHint && searchMatches.length > 0 ? '含别名 · ' : ''}
               {searchMatches.length > 0 ? `${searchCurrent + 1}/${searchMatches.length}` : '无匹配'}
             </span>
           )}
@@ -1236,6 +1271,30 @@ export function AiReaderContent({
             collapsed={outlineCollapsed}
             onCollapsedChange={setOutlineCollapsed}
             onGenerate={generateOutline}
+            extra={
+              <ChapterEntitiesPanel
+                entities={chapterEntities}
+                totalEntities={atlas?.entities.length ?? 0}
+                stale={atlasStale}
+                loading={atlasLoading}
+                generating={atlasGenerating}
+                progress={atlasProgress}
+                error={atlasError}
+                collapsed={entitiesCollapsed}
+                onCollapsedChange={setEntitiesCollapsed}
+                onGenerate={(force) => {
+                  if (currentBook) void generateAtlasChapter(currentBook.id, stableIndex, force)
+                }}
+                onBrowse={() => {
+                  if (currentBook) void browseAtlas(currentBook.id)
+                }}
+                onCancel={() => void cancelAtlas()}
+                onNavigateChapter={(chapterIndex) => {
+                  const target = fullStructure[chapterIndex]
+                  if (target) seekOnly(target.sentenceRange[0])
+                }}
+              />
+            }
           />
         )}
         <main className="flex min-w-0 flex-1 flex-col p-2 sm:p-2.5">

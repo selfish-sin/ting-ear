@@ -31,6 +31,8 @@ interface ChapterOutlinePanelProps {
   onCollapsedChange?: (collapsed: boolean) => void
   /** 生成大纲；force=true 覆盖已有缓存（重新生成）；summaryLength=0 自动，>0 手动覆盖 */
   onGenerate: (force: boolean, summaryLength?: number) => void
+  /** 顶部插槽（当前用于「人物与概念」面板），避免再开一列侧栏 */
+  extra?: React.ReactNode
 }
 
 function ChapterOutlinePanelImpl({
@@ -42,7 +44,8 @@ function ChapterOutlinePanelImpl({
   error,
   collapsed = false,
   onCollapsedChange,
-  onGenerate
+  onGenerate,
+  extra
 }: ChapterOutlinePanelProps) {
   const [elapsed, setElapsed] = useState(0)
   const [selectedLength, setSelectedLength] = useState(0) // 0 = 自动
@@ -107,6 +110,8 @@ function ChapterOutlinePanelImpl({
           <button type="button" className="icon-btn h-7 w-7 mx-0.5" title="收起本章简述" onClick={() => onCollapsedChange?.(true)}><PanelLeftClose className="h-3 w-3" /></button>
         </div>
       </div>
+
+      {extra && <div className="px-2 pt-2">{extra}</div>}
 
       <div className="flex min-h-0 flex-1 flex-col">
         {/* 字数选择器 */}
