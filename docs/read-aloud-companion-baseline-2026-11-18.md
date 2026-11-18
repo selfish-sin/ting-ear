@@ -230,7 +230,7 @@
   - 首版只星辰一个内置引擎可用，但接口/管理器/设置面板/自定义/local 预留全在 → 后续换本地或别的云 = 加 adapter + 配置。
 - 影响：ASR 引擎子系统本身 ~10 IPC + 多模块 → 强化 §6.17 的 M2 分级。
 
-### 9.12 仍待定（下一步逐个收敛）
+### 9.12 仍待定（已由 §9.19 批量收敛）
 ②校对分流细节 ④原文与转写同屏布局 ⑥转写/小结/发现归宿 + Markdown 导出 ⑦发现锚回原句 ⑧深挖接线与成本护栏 ⑩音频保留策略 ⑫随声筛选 ratify ⑬VAD 参数 spike ⑭延迟真机实测 ⑮开口方式（按键 vs 唤醒词）⑯默认模式记忆 ⑰风险分级 M2 确认。
 
 ### 9.14 转写呈现 UX 北极星 = 飞书「两遍」【已核实参照，校对时机待定】
@@ -263,3 +263,33 @@
   5. **引擎配置容纳 batch HTTP(星辰) + streaming WebSocket(阿里/火山/讯飞) + local(FunASR 预留)**；设置面板镜像 TTS + 显示 capabilities。
   6. VAD/分段参数、意图区分/锚定/小结分析遍，各自可配可换。
 - 【首版打底不变】星辰 batch + 停录后校对 + GT 对齐 + 分意图/锚定/小结（脊柱）；每层留后门。用户后续研究流式模型，成本/效果合适则换 adapter+配置切真·飞书式滚动修正，不重构。
+
+### 9.16 ④同屏布局【已定】
+- 【已定】**方案1·右栏转写台**：复用现有右栏槽位（`AiChatPanel` 所在），转写台与 AI 对话 **tab 切换**；原文中心不变；录音入口放**底部条/右栏内**（顶栏已 8 按钮挤，不塞）；录制中可收起右栏让原文沉浸 + 最小录音指示，停录后展开看分析。发现与对话深挖天然相邻。
+- 【已核实・现有 AI 阅读结构】`AiReaderContent` 三栏：左 `ChapterOutlinePanel`(默认收起)+`ChapterEntitiesPanel`(默认展开) / 中 `reader-stage` 正文舞台(`ContentCards` 按句渲染，`data-sentence-index`，毛玻璃+fontSize 缩放) / 右 `AiChatPanel`(顶栏开关，默认关、懒挂载，宽度可调)。顶栏右 8 按钮(全书大纲/AI 章节名/版本/重选范围/搜索/AI 对话 + 播放 capsule + 书名)。沉浸 `immersive` 隐藏左/右/底部条。底部条 = 上下章导航 + `ScaleSlider` 缩放 + 字数。来源：`src/components/reader/AiReaderView.tsx`。
+- 【已核实・可复用锚定基建】`scrollToSentence`(点句居中定位)、选区存笔记 `saveSelectionNote`(句锚+章锚)、`sentenceRange` 预选范围、`activeChapter` 由 `currentSentenceIndex` 派生、`chapterKey` 同源。
+- 【音字对应双向】点转写段 → `scrollToSentence` 跳原句；原文被读句 → 高亮作注意力标记。复用现有基建，不新造。
+
+### 9.17 ⑮开口方式【已定】
+- 【已定】**按钮 + 全局快捷键 toggle**（复用 `shortcuts.ts` + `ShortcutHelpDialog`）。右栏/底部录音按钮点击开始/停止 + 可配全局快捷键。**连续会话**（开始 → 跨章读 → 主动停，切章不停录），非 hold-to-talk。**开始后才听麦克风**（隐私可控、误触低）。沉浸时快捷键不用摸鼠标。
+- 纠正：原 §6.15「按键说话 vs 唤醒词」framing 不贴切——连续朗读非短听写，是 toggle 触发非按住说话。
+
+### 9.18 ⑥归宿+导出 / ⑦发现锚原句【已定】
+- 【已定】**混合**：会话独立存 `transcripts/<bookId>/<sessionId>.json`（段存储 + 导航时间戳 + 小结 + 发现 + status），按书挂回，与 outlines/atlas 同级同范式（contentHash / 原子写+.bak / getDataDir）。**发现可一键「存为笔记」推进 bookmarks**（复用书签页 / 导出 Markdown / 对话证据层 `<my-notes>` `[M1]`）。
+- 【已定】音频 `transcripts/<bookId>/<sessionId>/audio/` 段级持久化绑转写（⑩默认保留倾向）。
+- 【已定】⑦发现锚原句复用 `sentenceIndex + chapterKey + quote` 锚点（bookmark 范式，句子索引漂移可按内容找回）。
+- 【已定】导出 Markdown 复用 `notesMarkdown.ts` 范式（首版允许；导出成书降级可选，伴读非成书）。
+- 【已定】深挖喂现有 agent 对话（`ai-history.json`），发现作证据层（⑧护栏待定）。
+- 【已核实・落盘范式】按书 json：`outlines/<bookId>.json`、`atlas/<bookId>.json`；`bookmarks.json` 笔记(addNote 幂等/回滚)；`notesMarkdown.ts` 导出；`ai-history.json` 对话；原子写 tmp+rename + `.bak` + 空数组覆盖保护；`getDataDir()` 统一；临时书不落盘(进程内存)。来源：CONTEXT.md:219/257、fileHandlers.ts、bookmarkHandlers.ts。
+
+### 9.19 剩余待定点批量收敛【已定・用户授权「按推荐走」2026-11-18】
+用户明示剩余点无重要分歧，授权按推荐定。以下为透明列出供复核：
+- **⑩音频保留【已定】** 默认保留（拒绝被动删除 §1.9）；段级持久化 `transcripts/<bookId>/<sessionId>/audio/` 绑转写；**opus 压缩默认**（~0.2MB/min，约 WAV 1/10，够回听/可回源，原文 GT 校对兜底重转质量），可选 WAV 原始；设置保留开关三档（默认保留 / 结束即删 / 仅留最近 N）；删除走 ConfirmDialog；存储护栏（容量上限 + 清理提示）。
+- **⑧深挖护栏【已定】** 发现「深挖」按钮 → 预填发现 + 锚定原文进现有 agent 对话（复用 search_book/web_search/academic_search/nmem/retrieveGlobal）；护栏复用 `maxToolRounds` + token 预算（参照推荐追问成本下调范式）；**半自动用户驱动跨轮**，首版不做自动多轮迭代研究。
+- **②校对分流【已定】** 朗读段以原文 GT 为准（锚定后直接用原文，转写丢弃）；评论段 aux LLM + 术语清理（无 GT，不强行对齐）；校对策略 pluggable，首版默认停录后（§9.14/9.15）。
+- **⑫随声筛选【已定 ratify】** 吸收：分层保存不覆盖原话 / ASR 不确定规则（不静默改写、术语方名人名不自动纠正、优先匹配原文不重写、待锚定不猜）/ 意图区分原则 / 轻回应不抢话最小够用 / 错误可见可恢复可撤回。筛除：完整 IA / 意图六分类全量 / 回应预算三模式全量 / 三条上限 / 跨天边注 / 复习队列打卡成就排行榜。纠正：音频默认保留。
+- **⑯模式记忆【已定】** 记忆上次回应模式（复用 settings 轻量持久化）；首版回应简化为轻回应/不抢话（§4 筛除三模式全量），默认轻回应。
+- **⑰风险分级【已定 M2】** ASR 引擎子系统 ~10 IPC + 转写会话/段/分析/音频 IPC + 多模块（引擎层/转写台 UI/段存储/分析遍/音频/设置面板）→ **M2，需切片**。用户本轮批量授权确认。
+- **⑤全合并【已定】** 首版增量「书内第三形态」，不全合并 AI 阅读+听书；听书能力保留（§1.8）；全合并留后续后门。
+- **⑬VAD 参数 / ⑭延迟【待 spike・不阻塞 design】** 首版倾向：静音 ~800ms 切段 / 最长 ~30s / 停说后秒级出字（星辰 batch）；真机实测后调，列为实现期 spike。
+- **至此 §6 全部待定点收敛**（①③④⑤⑥⑦⑧⑨⑩⑪⑫⑮⑯⑰ + ASR 可插拔/留后门）。⑬⑭ 为实现期 spike。下一步：Trellis Open → prd.md → 用户确认 → design.md（M2 切片）→ 用户确认 → Build。

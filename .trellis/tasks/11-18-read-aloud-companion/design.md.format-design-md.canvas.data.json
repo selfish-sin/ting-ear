@@ -1,0 +1,288 @@
+{
+  "aicoding.formatViewer.designMd": {
+    "schemaVersion": 1,
+    "parserVersion": 5,
+    "sourcePath": "D:\\projects\\ting-ear\\.trellis/tasks/11-18-read-aloud-companion/design.md",
+    "updatedAt": "2026-11-18T12:58:20.535Z",
+    "title": "朗读伴读・转写台 — 技术设计（M2）",
+    "tokens": [],
+    "sections": [
+      {
+        "level": 2,
+        "title": "设计原则",
+        "rawTitle": "0. 设计原则",
+        "excerpt": "- **镜像现有范式，不另造**：ASR 引擎镜像 TTS `EngineManager`；会话/段存储镜像 `outlines/`·`atlas/` 按书 json；发现锚定/导出镜像 `bookmarks`·`notesMarkdown`；深挖镜像现有 agent；分析镜像 aux 大纲生成。\n- **留足后门**（基线 §9.15）：capabilities 驱动适配器、段存储呈现解耦、校对策略 pluggable、batch/streaming/local 配置。\n- **增量第三形态**：听书与现有阅读核心路径不动；关闭转写台入口即回退。\n- **单点定义**：ASR 配置 `asr-engines.json` 独立于 `engines.json`（TTS）；语义色 token；原子写 + `.bak`；错误可见禁静默吞错。",
+        "wordCount": 55,
+        "completeness": "ready"
+      },
+      {
+        "level": 2,
+        "title": "架构总览（分层）",
+        "rawTitle": "1. 架构总览（分层）",
+        "excerpt": "```\n渲染层\n  useRecorder hook ── MediaRecorder(opus) + AudioContext 能量 VAD ──→ 段音频 Blob + 时间戳\n  chapterNavLog ──── 监听 activeChapter 变化 ──→ {chapterKey,startIndex,ts}\n  transcriptStore(Zustand) ── segments[] + session 状态\n  TranscriptPanel(右栏 tab 转写台|对话) ── 录音控件 / 段列表 / 分析视图\n  AsrSettingsPanel(模型页, 与 TtsSettingsPanel 并列)\n        │ IPC: asr:* (引擎)  transcript:* (会话/段/分析/音频/发现)\n主进程\n  asr-engines/ ── IASRAdapter · AsrEngineManager · SiliconFlowAdapter · HttpAdapter · asr-engines.json\n  transcript-service ── 会话 CRUD / 段落盘 / 音频段级持久化 transcripts/<bookId>/<sessionId>.json + audio/\n  transcript-analysis ── 分意图/锚定/校对/小结 (resolveEngine(settings,'aux'))\n  深挖接线 ── 复用 ai-service agent, 发现预填对话 + 证据层\n数据\n  transcripts/<bookId>/<sessionId>.json + audio/ · asr-engines.json · bookmarks.json(发现推笔记) · ai-history.json(深挖)\n```",
+        "wordCount": 91,
+        "completeness": "ready"
+      },
+      {
+        "level": 2,
+        "title": "asr 引擎子系统（镜像 tts electron/services/tts-engines/）",
+        "rawTitle": "2. ASR 引擎子系统（镜像 TTS `electron/services/tts-engines/`）",
+        "excerpt": "新目录 `electron/services/asr-engines/`。",
+        "wordCount": 4,
+        "completeness": "thin"
+      },
+      {
+        "level": 3,
+        "title": "1 iasradapter（镜像 ittsadapter，增 capabilities + 流式后门）",
+        "rawTitle": "2.1 `IASRAdapter`（镜像 `ITTSAdapter`，增 capabilities + 流式后门）",
+        "excerpt": "```ts\nexport interface AsrCapabilities {\n  mode: 'batch' | 'streaming'\n  twoPass: boolean\n  dynamicCorrection: boolean\n  hotwords: boolean\n  languages: string[]\n  maxAudioSeconds?: number\n}\nexport interface AsrResult {\n  success: boolean\n  text?: string\n  error?: string                 // 保留原始原因，禁静默吞错\n  traceId?: string               // X-Trace-Id / x-siliconcloud-trace-id\n}\nexport interface IASRAdapter {\n  readonly engineId: string\n  readonly engineName: string\n  readonly capabilities: AsrCapabilities\n  /** 批量：整段音频 → 文本（首版唯一实现路径） */\n  transcribe(audio: Buffer, opts?: { format?: string; language?: string; hotwords?: string[] }): Promise<AsrResult>\n  testConnection(): Promise<boolean>\n  /** 流式后门：首版 batch 不实现，接口预留；换流式引擎自动启用原生滚动修正 */\n  startStream?(cb: { onPartial: (text: string) => void; onFinal: (text: string) => void }): Promise<{ push(chunk: Buffer): void; stop(): Promise<void> }>\n}\n```",
+        "wordCount": 87,
+        "completeness": "ready"
+      },
+      {
+        "level": 3,
+        "title": "2 asrengineconfig（镜像 ttsengineconfig，src/global.d.ts）",
+        "rawTitle": "2.2 `AsrEngineConfig`（镜像 `TTSEngineConfig`，src/global.d.ts）",
+        "excerpt": "```ts\nexport interface AsrEngineConfig {\n  id: string\n  name: string\n  type: 'siliconflow' | 'openai' | 'http' | 'local'   // local 预留，首版不实现 adapter\n  enabled: boolean\n  apiUrl?: string\n  apiKey?: string\n  model?: string                    // 星辰 = 'TeleAI/TeleSpeechASR'\n  requestMethod?: 'POST' | 'GET'\n  requestTemplate?: Record<string, unknown>\n  responseTextField?: string        // 默认 'text'\n  capabilities?: Partial<AsrCapabilities>\n  sortOrder?: number\n  localCommand?: string             // local 预留\n  localWorkDir?: string\n}\n```",
+        "wordCount": 50,
+        "completeness": "ready"
+      },
+      {
+        "level": 3,
+        "title": "3 asrenginemanager（镜像 enginemanager）",
+        "rawTitle": "2.3 `AsrEngineManager`（镜像 `EngineManager`）",
+        "excerpt": "- `adapters: Map<string, IASRAdapter>`、`config: AsrEngineConfig[]`、`activeEngineId`（默认 `'siliconflow'`）。\n- 配置路径 `join(getDataDir(), 'asr-engines.json')`，loadConfig/saveConfig 镜像 TTS（**修正 TTS 的静默 catch：saveConfig 失败要 log + 抛/Toast，不 ignore**）。\n- `init()`：内置 `SiliconFlowAdapter`；注册自定义 http/openai adapter。\n- `transcribe(audio, engineId?)`：走 active 或指定 adapter；失败保留 `adapterError` 不静默吞错；**无自动回退**（用户主动选引擎，镜像 TTS 决策）。\n- CRUD `addCustomEngine/updateCustomEngine/deleteCustomEngine`（同 id 转更新）；`testConnection`；`probeEngineUrl`；`importEngine`（curl/Python/JSON 一键部署，复用 TTS 解析逻辑形状）；`exportEngine`；`getEngineConfigs`（内置星辰 + 自定义）；`updateSortOrder`。\n- capabilities 暴露给 UI（热词/流式提示）。",
+        "wordCount": 84,
+        "completeness": "ready"
+      },
+      {
+        "level": 3,
+        "title": "4 siliconflowadapter（首版唯一内置）",
+        "rawTitle": "2.4 `SiliconFlowAdapter`（首版唯一内置）",
+        "excerpt": "- `POST https://api.siliconflow.cn/v1/audio/transcriptions`，multipart `file` + `model`（`TeleAI/TeleSpeechASR`）。\n- 返回 `{ text }`；错误码分类 400(20012)/401/403/404/429(TPM)/503(50505)/504，保留原因 + trace 头。\n- `capabilities = { mode:'batch', twoPass:false, dynamicCorrection:false, hotwords:false, languages:['zh','en',...], maxAudioSeconds:3600 }`。\n- 约束：≤1 小时 / ≤50MB；无流式/热词/language/prompt 参数（热词缓解在校对层）。",
+        "wordCount": 57,
+        "completeness": "ready"
+      },
+      {
+        "level": 3,
+        "title": "5 ipc asr:（镜像 tts:，electron/ipc/asrhandlers.ts）",
+        "rawTitle": "2.5 IPC `asr:*`（镜像 `tts:*`，`electron/ipc/asrHandlers.ts`）",
+        "excerpt": "| 通道 | 签名 |\n|---|---|\n| `asr:getEngines` | `() → AsrEngineConfig[]` |\n| `asr:getActiveEngine` | `() → string` |\n| `asr:setActiveEngine` | `(engineId) → void` |\n| `asr:transcribe` | `(audio: ArrayBuffer, format: string, engineId?) → AsrResult` |\n| `asr:testEngine` | `(engineId) → boolean` |\n| `asr:addEngine` | `(config) → void` |\n| `asr:updateEngine` | `(config) → void` |\n| `asr:deleteEngine` | `(engineId) → void` |\n| `asr:probeEngineUrl` | `(apiUrl, apiKey?) → {suggestedName,suggestedType,...}` |\n| `asr:importEngine` | `(jsonStr) → {success,error?,config?,detectedFormat?}` |\n| `asr:exportEngine` | `(engineId) → string|null` |",
+        "wordCount": 56,
+        "completeness": "ready"
+      },
+      {
+        "level": 3,
+        "title": "6 preload + global.d.ts（三方契约一致）",
+        "rawTitle": "2.6 preload + global.d.ts（三方契约一致）",
+        "excerpt": "`window.api.asrGetEngines/asrGetActiveEngine/asrSetActiveEngine/asrTranscribe/asrTestEngine/asrAddEngine/asrUpdateEngine/asrDeleteEngine/asrProbeEngineUrl/asrImportEngine/asrExportEngine` + 类型 `AsrEngineConfig/AsrResult/AsrCapabilities`。**改 IPC 必 `npm run typecheck`。**",
+        "wordCount": 23,
+        "completeness": "thin"
+      },
+      {
+        "level": 2,
+        "title": "录音与 vad（渲染层 src/hooks/userecorder.ts）",
+        "rawTitle": "3. 录音与 VAD（渲染层 `src/hooks/useRecorder.ts`）",
+        "excerpt": "- `getUserMedia({audio})` → `MediaRecorder`（opus/webm）+ `AudioContext` `AnalyserNode` 能量 VAD。\n- VAD：能量阈值检测静音 ~800ms 切段 / 最长 ~30s 强制切（参数可配，**实现期 spike 实测调**）。\n- 每段 `{ audioBlob, startTime, endTime }` → `asrTranscribe` → 段 `rawText` 入 store（status=draft）。\n- **章节导航日志**：监听 `activeChapter`/`currentSentenceIndex` 变化，记 `{chapterKey,startIndex,ts}` 到 `session.navLog`（切章不停录）。\n- **开始后才 getUserMedia**（隐私）；toggle 停止释放麦克风轨道。\n- 错误（权限拒绝/设备缺失）分类 + Toast，不静默吞错。",
+        "wordCount": 61,
+        "completeness": "ready"
+      },
+      {
+        "level": 2,
+        "title": "段存储与会话持久化",
+        "rawTitle": "4. 段存储与会话持久化",
+        "excerpt": "",
+        "wordCount": 139,
+        "completeness": "ready"
+      },
+      {
+        "level": 3,
+        "title": "1 数据模型（src/global.d.ts）",
+        "rawTitle": "4.1 数据模型（src/global.d.ts）",
+        "excerpt": "```ts\ninterface TranscriptSegment {\n  id: string\n  audioRef?: string                 // audio/<segmentId>.opus\n  timeRange: [number, number]       // 相对会话起始 ms\n  chapterRef?: string               // 当时屏幕章 chapterKey（由 navLog 时间窗派生）\n  rawText: string\n  correctedText?: string\n  status: 'draft' | 'corrected' | 'final'\n  intent?: 'reading' | 'comment' | 'question' | 'unknown'\n  anchor?: { sentenceIndex: number; chapterKey: string; quote: string } | 'pending'\n}\ninterface Finding {\n  id: string; text: string\n  anchor?: { sentenceIndex: number; chapterKey: string; quote: string }\n  kind: 'confusion' | 'insight' | 'question'\n  pushedToNote?: boolean\n}\ninterface TranscriptSession {\n  id: string; bookId: string\n  startTime: number; endTime?: number\n  startChapterKey: string\n  navLog: { chapterKey: string; startIndex: number; ts: number }[]\n  segments: TranscriptSegment[]\n  analysis?: { summary: string; findings: Finding[]; status: 'pending'|'running'|'done'|'failed'; error?: string }\n  engineId: string\n  schema: number\n}\n```",
+        "wordCount": 99,
+        "completeness": "ready"
+      },
+      {
+        "level": 3,
+        "title": "2 落盘（镜像 outlines/atlas，electron/services/transcript-service.ts）",
+        "rawTitle": "4.2 落盘（镜像 outlines/atlas，`electron/services/transcript-service.ts`）",
+        "excerpt": "- `transcripts/<bookId>/<sessionId>.json` 原子写（tmp+rename）+ `.bak` + 空数组覆盖保护；路径 `getDataDir()`。\n- `transcripts/<bookId>/<sessionId>/audio/<segmentId>.opus` 段级持久化绑转写。\n- `transcriptStore`（Zustand）内存 + 落盘；写盘失败回滚乐观更新（镜像 `addNote`）。\n- **仅书架书**；临时书不落盘（镜像 outline ephemeral）。\n- 会话按书挂回，与 outlines/atlas 同级同范式。",
+        "wordCount": 40,
+        "completeness": "ready"
+      },
+      {
+        "level": 2,
+        "title": "停录分析遍（复用 aux，electron/services/transcript-analysis.ts）",
+        "rawTitle": "5. 停录分析遍（复用 aux，`electron/services/transcript-analysis.ts`）",
+        "excerpt": "- 引擎 `resolveEngine(mergeAiSettings(settings.ai), 'aux')`（与大纲/章节名同源）。\n- 输入：`session.segments` + `navLog` + 各章原文（按 navLog 取当时屏幕章，**400 句软批量**滚动）。\n- 步骤：① 分意图（朗读/评论/提问，不确定归评论，不贴作者标签）② 朗读段锚定（**章由 navLog 时间窗确定性关联**，句 aux 文本对齐，对齐不上标 `pending` 不猜）③ 校对（朗读段以原文 GT 为准 → `correctedText`=原文；评论段 aux+术语清理）④ 小结发现（aux 结构化，镜像大纲生成范式）。\n- **校对策略 pluggable**（后门）：\n  ```ts\n  interface CorrectionStrategy { id: 'stop-batch'|'rolling-aux'|'rolling-reASR'|'engine-native'|'gt-align'; run(ctx): Promise<void> }\n  ```\n  首版默认 `stop-batch` + `gt-align`；rolling/native 留接口不实现。\n- 护栏：每批 ≤400 句原文 + 对应段；`maxToolRounds` + token 预算（参照推荐追问成本下调）。\n- 结果写 `session.analysis` + 段 `correctedText/status/intent/anchor` → store 更新 → **UI 自动回填**（呈现层只读 correctedText）。\n- 失败分类 + 原因 + Toast，不静默吞错；分层保存不覆盖 rawText。",
+        "wordCount": 111,
+        "completeness": "ready"
+      },
+      {
+        "level": 2,
+        "title": "转写台 ui（右栏，镜像 aichatpanel 槽位）",
+        "rawTitle": "6. 转写台 UI（右栏，镜像 AiChatPanel 槽位）",
+        "excerpt": "- `AiReaderView` 右栏：`SegmentedControl` tab「转写台 | 对话」；转写台 = `TranscriptPanel`（新 `src/components/reader/TranscriptPanel.tsx`）。\n- `TranscriptPanel`：录音控件（开始/停止 + 状态 + 时长）+ 段列表（生→校，status/intent 标记，点段跳原句）+ 停录后分析视图（小结 / 发现列表，发现「深挖」「存笔记」按钮）。\n- **录音入口放底部条或右栏内**（顶栏已 8 按钮挤，不塞）；全局快捷键 `shortcuts.ts`。\n- 原文被读句高亮：`ContentCards` 读 anchor 标记（注意力标记，复用 `sentence-active` 范式但弱显示，不 clutter）。\n- 沉浸：录制中可收起右栏 + 最小录音指示；停录展开。\n- 音字对应：点段 → `scrollToSentence`（复用现有）。\n- **语义色 token**，不写 gray/dark:（状态色沿用现有；新状态色待 token 化，见设计债报告）。",
+        "wordCount": 78,
+        "completeness": "ready"
+      },
+      {
+        "level": 2,
+        "title": "asrsettingspanel（模型页，镜像 ttssettingspanel）",
+        "rawTitle": "7. AsrSettingsPanel（模型页，镜像 TtsSettingsPanel）",
+        "excerpt": "- `ModelsSettingsPage` 挂 `AsrSettingsPanel` 与 `TtsSettingsPanel` 并列（模型页 = LLM 对话/辅助 + TTS 朗读输出 + ASR 语音输入）。\n- 引擎卡片列表（当前标记/编辑/测试/删除）+ 添加引擎表单（API URL/名称/类型 siliconflow·openai·http·local/Key/model）+ 一键部署 + **capabilities 显示**（热词/流式提示）。\n- 复用 `settings/primitives`（settingsBtnClass/settingsInputClass/SettingsSlider）。",
+        "wordCount": 44,
+        "completeness": "ready"
+      },
+      {
+        "level": 2,
+        "title": "深挖接线（复用 agent）",
+        "rawTitle": "8. 深挖接线（复用 agent）",
+        "excerpt": "- 发现「深挖」→ 预填发现 text + 锚定原文进 `AiChatPanel` 对话（复用 `pendingChatFocusRequestId` 范式）。\n- 作证据层（镜像 `<my-notes>`）：发现注入对话上下文。\n- 护栏：`maxToolRounds` + token 预算；**半自动用户驱动跨轮**，不自动多轮。",
+        "wordCount": 23,
+        "completeness": "thin"
+      },
+      {
+        "level": 2,
+        "title": "音频保留",
+        "rawTitle": "9. 音频保留",
+        "excerpt": "- 默认保留；opus 压缩默认（MediaRecorder opus/webm）；设置三档（默认保留/结束即删/仅留最近 N）。\n- 删除走 `ConfirmDialog`；存储护栏（容量上限 + 清理提示）。\n- 段级 `audioRef` 绑转写。",
+        "wordCount": 22,
+        "completeness": "thin"
+      },
+      {
+        "level": 2,
+        "title": "ipc transcript: 契约清单（三方一致）",
+        "rawTitle": "10. IPC `transcript:*` 契约清单（三方一致）",
+        "excerpt": "| 通道 | 签名 |\n|---|---|\n| `transcript:createSession` | `(bookId, startChapterKey, engineId) → TranscriptSession` |\n| `transcript:getSession` | `(bookId, sessionId) → TranscriptSession|null` |\n| `transcript:listSessions` | `(bookId) → {id,startTime,endTime,summary}[]` |\n| `transcript:deleteSession` | `(bookId, sessionId) → void`（ConfirmDialog 后） |\n| `transcript:appendSegment` | `(bookId, sessionId, segment) → void` |\n| `transcript:updateSegment` | `(bookId, sessionId, segmentId, patch) → void` |\n| `transcript:saveAudio` | `(bookId, sessionId, segmentId, audio: ArrayBuffer) → audioRef` |\n| `transcript:runAnalysis` | `(bookId, sessionId) → {status}`（异步，进度事件回传） |\n| `transcript:analysisProgress` | 事件 `→ {sessionId, status, progress, error?}` |\n| `transcript:exportMarkdown` | `(bookId, sessionId) → void`（保存框，复用 notesMarkdown 范式） |\n| `transcript:pushFindingToNote` | `(bookId, sessionId, findingId) → {result}`（复用 addNote） |\n| `transcript:getAudio` | `(bookId, sessionId, segmentId) → ArrayBuffer|null`（回听） |\n\n> 音频字节走 ArrayBuffer（镜像 ttsSynthesize 字节优先）；分析异步进度走事件（镜像 ai:chat:done / atlas:progress）。",
+        "wordCount": 102,
+        "completeness": "ready"
+      },
+      {
+        "level": 2,
+        "title": "回滚",
+        "rawTitle": "11. 回滚",
+        "excerpt": "- 增量第三形态：转写台为新增面板/服务，不改听书与现有阅读核心路径；关闭入口即回退。\n- 每切片独立 commit 可回退；新 IPC/设置/数据均新增。\n- `transcripts/` 新增目录不影响现有书数据；`asr-engines.json` 独立于 `engines.json`（TTS）。\n- 分析遍只读原文 + 写 transcripts/，**不改书正文**（与校对稿导入不同，无 EditRecord 替换）。",
+        "wordCount": 32,
+        "completeness": "ready"
+      },
+      {
+        "level": 2,
+        "title": "切片清单（m2，= commit 切分，顺序执行不跳）",
+        "rawTitle": "12. 切片清单（M2，= commit 切分，顺序执行不跳）",
+        "excerpt": "| 切片 | 内容 | 定向验证 |\n|---|---|---|\n| **S1** | ASR 引擎子系统骨架（IASRAdapter/AsrEngineConfig/AsrEngineManager/SiliconFlowAdapter/asr-engines.json/IPC asr:*/preload/global.d.ts） | 引擎 CRUD + transcribe 单测；typecheck |\n| **S2** | AsrSettingsPanel（模型页挂载，卡片/添加/测试/一键部署/capabilities） | 设置可选星辰、测试连接；lint |\n| **S3** | 录音+VAD hook（useRecorder，MediaRecorder/AudioContext，段音频+时间戳，章节导航日志） | 录音切段、导航日志；权限错误可见 |\n| **S4** | 段存储+会话持久化（transcriptStore，模型，transcript-service 落盘 transcripts/，音频段级） | 会话/段落盘原子写+.bak；回滚 |\n| **S5** | 转写台 UI 骨架（右栏 tab，TranscriptPanel 段列表+录音控件，准实时出字接 S1+S3+S4） | 录→转→显示闭环；音字对应跳句 |\n| **S6** | 停录分析遍（transcript-analysis，分意图/锚定/校对/小结，aux，策略 pluggable，回填） | 停录→分析→回填；待锚定不猜；门禁 |\n| **S7** | 音字对应+原文高亮+沉浸（点段跳原句、被读句高亮、沉浸收起最小指示） | 双向跳转、沉浸不 clutter |\n| **S8** | 归宿+导出+发现推笔记+音频保留（Markdown 导出、存笔记 bookmarks、保留三档+ConfirmDialog+护栏） | 导出/推笔记/删除/护栏 |\n| **S9** | 深挖接线（发现深挖预填对话、证据层、护栏） | 深挖进对话能检索回答；半自动跨轮 |\n| **S10** | 串联验收+门禁（核心路径开发版亲测 AC-13，typecheck/lint/test/build，CONTEXT.md 同步） | 全闭环亲测 + 门禁绿 |\n\n每切片：实现 → 定向验证 → **当场 commit**（COMMIT-DISCIPLINE，失败留 `[WIP-FAIL]`）。>4 IPC + 多模块 → M2（已确认）。",
+        "wordCount": 156,
+        "completeness": "ready"
+      },
+      {
+        "level": 2,
+        "title": "验证策略",
+        "rawTitle": "13. 验证策略",
+        "excerpt": "- 每切片定向 test；**改 IPC 必 typecheck**；分析遍若动 `splitSentences`/清洗 **必 npm test**。\n- 核心路径**开发版亲测**（AC-13）：真实 AI 阅读入口走通 录→转→停录分析→锚定→小结→深挖→存笔记。\n- 门禁：`npm run typecheck`/`lint`/`test`/`build` 绿；错误可见无静默吞错；IPC 三方契约一致。\n- 双版本红线：只改仓库源码，开发版验证；日常版需用户本轮明确要求才 `package:daily`。",
+        "wordCount": 46,
+        "completeness": "ready"
+      },
+      {
+        "level": 2,
+        "title": "待实现期 spike（不阻塞设计）",
+        "rawTitle": "14. 待实现期 spike（不阻塞设计）",
+        "excerpt": "- ⑬ VAD 参数（静音阈值/最长段）真机实测调。\n- ⑭ 转写延迟（停说后出字）真机实测。\n- 星辰长窗重转是否更准（rolling-reASR 后门可行性，首版不做）。",
+        "wordCount": 17,
+        "completeness": "thin"
+      }
+    ],
+    "components": [],
+    "states": [],
+    "rules": [],
+    "openDecisions": [],
+    "designSystem": {
+      "schemaVersion": 1,
+      "schemaKeys": [
+        "version",
+        "name",
+        "description",
+        "colors",
+        "typography",
+        "rounded",
+        "spacing",
+        "components"
+      ],
+      "presentSchemaKeys": [],
+      "extensionKeys": [],
+      "unknownKeys": [],
+      "name": "",
+      "description": "- **镜像现有范式，不另造**：ASR 引擎镜像 TTS `EngineManager`；会话/段存储镜像 `outlines/`·`atlas/` 按书 json；发现锚定/导出镜像 `bookmarks`·`notesMarkdown`；深挖镜像现有 agent；分析镜像 aux 大纲生成。",
+      "version": "",
+      "colors": [],
+      "typography": [],
+      "rounded": [],
+      "spacing": [],
+      "layout": [],
+      "options": [],
+      "components": [],
+      "references": [
+        {
+          "path": "audio",
+          "group": "audio",
+          "count": 1
+        },
+        {
+          "path": "result",
+          "group": "result",
+          "count": 1
+        },
+        {
+          "path": "status",
+          "group": "status",
+          "count": 1
+        }
+      ],
+      "contrastPairs": [],
+      "componentPropertyCounts": []
+    },
+    "warnings": [
+      {
+        "severity": "warning",
+        "message": "No YAML frontmatter found. Markdown sections will be used as the only source."
+      },
+      {
+        "severity": "warning",
+        "message": "No token groups were detected in frontmatter or token sections."
+      },
+      {
+        "severity": "warning",
+        "message": "Missing ## Overview section."
+      },
+      {
+        "severity": "danger",
+        "message": "Missing ## Colors section."
+      },
+      {
+        "severity": "danger",
+        "message": "Missing ## Typography section."
+      },
+      {
+        "severity": "warning",
+        "message": "Missing ## Layout section."
+      },
+      {
+        "severity": "warning",
+        "message": "Missing ## Components section."
+      },
+      {
+        "severity": "warning",
+        "message": "No component rules were detected."
+      },
+      {
+        "severity": "warning",
+        "message": "No component or interaction states were detected."
+      },
+      {
+        "severity": "warning",
+        "message": "No Do/Don't or implementation rules were detected."
+      }
+    ],
+    "error": null
+  }
+}
