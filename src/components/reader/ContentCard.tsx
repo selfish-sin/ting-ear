@@ -19,6 +19,10 @@ interface ContentCardProps {
   onSeekToSentence?: (sentenceIndex: number) => void
   /** 双击某句：从该句开始连续朗读 */
   onPlayFromSentence?: (sentenceIndex: number) => void
+  /** 朗读伴读：本次会话已读到的原文句（分析后锚定） */
+  highlightedReadIndexes?: Set<number>
+  /** 朗读伴读：当前选中的转写段对应原句 */
+  activeReadSentenceIndex?: number | null
 }
 
 /** 标题层级 → 字号（阅读器比例：h1 ≈ 1.6×正文，h3 起接近正文） */
@@ -71,7 +75,9 @@ function ContentCard({
   onSpeakRaw,
   onStopRaw,
   onSeekToSentence,
-  onPlayFromSentence
+  onPlayFromSentence,
+  highlightedReadIndexes,
+  activeReadSentenceIndex
 }: ContentCardProps) {
   const isNote = block.type === 'footnote' || block.type === 'endnote'
   const isPlainReadingBlock = block.type === 'paragraph' || block.type === 'list'
@@ -116,6 +122,8 @@ function ContentCard({
           (isRawSpeaking && offset === rawSentenceIndex)
         // 已读：播放位置之前的句子（与听书列表一致的淡化灰）
         const isRead = !isCurrent && sentenceIndex < currentSentenceIndex
+        const isTranscriptRead = highlightedReadIndexes?.has(sentenceIndex) ?? false
+        const isTranscriptActive = activeReadSentenceIndex === sentenceIndex
         return (
           <span
             key={sentenceIndex}
@@ -147,7 +155,10 @@ function ContentCard({
               'rounded px-0.5 py-0.5',
               isRead && 'text-fg-subtle',
               isCurrent &&
-                'bg-fg/[0.07] font-semibold text-fg'
+                'bg-fg/[0.07] font-semibold text-fg',
+              isTranscriptRead &&
+                'underline decoration-primary/30 decoration-dotted underline-offset-4',
+              isTranscriptActive && 'bg-primary/10 font-medium text-fg ring-1 ring-primary/20'
             )}
             title={
               onSeekToSentence

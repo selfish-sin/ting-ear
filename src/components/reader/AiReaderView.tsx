@@ -248,7 +248,17 @@ export function AiReaderContent({
   const [asrEngine, setAsrEngine] = useState<AsrEngineConfig | null>(null)
   const [analysisBusy, setAnalysisBusy] = useState(false)
   const [analysisError, setAnalysisError] = useState<string | undefined>(undefined)
+  const [activeTranscriptSentence, setActiveTranscriptSentence] = useState<number | null>(null)
   const transcriptSession = useTranscriptStore((state) => state.session)
+  const highlightedReadIndexes = useMemo(() => {
+    const indexes = new Set<number>()
+    for (const segment of transcriptSession?.segments || []) {
+      if (segment.intent === 'reading' && segment.anchor && segment.anchor !== 'pending') {
+        indexes.add(segment.anchor.sentenceIndex)
+      }
+    }
+    return indexes
+  }, [transcriptSession])
   const sessionRef = useRef<TranscriptSession | null>(null)
   const pendingSegmentsRef = useRef<Array<Promise<void>>>([])
   const sessionStartRef = useRef(0)
@@ -308,6 +318,12 @@ export function AiReaderContent({
     setCurrentSentenceIndex(index)
     onSeekToSentence?.(index)
   }, [onSeekToSentence, setCurrentSentenceIndex])
+
+  // 原文句 → 转写段反向高亮
+  const seekWithTranscript = useCallback((index: number) => {
+    setActiveTranscriptSentence(index)
+    seekOnly(index)
+  }, [seekOnly])
 
   /**
    * 跨范围定位：目标落在「预选范围」外时先解除范围再定位。
@@ -637,6 +653,7 @@ export function AiReaderContent({
 
   const handleJumpToSentence = useCallback(
     (sentenceIndex: number) => {
+      setActiveTranscriptSentence(sentenceIndex)
       onSeekToSentence?.(sentenceIndex)
     },
     [onSeekToSentence]
@@ -1606,8 +1623,10 @@ export function AiReaderContent({
               sentences={sentences}
               onSpeakRaw={onSpeakRaw}
               onStopRaw={onStopRaw}
-              onSeekToSentence={seekOnly}
+              onSeekToSentence={seekWithTranscript}
               onPlayFromSentence={playFrom}
+              highlightedReadIndexes={highlightedReadIndexes}
+              activeReadSentenceIndex={activeTranscriptSentence}
               onGenerateBookOutlines={() => {
                 requestBookOutlines(false)
               }}
@@ -1691,6 +1710,27 @@ export function AiReaderContent({
             </div>
           )}
         </main>
+        {immersive && recorder.isRecording && (
+          <div className="fixed bottom-5 left-1/2 z-40 flex max-w-[min(92vw,32rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-line/60 bg-surface/90 px-3 py-1.5 shadow-lg backdrop-blur">
+            <span className="h-2 w-2 flex-shrink-0 animate-pulse rounded-full bg-red-500" />
+            <span className="flex-shrink-0 text-[11px] font-medium tabular-nums text-fg">
+              正在朗读 {Math.floor(recorder.elapsedMs / 60000)}:
+              {String(Math.floor((recorder.elapsedMs % 60000) / 1000)).padStart(2, '0')}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-[11px] text-fg-subtle">
+              {transcriptSession?.segments[transcriptSession.segments.length - 1]?.correctedText ||
+                transcriptSession?.segments[transcriptSession.segments.length - 1]?.rawText ||
+                '等待第一句…'}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleToggleRecording()}
+              className="flex-shrink-0 rounded-full bg-red-500 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-red-600"
+            >
+              停止
+            </button>
+          </div>
+        )}
         {aiPanelMounted ? (
           <div
             data-ai-chat-host="mounted"
@@ -1723,6 +1763,7 @@ export function AiReaderContent({
                   engineReady={Boolean(asrEngine?.apiKey?.trim())}
                   onToggle={() => void handleToggleRecording()}
                   onJumpToSentence={handleJumpToSentence}
+                  activeSentenceIndex={activeTranscriptSentence}
                   onRunAnalysis={() => void handleRunAnalysis()}
                   onCancelAnalysis={handleCancelAnalysis}
                   analysisBusy={analysisBusy}

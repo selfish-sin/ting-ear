@@ -15,6 +15,7 @@ interface Props {
   engineReady?: boolean
   onToggle: () => void
   onJumpToSentence?: (sentenceIndex: number) => void
+  activeSentenceIndex?: number | null
   onRunAnalysis?: () => void
   onCancelAnalysis?: () => void
   analysisBusy?: boolean
@@ -64,6 +65,7 @@ export default function TranscriptPanel({
   engineReady = true,
   onToggle,
   onJumpToSentence,
+  activeSentenceIndex,
   onRunAnalysis,
   onCancelAnalysis,
   analysisBusy = false,
@@ -137,6 +139,7 @@ export default function TranscriptPanel({
           <div className="space-y-1.5">
             {session.segments.map((segment) => {
               const anchored = segment.anchor && segment.anchor !== 'pending' ? segment.anchor : null
+              const active = anchored && activeSentenceIndex === anchored.sentenceIndex
               return (
                 <button
                   key={segment.id}
@@ -144,7 +147,11 @@ export default function TranscriptPanel({
                   onClick={() => {
                     if (anchored) onJumpToSentence?.(anchored.sentenceIndex)
                   }}
-                  className={`w-full rounded-lg border border-line/70 bg-surface/60 px-2.5 py-2 text-left transition-colors ${
+                  className={`w-full rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                    active
+                      ? 'border-primary/50 bg-primary/10'
+                      : 'border-line/70 bg-surface/60'
+                  } ${
                     anchored ? 'hover:border-primary/40 hover:bg-primary/5' : 'cursor-default'
                   }`}
                   title={anchored ? '跳到原文对应句' : '停录分析后可跳回原文'}

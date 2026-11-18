@@ -44,6 +44,10 @@ interface ContentCardsProps {
     quote: string
     sentenceIndex: number | null
   }) => SaveNoteResult | Promise<SaveNoteResult>
+  /** 朗读伴读：本次会话已读原文句 */
+  highlightedReadIndexes?: Set<number>
+  /** 朗读伴读：当前选中的转写段对应原句 */
+  activeReadSentenceIndex?: number | null
 }
 
 interface ReaderContextMenuState {
@@ -84,7 +88,9 @@ function ContentCards({
   onForceGenerateBookOutlines,
   bookOutlineRunning = false,
   zoom = 1,
-  onSaveNote
+  onSaveNote,
+  highlightedReadIndexes,
+  activeReadSentenceIndex
 }: ContentCardsProps) {
   // 句子索引自订阅：逐句推进只让正文高亮/滚动自己重渲染，
   // 不再经 props 把高频 currentSentenceIndex 传导给父级整树。
@@ -469,6 +475,8 @@ function ContentCards({
                 onStopRaw={onStopRaw}
                 onSeekToSentence={onSeekToSentence}
                 onPlayFromSentence={playFrom}
+                highlightedReadIndexes={highlightedReadIndexes}
+                activeReadSentenceIndex={activeReadSentenceIndex}
               />
             </div>
           ))}
