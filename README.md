@@ -15,6 +15,8 @@
 | **AI 阅读** | 默认三栏：当前章大纲面板、结构化正文卡片、可折叠/拖拽 AI 侧栏；旧书无 structure 时用伪结构兼容显示 |
 | **章节大纲** | 按当前阅读章按需生成（切章不触发，展开面板懒触发）；缓存 `outlines/<bookId>.json`（repository v4，内容简述 schema=3）；支持章节名/小节名编辑 |
 | **书内问答** | OpenAI 兼容 SSE 流式回答、Nowledge Mem 检索、来源定位、防剧透、按书历史、离线降级、最多 5 条选中引用组合提问 |
+| **阅读笔记** | 正文选中片段存为笔记（带书/章/句锚点）；书签页合集统计、类型筛选、导出全库 Markdown；笔记可作对话证据（回答里以 `[M1]` 引用） |
+| **书籍索引** | 按章抽取人物/概念/术语与别名，本章面板可查、点章号跳转；正文搜索与对话理解使用索引（防剧透：只看当前章为止） |
 | **逐句播放器** | 句子高亮 + 自动滚动、点击跳转、进度条跨章定位、文本搜索（Ctrl+F）、沉浸模式（正文区右上 fixed 悬浮开关） |
 | **AI 模式播放** | AI 阅读时用可拖拽 `AiPlaybackCapsule` 控制播放；听书模式用完整底栏（进度 + ControlBar） |
 | **TTS 引擎** | ① Edge 在线（默认）② 千问 CosyVoice ③ 自定义 HTTP/OpenAI 兼容 ④ 系统离线（Web Speech，失败时临时兜底） |
@@ -93,6 +95,7 @@ npm run package:daily  # 正式使用版 → D:/TingEar/app/win-unpacked/（仓�
 ├── ingest-status.json    # 知识库整本同步状态
 ├── kb-dashboard-cache.json # 知识库看板 SWR 缓存（上次对账快照）
 ├── outlines/             # 按书章节大纲缓存（repository v4，内容简述 schema=3）
+├── atlas/                # 按书书籍索引（人物/概念/别名/章映射/共现）
 ├── covers/               # 封面 PNG
 ├── cache/                # TTS 等缓存
 └── models/               # 本地嵌入 GGUF 模型（如 bge-m3）
