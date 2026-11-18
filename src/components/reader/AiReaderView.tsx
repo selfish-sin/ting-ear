@@ -292,14 +292,27 @@ export function AiReaderContent({
     onSeekToSentence?.(index)
   }, [onSeekToSentence, setCurrentSentenceIndex])
 
+  /**
+   * 跨范围定位：目标落在「预选范围」外时先解除范围再定位。
+   * 否则 tts.seekTo 会按 getRangeBounds() 把索引 clamp 回范围边界，跳章静默失效。
+   * 解除范围 = 与书架/书签页「直接打开某句」同语义（range=null，展开全书）。
+   */
+  const seekAcrossRange = useCallback((index: number) => {
+    const bounds = useBookStore.getState().getRangeBounds()
+    if (index < bounds.start || index >= bounds.end) {
+      useBookStore.getState().setSentenceRange(null)
+    }
+    seekOnly(index)
+  }, [seekOnly])
+
   // 对话历史「全部」视图跳章：key 与 AiChatPanel 同源（bookStore.chapters 逐章 chapterKey()），
   // seek 到目标章首句即切章（activeChapter 由句子索引派生），不触发朗读
   const bookChapters = useBookStore((state) => state.chapters)
   const jumpToConversationChapter = useCallback((key: string) => {
     const index = bookChapters.findIndex((ch, i) => chapterKey(ch, i) === key)
     if (index < 0) return
-    seekOnly(bookChapters[index].startIndex)
-  }, [bookChapters, seekOnly])
+    seekAcrossRange(bookChapters[index].startIndex)
+  }, [bookChapters, seekAcrossRange])
 
   const playFrom = onPlayFromSentence || onSeekToChapter
 
@@ -1290,8 +1303,9 @@ export function AiReaderContent({
                 }}
                 onCancel={() => void cancelAtlas()}
                 onNavigateChapter={(chapterIndex) => {
+                  // 实体卡章号是全书下标，可能落在预选范围外：用跨范围定位，避免被 clamp
                   const target = fullStructure[chapterIndex]
-                  if (target) seekOnly(target.sentenceRange[0])
+                  if (target) seekAcrossRange(target.sentenceRange[0])
                 }}
               />
             }
