@@ -38,7 +38,14 @@ export const useAtlasStore = create<AtlasState>((set, get) => ({
 
   load: async (bookId, options) => {
     if (!options?.force && get().bookId === bookId && get().atlas) return
-    set({ loading: true, error: null, bookId })
+    const isBookChange = get().bookId !== bookId
+    set({
+      loading: true,
+      error: null,
+      bookId,
+      // 切书先清空：否则请求返回前会短暂显示上一本书的实体
+      ...(isBookChange ? { atlas: null, stale: false, progress: null } : {})
+    })
     try {
       const result = await window.api?.atlasGet(bookId)
       if (result?.success) {
