@@ -13,14 +13,15 @@
 
 ## S1 ASR 引擎子系统骨架
 
-- 新增 `electron/services/asr-engines/adapter.ts`（IASRAdapter/AsrCapabilities/AsrResult）
-- 新增 `electron/services/asr-engines/asr-engine-manager.ts`（AsrEngineManager，saveConfig 失败不静默）
-- 新增 `electron/services/asr-engines/siliconflow-adapter.ts`（星辰 batch）
-- 新增 `electron/services/asr-engines/http-adapter.ts`（自定义 openai/http）
+- 新增 `electron/services/asr-engines/adapter.ts`（IASRAdapter/AsrCapabilities/AsrResult/端点）
+- 新增 `electron/services/asr-engines/multipart.ts`（手拼 multipart，不依赖 form-data）
+- 新增 `electron/services/asr-engines/asr-engine-manager.ts`（AsrEngineManager，`asr-engines.json` 原子写，失败不静默）
+- 新增 `electron/services/asr-engines/openai-compatible-adapter.ts`（siliconflow/openai 共用，`/models` 探活）
+- 新增 `electron/services/asr-engines/http-adapter.ts`（通用 HTTP，multipart 字段/响应路径可配）
 - 新增 `electron/ipc/asrHandlers.ts`（`asr:*` 11 通道）
 - 改 `electron/preload.ts`（asr* API）、`src/global.d.ts`（AsrEngineConfig/AsrResult/AsrCapabilities + window.api.asr*）、`electron/main.ts`（注册 + init）
-- 验证：`tests/asrEngineManager.test.ts`（CRUD / transcribe mock / 错误保留原因）；typecheck
-- commit：`feat(asr): ASR 引擎子系统骨架镜像 TTS 范式（星辰 adapter+manager+IPC）`
+- 验证：`tests/asrEngine.test.ts`（multipart/端点/导入/`local` 激活守卫）；typecheck
+- commit：`bb946b5 feat(asr): ASR 引擎子系统骨架镜像 TTS 范式（星辰 adapter+manager+IPC）`
 
 ## S2 AsrSettingsPanel
 
@@ -55,10 +56,9 @@
 
 ## S6 停录分析遍
 
-- 新增 `electron/services/transcript-analysis.ts`（分意图 / 锚定 / 校对 / 小结，resolveEngine aux）
-- 新增 `electron/services/asr-engines/correction-strategy.ts`（pluggable 接口，首版 stop-batch + gt-align）
+- 新增 `electron/services/transcript-analysis.ts`（分意图 / 锚定 / 校对 / 小结，resolveEngine aux；校对策略内联，未单开 `correction-strategy.ts`）
 - 改 transcriptHandlers（`transcript:runAnalysis` / `analysisProgress` 事件）
-- 验证：`tests/transcriptAnalysis.test.ts`（导航时间戳锚定 / 待锚定不猜 / 朗读 GT 校对 / 400 句分批）；若动 splitSentences 必 npm test；typecheck
+- 验证：`tests/transcriptAnalysis.test.ts`（锚定优先级 / 宽松 JSON / contentHash 变化）；typecheck
 - commit：`feat(analysis): 停录分析遍（分意图+导航时间戳锚定+原文 GT 校对+aux 小结）`
 
 ## S7 音字对应 + 原文高亮 + 沉浸
@@ -86,6 +86,25 @@
 - 验证：核心路径**开发版亲测** AC-13 全闭环；`npm run typecheck`/`lint`/`test`/`build` 全绿
 - 改 `CONTEXT.md`（新增文件索引「何时读」/ API / 数据模型 / 坑点，≤300 行）、`README.md`（功能/数据目录）、基线 §9 状态刷新
 - commit：`docs(context): 朗读伴读转写台实现回写+验收`
+
+## 实际执行记录（2026-11-18）
+
+| 切片 | commit | 说明 |
+|---|---|---|
+| S1 | `bb946b5` | ASR 子系统（adapter/multipart/openai-compatible/http/manager/IPC）；`local` 引擎可见不可激活 |
+| S2 | `c99b51d` | 模型页「语音识别」面板 + 能力徽章 + 测试/部署/导出 |
+| S3 | `6cfd508` | 录音 hook + 能量 VAD + 章节导航日志；S0 合并进 S3 |
+| S4 | `020a253` | `transcripts/` 段存储 + 会话 CRUD + 音频 + 原子写/.bak |
+| S5 | `3bf660c` | 右栏「转写台 \| 对话」tab + 录音/转写闭环 + 全局快捷键 |
+| S6 | `659ec4c` | 停录分析（意图/锚定/校对/小结发现）+ revision 回填 |
+| S7 | `bba059f` | 音字双向对应 + 原文已读高亮 + 沉浸录音胶囊 |
+| S8 | `ca17867` | Markdown 导出 + 发现推笔记（DTO，渲染层单写者）+ 音频保留三档 |
+| S9 | `81c15fa` | 发现深挖接入对话预填 + 引用，不泄露密钥 |
+| 修复 | `40a15f4` | 崩溃恢复只修上次进程残留（`PROCESS_STARTED_AT`+mtime）+ 保留策略注入 + ASR 配置原子写 |
+
+**门禁结果**：`npm run typecheck` 通过；`npm run lint` 通过（含 UI token 门禁）；`npm test` 105 文件全通过；`npm run build` 通过。
+
+**未验证（需用户亲测）**：真实麦克风权限与设备切换、真实 ASR Key 下的 webm 上传/WAV 兜底、意图与原文锚定质量、沉浸模式录音、导出/推笔记/深挖的真实链路。**仅开发版生效，日常版未打包。**
 
 ## 风险停点
 

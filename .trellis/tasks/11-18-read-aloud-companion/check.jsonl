@@ -1,1 +1,2 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/two-editions.md", "reason": "验收报告必须写明开发版/日常版生效范围，不得把开发版正常说成日常版已更新"}
+{"file": ".trellis/spec/ui-tokens.md", "reason": "检查新增面板与按钮是否绕过语义 token 门禁"}

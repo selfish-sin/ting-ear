@@ -1,1 +1,3 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/two-editions.md", "reason": "朗读伴读只在开发版验证；改运行/数据目录/打包前必须认清日常版与开发版边界"}
+{"file": ".trellis/spec/ui-tokens.md", "reason": "转写台与设置面板新增 UI 必须使用语义色 token，lint 内含 UI token 门禁"}
+{"file": ".trellis/spec/ai-sidebar.md", "reason": "转写台复用 AI 侧栏 aside 壳并新增 tab，需遵守侧栏宽度/收起/滚动约定"}
