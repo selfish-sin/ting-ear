@@ -1,5 +1,6 @@
 import AiSettingsPanel from './AiSettingsPanel'
 import TtsSettingsPanel from './TtsSettingsPanel'
+import AsrSettingsPanel from './AsrSettingsPanel'
 import { SettingsPageHeader } from './primitives'
 import type { SettingsToast } from './types'
 import { useSettingsStore } from '../../stores/settingsStore'
@@ -16,7 +17,7 @@ export default function ModelsSettingsPage({ showToast }: Props) {
     <div>
       <SettingsPageHeader
         title="模型"
-        description="对话/辅助引擎、嵌入模型、朗读。大纲生成走辅助引擎；嵌入只负责把书变成向量，不要填对话模型名。"
+        description="对话/辅助引擎、嵌入模型、朗读与语音识别。大纲生成走辅助引擎；嵌入只负责把书变成向量，不要填对话模型名。"
       />
       <AiSettingsPanel
         section="models"
@@ -29,6 +30,13 @@ export default function ModelsSettingsPage({ showToast }: Props) {
           默认音色、朗读引擎与自定义引擎配置。选音色会自动切到对应引擎。
         </p>
         <TtsSettingsPanel showToast={showToast} />
+      </div>
+      <div data-settings-anchor="asr" className="mt-6 border-t border-line/80 pt-5">
+        <h4 className="mb-2.5 text-sm font-medium text-fg">语音识别</h4>
+        <p className="mb-3 text-[11px] leading-relaxed text-fg-subtle">
+          朗读伴读的口述转写引擎。首版内置硅基流动「星辰」；可添加 OpenAI 兼容或通用 HTTP 引擎，本地引擎预留。
+        </p>
+        <AsrSettingsPanel showToast={showToast} />
       </div>
     </div>
   )
