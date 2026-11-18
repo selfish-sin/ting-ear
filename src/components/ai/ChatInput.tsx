@@ -1,10 +1,10 @@
-import { useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Brain, Plus, Send, Square, X } from 'lucide-react'
 import QuoteChips from './QuoteChips'
 import { CapabilityMenu } from './CapabilityMenu'
 import AnchoredDropdown, { type DropdownAnchor } from '../ui/AnchoredDropdown'
 import { clampComposerHeight, COMPOSER_MIN_PX } from '../../utils/composerHeight'
-import { FORCE_CAP_LABELS, type ForceCallMode } from '../../stores/aiStore'
+import { FORCE_CAP_LABELS, useAiStore, type ForceCallMode } from '../../stores/aiStore'
 
 /** [+] 能力菜单的默认能力开关（持久设置，由上层 AiChatPanel 注入真实 settings 读写） */
 export interface ChatCapability {
@@ -70,6 +70,15 @@ export default function ChatInput({
   const plusButtonRef = useRef<HTMLButtonElement>(null)
   const fallbackInputRef = useRef<HTMLTextAreaElement>(null)
   const textareaRef = inputRef ?? fallbackInputRef
+  const pendingDraftRevision = useAiStore((state) => state.pendingDraftRevision)
+
+  useEffect(() => {
+    if (pendingDraftRevision === 0) return
+    const draft = useAiStore.getState().pendingDraft
+    if (!draft) return
+    setText(draft)
+    requestAnimationFrame(() => textareaRef.current?.focus())
+  }, [pendingDraftRevision, textareaRef])
 
   const inputDisabled = !isConfigured || isStreaming
 

@@ -19,6 +19,7 @@ interface Props {
   onRunAnalysis?: () => void
   onCancelAnalysis?: () => void
   onPushFinding?: (findingId: string) => void
+  onDeepDive?: (findingId: string) => void
   pushedFindingIds?: Set<string>
   onExport?: () => void
   exporting?: boolean
@@ -73,6 +74,7 @@ export default function TranscriptPanel({
   onRunAnalysis,
   onCancelAnalysis,
   onPushFinding,
+  onDeepDive,
   pushedFindingIds,
   onExport,
   exporting = false,
@@ -284,6 +286,15 @@ export default function TranscriptPanel({
                         className="mt-1 text-[10px] text-primary hover:underline disabled:text-fg-subtle disabled:no-underline"
                       >
                         {pushedFindingIds?.has(finding.id) ? '已存为笔记' : '存为笔记'}
+                      </button>
+                    )}
+                    {onDeepDive && (
+                      <button
+                        type="button"
+                        onClick={() => onDeepDive(finding.id)}
+                        className="ml-2 mt-1 text-[10px] text-primary hover:underline"
+                      >
+                        深挖
                       </button>
                     )}
                   </div>

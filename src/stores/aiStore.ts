@@ -72,6 +72,9 @@ interface AiState {
   quotes: string[]
   quoteRevision: number
   pendingChatFocusRequestId: number | null
+  /** 朗读发现「深挖」：预填到对话输入框 */
+  pendingDraft: string | null
+  pendingDraftRevision: number
   conversations: ConvSummary[]
   activeConvId: string | null
   currentChapterKey: string | null
@@ -92,6 +95,7 @@ interface AiState {
   clearQuotes: () => void
   requestChatFocus: () => void
   consumeChatFocusRequest: (requestId: number) => void
+  requestDraft: (text: string) => void
   initialize: (
     bookId: string,
     bookTitle: string,
@@ -517,6 +521,8 @@ export const useAiStore = create<AiState>((set, get) => {
     quotes: [],
     quoteRevision: 0,
     pendingChatFocusRequestId: null,
+    pendingDraft: null,
+    pendingDraftRevision: 0,
     pendingGlobalFocusBooks: null,    conversations: [],
     activeConvId: null,
     currentChapterKey: null,
@@ -566,6 +572,15 @@ export const useAiStore = create<AiState>((set, get) => {
     requestChatFocus: () => {
       nextChatFocusRequestId += 1
       set({ pendingChatFocusRequestId: nextChatFocusRequestId })
+    },
+
+    requestDraft: (text) => {
+      const draft = text.trim()
+      if (!draft) return
+      set((state) => ({
+        pendingDraft: draft,
+        pendingDraftRevision: state.pendingDraftRevision + 1
+      }))
     },
 
     consumeChatFocusRequest: (requestId) => {

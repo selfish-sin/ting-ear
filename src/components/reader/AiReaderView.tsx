@@ -745,6 +745,20 @@ export function AiReaderContent({
     [currentBook, showToast]
   )
 
+  const handleDeepDive = useCallback((findingId: string) => {
+    const session = useTranscriptStore.getState().session
+    const finding = session?.analysis?.findings.find((item) => item.id === findingId)
+    if (!finding) return
+    const quote = finding.anchor?.quote || finding.anchor?.content
+    if (quote) useAiStore.getState().addQuote(quote)
+    useAiStore
+      .getState()
+      .requestDraft(
+        `请结合原文${quote ? `「${quote}」` : ''}，深入解释这条发现：${finding.text}`
+      )
+    setRightPanelTab('chat')
+  }, [])
+
   const handleExport = useCallback(async () => {
     const session = useTranscriptStore.getState().session
     if (!session || !currentBook) return
@@ -1815,6 +1829,7 @@ export function AiReaderContent({
                   onRunAnalysis={() => void handleRunAnalysis()}
                   onCancelAnalysis={handleCancelAnalysis}
                   onPushFinding={(findingId) => void handlePushFinding(findingId)}
+                  onDeepDive={handleDeepDive}
                   pushedFindingIds={pushedFindingIds}
                   onExport={() => void handleExport()}
                   exporting={exporting}
