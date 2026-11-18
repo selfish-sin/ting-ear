@@ -840,6 +840,12 @@ export interface Bookmark {
   content: string
   note: string
   createdAt: string
+  /** 'note' = 选区片段笔记；缺省 = 整句书签（旧记录一律按 bookmark 处理） */
+  kind?: 'bookmark' | 'note'
+  /** 片段笔记的选中原文（kind='note' 时有值；content 仍存所在整句，用于定位与上下文） */
+  quote?: string
+  /** 章锚点（`index:startIndex:sentenceCount`）：句子索引漂移时可判断该笔记定位是否还可靠 */
+  chapterKey?: string
 }
 
 export interface LogEntry {

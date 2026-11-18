@@ -15,8 +15,7 @@ import { useAiStore } from '../../stores/aiStore'
 import { useBookStore } from '../../stores/bookStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import ContentCard from './ContentCard'
-import SelectionPopup from '../ai/SelectionPopup'
-import { queueSelectionForAi } from '../ai/SelectionPopup'
+import SelectionPopup, { queueSelectionForAi, type SaveNoteResult } from '../ai/SelectionPopup'
 import ContextMenu, { type ContextMenuGroup } from '../ui/ContextMenu'
 
 interface ContentCardsProps {
@@ -40,6 +39,11 @@ interface ContentCardsProps {
   bookOutlineRunning?: boolean
   /** AI 阅读页缩放倍率：字号变化会让实测块高失效，需重新测量虚拟列表 */
   zoom?: number
+  /** 选区「存为笔记」：由阅读页注入（需要 bookId / 章锚点等上下文） */
+  onSaveNote?: (payload: {
+    quote: string
+    sentenceIndex: number | null
+  }) => SaveNoteResult | Promise<SaveNoteResult>
 }
 
 interface ReaderContextMenuState {
@@ -79,7 +83,8 @@ function ContentCards({
   onGenerateBookOutlines,
   onForceGenerateBookOutlines,
   bookOutlineRunning = false,
-  zoom = 1
+  zoom = 1,
+  onSaveNote
 }: ContentCardsProps) {
   // 句子索引自订阅：逐句推进只让正文高亮/滚动自己重渲染，
   // 不再经 props 把高频 currentSentenceIndex 传导给父级整树。
@@ -474,6 +479,7 @@ function ContentCards({
         containerRef={containerRef}
         onSpeakRaw={onSpeakRaw ? (text) => { void onSpeakRaw(text) } : undefined}
         onPlayFromSentence={playFrom}
+        onSaveNote={onSaveNote}
       />
       <ContextMenu
         open={contextMenu !== null}

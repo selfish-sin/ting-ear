@@ -28,6 +28,7 @@ import { ScaleSlider } from '../ui/ScaleSlider'
 import { useBookStore } from '../../stores/bookStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useAiStore } from '../../stores/aiStore'
+import { useBookmarkStore } from '../../stores/bookmarkStore'
 import type {
   AiChapterTitleItem,
   Block,
@@ -38,7 +39,12 @@ import type {
   StructuredChapter,
   ToastItem
 } from '../../global'
-import { chapterDisplayTitle, chapterKey, collectAiChapterTitleTargets } from '../../utils/bookData'
+import {
+  chapterDisplayTitle,
+  chapterKey,
+  collectAiChapterTitleTargets,
+  findChapterIndex
+} from '../../utils/bookData'
 import { generateAndApplyChapterTitles } from '../../utils/aiChapterTitleRun'
 import ReaderHeader from './ReaderHeader'
 import ChapterOutlinePanel from './ChapterOutlinePanel'
@@ -462,6 +468,33 @@ export function AiReaderContent({
   const requestBookId = request?.bookId ?? ''
   const requestChapterIndex = request?.chapterIndex ?? -1
   const requestChapterKey = request?.chapterKey ?? ''
+
+  // 选区「存为笔记」：句锚点 + 章锚点一起存，句子索引漂移时还能按内容找回
+  const addNote = useBookmarkStore((state) => state.addNote)
+  const saveSelectionNote = useCallback(
+    async ({ quote, sentenceIndex }: { quote: string; sentenceIndex: number | null }) => {
+      if (!currentBook) return 'failed' as const
+      const target =
+        sentenceIndex != null && Number.isFinite(sentenceIndex) && sentenceIndex >= 0
+          ? sentenceIndex
+          : rangeStart
+      const chapterIndexOfSentence = currentBook.chapters.length
+        ? findChapterIndex(currentBook.chapters, target)
+        : stableIndex
+      const result = await addNote({
+        bookId: currentBook.id,
+        bookTitle: currentBook.title,
+        sentenceIndex: target,
+        chapterIndex: chapterIndexOfSentence,
+        chapterKey: activeChapterKey,
+        content: (sentences[target] || quote).slice(0, 200),
+        quote
+      })
+      if (result === 'failed') showToast?.('error', '笔记保存失败，请查看日志')
+      return result
+    },
+    [currentBook, sentences, rangeStart, stableIndex, activeChapterKey, addNote, showToast]
+  )
 
   useEffect(() => {
     if (!requestBookId || requestChapterIndex < 0 || !window.api?.aiOutlineGet) return
@@ -1229,6 +1262,7 @@ export function AiReaderContent({
               }}
               bookOutlineRunning={Boolean(bookOutlineJob)}
               zoom={zoom}
+              onSaveNote={saveSelectionNote}
             />
           </div>
           {!immersive && (

@@ -68,6 +68,7 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
       filtered = filtered.filter(
         (b) =>
           b.content.toLowerCase().includes(kw) ||
+          (b.quote || '').toLowerCase().includes(kw) ||
           b.note.toLowerCase().includes(kw) ||
           (b.bookTitle || '').toLowerCase().includes(kw)
       )
@@ -198,8 +199,8 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
           <div className="h-full flex items-center justify-center">
             <EmptyState
               icon={<BookmarkIcon className="w-6 h-6" />}
-              title="还没有书签"
-              description="在播放器中点击句子旁的书签图标添加"
+              title="还没有书签或笔记"
+              description="在 AI 阅读正文中选中文字存为笔记，或在播放器中点击句子旁的书签图标添加"
               action={
                 <button
                   onClick={() => useBookStore.getState().setCurrentView('shelf')}
@@ -249,12 +250,17 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
                           {/* Content */}
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 text-xs text-fg-subtle mb-1">
+                              {bm.kind === 'note' && (
+                                <span className="rounded bg-primary/10 px-1 py-0.5 text-[10px] text-primary">
+                                  笔记
+                                </span>
+                              )}
                               <span>第 {bm.sentenceIndex + 1} 句</span>
                               <span>·</span>
                               <span>{formatRelativeTime(bm.createdAt)}</span>
                             </div>
                             <p className="text-sm text-fg line-clamp-2">
-                              {bm.content}
+                              {bm.quote || bm.content}
                             </p>
                             {editingId === bm.id ? (
                               <div className="mt-2 flex items-center gap-1">

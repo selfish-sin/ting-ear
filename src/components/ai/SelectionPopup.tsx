@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  Bookmark,
   Copy,
   Highlighter,
   MessageCircle,
@@ -33,6 +34,9 @@ interface PopupSize {
   height: number
 }
 
+/** 「存为笔记」的结果，用于给出真实反馈（禁止把失败显示成已保存） */
+export type SaveNoteResult = 'added' | 'duplicate' | 'failed'
+
 interface SelectionPopupProps {
   containerRef: RefObject<HTMLElement | null>
   onCopied?: () => void
@@ -42,6 +46,11 @@ interface SelectionPopupProps {
   onPlayFromSentence?: (sentenceIndex: number) => void
   /** 用选中文本打开本书搜索 */
   onSearchInBook?: (text: string) => void
+  /** 把选中片段存为笔记；不传则不渲染该按钮 */
+  onSaveNote?: (payload: {
+    quote: string
+    sentenceIndex: number | null
+  }) => SaveNoteResult | Promise<SaveNoteResult>
 }
 
 interface SelectionAiActions {
@@ -189,7 +198,8 @@ export default function SelectionPopup({
   onCopied,
   onSpeakRaw,
   onPlayFromSentence,
-  onSearchInBook
+  onSearchInBook,
+  onSaveNote
 }: SelectionPopupProps) {
   const addQuote = useAiStore((state) => state.addQuote)
   const requestChatFocus = useAiStore((state) => state.requestChatFocus)
@@ -379,6 +389,33 @@ export default function SelectionPopup({
               })
             }}
           />
+          {onSaveNote && (
+            <ToolbarButton
+              label="笔记"
+              title="把选中片段存为笔记"
+              icon={<Bookmark className="h-3.5 w-3.5" />}
+              onClick={() => {
+                if (!onSaveNote) return
+                void Promise.resolve(
+                  onSaveNote({ quote: selection.text, sentenceIndex: selection.sentenceIndex })
+                )
+                  .then((result) => {
+                    setFlash(
+                      result === 'duplicate'
+                        ? '这条已存过'
+                        : result === 'failed'
+                          ? '保存失败'
+                          : '已存为笔记'
+                    )
+                    safeTimeout(clearSelection, result === 'added' ? 350 : 800)
+                  })
+                  .catch(() => {
+                    setFlash('保存失败')
+                    safeTimeout(clearSelection, 800)
+                  })
+              }}
+            />
+          )}
           <ToolbarButton
             label="引用"
             title="加入 AI 引用条 (Ctrl+Shift+Q)"
