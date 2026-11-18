@@ -16,6 +16,7 @@ interface Props {
   onToggle: () => void
   onJumpToSentence?: (sentenceIndex: number) => void
   onRunAnalysis?: () => void
+  onCancelAnalysis?: () => void
   analysisBusy?: boolean
   analysisError?: string
 }
@@ -64,6 +65,7 @@ export default function TranscriptPanel({
   onToggle,
   onJumpToSentence,
   onRunAnalysis,
+  onCancelAnalysis,
   analysisBusy = false,
   analysisError
 }: Props) {
@@ -198,24 +200,64 @@ export default function TranscriptPanel({
           </div>
         )}
         {session && !isRecording && (
-          <button
-            type="button"
-            onClick={onRunAnalysis}
-            disabled={!onRunAnalysis || analysisBusy || session.segments.length === 0}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
-          >
-            {analysisBusy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5" />
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={onRunAnalysis}
+              disabled={!onRunAnalysis || analysisBusy || session.segments.length === 0}
+              className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
+            >
+              {analysisBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {analysisBusy ? '分析中…' : session.analysis?.status === 'done' ? '重新分析' : '停录分析'}
+            </button>
+            {analysisBusy && onCancelAnalysis && (
+              <button
+                type="button"
+                onClick={onCancelAnalysis}
+                className="rounded-xl border border-line px-3 py-2 text-xs text-fg-muted hover:bg-surface-muted"
+              >
+                取消
+              </button>
             )}
-            {analysisBusy ? '分析中…' : session.analysis?.status === 'done' ? '重新分析' : '停录分析'}
-          </button>
+          </div>
         )}
         {session?.analysis?.status === 'done' && session.analysis.summary && (
           <div className="mt-2 rounded-lg border border-line/70 bg-surface-muted/40 px-2.5 py-2 text-[11px] leading-relaxed text-fg">
             <div className="mb-1 font-medium text-fg-subtle">本次发现</div>
             {session.analysis.summary}
+            {session.analysis.findings.length > 0 && (
+              <div className="mt-2 space-y-1.5">
+                {session.analysis.findings.map((finding) => (
+                  <div
+                    key={finding.id}
+                    className="rounded-md border border-line/60 bg-surface/70 px-2 py-1.5"
+                  >
+                    <div className="mb-0.5 flex items-center gap-1 text-[9px] text-fg-subtle">
+                      <span className="rounded bg-surface-muted px-1 py-px">
+                        {finding.kind === 'confusion'
+                          ? '困惑'
+                          : finding.kind === 'question'
+                            ? '问题'
+                            : '洞见'}
+                      </span>
+                      {finding.anchor && finding.anchor !== undefined && (
+                        <span className="truncate">已锚定原文</span>
+                      )}
+                    </div>
+                    <div className="text-[11px] leading-relaxed text-fg">{finding.text}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {session.analysis.error && (
+              <div className="mt-1.5 text-[10px] text-amber-600 dark:text-amber-400">
+                {session.analysis.error}
+              </div>
+            )}
           </div>
         )}
       </div>

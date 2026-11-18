@@ -1,0 +1,506 @@
+import type {
+  BookData,
+  TranscriptAnalysis,
+  TranscriptAnalysisProgress,
+  TranscriptAnchor,
+  TranscriptFinding,
+  TranscriptSegment,
+  TranscriptSession
+} from '../../src/global'
+import { chapterKey } from '../../src/utils/bookData'
+import type { TranscriptService } from './transcript-service'
+
+type ChatMessage = { role: 'system' | 'user'; content: string }
+
+export interface TranscriptAnalysisDeps {
+  transcript: TranscriptService
+  callText: (messages: ChatMessage[], signal: AbortSignal) => Promise<string>
+  loadBook: (bookId: string) => Promise<BookData | null>
+  emit: (progress: TranscriptAnalysisProgress) => void
+  log: (level: 'info' | 'warn' | 'error', message: string, detail?: string) => void
+}
+
+interface SegmentResult {
+  id: string
+  intent?: 'reading' | 'comment' | 'question' | 'unknown'
+  confidence?: number
+  cleanedText?: string
+  anchorQuote?: string
+}
+
+interface FindingResult {
+  text: string
+  kind: 'confusion' | 'insight' | 'question'
+  anchorQuote?: string
+}
+
+interface Range {
+  chapterIndex: number
+  start: number
+  end: number
+}
+
+const BATCH_SIZE = 40
+const MAX_PROMPT_CHARS = 18_000
+
+/**
+ * 停录分析遍：分意图 / 校对 / 锚定 / 小结 / 发现。
+ * 主进程执行，按 revision 回填；失败与取消都写回会话，不静默吞错。
+ */
+export class TranscriptAnalysisService {
+  private readonly controllers = new Map<string, AbortController>()
+
+  constructor(private readonly deps: TranscriptAnalysisDeps) {}
+
+  async run(bookId: string, sessionId: string): Promise<{ status: 'started' | 'failed'; error?: string }> {
+    const key = `${bookId}/${sessionId}`
+    if (this.controllers.has(key)) {
+      return { status: 'failed', error: '分析正在进行中' }
+    }
+    const session = this.deps.transcript.getSession(bookId, sessionId)
+    if (!session) return { status: 'failed', error: '转写会话不存在' }
+    const analyzed = session.segments.filter(
+      (segment) => segment.rawText.trim() && segment.status !== 'failed'
+    )
+    if (analyzed.length === 0) {
+      return { status: 'failed', error: '没有可分析的转写段，请先完成录音与转写' }
+    }
+
+    const controller = new AbortController()
+    this.controllers.set(key, controller)
+    const running = await this.deps.transcript.applyAnalysis(
+      bookId,
+      sessionId,
+      { summary: '', findings: [], status: 'running' },
+      []
+    )
+    this.deps.emit({
+      sessionId,
+      revision: running.revision,
+      status: 'running',
+      progress: 0,
+      session: running
+    })
+
+    void this.execute(bookId, sessionId, session, analyzed, controller).finally(() => {
+      this.controllers.delete(key)
+    })
+    return { status: 'started' }
+  }
+
+  cancel(bookId: string, sessionId: string): void {
+    this.controllers.get(`${bookId}/${sessionId}`)?.abort()
+  }
+
+  private async execute(
+    bookId: string,
+    sessionId: string,
+    initial: TranscriptSession,
+    analyzed: TranscriptSegment[],
+    controller: AbortController
+  ): Promise<void> {
+    const errors: string[] = []
+    try {
+      const book = await this.deps.loadBook(bookId)
+      if (!book) throw new Error('读取书籍正文失败，无法锚定')
+      if (
+        initial.bookContentHash &&
+        book.structureMeta?.contentHash &&
+        initial.bookContentHash !== book.structureMeta.contentHash
+      ) {
+        errors.push('原文已变更，部分锚定可能不准确')
+      }
+      const ranges = buildRanges(book, initial)
+      const reference = buildReferenceText(book, ranges)
+      const segmentResults = new Map<string, SegmentResult>()
+
+      for (let index = 0; index < analyzed.length; index += BATCH_SIZE) {
+        if (controller.signal.aborted) throw abortError()
+        const batch = analyzed.slice(index, index + BATCH_SIZE)
+        try {
+          const raw = await this.deps.callText(
+            buildSegmentMessages(reference, batch),
+            controller.signal
+          )
+          for (const result of parseJson(raw).segments || []) {
+            if (result && typeof result.id === 'string') {
+              segmentResults.set(result.id, normalizeSegmentResult(result))
+            }
+          }
+        } catch (error) {
+          if (controller.signal.aborted) throw abortError()
+          const message = `段分析批次失败：${errorText(error)}`
+          errors.push(message)
+          this.deps.log('warn', '转写分析批次失败', message)
+        }
+        const progress = 0.1 + (0.55 * (index + batch.length)) / analyzed.length
+        this.emitProgress(bookId, sessionId, progress)
+      }
+
+      if (controller.signal.aborted) throw abortError()
+      this.emitProgress(bookId, sessionId, 0.75)
+
+      let summary = ''
+      let findings: FindingResult[] = []
+      try {
+        const raw = await this.deps.callText(
+          buildSummaryMessages(initial, analyzed, segmentResults),
+          controller.signal
+        )
+        const parsed = parseJson(raw)
+        summary = typeof parsed.summary === 'string' ? parsed.summary.trim() : ''
+        findings = Array.isArray(parsed.findings)
+          ? parsed.findings
+              .filter((item) => Boolean(item && typeof item.text === 'string'))
+              .map((item) => ({
+                text: String(item.text).trim(),
+                kind: normalizeKind(item.kind),
+                anchorQuote: typeof item.anchorQuote === 'string' ? item.anchorQuote : undefined
+              }))
+              .filter((item) => item.text)
+          : []
+      } catch (error) {
+        if (controller.signal.aborted) throw abortError()
+        errors.push(`小结生成失败：${errorText(error)}`)
+      }
+
+      if (controller.signal.aborted) throw abortError()
+
+      const patches = buildSegmentPatches(book, ranges, analyzed, segmentResults)
+      const anchoredFindings = buildFindings(book, ranges, findings)
+      const analysis: TranscriptAnalysis = {
+        summary,
+        findings: anchoredFindings,
+        status: 'done',
+        error: errors.length ? errors.join('；') : undefined
+      }
+      const saved = await this.deps.transcript.applyAnalysis(bookId, sessionId, analysis, patches)
+      this.deps.emit({
+        sessionId,
+        revision: saved.revision,
+        status: 'done',
+        progress: 1,
+        session: saved
+      })
+    } catch (error) {
+      if (controller.signal.aborted) {
+        const cancelled = await this.deps.transcript.applyAnalysis(
+          bookId,
+          sessionId,
+          { summary: '', findings: [], status: 'cancelled', error: '分析已取消' },
+          []
+        )
+        this.deps.emit({
+          sessionId,
+          revision: cancelled.revision,
+          status: 'cancelled',
+          error: '分析已取消',
+          session: cancelled
+        })
+        return
+      }
+      const message = errorText(error)
+      this.deps.log('error', '转写分析失败', message)
+      const failed = await this.deps.transcript.applyAnalysis(
+        bookId,
+        sessionId,
+        { summary: '', findings: [], status: 'failed', error: message },
+        []
+      )
+      this.deps.emit({
+        sessionId,
+        revision: failed.revision,
+        status: 'failed',
+        error: message,
+        session: failed
+      })
+    }
+  }
+
+  private emitProgress(bookId: string, sessionId: string, progress: number): void {
+    const session = this.deps.transcript.getSession(bookId, sessionId)
+    this.deps.emit({
+      sessionId,
+      revision: session?.revision || 0,
+      status: 'running',
+      progress
+    })
+  }
+}
+
+function buildRanges(book: BookData, session: TranscriptSession): Range[] {
+  const seen = new Set<number>()
+  const ranges: Range[] = []
+  for (const entry of session.navLog) {
+    const chapter = book.chapters[entry.chapterIndex]
+    if (!chapter || seen.has(entry.chapterIndex)) continue
+    seen.add(entry.chapterIndex)
+    ranges.push({
+      chapterIndex: entry.chapterIndex,
+      start: chapter.startIndex,
+      end: Math.min(book.sentences.length, chapter.startIndex + chapter.sentenceCount)
+    })
+  }
+  if (ranges.length === 0) {
+    for (let index = 0; index < book.chapters.length; index++) {
+      const chapter = book.chapters[index]
+      ranges.push({
+        chapterIndex: index,
+        start: chapter.startIndex,
+        end: Math.min(book.sentences.length, chapter.startIndex + chapter.sentenceCount)
+      })
+    }
+  }
+  return ranges
+}
+
+function buildReferenceText(book: BookData, ranges: Range[]): string {
+  const blocks: string[] = []
+  let used = 0
+  for (const range of ranges) {
+    const chapter = book.chapters[range.chapterIndex]
+    const title = chapter?.title || `第${range.chapterIndex + 1}章`
+    const lines: string[] = [`【第${range.chapterIndex + 1}章｜${title}｜章键 ${chapter ? chapterKey(chapter, range.chapterIndex) : ''}】`]
+    for (let index = range.start; index < range.end && lines.length <= 160; index++) {
+      const text = book.sentences[index] || ''
+      if (!text) continue
+      lines.push(`[${index}] ${text}`)
+      used += text.length
+      if (used > MAX_PROMPT_CHARS) break
+    }
+    blocks.push(lines.join('\n'))
+    if (used > MAX_PROMPT_CHARS) break
+  }
+  return blocks.join('\n\n')
+}
+
+function buildSegmentMessages(reference: string, segments: TranscriptSegment[]): ChatMessage[] {
+  const segmentLines = segments
+    .map((segment) =>
+      JSON.stringify({
+        id: segment.id,
+        time: segment.timeRange,
+        chapter: segment.chapterTitle || '',
+        text: segment.rawText.slice(0, 500)
+      })
+    )
+    .join('\n')
+  return [
+    {
+      role: 'system',
+      content:
+        '你是中文朗读伴读助教。用户在朗读原文时夹带自己的评论、疑问或感叹。请逐段判断意图，并把朗读段对齐到参考原文。\n' +
+        '只输出 JSON，不要代码块、不要解释。字段：\n' +
+        '{"segments":[{"id":"段id","intent":"reading|comment|question|unknown","confidence":0到1,"cleanedText":"去掉口误/重复后的文本","anchorQuote":"朗读段对应的原文短句（评论段可空）"}]}\n' +
+        '规则：1) 与原文高度相似的段判 reading；2) 用户自己的观点判 comment；3) 明确提问判 question；4) 不确定时 confidence 降低，不要臆造；5) anchorQuote 必须是参考原文中连续出现的一段，不得改写。'
+    },
+    {
+      role: 'user',
+      content: `参考原文（每行 [句索引] 原文）：\n${reference}\n\n待判断的转写段（JSON Lines）：\n${segmentLines}`
+    }
+  ]
+}
+
+function buildSummaryMessages(
+  session: TranscriptSession,
+  analyzed: TranscriptSegment[],
+  results: Map<string, SegmentResult>
+): ChatMessage[] {
+  const lines: string[] = []
+  let used = 0
+  for (const segment of analyzed) {
+    const result = results.get(segment.id)
+    const text = result?.cleanedText || segment.rawText
+    if (!text) continue
+    const line = `[${result?.intent || 'unknown'}] ${text}`
+    if (used + line.length > 14_000) break
+    used += line.length
+    lines.push(line)
+  }
+  return [
+    {
+      role: 'system',
+      content:
+        '你是朗読伴读助教。基于用户朗读时说的话，写一段 150-300 字的中文小结，指出本次阅读的关注点与理解状态；并从评论/提问中提炼 1-4 条「发现」。\n' +
+        '只输出 JSON：{"summary":"...","findings":[{"text":"发现（必须是用户自己的观点/困惑/问题，不要把原文复述当发现）","kind":"confusion|insight|question","anchorQuote":"对应原文短句，可空"}]}'
+    },
+    {
+      role: 'user',
+      content: `本次会话起始章：${session.startChapterKey}\n转写内容：\n${lines.join('\n')}`
+    }
+  ]
+}
+
+function buildSegmentPatches(
+  book: BookData,
+  ranges: Range[],
+  analyzed: TranscriptSegment[],
+  results: Map<string, SegmentResult>
+): Array<{ id: string; patch: Partial<TranscriptSegment> }> {
+  const patches: Array<{ id: string; patch: Partial<TranscriptSegment> }> = []
+  for (const segment of analyzed) {
+    const result = results.get(segment.id)
+    if (!result) continue
+    const intent = result.intent || 'unknown'
+    const confidence = clamp01(result.confidence ?? 0.5)
+    const anchor = resolveAnchor(book, ranges, result.anchorQuote, segment.chapterIndex)
+    const cleaned = result.cleanedText?.trim() || segment.rawText
+    const correctedText =
+      intent === 'reading' && anchor ? anchor.content : cleaned
+    patches.push({
+      id: segment.id,
+      patch: {
+        intent,
+        intentConfidence: confidence,
+        correctedText,
+        anchor: anchor || 'pending',
+        status: anchor && intent === 'reading' ? 'final' : 'corrected',
+        error: undefined
+      }
+    })
+  }
+  return patches
+}
+
+function buildFindings(
+  book: BookData,
+  ranges: Range[],
+  findings: FindingResult[]
+): TranscriptFinding[] {
+  return findings.map((finding, index) => ({
+    id: `f-${Date.now()}-${index}`,
+    text: finding.text,
+    kind: finding.kind,
+    anchor: resolveAnchor(book, ranges, finding.anchorQuote)
+  }))
+}
+
+export function resolveAnchor(
+  book: BookData,
+  ranges: Range[],
+  quote?: string,
+  preferredChapter?: number
+): TranscriptAnchor | undefined {
+  const normalized = normalizeQuote(quote)
+  if (!normalized) return undefined
+  const ordered = preferredChapter === undefined
+    ? ranges
+    : [...ranges].sort((left, right) =>
+        left.chapterIndex === preferredChapter ? -1 : right.chapterIndex === preferredChapter ? 1 : 0
+      )
+  for (const range of ordered) {
+    for (let index = range.start; index < range.end; index++) {
+      const text = book.sentences[index] || ''
+      if (normalizeQuote(text).includes(normalized)) {
+        return anchorAt(book, range.chapterIndex, index, text)
+      }
+    }
+  }
+  // 模糊兜底：原文可能被 ASR 少量改写
+  let best: { score: number; index: number; range: Range } | null = null
+  for (const range of ordered) {
+    for (let index = range.start; index < range.end; index++) {
+      const score = similarity(quote || '', book.sentences[index] || '')
+      if (!best || score > best.score) best = { score, index, range }
+    }
+  }
+  if (best && best.score >= 0.62) {
+    return anchorAt(book, best.range.chapterIndex, best.index, book.sentences[best.index] || '')
+  }
+  return undefined
+}
+
+function anchorAt(
+  book: BookData,
+  chapterIndex: number,
+  sentenceIndex: number,
+  content: string
+): TranscriptAnchor {
+  const chapter = book.chapters[chapterIndex]
+  return {
+    sentenceIndex,
+    chapterIndex,
+    chapterKey: chapter ? chapterKey(chapter, chapterIndex) : '',
+    quote: (book.sentences[sentenceIndex] || content).slice(0, 120),
+    content
+  }
+}
+
+function normalizeQuote(value?: string): string {
+  return (value || '')
+    .toLowerCase()
+    .replace(/[\s，。！？、；：""''（）()《》〈〉【】…—\-.,!?;:'"`~]/g, '')
+}
+
+function similarity(left: string, right: string): number {
+  const a = bigrams(normalizeQuote(left))
+  const b = bigrams(normalizeQuote(right))
+  if (a.size === 0 || b.size === 0) return 0
+  let shared = 0
+  for (const item of a) if (b.has(item)) shared++
+  return (2 * shared) / (a.size + b.size)
+}
+
+function bigrams(text: string): Set<string> {
+  const set = new Set<string>()
+  for (let index = 0; index < text.length - 1; index++) set.add(text.slice(index, index + 2))
+  return set
+}
+
+function normalizeSegmentResult(raw: Record<string, unknown>): SegmentResult {
+  const intent = raw.intent
+  return {
+    id: String(raw.id),
+    intent:
+      intent === 'reading' || intent === 'comment' || intent === 'question' || intent === 'unknown'
+        ? intent
+        : 'unknown',
+    confidence: typeof raw.confidence === 'number' ? clamp01(raw.confidence) : 0.5,
+    cleanedText: typeof raw.cleanedText === 'string' ? raw.cleanedText : undefined,
+    anchorQuote: typeof raw.anchorQuote === 'string' ? raw.anchorQuote : undefined
+  }
+}
+
+function normalizeKind(value: unknown): 'confusion' | 'insight' | 'question' {
+  return value === 'confusion' || value === 'question' || value === 'insight' ? value : 'insight'
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value))
+}
+
+/** 宽松 JSON 解析：容忍代码块与前后解释文字 */
+export function parseJson(raw: string): {
+  segments?: Array<Record<string, unknown>>
+  summary?: string
+  findings?: Array<Record<string, unknown>>
+} {
+  const text = (raw || '').trim()
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start < 0 || end <= start) return {}
+  try {
+    const parsed = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>
+    return {
+      segments: Array.isArray(parsed.segments)
+        ? (parsed.segments as Array<Record<string, unknown>>)
+        : undefined,
+      summary: typeof parsed.summary === 'string' ? parsed.summary : undefined,
+      findings: Array.isArray(parsed.findings)
+        ? (parsed.findings as Array<Record<string, unknown>>)
+        : undefined
+    }
+  } catch {
+    return {}
+  }
+}
+
+function abortError(): Error {
+  const error = new Error('分析已取消')
+  error.name = 'AbortError'
+  return error
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}

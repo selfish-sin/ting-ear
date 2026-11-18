@@ -246,6 +246,8 @@ export function AiReaderContent({
   const [aiPanelMounted, setAiPanelMounted] = useState(false)
   const [rightPanelTab, setRightPanelTab] = useState<'transcript' | 'chat'>('chat')
   const [asrEngine, setAsrEngine] = useState<AsrEngineConfig | null>(null)
+  const [analysisBusy, setAnalysisBusy] = useState(false)
+  const [analysisError, setAnalysisError] = useState<string | undefined>(undefined)
   const transcriptSession = useTranscriptStore((state) => state.session)
   const sessionRef = useRef<TranscriptSession | null>(null)
   const pendingSegmentsRef = useRef<Array<Promise<void>>>([])
@@ -639,6 +641,62 @@ export function AiReaderContent({
     },
     [onSeekToSentence]
   )
+
+  useEffect(() => {
+    const cleanup = window.api?.onTranscriptAnalysisProgress((progress) => {
+      const current = useTranscriptStore.getState().session
+      if (!current || progress.sessionId !== current.id) return
+      if (progress.session) {
+        sessionRef.current = progress.session
+        useTranscriptStore.getState().setSession(progress.session)
+      }
+      if (progress.status === 'running') {
+        setAnalysisBusy(true)
+        setAnalysisError(undefined)
+        return
+      }
+      setAnalysisBusy(false)
+      if (progress.status === 'done') {
+        setAnalysisError(progress.session?.analysis?.error)
+      } else {
+        setAnalysisError(progress.error)
+        if (progress.error) showToast?.('error', `分析未完成：${progress.error}`)
+      }
+    })
+    return () => {
+      cleanup?.()
+    }
+  }, [showToast])
+
+  const handleRunAnalysis = useCallback(async () => {
+    const session = useTranscriptStore.getState().session
+    if (!session || !currentBook) return
+    if (recorder.isRecording) {
+      showToast?.('warning', '请先停止录音再分析')
+      return
+    }
+    setAnalysisBusy(true)
+    setAnalysisError(undefined)
+    try {
+      const result = await window.api.transcriptRunAnalysis(currentBook.id, session.id)
+      if (result.status === 'failed') {
+        setAnalysisBusy(false)
+        setAnalysisError(result.error)
+        showToast?.('error', result.error || '分析启动失败')
+      }
+    } catch (error) {
+      setAnalysisBusy(false)
+      const message = error instanceof Error ? error.message : String(error)
+      setAnalysisError(message)
+      showToast?.('error', `分析启动失败：${message}`)
+    }
+  }, [currentBook, recorder.isRecording, showToast])
+
+  const handleCancelAnalysis = useCallback(() => {
+    const session = useTranscriptStore.getState().session
+    if (!session || !currentBook) return
+    void window.api.transcriptCancelAnalysis(currentBook.id, session.id)
+  }, [currentBook])
 
   const rawChapter = structure[activeChapter]
   // 当前章才生成段落块，其它章保持空骨架
@@ -1665,6 +1723,10 @@ export function AiReaderContent({
                   engineReady={Boolean(asrEngine?.apiKey?.trim())}
                   onToggle={() => void handleToggleRecording()}
                   onJumpToSentence={handleJumpToSentence}
+                  onRunAnalysis={() => void handleRunAnalysis()}
+                  onCancelAnalysis={handleCancelAnalysis}
+                  analysisBusy={analysisBusy}
+                  analysisError={analysisError}
                 />
               }
             />

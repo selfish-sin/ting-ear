@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import type { LogService } from '../services/log-service'
 import type { TranscriptService } from '../services/transcript-service'
+import type { TranscriptAnalysisService } from '../services/transcript-analysis'
 import type {
   AsrAudioFormat,
   TranscriptSegment,
@@ -23,7 +24,8 @@ function errorText(error: unknown): string {
 
 export function registerTranscriptHandlers(
   logService: LogService,
-  service: TranscriptService
+  service: TranscriptService,
+  analysis?: TranscriptAnalysisService
 ): void {
   ipcMain.handle(
     'transcript:createSession',
@@ -108,6 +110,30 @@ export function registerTranscriptHandlers(
     async (_event, bookId: string, sessionId: string, segmentId: string) => {
       const audio = service.getAudio(bookId, sessionId, segmentId)
       return audio
+    }
+  )
+
+  ipcMain.handle('transcript:runAnalysis', async (_event, bookId: string, sessionId: string) => {
+    if (!analysis) return { status: 'failed', error: '分析服务未初始化' }
+    try {
+      const result = await analysis.run(bookId, sessionId)
+      if (result.status === 'failed') {
+        logService.warn('Transcript', `启动分析失败: ${result.error || '未知错误'}`, undefined, {
+          bookId,
+          sessionId
+        })
+      }
+      return result
+    } catch (error) {
+      logService.error('Transcript', '启动分析失败', errorText(error), { bookId, sessionId })
+      return { status: 'failed', error: errorText(error) }
+    }
+  })
+
+  ipcMain.handle(
+    'transcript:cancelAnalysis',
+    async (_event, bookId: string, sessionId: string) => {
+      analysis?.cancel(bookId, sessionId)
     }
   )
 }

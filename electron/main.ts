@@ -36,12 +36,15 @@ protocol.registerSchemesAsPrivileged([
 interface AppWithQuitFlag {
   isQuitting?: boolean
 }
-import { registerFileHandlers, setCustomDataDir, flushLibraryProgressOnQuit, drainBookTasksOnQuit, getDataDir } from './ipc/fileHandlers'
+import { registerFileHandlers, setCustomDataDir, flushLibraryProgressOnQuit, drainBookTasksOnQuit, getDataDir, getBookTaskService } from './ipc/fileHandlers'
 import { registerTtsHandlers } from './ipc/ttsHandlers'
 import { registerAsrHandlers } from './ipc/asrHandlers'
 import { registerTranscriptHandlers } from './ipc/transcriptHandlers'
 import { AsrEngineManager } from './services/asr-engines/asr-engine-manager'
 import { TranscriptService } from './services/transcript-service'
+import { TranscriptAnalysisService } from './services/transcript-analysis'
+import { mergeAiSettings, resolveEngine } from './services/ai/ai-config'
+import { collectStreamText } from './services/ai/llm-caller'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerBookmarkHandlers } from './ipc/bookmarkHandlers'
 import { registerLogHandlers } from './ipc/logHandlers'
@@ -305,9 +308,31 @@ app.whenReady().then(async () => {
   asrEngineManager = new AsrEngineManager()
   const transcriptService = new TranscriptService(getDataDir)
   registerFileHandlers(logService, settingsService, engineManager)
+  const bookTasks = getBookTaskService()
+  const activeSettings = settingsService
+  const activeLog = logService
+  if (!activeSettings || !activeLog) throw new Error('设置/日志服务未初始化')
+  const transcriptAnalysis = new TranscriptAnalysisService({
+    transcript: transcriptService,
+    callText: async (messages, signal) => {
+      const config = resolveEngine(mergeAiSettings(activeSettings.get().ai), 'aux')
+      return collectStreamText(config, messages, signal, { maxTokens: 2400 })
+    },
+    loadBook: async (bookId) => (bookTasks ? bookTasks.load(bookId) : null),
+    emit: (progress) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('transcript:analysisProgress', progress)
+      }
+    },
+    log: (level, message, detail) => {
+      if (level === 'error') activeLog.error('Transcript', message, detail)
+      else if (level === 'warn') activeLog.warn('Transcript', message, detail)
+      else activeLog.info('Transcript', message)
+    }
+  })
   registerTtsHandlers(logService, engineManager)
   registerAsrHandlers(logService, asrEngineManager)
-  registerTranscriptHandlers(logService, transcriptService)
+  registerTranscriptHandlers(logService, transcriptService, transcriptAnalysis)
   registerWindowHandlers(logService, mainWindow)
   registerBookmarkHandlers(logService)
   registerLogHandlers(logService)
