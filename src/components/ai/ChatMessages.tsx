@@ -14,7 +14,13 @@ import {
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { AiChatMessage, AiSourceRef, AiTurnStep, AiWebSourceRef } from '../../global'
+import type {
+  AiChatMessage,
+  AiChatNoteRef,
+  AiSourceRef,
+  AiTurnStep,
+  AiWebSourceRef
+} from '../../global'
 import { GLOBAL_CHAT_BOOK_ID } from '../../stores/aiStore'
 import { useBookStore } from '../../stores/bookStore'
 import { cn } from '../../utils/cn'
@@ -109,17 +115,23 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
   content,
   sources,
   webSources,
+  notes,
   onNavigateSource
 }: {
   content: string
   sources?: AiSourceRef[]
   webSources?: AiWebSourceRef[]
+  /** 本轮注入的笔记：用于把 [M1] 渲染成带原文提示的角标 */
+  notes?: AiChatNoteRef[]
   onNavigateSource: (source: AiSourceRef) => void
 }) {
-  // 缓存引用链接转换结果：content/sources/webSources 不变时不重算（流式中历史消息命中）
+  // 缓存引用链接转换结果：content/sources/webSources/notes 不变时不重算（流式中历史消息命中）
   const markedContent = useMemo(
-    () => normalizeMathDelimiters(withCitationLinks(content, sources || [], webSources || [])),
-    [content, sources, webSources]
+    () =>
+      normalizeMathDelimiters(
+        withCitationLinks(content, sources || [], webSources || [], notes?.length ?? 0)
+      ),
+    [content, sources, webSources, notes]
   )
   return (
     <ReactMarkdown
@@ -140,6 +152,21 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
           if (webMatch) {
             const source = findWebSource(webSources, webMatch[1])
             return source ? <WebCitationPopover source={source} /> : <span>{children}</span>
+          }
+          // 笔记引用：轻量角标 + 悬浮显示笔记原文与批注（不做弹层，避免与选区/滚动冲突）
+          const noteMatch = /^#ting-ear-note-M(\d+)$/.exec(href || '')
+          if (noteMatch) {
+            const note = notes?.[Number(noteMatch[1]) - 1]
+            if (!note) return <span>{children}</span>
+            const tip = `第 ${note.sentenceIndex + 1} 句：${note.quote}${note.note ? `\n我的批注：${note.note}` : ''}`
+            return (
+              <span
+                className="mx-0.5 cursor-help rounded bg-primary/10 px-1 py-0.5 align-baseline text-[0.85em] text-primary"
+                title={tip}
+              >
+                {children}
+              </span>
+            )
           }
           // 普通 http(s) 链接：点开用系统浏览器；非法协议渲染成普通文本，不做成假链接
           if (!/^https?:\/\//i.test(href || '')) {
@@ -209,6 +236,7 @@ function TimelineStep({
       content={step.text}
       sources={message.sources}
       webSources={message.webSources}
+      notes={message.notes}
       onNavigateSource={onNavigateSource}
     />
   )

@@ -6,6 +6,7 @@ import type {
   AiChatDoneEvent,
   AiChatErrorEvent,
   AiChatMessage,
+  AiChatNoteRef,
   AiChatSourcesEvent,
   AiChatSuggestionsEvent,
   AiConvScope,
@@ -25,6 +26,7 @@ import {
 } from './aiMessageMapping'
 import { buildChapterFullText, shouldInjectFullText } from '../aiSettings'
 import { findChapterIndex } from '../utils/bookData'
+import { useBookmarkStore } from './bookmarkStore'
 import { useBookStore } from './bookStore'
 import { usePlayerStore } from './playerStore'
 import { useSettingsStore } from './settingsStore'
@@ -368,6 +370,22 @@ export const useAiStore = create<AiState>((set, get) => {
             currentChapterIndex: readingContext.currentChapterIndex
           }
         : readingContext
+    // 本书笔记作为额外证据层（全库会话不带：笔记没有跨书归属信息）
+    const noteRefs: AiChatNoteRef[] = isGlobalScope
+      ? []
+      : useBookmarkStore
+          .getState()
+          .bookmarks.filter(
+            (b) => b.bookId === state.bookId && (b.quote?.trim() || b.note?.trim())
+          )
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          .slice(0, 12)
+          .map((b) => ({
+            quote: (b.quote?.trim() || b.content).slice(0, 400),
+            note: b.note?.trim() || undefined,
+            sentenceIndex: b.sentenceIndex,
+            chapterIndex: b.chapterIndex
+          }))
     const bookStore = useBookStore.getState()
     const aiSettings = useSettingsStore.getState().settings.ai
     const maxChars = aiSettings?.chat?.fullTextMaxChars ?? 50000
@@ -398,6 +416,7 @@ export const useAiStore = create<AiState>((set, get) => {
       webSearchUsed: false,
       steps: [],
       retrievalStatus: 'searching',
+      notes: noteRefs.length > 0 ? noteRefs : undefined,
       error: undefined
     }
 
@@ -423,6 +442,7 @@ export const useAiStore = create<AiState>((set, get) => {
         conversationId: state.activeConvId,
         messages: promptMessages,
         quotes,
+        notes: noteRefs.length > 0 ? noteRefs : undefined,
         scope,
         // 全库会话：把会话级指定书带给主进程，检索只在这几本里找（空=全库）
         bookIds: isGlobalScope ? activeConv?.focusedBookIds : undefined,

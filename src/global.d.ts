@@ -1154,6 +1154,14 @@ export interface AiSettings {
   }
 }
 
+/** 本书阅读笔记（选区片段 + 批注）：作为对话的额外证据层，回答里用 [M1]… 引用 */
+export interface AiChatNoteRef {
+  quote: string
+  note?: string
+  sentenceIndex: number
+  chapterIndex: number
+}
+
 export interface AiChatPayload {
   bookId: string
   bookTitle: string
@@ -1168,6 +1176,11 @@ export interface AiChatPayload {
   autoContext?: string
   currentChapterIndex?: number
   quotes?: string[]
+  /**
+   * 本书笔记：作为额外证据层注入（自带 4000 字符封顶，不参与 60000 丢弃链）。
+   * 全库会话不传（笔记没有跨书归属信息）。
+   */
+  notes?: AiChatNoteRef[]
   /**
    * 本轮是否注入「当前章节」正文（本章字数 ≤ fullTextMaxChars 时每轮可注入，保证追问仍有上下文）。
    * 注入后仍会做知识库检索。
@@ -1302,6 +1315,8 @@ export interface AiChatMessage {
   suggestions?: string[]
   /** 建议生成元信息（不落盘，仅当轮显示用） */
   suggestionsMeta?: { usedFallback?: boolean; engineName?: string; error?: string }
+  /** 本轮注入的笔记（仅内存，不落盘；重载历史后 [M1] 退化为纯文本） */
+  notes?: AiChatNoteRef[]
   /** 重新生成前的历史回答版本（旧→新；消息体始终保存最新版） */
   versions?: AiAnswerVersion[]
   /** 上次生成是否被用户停止（半截），归档版本时用来标记「未完成」 */

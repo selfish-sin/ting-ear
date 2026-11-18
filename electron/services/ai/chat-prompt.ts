@@ -1,4 +1,5 @@
 import type {
+  AiChatNoteRef,
   AiChatPayload,
   AiPromptMessage,
   AiQuestionCategory,
@@ -195,6 +196,45 @@ function readingContextPrompt(content: string, contextPrompt: string): AiPromptM
   ]
 }
 
+/** 笔记层总预算：自带封顶，不参与 60000 丢弃链（证据/引用/历史层永不丢弃） */
+export const NOTE_EVIDENCE_MAX_CHARS = 4000
+const NOTE_EVIDENCE_MAX_ITEMS = 12
+const NOTE_EVIDENCE_POLICY =
+  '用户阅读笔记是本人写下的判断，可作为参考证据，但不是书籍原文：引用笔记时用 [M1]、[M2] 这样的编号标注；笔记与书内原文冲突时以原文为准并指出差异；没有笔记可依据时不要编造笔记。'
+
+/** 归一化笔记层：去空、按句子+原文去重、限制条数 */
+export function normalizedNotes(payload: AiChatPayload): AiChatNoteRef[] {
+  const seen = new Set<string>()
+  const notes: AiChatNoteRef[] = []
+  for (const item of payload.notes || []) {
+    const quote = (item.quote || '').trim()
+    if (!quote) continue
+    const key = `${item.sentenceIndex}:${quote}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    notes.push({ ...item, quote, note: item.note?.trim() || undefined })
+    if (notes.length >= NOTE_EVIDENCE_MAX_ITEMS) break
+  }
+  return notes
+}
+
+export function noteEvidencePrompt(payload: AiChatPayload): AiPromptMessage[] {
+  const notes = normalizedNotes(payload)
+  if (notes.length === 0) return []
+  const budget = perItemBudget(notes.length, NOTE_EVIDENCE_MAX_CHARS)
+  const body = notes
+    .map((note, index) => {
+      const quote = clipTextHeadTail(note.quote, budget)
+      const comment = note.note ? `\n   我的批注：${note.note}` : ''
+      return `[M${index + 1}] 第 ${note.sentenceIndex + 1} 句：${quote}${comment}`
+    })
+    .join('\n\n')
+  return [
+    { role: 'system' as const, content: NOTE_EVIDENCE_POLICY },
+    { role: 'user' as const, content: `<my-notes>\n${body}\n</my-notes>` }
+  ]
+}
+
 function selectionPrompt(payload: AiChatPayload, policyPrompt: string): AiPromptMessage[] {
   const quotes = normalizedQuotes(payload)
   if (quotes.length === 0) return []
@@ -354,6 +394,8 @@ export function buildPromptMessages(
     // 始终附带检索证据（启用检索且有结果时），即使已注入全文
     ...sourcePrompt(sources, settings.retrieval.maxContextChars, settings.chat.evidencePrompt),
     ...webResultsPrompt(webResults),
+    // 用户自己的笔记：紧贴选中引用之前，自带预算封顶
+    ...noteEvidencePrompt(payload),
     ...selectionPrompt(payload, settings.chat.selectionPrompt),
     ...recentMessages
   ]

@@ -26,11 +26,13 @@ export function assignWebCiteKeys(sources: AiWebSourceRef[]): AiWebSourceRef[] {
   })
 }
 
-/** 把 [1] / [W1] / [A1] 变成可点 markdown 链接 */
+/** 把 [1] / [W1] / [A1] / [M1] 变成可点 markdown 链接 */
 export function withCitationLinks(
   content: string,
   sources: AiSourceRef[],
-  webSources: AiWebSourceRef[] = []
+  webSources: AiWebSourceRef[] = [],
+  /** 本轮注入的笔记条数；[M1]…[Mn] 之外的编号保持原文 */
+  noteCount = 0
 ): string {
   if (!content) return content
   const bookIndexes = new Set(sources.map((source) => source.index))
@@ -47,6 +49,12 @@ export function withCitationLinks(
   if (webKeys.size > 0) {
     next = next.replace(/\[([WA]\d+)](?!\()/g, (match, key: string) => {
       return webKeys.has(key) ? `[${key}](#ting-ear-web-${key})` : match
+    })
+  }
+  if (noteCount > 0) {
+    next = next.replace(/\[M(\d+)](?!\()/g, (match, value: string) => {
+      const index = Number(value)
+      return index >= 1 && index <= noteCount ? `[M${index}](#ting-ear-note-M${index})` : match
     })
   }
   return next
