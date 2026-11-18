@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ClipboardCopy, Pencil, Plus, RefreshCw, Trash2, Zap } from 'lucide-react'
-import type { AsrEngineConfig } from '../../global'
+import type { AppSettings, AsrEngineConfig } from '../../global'
 import type { SettingsToast } from './types'
 import { SettingsCard, settingsBtnClass, settingsInputClass } from './primitives'
 
@@ -61,6 +61,12 @@ export default function AsrSettingsPanel({ showToast }: Props) {
   const [testingId, setTestingId] = useState<string | null>(null)
   const [showDeploy, setShowDeploy] = useState(false)
   const [deployJson, setDeployJson] = useState('')
+  const [settings, setSettings] = useState<AppSettings | null>(null)
+
+  const loadSettings = useCallback(async () => {
+    const current = await window.api?.loadSettings()
+    if (current) setSettings(current)
+  }, [])
 
   const load = useCallback(async () => {
     const list = await window.api?.asrGetEngines()
@@ -71,7 +77,8 @@ export default function AsrSettingsPanel({ showToast }: Props) {
 
   useEffect(() => {
     void load()
-  }, [load])
+    void loadSettings()
+  }, [load, loadSettings])
 
   const adding = editingId === '_add'
   const editing = editingId && editingId !== '_add'
@@ -206,6 +213,29 @@ export default function AsrSettingsPanel({ showToast }: Props) {
     setDeployJson('')
     setShowDeploy(false)
     await load()
+  }
+
+  const saveRetention = async (patch: Partial<NonNullable<AppSettings['transcript']>>) => {
+    if (!settings) return
+    const next: AppSettings = {
+      ...settings,
+      transcript: {
+        audioRetention: settings.transcript?.audioRetention || 'keep',
+        recentSessions: settings.transcript?.recentSessions || 10,
+        ...patch
+      }
+    }
+    setSettings(next)
+    try {
+      const result = await window.api?.saveSettings(next)
+      if (result && 'success' in result && !result.success) {
+        showToast('error', result.error || '保存音频保留策略失败')
+        return
+      }
+      showToast('success', '音频保留策略已保存')
+    } catch (error) {
+      showToast('error', `保存失败：${String(error)}`)
+    }
   }
 
   return (
@@ -476,6 +506,48 @@ export default function AsrSettingsPanel({ showToast }: Props) {
           )
         })}
       </div>
+
+      <SettingsCard className="space-y-2">
+        <div className="text-xs font-medium text-fg">录音音频保留</div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="text-[11px] text-fg-subtle">
+            策略
+            <select
+              value={settings?.transcript?.audioRetention || 'keep'}
+              onChange={(event) =>
+                void saveRetention({
+                  audioRetention: event.target.value as 'keep' | 'recent' | 'none'
+                })
+              }
+              className={`${settingsInputClass} mt-1`}
+            >
+              <option value="keep">保留全部音频（默认）</option>
+              <option value="recent">仅保留最近 N 个会话</option>
+              <option value="none">不保留音频（只留文字）</option>
+            </select>
+          </label>
+          {settings?.transcript?.audioRetention === 'recent' && (
+            <label className="text-[11px] text-fg-subtle">
+              保留会话数
+              <input
+                type="number"
+                min={1}
+                max={200}
+                value={settings.transcript?.recentSessions || 10}
+                onChange={(event) =>
+                  void saveRetention({
+                    recentSessions: Math.max(1, Math.min(200, Number(event.target.value) || 10))
+                  })
+                }
+                className={`${settingsInputClass} mt-1`}
+              />
+            </label>
+          )}
+        </div>
+        <p className="text-[10px] leading-relaxed text-fg-subtle">
+          只影响音频文件，转写文字与会话记录始终保留。策略在每次停录保存会话时执行。
+        </p>
+      </SettingsCard>
     </div>
   )
 }

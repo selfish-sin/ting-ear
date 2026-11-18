@@ -7,8 +7,7 @@ import { DEFAULT_SHORTCUTS, normalizeShortcuts } from '../../src/shortcuts'
 import { mergeAiSettings } from './ai/ai-config'
 import { atomicWriteFile } from '../utils/atomicWrite'
 
-const defaultFloatingBall: FloatingBallSettings = {
-  enabled: true,
+const defaultFloatingBall: FloatingBallSettings = {  enabled: true,
   alwaysOnTop: true,
   opacity: 0.9,
   locked: false,
@@ -23,6 +22,11 @@ const defaultFloatingBall: FloatingBallSettings = {
     edge: 'right'
   },
   mode: 'ball'
+}
+
+const defaultTranscriptSettings: NonNullable<AppSettings['transcript']> = {
+  audioRetention: 'keep',
+  recentSessions: 10
 }
 
 const defaultSettings: AppSettings = {
@@ -40,7 +44,8 @@ const defaultSettings: AppSettings = {
   shortcuts: DEFAULT_SHORTCUTS,
   dataDir: '',
   dataDirHistory: [],
-  ai: mergeAiSettings()
+  ai: mergeAiSettings(),
+  transcript: defaultTranscriptSettings
 }
 
 export class SettingsService {
@@ -93,6 +98,10 @@ export class SettingsService {
           ...parsed,
           floatingBall: mergedFloatingBall,
           shortcuts: normalizeShortcuts(parsed.shortcuts),
+          transcript: {
+            ...defaultTranscriptSettings,
+            ...(parsed.transcript || {})
+          },
           cleanRules:
             parsed.cleanRules && parsed.cleanRules.length > 0
               ? parsed.cleanRules

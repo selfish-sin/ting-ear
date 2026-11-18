@@ -250,9 +250,50 @@ export class TranscriptService {
     return null
   }
 
+  /**
+   * 音频保留策略：
+   * - keep：全部保留
+   * - recent：只保留最近 N 个会话的音频（跨书按开始时间排序）
+   * - none：删除全部音频，只留文字
+   */
+  applyAudioRetention(policy?: {
+    audioRetention: 'keep' | 'recent' | 'none'
+    recentSessions?: number
+  }): number {
+    if (!policy || policy.audioRetention === 'keep') return 0
+    const root = join(this.getDataDir(), 'transcripts')
+    if (!existsSync(root)) return 0
+    const sessions: Array<{ bookId: string; sessionId: string; startTime: number }> = []
+    for (const bookId of readdirSync(root)) {
+      const bookDir = join(root, bookId)
+      if (!existsSync(bookDir)) continue
+      for (const file of readdirSync(bookDir)) {
+        if (!file.endsWith('.json') || file.endsWith('.bak')) continue
+        const sessionId = file.slice(0, -5)
+        try {
+          const session = this.readSession(bookId, sessionId)
+          if (session) sessions.push({ bookId, sessionId, startTime: session.startTime })
+        } catch {
+          // 损坏会话不参与保留排序
+        }
+      }
+    }
+    sessions.sort((left, right) => right.startTime - left.startTime)
+    const keepCount = policy.audioRetention === 'none' ? 0 : Math.max(0, policy.recentSessions ?? 10)
+    let removed = 0
+    for (let index = keepCount; index < sessions.length; index++) {
+      const target = sessions[index]
+      const dir = join(root, target.bookId, target.sessionId)
+      if (existsSync(dir)) {
+        rmSync(dir, { recursive: true, force: true })
+        removed++
+      }
+    }
+    return removed
+  }
+
   /** 分析结果整批回填（S6 使用）；仅主进程调用 */
-  applyAnalysis(
-    bookId: string,
+  applyAnalysis(    bookId: string,
     sessionId: string,
     analysis: TranscriptSession['analysis'],
     segmentPatches: Array<{ id: string; patch: Partial<TranscriptSegment> }>

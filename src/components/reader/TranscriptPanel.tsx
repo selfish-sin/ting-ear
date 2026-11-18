@@ -18,6 +18,10 @@ interface Props {
   activeSentenceIndex?: number | null
   onRunAnalysis?: () => void
   onCancelAnalysis?: () => void
+  onPushFinding?: (findingId: string) => void
+  pushedFindingIds?: Set<string>
+  onExport?: () => void
+  exporting?: boolean
   analysisBusy?: boolean
   analysisError?: string
 }
@@ -68,6 +72,10 @@ export default function TranscriptPanel({
   activeSentenceIndex,
   onRunAnalysis,
   onCancelAnalysis,
+  onPushFinding,
+  pushedFindingIds,
+  onExport,
+  exporting = false,
   analysisBusy = false,
   analysisError
 }: Props) {
@@ -232,7 +240,19 @@ export default function TranscriptPanel({
             )}
           </div>
         )}
-        {session?.analysis?.status === 'done' && session.analysis.summary && (
+        {session && !isRecording && onExport && (
+          <button
+            type="button"
+            onClick={onExport}
+            disabled={exporting}
+            className="mt-1.5 w-full rounded-xl border border-line px-3 py-1.5 text-[11px] text-fg-muted transition-colors hover:bg-surface-muted disabled:opacity-50"
+          >
+            {exporting ? '导出中…' : '导出 Markdown'}
+          </button>
+        )}
+        {session &&
+          session.analysis?.status === 'done' &&
+          (session.analysis.summary || session.analysis.findings.length > 0) && (
           <div className="mt-2 rounded-lg border border-line/70 bg-surface-muted/40 px-2.5 py-2 text-[11px] leading-relaxed text-fg">
             <div className="mb-1 font-medium text-fg-subtle">本次发现</div>
             {session.analysis.summary}
@@ -256,6 +276,16 @@ export default function TranscriptPanel({
                       )}
                     </div>
                     <div className="text-[11px] leading-relaxed text-fg">{finding.text}</div>
+                    {onPushFinding && (
+                      <button
+                        type="button"
+                        disabled={!finding.anchor || pushedFindingIds?.has(finding.id)}
+                        onClick={() => onPushFinding(finding.id)}
+                        className="mt-1 text-[10px] text-primary hover:underline disabled:text-fg-subtle disabled:no-underline"
+                      >
+                        {pushedFindingIds?.has(finding.id) ? '已存为笔记' : '存为笔记'}
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>

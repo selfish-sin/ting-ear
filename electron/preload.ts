@@ -146,8 +146,8 @@ const api = {
     ipcRenderer.invoke('transcript:cancelAnalysis', bookId, sessionId),
   transcriptBuildFindingBookmark: (bookId: string, sessionId: string, findingId: string) =>
     ipcRenderer.invoke('transcript:buildFindingBookmark', bookId, sessionId, findingId),
-  transcriptExportMarkdown: (bookId: string, sessionId: string) =>
-    ipcRenderer.invoke('transcript:exportMarkdown', bookId, sessionId),
+  transcriptExportMarkdown: (bookId: string, sessionId: string, bookTitle?: string) =>
+    ipcRenderer.invoke('transcript:exportMarkdown', bookId, sessionId, bookTitle),
   onTranscriptAnalysisProgress: (
     callback: (progress: unknown) => void
   ) => {

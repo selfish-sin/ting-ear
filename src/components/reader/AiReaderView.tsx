@@ -249,6 +249,8 @@ export function AiReaderContent({
   const [analysisBusy, setAnalysisBusy] = useState(false)
   const [analysisError, setAnalysisError] = useState<string | undefined>(undefined)
   const [activeTranscriptSentence, setActiveTranscriptSentence] = useState<number | null>(null)
+  const [pushedFindingIds, setPushedFindingIds] = useState<Set<string>>(new Set())
+  const [exporting, setExporting] = useState(false)
   const transcriptSession = useTranscriptStore((state) => state.session)
   const highlightedReadIndexes = useMemo(() => {
     const indexes = new Set<number>()
@@ -450,6 +452,7 @@ export function AiReaderContent({
     setAiPanelOpen(false)
     useTranscriptStore.getState().setSession(null)
     sessionRef.current = null
+    setPushedFindingIds(new Set())
   }, [currentBook?.id])
 
   // 读取当前转写引擎，用于面板展示与 Key 就绪提示
@@ -714,6 +717,51 @@ export function AiReaderContent({
     if (!session || !currentBook) return
     void window.api.transcriptCancelAnalysis(currentBook.id, session.id)
   }, [currentBook])
+
+  const handlePushFinding = useCallback(
+    async (findingId: string) => {
+      const session = useTranscriptStore.getState().session
+      if (!session || !currentBook) return
+      const bookmark = await window.api.transcriptBuildFindingBookmark(
+        currentBook.id,
+        session.id,
+        findingId
+      )
+      if (!bookmark) {
+        showToast?.('warning', '该发现还没有锚定到原文，暂时不能存为笔记')
+        return
+      }
+      const result = await useBookmarkStore.getState().addNote(bookmark)
+      if (result === 'added') {
+        setPushedFindingIds((prev) => new Set(prev).add(findingId))
+        showToast?.('success', '已存为笔记，可在书签页查看')
+      } else if (result === 'duplicate') {
+        setPushedFindingIds((prev) => new Set(prev).add(findingId))
+        showToast?.('info', '这条发现已经存过笔记了')
+      } else {
+        showToast?.('error', '存笔记失败，请重试')
+      }
+    },
+    [currentBook, showToast]
+  )
+
+  const handleExport = useCallback(async () => {
+    const session = useTranscriptStore.getState().session
+    if (!session || !currentBook) return
+    setExporting(true)
+    try {
+      const ok = await window.api.transcriptExportMarkdown(
+        currentBook.id,
+        session.id,
+        currentBook.title
+      )
+      if (ok) showToast?.('success', '朗读记录已导出')
+    } catch (error) {
+      showToast?.('error', `导出失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setExporting(false)
+    }
+  }, [currentBook, showToast])
 
   const rawChapter = structure[activeChapter]
   // 当前章才生成段落块，其它章保持空骨架
@@ -1766,6 +1814,10 @@ export function AiReaderContent({
                   activeSentenceIndex={activeTranscriptSentence}
                   onRunAnalysis={() => void handleRunAnalysis()}
                   onCancelAnalysis={handleCancelAnalysis}
+                  onPushFinding={(findingId) => void handlePushFinding(findingId)}
+                  pushedFindingIds={pushedFindingIds}
+                  onExport={() => void handleExport()}
+                  exporting={exporting}
                   analysisBusy={analysisBusy}
                   analysisError={analysisError}
                 />

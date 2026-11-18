@@ -146,6 +146,26 @@ async function main(): Promise<void> {
     return list.length === 2 && list[0].id === newer.id && list[1].id === older.id
   })
 
+  await check('audio retention keeps only newest N sessions and preserves text', () => {
+    const older = service.createSession('book-4', '0:0:5', 'siliconflow', { startTime: 2_000_000_001_000 })
+    const newer = service.createSession('book-4', '0:0:5', 'siliconflow', { startTime: 2_000_000_002_000 })
+    service.saveAudio('book-4', older.id, 'seg-a', Buffer.from([1]), 'webm')
+    service.saveAudio('book-4', newer.id, 'seg-b', Buffer.from([2]), 'webm')
+    service.applyAudioRetention({ audioRetention: 'recent', recentSessions: 1 })
+    return (
+      service.getAudio('book-4', older.id, 'seg-a') === null &&
+      service.getAudio('book-4', newer.id, 'seg-b') !== null &&
+      service.getSession('book-4', older.id) !== null
+    )
+  })
+
+  await check('audio retention none removes all audio but keeps sessions', () => {
+    const session = service.createSession('book-5', '0:0:5', 'siliconflow')
+    service.saveAudio('book-5', session.id, 'seg-c', Buffer.from([3]), 'webm')
+    service.applyAudioRetention({ audioRetention: 'none', recentSessions: 10 })
+    return service.getAudio('book-5', session.id, 'seg-c') === null && service.getSession('book-5', session.id) !== null
+  })
+
   rmSync(dataDir, { recursive: true, force: true })
 
   console.log(`\nTranscript service: ${passed} passed, ${failed} failed\n`)

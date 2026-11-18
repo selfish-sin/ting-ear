@@ -1,9 +1,14 @@
-import { ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { LogService } from '../services/log-service'
 import type { TranscriptService } from '../services/transcript-service'
 import type { TranscriptAnalysisService } from '../services/transcript-analysis'
+import { buildTranscriptMarkdown } from '../utils/transcriptMarkdown'
 import type {
+  AppSettings,
   AsrAudioFormat,
+  Bookmark,
   TranscriptSegment,
   TranscriptSession
 } from '../../src/global'
@@ -25,7 +30,8 @@ function errorText(error: unknown): string {
 export function registerTranscriptHandlers(
   logService: LogService,
   service: TranscriptService,
-  analysis?: TranscriptAnalysisService
+  analysis?: TranscriptAnalysisService,
+  retention?: () => AppSettings['transcript']
 ): void {
   ipcMain.handle(
     'transcript:createSession',
@@ -60,7 +66,18 @@ export function registerTranscriptHandlers(
       sessionId: string,
       patch: Partial<Pick<TranscriptSession, 'endTime' | 'navLog' | 'engineId' | 'bookContentHash'>>
     ) => {
-      return service.updateSession(bookId, sessionId, patch)
+      const next = await service.updateSession(bookId, sessionId, patch)
+      if (patch.endTime && retention) {
+        try {
+          const removed = service.applyAudioRetention(retention())
+          if (removed > 0) {
+            logService.info('Transcript', `按保留策略清理 ${removed} 个会话音频`)
+          }
+        } catch (error) {
+          logService.warn('Transcript', '音频保留策略执行失败', errorText(error))
+        }
+      }
+      return next
     }
   )
 
@@ -134,6 +151,65 @@ export function registerTranscriptHandlers(
     'transcript:cancelAnalysis',
     async (_event, bookId: string, sessionId: string) => {
       analysis?.cancel(bookId, sessionId)
+    }
+  )
+
+  ipcMain.handle(
+    'transcript:buildFindingBookmark',
+    async (
+      _event,
+      bookId: string,
+      sessionId: string,
+      findingId: string
+    ): Promise<Bookmark | null> => {
+      const session = service.getSession(bookId, sessionId)
+      const finding = session?.analysis?.findings.find((item) => item.id === findingId)
+      if (!finding?.anchor) return null
+      return {
+        id: `finding-${findingId}`,
+        bookId,
+        sentenceIndex: finding.anchor.sentenceIndex,
+        chapterIndex: finding.anchor.chapterIndex,
+        chapterKey: finding.anchor.chapterKey,
+        content: finding.anchor.content,
+        quote: finding.anchor.quote,
+        note: finding.text,
+        kind: 'note',
+        createdAt: new Date().toISOString()
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'transcript:exportMarkdown',
+    async (
+      event,
+      bookId: string,
+      sessionId: string,
+      bookTitle?: string
+    ): Promise<boolean> => {
+      const session = service.getSession(bookId, sessionId)
+      if (!session) return false
+      const win = BrowserWindow.fromWebContents(event.sender)
+      const defaultName = `朗读伴读_${new Date(session.startTime)
+        .toISOString()
+        .slice(0, 10)}_${session.id.slice(-6)}.md`
+      const options = {
+        title: '导出朗读伴读记录',
+        defaultPath: join(app.getPath('downloads') || app.getPath('home'), defaultName),
+        filters: [{ name: 'Markdown', extensions: ['md'] }]
+      }
+      const result = win
+        ? await dialog.showSaveDialog(win, options)
+        : await dialog.showSaveDialog(options)
+      if (result.canceled || !result.filePath) return false
+      writeFileSync(
+        result.filePath,
+        buildTranscriptMarkdown(session, bookTitle || bookId),
+        'utf-8'
+      )
+      logService.info('Transcript', `导出朗读记录 → ${result.filePath}`)
+      return true
     }
   )
 }

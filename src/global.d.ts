@@ -324,7 +324,11 @@ export interface Api {
     sessionId: string,
     findingId: string
   ) => Promise<Bookmark | null>
-  transcriptExportMarkdown: (bookId: string, sessionId: string) => Promise<boolean>
+  transcriptExportMarkdown: (
+    bookId: string,
+    sessionId: string,
+    bookTitle?: string
+  ) => Promise<boolean>
   onTranscriptAnalysisProgress: (
     callback: (progress: TranscriptAnalysisProgress) => void
   ) => () => void
@@ -1908,6 +1912,11 @@ export interface AppSettings {
   ai?: AiSettings
   /** 应用背景图配置 */
   background?: BackgroundSettings
+  /** 朗读伴读音频保留策略 */
+  transcript?: {
+    audioRetention: 'keep' | 'recent' | 'none'
+    recentSessions: number
+  }
 }
 
 /** 全局快捷键动作 */
