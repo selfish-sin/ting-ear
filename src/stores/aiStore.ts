@@ -5,6 +5,7 @@ import type {
   AiChatChunkEvent,
   AiChatDoneEvent,
   AiChatErrorEvent,
+  AiChatEntityCard,
   AiChatMessage,
   AiChatNoteRef,
   AiChatSourcesEvent,
@@ -26,6 +27,8 @@ import {
 } from './aiMessageMapping'
 import { buildChapterFullText, shouldInjectFullText } from '../aiSettings'
 import { findChapterIndex } from '../utils/bookData'
+import { entitiesForChapter } from '../utils/atlasView'
+import { useAtlasStore } from './atlasStore'
 import { useBookmarkStore } from './bookmarkStore'
 import { useBookStore } from './bookStore'
 import { usePlayerStore } from './playerStore'
@@ -386,6 +389,21 @@ export const useAiStore = create<AiState>((set, get) => {
             sentenceIndex: b.sentenceIndex,
             chapterIndex: b.chapterIndex
           }))
+    // 本章实体卡（书籍索引）：只作背景知识，全库会话不带；防剧透由 entitiesForChapter 默认处理
+    const entityCards: AiChatEntityCard[] = isGlobalScope
+      ? []
+      : entitiesForChapter(
+          useAtlasStore.getState().atlas,
+          readingContext.currentChapterIndex ?? 0
+        )
+          .filter((entity) => entity.definition.trim())
+          .slice(0, 8)
+          .map((entity) => ({
+            name: entity.name,
+            kind: entity.kind,
+            aliases: entity.aliases.slice(0, 3),
+            definition: entity.definition.slice(0, 80)
+          }))
     const bookStore = useBookStore.getState()
     const aiSettings = useSettingsStore.getState().settings.ai
     const maxChars = aiSettings?.chat?.fullTextMaxChars ?? 50000
@@ -443,6 +461,7 @@ export const useAiStore = create<AiState>((set, get) => {
         messages: promptMessages,
         quotes,
         notes: noteRefs.length > 0 ? noteRefs : undefined,
+        entityCards: entityCards.length > 0 ? entityCards : undefined,
         scope,
         // 全库会话：把会话级指定书带给主进程，检索只在这几本里找（空=全库）
         bookIds: isGlobalScope ? activeConv?.focusedBookIds : undefined,

@@ -196,6 +196,32 @@ function readingContextPrompt(content: string, contextPrompt: string): AiPromptM
   ]
 }
 
+/** 实体卡层预算（背景知识，优先级低于证据） */
+export const ENTITY_CARDS_MAX_CHARS = 2000
+const ENTITY_CARDS_MAX_ITEMS = 8
+const ENTITY_CARDS_POLICY =
+  '下面是本书的人物/概念索引（用户已建立的书内索引）：可用于理解称谓、指代与术语含义。它不是原文，不要当作引用来源，也不要用它替代书内检索；索引与正文冲突时以正文为准。'
+
+/** 实体卡层：只作背景知识，不参与引用编号，自带封顶 */
+export function entityCardsPrompt(payload: AiChatPayload): AiPromptMessage[] {
+  const cards = (payload.entityCards || [])
+    .filter((card) => card && card.name && card.definition?.trim())
+    .slice(0, ENTITY_CARDS_MAX_ITEMS)
+  if (cards.length === 0) return []
+  const budget = perItemBudget(cards.length, ENTITY_CARDS_MAX_CHARS)
+  const body = cards
+    .map((card) => {
+      const aliases =
+        card.aliases.length > 0 ? `（又称：${card.aliases.slice(0, 3).join('、')}）` : ''
+      return `- ${card.name}${aliases}：${clipTextHeadTail(card.definition, budget)}`
+    })
+    .join('\n')
+  return [
+    { role: 'system' as const, content: ENTITY_CARDS_POLICY },
+    { role: 'user' as const, content: `<entity-cards>\n${body}\n</entity-cards>` }
+  ]
+}
+
 /** 笔记层总预算：自带封顶，不参与 60000 丢弃链（证据/引用/历史层永不丢弃） */
 export const NOTE_EVIDENCE_MAX_CHARS = 4000
 const NOTE_EVIDENCE_MAX_ITEMS = 12
@@ -394,7 +420,8 @@ export function buildPromptMessages(
     // 始终附带检索证据（启用检索且有结果时），即使已注入全文
     ...sourcePrompt(sources, settings.retrieval.maxContextChars, settings.chat.evidencePrompt),
     ...webResultsPrompt(webResults),
-    // 用户自己的笔记：紧贴选中引用之前，自带预算封顶
+    // 书籍索引实体卡（背景知识）→ 用户笔记（证据）→ 选中引用
+    ...entityCardsPrompt(payload),
     ...noteEvidencePrompt(payload),
     ...selectionPrompt(payload, settings.chat.selectionPrompt),
     ...recentMessages

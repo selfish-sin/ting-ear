@@ -1255,6 +1255,14 @@ export interface AiChatNoteRef {
   chapterIndex: number
 }
 
+/** 书籍索引实体卡：作为对话的背景知识（不是原文，不参与引用编号） */
+export interface AiChatEntityCard {
+  name: string
+  kind: AtlasEntityKind
+  aliases: string[]
+  definition: string
+}
+
 export interface AiChatPayload {
   bookId: string
   bookTitle: string
@@ -1274,6 +1282,11 @@ export interface AiChatPayload {
    * 全库会话不传（笔记没有跨书归属信息）。
    */
   notes?: AiChatNoteRef[]
+  /**
+   * 本章实体卡（来自书籍索引）：帮助模型理解称谓与指代。
+   * 自带 2000 字符封顶；只作背景，不参与 [N]/[W]/[M] 引用编号。
+   */
+  entityCards?: AiChatEntityCard[]
   /**
    * 本轮是否注入「当前章节」正文（本章字数 ≤ fullTextMaxChars 时每轮可注入，保证追问仍有上下文）。
    * 注入后仍会做知识库检索。
