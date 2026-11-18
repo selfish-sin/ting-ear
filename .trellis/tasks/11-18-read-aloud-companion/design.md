@@ -10,6 +10,26 @@
 - **增量第三形态**：听书与现有阅读核心路径不动；关闭转写台入口即回退。
 - **单点定义**：ASR 配置 `asr-engines.json` 独立于 `engines.json`（TTS）；语义色 token；原子写 + `.bak`；错误可见禁静默吞错。
 
+## 0.1 技术定稿（2026-11-18，用户授权「技术选型按最好」）
+
+> 以下为 Build 前最终选型，覆盖本文旧描述；与旧文冲突以本节为准。
+
+1. **音频捕获（不引入 ffmpeg / 编码依赖）**：`getUserMedia` 单路流同时喂 `AudioContext AnalyserNode`（能量 VAD）和 `MediaRecorder`；**每个 VAD 段启停一次 MediaRecorder**，得到独立完整 webm/opus 段（避免 timeslice chunk 缺容器头）。静音阈值 **1000ms**（可配）、最短语音 **800ms**、最长段 **30s**；段首校准 500ms 噪声底，避免 AGC/风扇误触发。
+2. **ASR 格式兜底**：默认直接上传 webm/opus；若引擎返回格式类错误，渲染层用 `AudioContext.decodeAudioData(webm) → PCM → 16k 单声道 WAV` 重试一次（纯浏览器 API，无新依赖）。重试用尽仍失败 → 段 `status='failed'`，音频保留可手动重试。
+3. **音频先行**：段结束立即 `transcript:saveAudio` 落盘，再异步转写；转写失败不丢音频。
+4. **右栏 tab**：不新造宿主。`AiChatPanel` 的 `aside` 壳新增可选 tab（「转写台 | 对话」），复用其宽度/收起/拖拽/懒挂载；`TranscriptPanel` 作为该壳内的替代内容。**`useRecorder`/会话状态挂在 `AiReaderView` 层**（不是面板内），收起/切 tab/沉浸都不停录。
+5. **单写者**：transcript 会话由主进程单写者落盘（渲染层只发意图），`revision` 单调递增；分析完成事件带**完整 session 快照**，渲染层按 revision 整体替换。分析中用户手改走 `updateSegment`，主进程按字段合并，不整段覆盖。
+6. **笔记单写者**：`transcript:pushFindingToNote` 只返回 `Bookmark` DTO，由渲染层 `bookmarkStore.addNote` 落盘；主进程绝不直接写 `bookmarks.json`。
+7. **段状态**：`recorded | transcribing | transcribed | failed | corrected | final`；`rawText` 只在转写成功后写入，失败保留空串 + `error`。
+8. **锚定漂移**：会话存 `bookContentHash` + 段 `chapterIndex` + 章标题快照；`chapterKey` 仅作辅助。加载时 contentHash 不一致 → 标记「原文已变更」，分析前提示重锚定，不静默错位。
+9. **跨章段**：导航事件发生时若当前段已有语音，立即切段；切段后新段归属新章。段携带 `chapterIndex/chapterKey`（由 navLog 时间窗派生），跨章不拆句。
+10. **快捷键**：应用内快捷键（窗口聚焦），扩展 `ShortcutAction` + 设置页 + 帮助面板 + 主进程 `applyShortcuts`；不做系统级 globalShortcut。
+11. **ASR 自定义引擎**：`siliconflow` 与 `openai` 共用 OpenAI-compatible multipart adapter（`file` + `model`）；`http` 类型必须声明 `fileField`、`extraFormFields`、`responseTextField`。`local` 类型首版可见但**禁止激活/转写**并提示未实现。
+12. **连接测试**：派生 `/v1/models` 做鉴权探测；网络/鉴权失败返回原因，不吞错。星辰无音频样例依赖。
+13. **路径安全**：`bookId/sessionId/segmentId` 落盘前白名单清洗；`deleteSession` 递归删除会话音频目录。
+14. **崩溃恢复**：加载时 `analysis.status==='running'` → 置 `pending` 并记 `error='上次分析中断'`；ASR 中断段置 `failed`。
+15. **S0 spike 合并进 S3**：实现后真机手动验证 webm 上传 / VAD 切段 / 麦克风权限；若 webm 被星辰拒绝，WAV 兜底路径即启用（不阻塞后续切片）。
+
 ## 1. 架构总览（分层）
 
 ```
@@ -119,14 +139,16 @@ export interface AsrEngineConfig {
 
 `window.api.asrGetEngines/asrGetActiveEngine/asrSetActiveEngine/asrTranscribe/asrTestEngine/asrAddEngine/asrUpdateEngine/asrDeleteEngine/asrProbeEngineUrl/asrImportEngine/asrExportEngine` + 类型 `AsrEngineConfig/AsrResult/AsrCapabilities`。**改 IPC 必 `npm run typecheck`。**
 
-## 3. 录音与 VAD（渲染层 `src/hooks/useRecorder.ts`）
+## 3. 录音与 VAD（渲染层 `src/hooks/useRecorder.ts`，挂在 AiReaderView 层）
 
-- `getUserMedia({audio})` → `MediaRecorder`（opus/webm）+ `AudioContext` `AnalyserNode` 能量 VAD。
-- VAD：能量阈值检测静音 ~800ms 切段 / 最长 ~30s 强制切（参数可配，**实现期 spike 实测调**）。
-- 每段 `{ audioBlob, startTime, endTime }` → `asrTranscribe` → 段 `rawText` 入 store（status=draft）。
-- **章节导航日志**：监听 `activeChapter`/`currentSentenceIndex` 变化，记 `{chapterKey,startIndex,ts}` 到 `session.navLog`（切章不停录）。
-- **开始后才 getUserMedia**（隐私）；toggle 停止释放麦克风轨道。
-- 错误（权限拒绝/设备缺失）分类 + Toast，不静默吞错。
+- `getUserMedia({audio})` → 同一流并行：`AudioContext AnalyserNode`（VAD）+ 每段一个 `MediaRecorder`（webm/opus）。
+- VAD：段首 500ms 校准噪声底；静音 **1000ms** 切段 / 最短语音 800ms / 最长 30s 强制切（设置可配）。
+- **切段即启停 MediaRecorder**，保证每段是独立完整 webm；段结束 → `saveAudio` 先落盘 → `asrTranscribe` → 段 `rawText`（status=transcribed）。
+- 转写失败：webm 解码为 WAV 重试一次；仍失败 → `status=failed` + `error`，音频保留可重试。
+- **章节导航日志**：监听 `activeChapter`/`currentSentenceIndex` 变化，记 `{chapterKey,chapterIndex,title,startIndex,ts}`；切章若段内有语音立即切段（见 §0.1-9）。
+- **开始后才 getUserMedia**（隐私）；toggle 停止释放麦克风轨道与 AudioContext。
+- **主进程权限**：`setPermissionRequestHandler` 仅放行本窗口 `media`，拒绝其他；权限拒绝/设备缺失分类 + Toast，不静默吞错。
+- 设备：首版使用系统默认输入；设置只读显示当前设备名（设备选择进 change-backlog）。
 
 ## 4. 段存储与会话持久化
 
@@ -135,29 +157,36 @@ export interface AsrEngineConfig {
 ```ts
 interface TranscriptSegment {
   id: string
-  audioRef?: string                 // audio/<segmentId>.opus
+  audioRef?: string                 // audio/<segmentId>.webm
   timeRange: [number, number]       // 相对会话起始 ms
-  chapterRef?: string               // 当时屏幕章 chapterKey（由 navLog 时间窗派生）
-  rawText: string
+  chapterIndex?: number             // navLog 时间窗派生
+  chapterRef?: string               // chapterKey 辅助
+  chapterTitle?: string             // 标题快照（chapterKey 漂移兜底）
+  rawText: string                   // 仅转写成功后写入；失败保留空串
   correctedText?: string
-  status: 'draft' | 'corrected' | 'final'
+  status: 'recorded' | 'transcribing' | 'transcribed' | 'failed' | 'corrected' | 'final'
+  error?: string                    // ASR 失败原始原因（用户可见）
   intent?: 'reading' | 'comment' | 'question' | 'unknown'
-  anchor?: { sentenceIndex: number; chapterKey: string; quote: string } | 'pending'
+  intentConfidence?: number         // 0-1；低置信朗读段不进发现
+  anchor?: { sentenceIndex: number; chapterKey: string; chapterIndex: number; quote: string; content: string } | 'pending'
 }
 interface Finding {
   id: string; text: string
-  anchor?: { sentenceIndex: number; chapterKey: string; quote: string }
+  anchor?: { sentenceIndex: number; chapterKey: string; chapterIndex: number; quote: string; content: string }
   kind: 'confusion' | 'insight' | 'question'
   pushedToNote?: boolean
+  bookmarkId?: string
 }
 interface TranscriptSession {
   id: string; bookId: string
   startTime: number; endTime?: number
   startChapterKey: string
-  navLog: { chapterKey: string; startIndex: number; ts: number }[]
+  bookContentHash?: string          // 会话开始时的书指纹；不一致提示重锚定
+  navLog: { chapterKey: string; chapterIndex: number; title: string; startIndex: number; ts: number }[]
   segments: TranscriptSegment[]
   analysis?: { summary: string; findings: Finding[]; status: 'pending'|'running'|'done'|'failed'; error?: string }
   engineId: string
+  revision: number                  // 单调递增，渲染层按 revision 替换
   schema: number
 }
 ```
@@ -165,10 +194,12 @@ interface TranscriptSession {
 ### 4.2 落盘（镜像 outlines/atlas，`electron/services/transcript-service.ts`）
 
 - `transcripts/<bookId>/<sessionId>.json` 原子写（tmp+rename）+ `.bak` + 空数组覆盖保护；路径 `getDataDir()`。
-- `transcripts/<bookId>/<sessionId>/audio/<segmentId>.opus` 段级持久化绑转写。
-- `transcriptStore`（Zustand）内存 + 落盘；写盘失败回滚乐观更新（镜像 `addNote`）。
+- `transcripts/<bookId>/<sessionId>/audio/<segmentId>.webm` 段级持久化绑转写（先存音频再转写）。
+- 主进程单写者；每次写 `revision++`；`getSession` 返回整份 session。ID 白名单清洗，删除会话递归删音频目录。
+- `transcriptStore`（Zustand）内存 + 落盘意图；写盘失败回滚乐观更新（镜像 `addNote`）。
 - **仅书架书**；临时书不落盘（镜像 outline ephemeral）。
 - 会话按书挂回，与 outlines/atlas 同级同范式。
+- 加载时修复：`analysis.status==='running'` → `pending`；`status==='transcribing'` → `failed`。
 
 ## 5. 停录分析遍（复用 aux，`electron/services/transcript-analysis.ts`）
 
@@ -181,12 +212,14 @@ interface TranscriptSession {
   ```
   首版默认 `stop-batch` + `gt-align`；rolling/native 留接口不实现。
 - 护栏：每批 ≤400 句原文 + 对应段；`maxToolRounds` + token 预算（参照推荐追问成本下调）。
-- 结果写 `session.analysis` + 段 `correctedText/status/intent/anchor` → store 更新 → **UI 自动回填**（呈现层只读 correctedText）。
+- 结果写 `session.analysis` + 段 `correctedText/status/intent/anchor` → `revision++`；进度事件 `{sessionId,revision,status,progress,error?}`，**完成事件携带完整 session 快照**；UI 按 revision 整体替换（呈现层只读 correctedText）。
+- 并发：分析期间的 `updateSegment` 按字段合并（只接受 correctedText/intent/anchor 的用户改动，不覆盖分析中的其他段）；`cancelAnalysis` 置 cancelled 并保留已完成部分。
 - 失败分类 + 原因 + Toast，不静默吞错；分层保存不覆盖 rawText。
 
 ## 6. 转写台 UI（右栏，镜像 AiChatPanel 槽位）
 
-- `AiReaderView` 右栏：`SegmentedControl` tab「转写台 | 对话」；转写台 = `TranscriptPanel`（新 `src/components/reader/TranscriptPanel.tsx`）。
+- `AiReaderView` 右栏：**复用 `AiChatPanel` 的 `aside` 壳**，在壳顶部加 `SegmentedControl` tab「转写台 | 对话」；转写台内容 = `TranscriptPanel`（新 `src/components/reader/TranscriptPanel.tsx`）。宽度/收起/拖拽/懒挂载全部沿用现有实现，不新建宿主。
+- **录音状态与 `useRecorder` 挂在 `AiReaderView`（或独立 store 控制器）**，切 tab/收起右栏/沉浸都不卸载录音。
 - `TranscriptPanel`：录音控件（开始/停止 + 状态 + 时长）+ 段列表（生→校，status/intent 标记，点段跳原句）+ 停录后分析视图（小结 / 发现列表，发现「深挖」「存笔记」按钮）。
 - **录音入口放底部条或右栏内**（顶栏已 8 按钮挤，不塞）；全局快捷键 `shortcuts.ts`。
 - 原文被读句高亮：`ContentCards` 读 anchor 标记（注意力标记，复用 `sentence-active` 范式但弱显示，不 clutter）。
@@ -224,10 +257,11 @@ interface TranscriptSession {
 | `transcript:updateSegment` | `(bookId, sessionId, segmentId, patch) → void` |
 | `transcript:saveAudio` | `(bookId, sessionId, segmentId, audio: ArrayBuffer) → audioRef` |
 | `transcript:runAnalysis` | `(bookId, sessionId) → {status}`（异步，进度事件回传） |
-| `transcript:analysisProgress` | 事件 `→ {sessionId, status, progress, error?}` |
+| `transcript:cancelAnalysis` | `(bookId, sessionId) → void` |
+| `transcript:analysisProgress` | 事件 `→ {sessionId, revision, status, progress, error?, session?}`（完成时带完整快照） |
 | `transcript:exportMarkdown` | `(bookId, sessionId) → void`（保存框，复用 notesMarkdown 范式） |
-| `transcript:pushFindingToNote` | `(bookId, sessionId, findingId) → {result}`（复用 addNote） |
-| `transcript:getAudio` | `(bookId, sessionId, segmentId) → ArrayBuffer|null`（回听） |
+| `transcript:buildFindingBookmark` | `(bookId, sessionId, findingId) → Bookmark\|null`（**主进程只构造 DTO，渲染层 addNote**） |
+| `transcript:getAudio` | `(bookId, sessionId, segmentId) → ArrayBuffer\|null`（回听/重转） |
 
 > 音频字节走 ArrayBuffer（镜像 ttsSynthesize 字节优先）；分析异步进度走事件（镜像 ai:chat:done / atlas:progress）。
 
@@ -244,9 +278,9 @@ interface TranscriptSession {
 |---|---|---|
 | **S1** | ASR 引擎子系统骨架（IASRAdapter/AsrEngineConfig/AsrEngineManager/SiliconFlowAdapter/asr-engines.json/IPC asr:*/preload/global.d.ts） | 引擎 CRUD + transcribe 单测；typecheck |
 | **S2** | AsrSettingsPanel（模型页挂载，卡片/添加/测试/一键部署/capabilities） | 设置可选星辰、测试连接；lint |
-| **S3** | 录音+VAD hook（useRecorder，MediaRecorder/AudioContext，段音频+时间戳，章节导航日志） | 录音切段、导航日志；权限错误可见 |
-| **S4** | 段存储+会话持久化（transcriptStore，模型，transcript-service 落盘 transcripts/，音频段级） | 会话/段落盘原子写+.bak；回滚 |
-| **S5** | 转写台 UI 骨架（右栏 tab，TranscriptPanel 段列表+录音控件，准实时出字接 S1+S3+S4） | 录→转→显示闭环；音字对应跳句 |
+| **S3** | 录音+VAD hook（useRecorder，AudioWorklet/Analyser，逐段 MediaRecorder，段音频+时间戳，章节导航日志，主进程 mic 权限；**含 S0 真机 spike**） | 录音切段、导航日志；权限错误可见；webm 上传/兜底 |
+| **S4** | 段存储+会话持久化（transcriptStore，模型，transcript-service 落盘 transcripts/，音频段级，revision） | 会话/段落盘原子写+.bak；回滚；崩溃修复 |
+| **S5** | 转写台 UI 骨架（AiChatPanel 壳内 tab，TranscriptPanel 段列表+录音控件，准实时出字接 S1+S3+S4） | 录→转→显示闭环；录音收起不停 |
 | **S6** | 停录分析遍（transcript-analysis，分意图/锚定/校对/小结，aux，策略 pluggable，回填） | 停录→分析→回填；待锚定不猜；门禁 |
 | **S7** | 音字对应+原文高亮+沉浸（点段跳原句、被读句高亮、沉浸收起最小指示） | 双向跳转、沉浸不 clutter |
 | **S8** | 归宿+导出+发现推笔记+音频保留（Markdown 导出、存笔记 bookmarks、保留三档+ConfirmDialog+护栏） | 导出/推笔记/删除/护栏 |
