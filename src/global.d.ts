@@ -81,6 +81,95 @@ export interface AsrTestResult {
 
 export type AsrAudioFormat = 'webm' | 'wav' | 'mp3' | 'm4a' | 'ogg'
 
+// === 朗读伴读・转写台 ===
+
+export interface TranscriptAnchor {
+  sentenceIndex: number
+  chapterKey: string
+  chapterIndex: number
+  quote: string
+  content: string
+}
+
+export type TranscriptSegmentStatus =
+  | 'recorded'
+  | 'transcribing'
+  | 'transcribed'
+  | 'failed'
+  | 'corrected'
+  | 'final'
+
+export interface TranscriptSegment {
+  id: string
+  audioRef?: string
+  timeRange: [number, number]
+  chapterIndex?: number
+  chapterRef?: string
+  chapterTitle?: string
+  rawText: string
+  correctedText?: string
+  status: TranscriptSegmentStatus
+  error?: string
+  intent?: 'reading' | 'comment' | 'question' | 'unknown'
+  intentConfidence?: number
+  anchor?: TranscriptAnchor | 'pending'
+}
+
+export interface TranscriptFinding {
+  id: string
+  text: string
+  anchor?: TranscriptAnchor
+  kind: 'confusion' | 'insight' | 'question'
+  pushedToNote?: boolean
+  bookmarkId?: string
+}
+
+export interface TranscriptAnalysis {
+  summary: string
+  findings: TranscriptFinding[]
+  status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
+  error?: string
+}
+
+export interface TranscriptSession {
+  id: string
+  bookId: string
+  startTime: number
+  endTime?: number
+  startChapterKey: string
+  bookContentHash?: string
+  navLog: Array<{
+    chapterKey: string
+    chapterIndex: number
+    title: string
+    startIndex: number
+    ts: number
+  }>
+  segments: TranscriptSegment[]
+  analysis?: TranscriptAnalysis
+  engineId: string
+  revision: number
+  schema: number
+}
+
+export interface TranscriptSessionSummary {
+  id: string
+  startTime: number
+  endTime?: number
+  summary?: string
+  segmentCount: number
+}
+
+export interface TranscriptAnalysisProgress {
+  sessionId: string
+  revision: number
+  status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
+  progress?: number
+  error?: string
+  session?: TranscriptSession
+}
+
+
 export interface Api {
   selectFile: () => Promise<string[] | null>
   importFile: (filePath: string) => Promise<ImportResult>
@@ -176,6 +265,69 @@ export interface Api {
     detectedFormat?: string
   }>
   asrExportEngine: (engineId: string) => Promise<string | null>
+  // 朗读伴读・转写会话
+  transcriptCreateSession: (
+    bookId: string,
+    startChapterKey: string,
+    engineId: string,
+    meta?: {
+      bookContentHash?: string
+      chapterIndex?: number
+      chapterTitle?: string
+      startIndex?: number
+      startTime?: number
+    }
+  ) => Promise<TranscriptSession>
+  transcriptGetSession: (
+    bookId: string,
+    sessionId: string
+  ) => Promise<TranscriptSession | null>
+  transcriptListSessions: (bookId: string) => Promise<TranscriptSessionSummary[]>
+  transcriptDeleteSession: (bookId: string, sessionId: string) => Promise<void>
+  transcriptUpdateSession: (
+    bookId: string,
+    sessionId: string,
+    patch: Partial<
+      Pick<TranscriptSession, 'endTime' | 'navLog' | 'engineId' | 'bookContentHash'>
+    >
+  ) => Promise<TranscriptSession>
+  transcriptAppendSegment: (
+    bookId: string,
+    sessionId: string,
+    segment: TranscriptSegment
+  ) => Promise<TranscriptSession>
+  transcriptUpdateSegment: (
+    bookId: string,
+    sessionId: string,
+    segmentId: string,
+    patch: Partial<TranscriptSegment>
+  ) => Promise<TranscriptSession>
+  transcriptSaveAudio: (
+    bookId: string,
+    sessionId: string,
+    segmentId: string,
+    audio: ArrayBuffer,
+    format: AsrAudioFormat
+  ) => Promise<{ audioRef: string }>
+  transcriptGetAudio: (
+    bookId: string,
+    sessionId: string,
+    segmentId: string
+  ) => Promise<ArrayBuffer | null>
+  transcriptRunAnalysis: (
+    bookId: string,
+    sessionId: string
+  ) => Promise<{ status: 'started' | 'failed'; error?: string }>
+  transcriptCancelAnalysis: (bookId: string, sessionId: string) => Promise<void>
+  transcriptBuildFindingBookmark: (
+    bookId: string,
+    sessionId: string,
+    findingId: string
+  ) => Promise<Bookmark | null>
+  transcriptExportMarkdown: (bookId: string, sessionId: string) => Promise<boolean>
+  onTranscriptAnalysisProgress: (
+    callback: (progress: TranscriptAnalysisProgress) => void
+  ) => () => void
   // Bookmark operations
   saveBookmarks: (bookmarks: Bookmark[]) => Promise<void>
   loadBookmarks: () => Promise<Bookmark[]>

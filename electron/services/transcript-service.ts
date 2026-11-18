@@ -1,0 +1,349 @@
+import { randomUUID } from 'node:crypto'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
+import { dirname, join } from 'node:path'
+import type {
+  TranscriptSegment,
+  TranscriptSession,
+  TranscriptSessionSummary
+} from '../../src/global'
+import { assertSafeBookId } from './library-storage'
+
+const SCHEMA_VERSION = 1
+const AUDIO_EXTENSIONS = new Set(['webm', 'wav', 'mp3', 'm4a', 'ogg'])
+
+function assertSafeId(value: unknown, label: string): asserts value is string {
+  if (
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value !== value.trim() ||
+    value.length > 200 ||
+    /[\\/<>:"|?*]/.test(value) ||
+    value.includes('..') ||
+    /[. ]$/.test(value)
+  ) {
+    throw new Error(`${label} 非法`)
+  }
+}
+
+function atomicWriteBuffer(filePath: string, payload: Buffer): void {
+  const dir = dirname(filePath)
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  const tmp = `${filePath}.${randomUUID()}.tmp`
+  writeFileSync(tmp, payload)
+  try {
+    renameSync(tmp, filePath)
+  } finally {
+    if (existsSync(tmp)) rmSync(tmp, { force: true })
+  }
+}
+
+/**
+ * 转写会话持久化：transcripts/<bookId>/<sessionId>.json + audio/。
+ * - 主进程单写者：所有写操作按 session 串行；
+ * - tmp+rename 原子写 + .bak；
+ * - 空数组保护：不允许用空 segments 覆盖已有会话。
+ */
+export class TranscriptService {
+  private readonly chains = new Map<string, Promise<unknown>>()
+
+  constructor(private readonly getDataDir: () => string) {}
+
+  private bookDir(bookId: string): string {
+    assertSafeBookId(bookId)
+    return join(this.getDataDir(), 'transcripts', bookId)
+  }
+
+  private sessionPath(bookId: string, sessionId: string): string {
+    assertSafeId(sessionId, '会话 id')
+    return join(this.bookDir(bookId), `${sessionId}.json`)
+  }
+
+  private audioDir(bookId: string, sessionId: string): string {
+    return join(this.bookDir(bookId), sessionId, 'audio')
+  }
+
+  private enqueue<T>(key: string, task: () => Promise<T> | T): Promise<T> {
+    const previous = this.chains.get(key) ?? Promise.resolve()
+    const next = previous.then(task, task)
+    this.chains.set(
+      key,
+      next.catch(() => undefined)
+    )
+    return next
+  }
+
+  createSession(
+    bookId: string,
+    startChapterKey: string,
+    engineId: string,
+    meta?: {
+      bookContentHash?: string
+      chapterIndex?: number
+      chapterTitle?: string
+      startIndex?: number
+      startTime?: number
+    }
+  ): TranscriptSession {
+    assertSafeBookId(bookId)
+    const now = meta?.startTime ?? Date.now()
+    const sessionId = `s-${now}-${randomUUID().slice(0, 8)}`
+    const session: TranscriptSession = {
+      id: sessionId,
+      bookId,
+      startTime: now,
+      startChapterKey: startChapterKey || '',
+      bookContentHash: meta?.bookContentHash,
+      navLog: startChapterKey
+        ? [
+            {
+              chapterKey: startChapterKey,
+              chapterIndex: meta?.chapterIndex ?? 0,
+              title: meta?.chapterTitle || '',
+              startIndex: meta?.startIndex ?? 0,
+              ts: 0
+            }
+          ]
+        : [],
+      segments: [],
+      engineId,
+      revision: 1,
+      schema: SCHEMA_VERSION
+    }
+    this.writeSession(bookId, session, true)
+    return session
+  }
+
+  getSession(bookId: string, sessionId: string): TranscriptSession | null {
+    const session = this.readSession(bookId, sessionId)
+    if (!session) return null
+    const repaired = repairSession(session)
+    if (repaired) {
+      repaired.revision = session.revision + 1
+      this.writeSession(bookId, repaired)
+      return repaired
+    }
+    return session
+  }
+
+  listSessions(bookId: string): TranscriptSessionSummary[] {
+    const dir = this.bookDir(bookId)
+    if (!existsSync(dir)) return []
+    const summaries: TranscriptSessionSummary[] = []
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith('.json') || file.endsWith('.bak')) continue
+      const sessionId = file.slice(0, -5)
+      try {
+        const session = this.readSession(bookId, sessionId)
+        if (!session) continue
+        summaries.push({
+          id: session.id,
+          startTime: session.startTime,
+          endTime: session.endTime,
+          summary: session.analysis?.summary,
+          segmentCount: session.segments.length
+        })
+      } catch (error) {
+        console.error(`[Transcript] 跳过损坏会话 ${file}:`, error)
+      }
+    }
+    return summaries.sort((left, right) => right.startTime - left.startTime)
+  }
+
+  deleteSession(bookId: string, sessionId: string): void {
+    const file = this.sessionPath(bookId, sessionId)
+    if (existsSync(file)) rmSync(file, { force: true })
+    if (existsSync(`${file}.bak`)) rmSync(`${file}.bak`, { force: true })
+    const sessionDir = join(this.bookDir(bookId), sessionId)
+    if (existsSync(sessionDir)) rmSync(sessionDir, { recursive: true, force: true })
+  }
+
+  appendSegment(
+    bookId: string,
+    sessionId: string,
+    segment: TranscriptSegment
+  ): Promise<TranscriptSession> {
+    return this.enqueue(`${bookId}/${sessionId}`, () => {
+      assertSafeId(segment?.id, '段 id')
+      const session = this.requireSession(bookId, sessionId)
+      if (session.segments.some((item) => item.id === segment.id)) {
+        throw new Error(`段已存在：${segment.id}`)
+      }
+      session.segments.push({ ...segment })
+      session.revision += 1
+      this.writeSession(bookId, session)
+      return session
+    })
+  }
+
+  updateSegment(
+    bookId: string,
+    sessionId: string,
+    segmentId: string,
+    patch: Partial<TranscriptSegment>
+  ): Promise<TranscriptSession> {
+    return this.enqueue(`${bookId}/${sessionId}`, () => {
+      const session = this.requireSession(bookId, sessionId)
+      const index = session.segments.findIndex((item) => item.id === segmentId)
+      if (index < 0) throw new Error(`段不存在：${segmentId}`)
+      session.segments[index] = { ...session.segments[index], ...patch, id: segmentId }
+      session.revision += 1
+      this.writeSession(bookId, session)
+      return session
+    })
+  }
+
+  updateSession(
+    bookId: string,
+    sessionId: string,
+    patch: Partial<
+      Pick<TranscriptSession, 'endTime' | 'navLog' | 'engineId' | 'bookContentHash'>
+    >
+  ): Promise<TranscriptSession> {
+    return this.enqueue(`${bookId}/${sessionId}`, () => {
+      const session = this.requireSession(bookId, sessionId)
+      Object.assign(session, patch)
+      session.revision += 1
+      this.writeSession(bookId, session)
+      return session
+    })
+  }
+
+  saveAudio(
+    bookId: string,
+    sessionId: string,
+    segmentId: string,
+    audio: Buffer,
+    format: string
+  ): { audioRef: string } {
+    assertSafeId(segmentId, '段 id')
+    const ext = AUDIO_EXTENSIONS.has(format) ? format : 'webm'
+    const dir = this.audioDir(bookId, sessionId)
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    const file = join(dir, `${segmentId}.${ext}`)
+    atomicWriteBuffer(file, audio)
+    return { audioRef: `audio/${segmentId}.${ext}` }
+  }
+
+  getAudio(bookId: string, sessionId: string, segmentId: string): Buffer | null {
+    assertSafeId(segmentId, '段 id')
+    const session = this.readSession(bookId, sessionId)
+    const segment = session?.segments.find((item) => item.id === segmentId)
+    const ref = segment?.audioRef
+    if (ref && /^audio\/[a-zA-Z0-9._-]+$/.test(ref)) {
+      const file = join(this.bookDir(bookId), sessionId, ref)
+      if (existsSync(file)) return readFileSync(file)
+    }
+    // 音频可能先于段落盘（先存音频再转写/追加段），按约定扩展名兜底
+    for (const ext of AUDIO_EXTENSIONS) {
+      const file = join(this.audioDir(bookId, sessionId), `${segmentId}.${ext}`)
+      if (existsSync(file)) return readFileSync(file)
+    }
+    return null
+  }
+
+  /** 分析结果整批回填（S6 使用）；仅主进程调用 */
+  applyAnalysis(
+    bookId: string,
+    sessionId: string,
+    analysis: TranscriptSession['analysis'],
+    segmentPatches: Array<{ id: string; patch: Partial<TranscriptSegment> }>
+  ): Promise<TranscriptSession> {
+    return this.enqueue(`${bookId}/${sessionId}`, () => {
+      const session = this.requireSession(bookId, sessionId)
+      session.analysis = analysis
+      for (const item of segmentPatches) {
+        const index = session.segments.findIndex((segment) => segment.id === item.id)
+        if (index >= 0) {
+          session.segments[index] = {
+            ...session.segments[index],
+            ...item.patch,
+            id: item.id
+          }
+        }
+      }
+      session.revision += 1
+      this.writeSession(bookId, session)
+      return session
+    })
+  }
+
+  private requireSession(bookId: string, sessionId: string): TranscriptSession {
+    const session = this.readSession(bookId, sessionId)
+    if (!session) throw new Error(`转写会话不存在：${sessionId}`)
+    return repairSession(session) || session
+  }
+
+  private readSession(bookId: string, sessionId: string): TranscriptSession | null {
+    const file = this.sessionPath(bookId, sessionId)
+    if (!existsSync(file)) return null
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf-8')) as TranscriptSession
+      if (!parsed || typeof parsed !== 'object') throw new Error('会话结构无效')
+      parsed.segments = Array.isArray(parsed.segments) ? parsed.segments : []
+      parsed.navLog = Array.isArray(parsed.navLog) ? parsed.navLog : []
+      parsed.revision = Number.isFinite(parsed.revision) ? parsed.revision : 1
+      parsed.schema = Number.isFinite(parsed.schema) ? parsed.schema : SCHEMA_VERSION
+      return parsed
+    } catch (error) {
+      throw new Error(`转写会话读取失败（${file}）：${String(error)}`, { cause: error })
+    }
+  }
+
+  private writeSession(
+    bookId: string,
+    session: TranscriptSession,
+    allowEmpty = false
+  ): void {
+    const file = this.sessionPath(bookId, session.id)
+    if (!allowEmpty && existsSync(file)) {
+      try {
+        const existing = this.readSession(bookId, session.id)
+        if (existing && existing.segments.length > 0 && session.segments.length === 0) {
+          throw new Error('拒绝用空段列表覆盖已有转写会话')
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('拒绝用空段列表')) throw error
+        // 已有文件损坏时允许用当前内存态修复覆盖
+      }
+    }
+    const dir = dirname(file)
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    const tmp = `${file}.${randomUUID()}.tmp`
+    writeFileSync(tmp, JSON.stringify(session, null, 2), 'utf-8')
+    try {
+      if (existsSync(file)) copyFileSync(file, `${file}.bak`)
+      renameSync(tmp, file)
+    } finally {
+      if (existsSync(tmp)) rmSync(tmp, { force: true })
+    }
+  }
+}
+
+/** 崩溃恢复：running → pending，transcribing → failed；返回新对象或 null */
+function repairSession(session: TranscriptSession): TranscriptSession | null {
+  let changed = false
+  const next: TranscriptSession = {
+    ...session,
+    segments: session.segments.map((segment) => {
+      if (segment.status === 'transcribing') {
+        changed = true
+        return { ...segment, status: 'failed', error: segment.error || '转写中断' }
+      }
+      return segment
+    })
+  }
+  if (next.analysis?.status === 'running') {
+    changed = true
+    next.analysis = { ...next.analysis, status: 'pending', error: '上次分析中断' }
+  }
+  return changed ? next : null
+}

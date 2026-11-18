@@ -101,6 +101,61 @@ const api = {
   asrImportEngine: (jsonStr: string) => ipcRenderer.invoke('asr:importEngine', jsonStr),
   asrExportEngine: (engineId: string) => ipcRenderer.invoke('asr:exportEngine', engineId),
 
+  // === Transcript operations ===
+  transcriptCreateSession: (
+    bookId: string,
+    startChapterKey: string,
+    engineId: string,
+    meta?: unknown
+  ) => ipcRenderer.invoke('transcript:createSession', bookId, startChapterKey, engineId, meta),
+  transcriptGetSession: (bookId: string, sessionId: string) =>
+    ipcRenderer.invoke('transcript:getSession', bookId, sessionId),
+  transcriptListSessions: (bookId: string) =>
+    ipcRenderer.invoke('transcript:listSessions', bookId),
+  transcriptDeleteSession: (bookId: string, sessionId: string) =>
+    ipcRenderer.invoke('transcript:deleteSession', bookId, sessionId),
+  transcriptUpdateSession: (bookId: string, sessionId: string, patch: unknown) =>
+    ipcRenderer.invoke('transcript:updateSession', bookId, sessionId, patch),
+  transcriptAppendSegment: (bookId: string, sessionId: string, segment: unknown) =>
+    ipcRenderer.invoke('transcript:appendSegment', bookId, sessionId, segment),
+  transcriptUpdateSegment: (
+    bookId: string,
+    sessionId: string,
+    segmentId: string,
+    patch: unknown
+  ) => ipcRenderer.invoke('transcript:updateSegment', bookId, sessionId, segmentId, patch),
+  transcriptSaveAudio: (
+    bookId: string,
+    sessionId: string,
+    segmentId: string,
+    audio: ArrayBuffer,
+    format: string
+  ) => ipcRenderer.invoke('transcript:saveAudio', bookId, sessionId, segmentId, audio, format),
+  transcriptGetAudio: async (bookId: string, sessionId: string, segmentId: string) => {
+    const data = await ipcRenderer.invoke('transcript:getAudio', bookId, sessionId, segmentId)
+    if (!data) return null
+    if (data instanceof ArrayBuffer) return data
+    if (ArrayBuffer.isView(data)) {
+      return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+    }
+    return null
+  },
+  transcriptRunAnalysis: (bookId: string, sessionId: string) =>
+    ipcRenderer.invoke('transcript:runAnalysis', bookId, sessionId),
+  transcriptCancelAnalysis: (bookId: string, sessionId: string) =>
+    ipcRenderer.invoke('transcript:cancelAnalysis', bookId, sessionId),
+  transcriptBuildFindingBookmark: (bookId: string, sessionId: string, findingId: string) =>
+    ipcRenderer.invoke('transcript:buildFindingBookmark', bookId, sessionId, findingId),
+  transcriptExportMarkdown: (bookId: string, sessionId: string) =>
+    ipcRenderer.invoke('transcript:exportMarkdown', bookId, sessionId),
+  onTranscriptAnalysisProgress: (
+    callback: (progress: unknown) => void
+  ) => {
+    const handler = (_event: unknown, progress: unknown): void => callback(progress)
+    ipcRenderer.on('transcript:analysisProgress', handler)
+    return () => ipcRenderer.removeListener('transcript:analysisProgress', handler)
+  },
+
   // === Bookmark operations ===
   saveBookmarks: (bookmarks: unknown) => ipcRenderer.invoke('bookmark:save', bookmarks),
   loadBookmarks: () => ipcRenderer.invoke('bookmark:load'),

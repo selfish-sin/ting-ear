@@ -1,0 +1,155 @@
+/**
+ * 转写会话持久化测试：原子写/.bak/音频/崩溃修复/删除。
+ * Run: npx tsx tests/transcriptService.test.ts
+ */
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { TranscriptService } from '../electron/services/transcript-service'
+import type { TranscriptSegment } from '../src/global'
+
+let passed = 0
+let failed = 0
+
+async function check(label: string, fn: () => boolean | Promise<boolean>): Promise<void> {
+  try {
+    if (await fn()) {
+      passed++
+      console.log(`  ok ${label}`)
+    } else {
+      failed++
+      console.log(`  fail ${label} - assertion returned false`)
+    }
+  } catch (error) {
+    failed++
+    console.log(`  fail ${label} - threw: ${(error as Error).message}`)
+  }
+}
+
+const dataDir = mkdtempSync(join(tmpdir(), 'tingear-transcript-'))
+const service = new TranscriptService(() => dataDir)
+
+function segment(id: string, text: string): TranscriptSegment {
+  return {
+    id,
+    timeRange: [0, 1000],
+    rawText: text,
+    status: 'transcribed'
+  }
+}
+
+async function main(): Promise<void> {
+  console.log('\nTranscript service')
+
+  const session = service.createSession('book-1', '0:0:10', 'siliconflow', {
+    chapterIndex: 0,
+    chapterTitle: '第一章',
+    startIndex: 0,
+    startTime: 1_700_000_000_000
+  })
+
+  await check('createSession writes json and initial nav log', () => {
+    const file = join(dataDir, 'transcripts', 'book-1', `${session.id}.json`)
+    return existsSync(file) && session.revision === 1 && session.navLog.length === 1
+  })
+
+  await check('appendSegment persists and bumps revision', async () => {
+    const first = await service.appendSegment('book-1', session.id, segment('seg-1', 'hello'))
+    const second = await service.appendSegment('book-1', session.id, segment('seg-2', 'world'))
+    return first.revision === 2 && second.revision === 3 && second.segments.length === 2
+  })
+
+  await check('second write creates .bak', () => {
+    const file = join(dataDir, 'transcripts', 'book-1', `${session.id}.json`)
+    return existsSync(`${file}.bak`)
+  })
+
+  await check('updateSegment patches fields and keeps id', async () => {
+    const updated = await service.updateSegment('book-1', session.id, 'seg-1', {
+      correctedText: 'Hello',
+      status: 'corrected'
+    })
+    const target = updated.segments.find((item) => item.id === 'seg-1')
+    return target?.correctedText === 'Hello' && target?.status === 'corrected' && updated.revision === 4
+  })
+
+  await check('unknown segment update throws', async () => {
+    try {
+      await service.updateSegment('book-1', session.id, 'missing', { rawText: 'x' })
+      return false
+    } catch {
+      return true
+    }
+  })
+
+  await check('duplicate segment append throws', async () => {
+    try {
+      await service.appendSegment('book-1', session.id, segment('seg-2', 'dup'))
+      return false
+    } catch {
+      return true
+    }
+  })
+
+  await check('audio save/get roundtrip', () => {
+    const payload = Buffer.from([1, 2, 3, 4, 5])
+    const saved = service.saveAudio('book-1', session.id, 'seg-1', payload, 'webm')
+    const loaded = service.getAudio('book-1', session.id, 'seg-1')
+    return saved.audioRef === 'audio/seg-1.webm' && loaded?.equals(payload) === true
+  })
+
+  await check('deleteSession removes json, bak and audio directory', () => {
+    service.deleteSession('book-1', session.id)
+    const base = join(dataDir, 'transcripts', 'book-1')
+    return (
+      !existsSync(join(base, `${session.id}.json`)) &&
+      !existsSync(join(base, `${session.id}.json.bak`)) &&
+      !existsSync(join(base, session.id))
+    )
+  })
+
+  await check('crash recovery repairs running analysis and transcribing segments', () => {
+    const broken = service.createSession('book-2', '0:0:5', 'siliconflow')
+    broken.analysis = { summary: '', findings: [], status: 'running' }
+    broken.segments.push({
+      id: 'seg-x',
+      timeRange: [0, 500],
+      rawText: '',
+      status: 'transcribing',
+      anchor: 'pending'
+    })
+    const file = join(dataDir, 'transcripts', 'book-2', `${broken.id}.json`)
+    writeFileSync(file, JSON.stringify(broken), 'utf-8')
+    const repaired = service.getSession('book-2', broken.id)
+    const persisted = JSON.parse(readFileSync(file, 'utf-8'))
+    return (
+      repaired?.analysis?.status === 'pending' &&
+      repaired?.segments[0].status === 'failed' &&
+      persisted.analysis.status === 'pending' &&
+      repaired?.revision === 2
+    )
+  })
+
+  await check('path traversal session id is rejected', () => {
+    try {
+      service.getSession('book-2', '../evil')
+      return false
+    } catch {
+      return true
+    }
+  })
+
+  await check('listSessions returns summaries sorted by start time', () => {
+    const older = service.createSession('book-3', '0:0:5', 'siliconflow', { startTime: 1000 })
+    const newer = service.createSession('book-3', '0:0:5', 'siliconflow', { startTime: 2000 })
+    const list = service.listSessions('book-3')
+    return list.length === 2 && list[0].id === newer.id && list[1].id === older.id
+  })
+
+  rmSync(dataDir, { recursive: true, force: true })
+
+  console.log(`\nTranscript service: ${passed} passed, ${failed} failed\n`)
+  if (failed > 0) process.exit(1)
+}
+
+void main()

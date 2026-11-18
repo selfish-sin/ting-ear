@@ -39,7 +39,9 @@ interface AppWithQuitFlag {
 import { registerFileHandlers, setCustomDataDir, flushLibraryProgressOnQuit, drainBookTasksOnQuit, getDataDir } from './ipc/fileHandlers'
 import { registerTtsHandlers } from './ipc/ttsHandlers'
 import { registerAsrHandlers } from './ipc/asrHandlers'
+import { registerTranscriptHandlers } from './ipc/transcriptHandlers'
 import { AsrEngineManager } from './services/asr-engines/asr-engine-manager'
+import { TranscriptService } from './services/transcript-service'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerBookmarkHandlers } from './ipc/bookmarkHandlers'
 import { registerLogHandlers } from './ipc/logHandlers'
@@ -301,9 +303,11 @@ app.whenReady().then(async () => {
   // and other handlers are available immediately when the renderer loads.
   engineManager = new EngineManager()
   asrEngineManager = new AsrEngineManager()
+  const transcriptService = new TranscriptService(getDataDir)
   registerFileHandlers(logService, settingsService, engineManager)
   registerTtsHandlers(logService, engineManager)
   registerAsrHandlers(logService, asrEngineManager)
+  registerTranscriptHandlers(logService, transcriptService)
   registerWindowHandlers(logService, mainWindow)
   registerBookmarkHandlers(logService)
   registerLogHandlers(logService)
