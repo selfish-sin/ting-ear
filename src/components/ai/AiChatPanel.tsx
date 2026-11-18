@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
@@ -102,6 +102,12 @@ interface AiChatPanelContentProps {
   chatEngines?: import('../../global').AiEngine[]
   activeChatEngineId?: string
   onSelectChatEngine?: (engineId: string) => void
+  /** 书内右栏顶部 tab（转写台 | 对话）；缺省不渲染 */
+  rightPanelTabs?: Array<{ id: string; label: string }>
+  rightPanelTab?: string
+  onRightPanelTabChange?: (tab: string) => void
+  /** 非 chat tab 时渲染的内容（如 TranscriptPanel） */
+  alternativeContent?: ReactNode
 }
 
 const headerIconBtn =
@@ -315,7 +321,11 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
   onOpenSettings,
   chatEngines,
   activeChatEngineId,
-  onSelectChatEngine
+  onSelectChatEngine,
+  rightPanelTabs,
+  rightPanelTab = 'chat',
+  onRightPanelTabChange,
+  alternativeContent
 }: AiChatPanelContentProps) {
   const [collapsed, setCollapsed] = useState(false)
   const [editingTitle, setEditingTitle] = useState(false)
@@ -414,6 +424,26 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
         />
       )}
 
+      {!standalone && !collapsed && rightPanelTabs && rightPanelTabs.length > 1 && (
+        <div className="flex flex-shrink-0 items-center gap-1 border-b border-line px-2 py-1">
+          {rightPanelTabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onRightPanelTabChange?.(tab.id)}
+              className={cn(
+                'rounded-md px-2.5 py-1 text-xs transition-colors',
+                rightPanelTab === tab.id
+                  ? 'bg-primary/10 font-medium text-primary'
+                  : 'text-fg-subtle hover:bg-surface-muted hover:text-fg'
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {collapsed ? (
         <div className="flex h-full flex-col items-center gap-2 py-2">
           <button
@@ -431,6 +461,8 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
           </button>
           <Sparkles className="h-4 w-4 text-primary dark:text-primary-300" />
         </div>
+      ) : !standalone && rightPanelTab !== 'chat' && alternativeContent ? (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{alternativeContent}</div>
       ) : (
         /* 全库页：内容收进限宽居中列（顶栏/横幅/消息/输入框统一 768px），书内侧栏铺满面板宽度 */
         <div
@@ -703,12 +735,20 @@ function AiChatPanel({
   onSpeakRaw,
   onStopRaw,
   onJumpToChapter,
-  onOpenSettings
+  onOpenSettings,
+  rightPanelTabs,
+  rightPanelTab,
+  onRightPanelTabChange,
+  alternativeContent
 }: {
   onSpeakRaw?: (text: string) => Promise<void>
   onStopRaw?: () => void
   onJumpToChapter?: (chapterKey: string) => void
   onOpenSettings?: () => void
+  rightPanelTabs?: Array<{ id: string; label: string }>
+  rightPanelTab?: string
+  onRightPanelTabChange?: (tab: string) => void
+  alternativeContent?: ReactNode
 }) {
   const currentBook = useBookStore((state) => state.currentBook)
   const chapters = useBookStore((state) => state.chapters)
@@ -969,6 +1009,10 @@ function AiChatPanel({
         activeChatEngineId={assigned?.id}
         onSelectChatEngine={handleSelectChatEngine}
         onOpenSettings={onOpenSettings}
+        rightPanelTabs={rightPanelTabs}
+        rightPanelTab={rightPanelTab}
+        onRightPanelTabChange={onRightPanelTabChange}
+        alternativeContent={alternativeContent}
       />
       <ConfirmDialog
         open={deleteConversationOpen}

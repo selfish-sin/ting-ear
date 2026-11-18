@@ -30,16 +30,24 @@ import { usePlayerStore } from '../../stores/playerStore'
 import { useAiStore } from '../../stores/aiStore'
 import { useBookmarkStore } from '../../stores/bookmarkStore'
 import { useAtlasStore } from '../../stores/atlasStore'
+import { useTranscriptStore } from '../../stores/transcriptStore'
 import { entitiesForChapter, expandSearchTerms } from '../../utils/atlasView'
+import { useRecorder } from '../../hooks/useRecorder'
+import { ChapterNavLog } from '../../utils/chapterNavLog'
+import { blobToWav16k } from '../../utils/audioConvert'
+import TranscriptPanel from './TranscriptPanel'
 import type {
   AiChapterTitleItem,
+  AsrEngineConfig,
   Block,
   BookData,
   Chapter,
   ChapterOutlineRecord,
   EditRecord,
   StructuredChapter,
-  ToastItem
+  ToastItem,
+  TranscriptSegment,
+  TranscriptSession
 } from '../../global'
 import {
   chapterDisplayTitle,
@@ -236,6 +244,13 @@ export function AiReaderContent({
   const [aiPanelOpen, setAiPanelOpen] = useState(false)
   /** 首次点开 AI 才挂载侧栏，避免进书时就跑 initialize 抢主线程 */
   const [aiPanelMounted, setAiPanelMounted] = useState(false)
+  const [rightPanelTab, setRightPanelTab] = useState<'transcript' | 'chat'>('chat')
+  const [asrEngine, setAsrEngine] = useState<AsrEngineConfig | null>(null)
+  const transcriptSession = useTranscriptStore((state) => state.session)
+  const sessionRef = useRef<TranscriptSession | null>(null)
+  const pendingSegmentsRef = useRef<Array<Promise<void>>>([])
+  const sessionStartRef = useRef(0)
+  const navLogRef = useRef(new ChapterNavLog())
   const pendingChatFocusRequestId = useAiStore((s) => s.pendingChatFocusRequestId)
 
   // === 搜索功能（同听书 PlayerView）：全文扫句快速导引文本 ===
@@ -415,7 +430,215 @@ export function AiReaderContent({
     setBookOutlineJob(null)
     setAiPanelMounted(false)
     setAiPanelOpen(false)
+    useTranscriptStore.getState().setSession(null)
+    sessionRef.current = null
   }, [currentBook?.id])
+
+  // 读取当前转写引擎，用于面板展示与 Key 就绪提示
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const list = await window.api?.asrGetEngines()
+      const activeId = await window.api?.asrGetActiveEngine()
+      if (cancelled) return
+      setAsrEngine(list?.find((engine) => engine.id === activeId) || null)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [aiPanelOpen, rightPanelTab])
+
+  const handleSegment = useCallback(
+    async (recorded: {
+      id: string
+      blob: Blob
+      startTime: number
+      endTime: number
+    }): Promise<void> => {
+      const book = currentBook
+      const activeSession = sessionRef.current
+      if (!book || !activeSession) return
+      try {
+        const audio = await recorded.blob.arrayBuffer()
+        const { audioRef } = await window.api.transcriptSaveAudio(
+          book.id,
+          activeSession.id,
+          recorded.id,
+          audio,
+          'webm'
+        )
+        const nav = navLogRef.current.resolveAt(recorded.startTime)
+        const draft: TranscriptSegment = {
+          id: recorded.id,
+          audioRef,
+          timeRange: [recorded.startTime, recorded.endTime],
+          chapterIndex: nav?.chapterIndex,
+          chapterRef: nav?.chapterKey,
+          chapterTitle: nav?.title,
+          rawText: '',
+          status: 'transcribing'
+        }
+        let next = await window.api.transcriptAppendSegment(book.id, activeSession.id, draft)
+        sessionRef.current = next
+        useTranscriptStore.getState().setSession(next)
+
+        let result = await window.api.asrTranscribe(audio, 'webm', activeSession.engineId)
+        if (!result.success) {
+          try {
+            const wav = await blobToWav16k(recorded.blob)
+            const fallback = await window.api.asrTranscribe(wav, 'wav', activeSession.engineId)
+            if (fallback.success) result = fallback
+            else result = { ...fallback, error: fallback.error || result.error }
+          } catch (convertError) {
+            console.warn('[Transcript] webm→wav 兜底失败', convertError)
+          }
+        }
+        const patch: Partial<TranscriptSegment> = result.success
+          ? { rawText: result.text || '', status: 'transcribed', error: undefined }
+          : { status: 'failed', error: result.error || '转写失败' }
+        next = await window.api.transcriptUpdateSegment(
+          book.id,
+          activeSession.id,
+          recorded.id,
+          patch
+        )
+        sessionRef.current = next
+        useTranscriptStore.getState().setSession(next)
+        if (!result.success) showToast?.('error', `转写失败：${result.error || '未知错误'}`)
+      } catch (error) {
+        showToast?.(
+          'error',
+          `转写段处理失败：${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    },
+    [currentBook, showToast]
+  )
+
+  const recorder = useRecorder({
+    onSegment: (segment) => {
+      void handleSegment(segment)
+    },
+    onError: (error) => showToast?.('error', error.message)
+  })
+
+  const handleToggleRecording = useCallback(async () => {
+    if (recorder.isRecording) {
+      await recorder.stop()
+      const session = sessionRef.current
+      if (session && currentBook) {
+        try {
+          const next = await window.api.transcriptUpdateSession(currentBook.id, session.id, {
+            endTime: Date.now(),
+            navLog: navLogRef.current.list()
+          })
+          sessionRef.current = next
+          useTranscriptStore.getState().setSession(next)
+        } catch (error) {
+          showToast?.(
+            'error',
+            `保存转写会话失败：${error instanceof Error ? error.message : String(error)}`
+          )
+        }
+      }
+      await Promise.allSettled(pendingSegmentsRef.current)
+      sessionRef.current = null
+      return
+    }
+
+    if (!currentBook) return
+    if (currentBook.ephemeral) {
+      showToast?.('warning', '临时文本不支持朗读记录，请先加入书架')
+      return
+    }
+    await Promise.allSettled(pendingSegmentsRef.current)
+    sessionRef.current = null
+    setAiPanelMounted(true)
+    setAiPanelOpen(true)
+    setRightPanelTab('transcript')
+    try {
+      let session: TranscriptSession | null = sessionRef.current
+      if (!session) {
+        const engines = await window.api.asrGetEngines()
+        const activeId = await window.api.asrGetActiveEngine()
+        const engine = engines?.find((item) => item.id === activeId)
+        if (!engine?.apiKey?.trim()) {
+          showToast?.('warning', '请先在「设置 → 模型 → 语音识别」填写 API Key')
+          return
+        }
+        const bookChapters = currentBook.chapters
+        const chapterIndex = findChapterIndex(bookChapters, currentSentenceIndex)
+        const chapter = bookChapters[chapterIndex]
+        session = await window.api.transcriptCreateSession(
+          currentBook.id,
+          chapter ? chapterKey(chapter, chapterIndex) : '',
+          activeId,
+          {
+            bookContentHash: currentBook.structureMeta?.contentHash,
+            chapterIndex,
+            chapterTitle: chapter
+              ? chapterDisplayTitle(chapter, `第${chapterIndex + 1}章`)
+              : '',
+            startIndex: chapter?.startIndex ?? 0
+          }
+        )
+        sessionRef.current = session as TranscriptSession | null
+        useTranscriptStore.getState().setSession(session)
+      }
+      sessionStartRef.current = performance.now()
+      navLogRef.current.reset()
+      const bookChapters = currentBook.chapters
+      const chapterIndex = findChapterIndex(bookChapters, currentSentenceIndex)
+      const chapter = bookChapters[chapterIndex]
+      if (chapter) {
+        navLogRef.current.record({
+          chapterKey: chapterKey(chapter, chapterIndex),
+          chapterIndex,
+          title: chapterDisplayTitle(chapter, `第${chapterIndex + 1}章`),
+          startIndex: chapter.startIndex,
+          ts: 0
+        })
+      }
+      await recorder.start()
+    } catch (error) {
+      showToast?.(
+        'error',
+        `开始录音失败：${error instanceof Error ? error.message : String(error)}`
+      )
+    }
+  }, [currentBook, currentSentenceIndex, recorder, showToast])
+
+  // 录音期间记录章节导航时间线（停录时随会话落盘）
+  useEffect(() => {
+    if (!recorder.isRecording || !currentBook) return
+    const bookChapters = currentBook.chapters
+    const chapterIndex = findChapterIndex(bookChapters, currentSentenceIndex)
+    const chapter = bookChapters[chapterIndex]
+    if (!chapter) return
+    navLogRef.current.record({
+      chapterKey: chapterKey(chapter, chapterIndex),
+      chapterIndex,
+      title: chapterDisplayTitle(chapter, `第${chapterIndex + 1}章`),
+      startIndex: chapter.startIndex,
+      ts: Math.max(0, performance.now() - sessionStartRef.current)
+    })
+  }, [recorder.isRecording, currentSentenceIndex, currentBook])
+
+  // 全局快捷键由 App 统一收键，阅读页消费 toggle 请求
+  const toggleRequestId = useTranscriptStore((state) => state.toggleRequestId)
+  const handledToggleRef = useRef(0)
+  useEffect(() => {
+    if (toggleRequestId === handledToggleRef.current) return
+    handledToggleRef.current = toggleRequestId
+    void handleToggleRecording()
+  }, [toggleRequestId, handleToggleRecording])
+
+  const handleJumpToSentence = useCallback(
+    (sentenceIndex: number) => {
+      onSeekToSentence?.(sentenceIndex)
+    },
+    [onSeekToSentence]
+  )
 
   const rawChapter = structure[activeChapter]
   // 当前章才生成段落块，其它章保持空骨架
@@ -1421,6 +1644,29 @@ export function AiReaderContent({
               onStopRaw={onStopRaw}
               onJumpToChapter={jumpToConversationChapter}
               onOpenSettings={onOpenSettings}
+              rightPanelTabs={[
+                { id: 'transcript', label: '转写台' },
+                { id: 'chat', label: '对话' }
+              ]}
+              rightPanelTab={rightPanelTab}
+              onRightPanelTabChange={(tab) =>
+                setRightPanelTab(tab === 'transcript' ? 'transcript' : 'chat')
+              }
+              alternativeContent={
+                <TranscriptPanel
+                  session={transcriptSession}
+                  isRecording={recorder.isRecording}
+                  isStarting={recorder.isStarting}
+                  level={recorder.level}
+                  elapsedMs={recorder.elapsedMs}
+                  deviceLabel={recorder.deviceLabel}
+                  recordingError={recorder.error}
+                  engineName={asrEngine?.name}
+                  engineReady={Boolean(asrEngine?.apiKey?.trim())}
+                  onToggle={() => void handleToggleRecording()}
+                  onJumpToSentence={handleJumpToSentence}
+                />
+              }
             />
           </div>
         ) : null}

@@ -16,7 +16,8 @@ export const SHORTCUT_ACTION_LIST: Array<{
   { key: 'speedDown', label: '倍速 −', description: '降低朗读倍速（−0.1x）' },
   { key: 'volumeUp', label: '音量 +', description: '增大音量（+5%，最高 200% 增益）' },
   { key: 'volumeDown', label: '音量 −', description: '减小音量（−5%）' },
-  { key: 'resetDefaults', label: '恢复默认', description: '倍速与音量恢复默认（1.0x / 80%）' }
+  { key: 'resetDefaults', label: '恢复默认', description: '倍速与音量恢复默认（1.0x / 80%）' },
+  { key: 'toggleRecording', label: '开始 / 停止朗读记录', description: '朗读伴读：切换录音（AI 阅读页）' }
 ]
 
 /** 默认快捷键（跨平台用 CommandOrControl，Windows 下即 Ctrl） */
@@ -31,7 +32,8 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string> = {
   speedDown: 'CommandOrControl+Alt+[',
   volumeUp: 'CommandOrControl+Alt+=',
   volumeDown: 'CommandOrControl+Alt+-',
-  resetDefaults: 'CommandOrControl+Alt+0'
+  resetDefaults: 'CommandOrControl+Alt+0',
+  toggleRecording: 'CommandOrControl+Alt+R'
 }
 
 /** 应用内快捷键（窗口聚焦时生效，非全局注册）——快捷键帮助面板唯一数据源，改动实现时同步这里 */
@@ -42,6 +44,7 @@ export const APP_SHORTCUTS: Array<{ keys: string[]; label: string; scope: string
   { keys: ['Ctrl+滚轮'], label: '自由缩放阅读正文（50%–200%）', scope: 'AI 阅读' },
   { keys: ['Ctrl++', 'Ctrl+-', 'Ctrl+0'], label: '放大 / 缩小 / 重置缩放', scope: 'AI 阅读' },
   { keys: ['Shift+F10'], label: '段落菜单（朗读 / 复制 / 引用 / 问 AI）', scope: '阅读页' },
+  { keys: ['Ctrl+Alt+R'], label: '开始 / 停止朗读记录', scope: 'AI 阅读' },
   { keys: ['F2'], label: '重命名书籍', scope: '书架 · 卡片聚焦时' },
   { keys: ['Enter'], label: '打开书籍', scope: '书架 · 卡片聚焦时' },
   { keys: ['Delete'], label: '批量删除', scope: '书架 · 多选中' },

@@ -62,6 +62,7 @@ import { useLogStore } from './stores/logStore'
 import { useHistoryStore } from './stores/historyStore'
 import { useFloatingBallStore } from './stores/floatingBallStore'
 import { useQuickTextStore } from './stores/quickTextStore'
+import { useTranscriptStore } from './stores/transcriptStore'
 import { v4 as uuidv4 } from 'uuid'
 import type { BookData, ToastItem, Chapter, ChapterMode } from './global'
 import type { SettingsPageId } from './components/settings/types'
@@ -1173,6 +1174,9 @@ export default function App() {
           usePlayerStore.getState().setSpeed(DEFAULT_SPEED)
           usePlayerStore.getState().setVolume(DEFAULT_VOLUME)
           useOsdStore.getState().show('reset')
+          break
+        case 'toggleRecording':
+          useTranscriptStore.getState().requestToggle()
           break
       }
     })

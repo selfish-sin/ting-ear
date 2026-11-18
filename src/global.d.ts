@@ -1923,6 +1923,7 @@ export type ShortcutAction =
   | 'volumeUp'
   | 'volumeDown'
   | 'resetDefaults'
+  | 'toggleRecording'
 
 /** 快捷键映射：动作 -> 加速器字符串（可选，缺失时使用默认） */
 export type ShortcutMap = Partial<Record<ShortcutAction, string>>

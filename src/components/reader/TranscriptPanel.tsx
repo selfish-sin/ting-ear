@@ -1,0 +1,224 @@
+import { useEffect, useRef } from 'react'
+import { Loader2, Mic, MicOff, Sparkles } from 'lucide-react'
+import type { TranscriptSession } from '../../global'
+import type { RecorderError } from '../../hooks/useRecorder'
+
+interface Props {
+  session: TranscriptSession | null
+  isRecording: boolean
+  isStarting: boolean
+  level: number
+  elapsedMs: number
+  deviceLabel: string
+  recordingError: RecorderError | null
+  engineName?: string
+  engineReady?: boolean
+  onToggle: () => void
+  onJumpToSentence?: (sentenceIndex: number) => void
+  onRunAnalysis?: () => void
+  analysisBusy?: boolean
+  analysisError?: string
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  recorded: '已录音',
+  transcribing: '转写中',
+  transcribed: '已转写',
+  failed: '转写失败',
+  corrected: '已校对',
+  final: '已完成'
+}
+
+const INTENT_LABEL: Record<string, string> = {
+  reading: '朗读',
+  comment: '评论',
+  question: '提问',
+  unknown: '未定'
+}
+
+function formatMs(value: number): string {
+  const total = Math.max(0, Math.floor(value / 1000))
+  const minutes = Math.floor(total / 60)
+  const seconds = total % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
+function segmentText(segment: TranscriptSession['segments'][number]): string {
+  if (segment.correctedText?.trim()) return segment.correctedText
+  if (segment.rawText?.trim()) return segment.rawText
+  if (segment.status === 'transcribing') return '转写中…'
+  if (segment.status === 'failed') return segment.error || '转写失败'
+  return '（无文本）'
+}
+
+export default function TranscriptPanel({
+  session,
+  isRecording,
+  isStarting,
+  level,
+  elapsedMs,
+  deviceLabel,
+  recordingError,
+  engineName,
+  engineReady = true,
+  onToggle,
+  onJumpToSentence,
+  onRunAnalysis,
+  analysisBusy = false,
+  analysisError
+}: Props) {
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const segmentCount = session?.segments.length ?? 0
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: 'end' })
+  }, [segmentCount])
+
+  const transcribing = session?.segments.filter((item) => item.status === 'transcribing').length ?? 0
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex-shrink-0 border-b border-line px-3 py-2.5">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggle}
+            disabled={isStarting}
+            className={`flex h-9 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-medium text-white transition-colors disabled:opacity-60 ${
+              isRecording ? 'bg-red-500 hover:bg-red-600' : 'bg-primary hover:bg-primary/90'
+            }`}
+          >
+            {isStarting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : isRecording ? (
+              <MicOff className="h-4 w-4" />
+            ) : (
+              <Mic className="h-4 w-4" />
+            )}
+            {isStarting ? '启动中…' : isRecording ? `停止朗读（${formatMs(elapsedMs)}）` : '开始朗读'}
+          </button>
+        </div>
+        <div className="mt-2 flex items-center gap-2 text-[10px] text-fg-subtle">
+          <span className={`h-1.5 w-1.5 rounded-full ${isRecording ? 'animate-pulse bg-red-500' : 'bg-fg-subtle/40'}`} />
+          <span className="truncate">{isRecording ? deviceLabel || '正在录音' : '未录音'}</span>
+          <span className="flex-1" />
+          <span className="truncate">{engineName ? `引擎：${engineName}` : '引擎：未选择'}</span>
+        </div>
+        {isRecording && (
+          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface-muted">
+            <div
+              className="h-full rounded-full bg-primary transition-[width] duration-100"
+              style={{ width: `${Math.min(100, level * 500)}%` }}
+            />
+          </div>
+        )}
+        {!engineReady && (
+          <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-600 dark:text-amber-400">
+            当前转写引擎未配置 API Key。请到「设置 → 模型 → 语音识别」填写后再录音。
+          </div>
+        )}
+        {recordingError && (
+          <div className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-red-600 dark:text-red-400">
+            {recordingError.message}
+          </div>
+        )}
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+        {!session || session.segments.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-[11px] leading-relaxed text-fg-subtle">
+            <Mic className="h-6 w-6 opacity-40" />
+            <p>选中章节后点「开始朗读」，对着电脑读原文，夹带自己的评论或提问。</p>
+            <p>停录后会自动区分朗读/评论、对齐原文并生成发现。</p>
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {session.segments.map((segment) => {
+              const anchored = segment.anchor && segment.anchor !== 'pending' ? segment.anchor : null
+              return (
+                <button
+                  key={segment.id}
+                  type="button"
+                  onClick={() => {
+                    if (anchored) onJumpToSentence?.(anchored.sentenceIndex)
+                  }}
+                  className={`w-full rounded-lg border border-line/70 bg-surface/60 px-2.5 py-2 text-left transition-colors ${
+                    anchored ? 'hover:border-primary/40 hover:bg-primary/5' : 'cursor-default'
+                  }`}
+                  title={anchored ? '跳到原文对应句' : '停录分析后可跳回原文'}
+                >
+                  <div className="flex items-center gap-1.5 text-[10px] text-fg-subtle">
+                    <span className="tabular-nums">{formatMs(segment.timeRange[0])}</span>
+                    {segment.chapterTitle && <span className="truncate">{segment.chapterTitle}</span>}
+                    <span className="flex-1" />
+                    {segment.intent && (
+                      <span className="rounded bg-surface-muted px-1 py-px">
+                        {INTENT_LABEL[segment.intent] || segment.intent}
+                      </span>
+                    )}
+                    <span
+                      className={
+                        segment.status === 'failed'
+                          ? 'text-red-500'
+                          : segment.status === 'transcribing'
+                            ? 'text-primary'
+                            : segment.status === 'corrected' || segment.status === 'final'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : ''
+                      }
+                    >
+                      {STATUS_LABEL[segment.status] || segment.status}
+                    </span>
+                  </div>
+                  <div
+                    className={`mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed ${
+                      segment.correctedText || segment.rawText ? 'text-fg' : 'text-fg-subtle'
+                    }`}
+                  >
+                    {segmentText(segment)}
+                  </div>
+                </button>
+              )
+            })}
+            <div ref={bottomRef} />
+          </div>
+        )}
+      </div>
+
+      <div className="flex-shrink-0 border-t border-line px-3 py-2">
+        {transcribing > 0 && (
+          <div className="mb-1.5 flex items-center gap-1.5 text-[10px] text-fg-subtle">
+            <Loader2 className="h-3 w-3 animate-spin" />
+            正在转写 {transcribing} 段…
+          </div>
+        )}
+        {analysisError && (
+          <div className="mb-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1.5 text-[10px] text-red-600 dark:text-red-400">
+            {analysisError}
+          </div>
+        )}
+        {session && !isRecording && (
+          <button
+            type="button"
+            onClick={onRunAnalysis}
+            disabled={!onRunAnalysis || analysisBusy || session.segments.length === 0}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
+          >
+            {analysisBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            {analysisBusy ? '分析中…' : session.analysis?.status === 'done' ? '重新分析' : '停录分析'}
+          </button>
+        )}
+        {session?.analysis?.status === 'done' && session.analysis.summary && (
+          <div className="mt-2 rounded-lg border border-line/70 bg-surface-muted/40 px-2.5 py-2 text-[11px] leading-relaxed text-fg">
+            <div className="mb-1 font-medium text-fg-subtle">本次发现</div>
+            {session.analysis.summary}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
