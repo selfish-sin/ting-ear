@@ -7,7 +7,7 @@ import { prepareMobi } from '../services/parsers/mobiParser'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import type { EngineManager } from '../services/tts-engines/engine-manager'
-import type { BookData, CustomAlbum } from '../../src/global'
+import type { BookData, Bookmark, CustomAlbum } from '../../src/global'
 import type { BookPatch } from '../../src/global'
 import { BookTaskService } from '../services/book-task-service'
 import { validateAlbums } from '../../src/utils/albumUtils'
@@ -18,6 +18,7 @@ import { IngestService } from '../services/ai/ingest-service'
 import { IngestScheduler } from '../services/ai/ingest-scheduler'
 import { LibraryStorage } from '../services/library-storage'
 import { atomicWriteFile } from '../utils/atomicWrite'
+import { buildNotesMarkdown } from '../utils/notesMarkdown'
 import { isBookId, isSettingsPartial } from '../utils/ipcValidate'
 import { registerProofreadHandlers } from './proofreadHandlers'
 import { buildWebSearchChannelBundle, parseWebSearchChannels } from '../../src/searchChannelBundle'
@@ -686,6 +687,35 @@ export function registerFileHandlers(
         return { success: true }
       }
       return { success: false, error: '取消导出' }
+    } catch (error) {
+      return { success: false, error: String(error) }
+    }
+  })
+
+  // === Export all notes/bookmarks as one Markdown file ===
+  ipcMain.handle('file:exportAllNotes', async () => {
+    try {
+      const win = BrowserWindow.getFocusedWindow()
+      if (!win) return { success: false, error: '无活动窗口' }
+
+      const bookmarkFile = join(getDataDir(), 'bookmarks.json')
+      if (!existsSync(bookmarkFile)) return { success: false, error: '无笔记数据' }
+      const parsed: unknown = JSON.parse(readFileSync(bookmarkFile, 'utf-8'))
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        return { success: false, error: '无笔记数据' }
+      }
+      const all = parsed as Bookmark[]
+
+      const result = await dialog.showSaveDialog(win, {
+        title: '导出全部笔记',
+        defaultPath: `听伴笔记-${new Date().toISOString().slice(0, 10)}.md`,
+        filters: [{ name: 'Markdown', extensions: ['md'] }]
+      })
+      if (result.canceled || !result.filePath) return { success: false, error: '取消导出' }
+
+      writeFileSync(result.filePath, buildNotesMarkdown(all), 'utf-8')
+      logService.info('Bookmark', `导出全部笔记到: ${result.filePath}`)
+      return { success: true, count: all.length, filePath: result.filePath }
     } catch (error) {
       return { success: false, error: String(error) }
     }

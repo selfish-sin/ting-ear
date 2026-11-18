@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Bookmark as BookmarkIcon,
+  Download,
   Locate,
   Trash2,
   Edit2,
@@ -28,10 +29,12 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
   const [searchKeyword, setSearchKeyword] = useState('')
   const [sortBy, setSortBy] = useState<'time' | 'position'>('time')
   const [filterBookId, setFilterBookId] = useState<string>('all')
+  const [filterKind, setFilterKind] = useState<'all' | 'note' | 'bookmark'>('all')
   const [collapsedBooks, setCollapsedBooks] = useState<Set<string>>(new Set())
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<Bookmark | null>(null)
+  const [exporting, setExporting] = useState(false)
 
   useEffect(() => {
     loadBookmarks()
@@ -57,11 +60,37 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
     ? filterBookId
     : 'all'
 
+  // 合集统计：对全部记录计算，不随当前筛选变化（筛选结果条数在统计条左侧单独显示）
+  const stats = useMemo(() => {
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000
+    let noteCount = 0
+    let bookmarkCount = 0
+    let weekAdded = 0
+    const bookIds = new Set<string>()
+    for (const item of bookmarks) {
+      if ((item.kind ?? 'bookmark') === 'note') noteCount += 1
+      else bookmarkCount += 1
+      bookIds.add(item.bookId)
+      const created = new Date(item.createdAt).getTime()
+      if (Number.isFinite(created) && created >= weekAgo) weekAdded += 1
+    }
+    return {
+      total: bookmarks.length,
+      noteCount,
+      bookmarkCount,
+      bookCount: bookIds.size,
+      weekAdded
+    }
+  }, [bookmarks])
+
   // Filtered bookmarks
   const filteredBookmarks = useMemo(() => {
     let filtered = bookmarks
     if (effectiveFilterBookId !== 'all') {
       filtered = filtered.filter((b) => b.bookId === effectiveFilterBookId)
+    }
+    if (filterKind !== 'all') {
+      filtered = filtered.filter((b) => (b.kind ?? 'bookmark') === filterKind)
     }
     if (searchKeyword.trim()) {
       const kw = searchKeyword.trim().toLowerCase()
@@ -81,7 +110,7 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
       sorted.sort((a, b) => a.sentenceIndex - b.sentenceIndex)
     }
     return sorted
-  }, [bookmarks, effectiveFilterBookId, searchKeyword, sortBy])
+  }, [bookmarks, effectiveFilterBookId, filterKind, searchKeyword, sortBy])
 
   // Group by book
   const groupedBookmarks = useMemo(() => {
@@ -129,6 +158,23 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
     showToast('success', '书签已删除')
   }, [deleteTarget, deleteBookmark, showToast])
 
+  const handleExportAllNotes = useCallback(async () => {
+    if (exporting) return
+    setExporting(true)
+    try {
+      const result = await window.api?.exportAllNotes()
+      if (result?.success) {
+        showToast('success', `已导出 ${result.count ?? 0} 条笔记`)
+      } else if (result?.error && result.error !== '取消导出') {
+        showToast('warning', result.error)
+      }
+    } catch (error) {
+      showToast('error', `导出失败: ${String(error)}`)
+    } finally {
+      setExporting(false)
+    }
+  }, [exporting, showToast])
+
   const startEdit = useCallback((bookmark: Bookmark) => {
     setEditingId(bookmark.id)
     setEditValue(bookmark.note)
@@ -168,6 +214,16 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
               ariaLabel="筛选书籍"
               options={bookFilterOptions}
             />
+            <AppSelect<'all' | 'note' | 'bookmark'>
+              value={filterKind}
+              onChange={setFilterKind}
+              ariaLabel="筛选类型"
+              options={[
+                { value: 'all', label: '全部类型' },
+                { value: 'note', label: '只看笔记' },
+                { value: 'bookmark', label: '只看书签' }
+              ]}
+            />
             <div className="relative flex-1 max-w-xs">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle pointer-events-none" />
               <input
@@ -181,36 +237,71 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
           </div>
         }
         right={
-          <AppSelect<'time' | 'position'>
-            value={sortBy}
-            onChange={setSortBy}
-            ariaLabel="排序方式"
-            options={[
-              { value: 'time', label: '按时间' },
-              { value: 'position', label: '按位置' }
-            ]}
-          />
+          <div className="flex items-center gap-2">
+            <AppSelect<'time' | 'position'>
+              value={sortBy}
+              onChange={setSortBy}
+              ariaLabel="排序方式"
+              options={[
+                { value: 'time', label: '按时间' },
+                { value: 'position', label: '按位置' }
+              ]}
+            />
+            <button
+              type="button"
+              onClick={() => void handleExportAllNotes()}
+              disabled={exporting || stats.total === 0}
+              title="把全部笔记与书签导出为一个 Markdown 文件（按书分组）"
+              className="btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-40"
+            >
+              <Download className="h-3.5 w-3.5" />
+              导出全部
+            </button>
+          </div>
         }
       />
+
+      {/* 合集统计：全量口径，左侧单独显示当前筛选命中条数 */}
+      {stats.total > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line/60 px-4 py-2 text-xs text-fg-subtle">
+          <span>
+            当前 <span className="font-medium text-fg">{filteredBookmarks.length}</span> 条
+          </span>
+          <span className="h-3 w-px bg-line" aria-hidden />
+          <span>全部 {stats.total} 条</span>
+          <span>· 笔记 {stats.noteCount}</span>
+          <span>· 书签 {stats.bookmarkCount}</span>
+          <span>· 涉及 {stats.bookCount} 本书</span>
+          {stats.weekAdded > 0 && <span>· 近 7 天新增 {stats.weekAdded}</span>}
+        </div>
+      )}
 
       {/* Bookmark list */}
       <div className="flex-1 overflow-y-auto p-4">
         {filteredBookmarks.length === 0 ? (
           <div className="h-full flex items-center justify-center">
-            <EmptyState
-              icon={<BookmarkIcon className="w-6 h-6" />}
-              title="还没有书签或笔记"
-              description="在 AI 阅读正文中选中文字存为笔记，或在播放器中点击句子旁的书签图标添加"
-              action={
-                <button
-                  onClick={() => useBookStore.getState().setCurrentView('shelf')}
-                  className="btn-primary px-6 py-2.5"
-                >
-                  <BookOpen className="w-4 h-4" />
-                  去阅读
-                </button>
-              }
-            />
+            {stats.total > 0 ? (
+              <EmptyState
+                icon={<Search className="w-6 h-6" />}
+                title="没有符合条件的记录"
+                description="换个关键词，或把筛选条件改回「全部书籍 / 全部类型」"
+              />
+            ) : (
+              <EmptyState
+                icon={<BookmarkIcon className="w-6 h-6" />}
+                title="还没有书签或笔记"
+                description="在 AI 阅读正文中选中文字存为笔记，或在播放器中点击句子旁的书签图标添加"
+                action={
+                  <button
+                    onClick={() => useBookStore.getState().setCurrentView('shelf')}
+                    className="btn-primary px-6 py-2.5"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    去阅读
+                  </button>
+                }
+              />
+            )}
           </div>
         ) : (
           <div className="flex flex-col gap-3">

@@ -30,6 +30,8 @@ const api = {
   deleteBook: (bookId: string) => ipcRenderer.invoke('file:deleteBook', bookId),
   reprocessBook: (bookId: string) => ipcRenderer.invoke('book:reprocess', bookId),
   exportBookmarks: (bookId: string) => ipcRenderer.invoke('file:exportBookmarks', bookId),
+  /** 导出全部笔记与书签为一个 Markdown（按书分组，含原文片段与批注） */
+  exportAllNotes: () => ipcRenderer.invoke('file:exportAllNotes'),
   /** 导出校对稿（当前文本 → TXT，每句一行） */
   exportProofread: (bookId: string) => ipcRenderer.invoke('file:exportProofread', bookId),
   /** 预览导出校对稿：当前正文句数/字符数/抽样（不落盘），供导出前确认页 */

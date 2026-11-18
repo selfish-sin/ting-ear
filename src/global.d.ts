@@ -451,6 +451,13 @@ export interface Api {
     error?: string
   }>
   exportBookmarks: (bookId: string) => Promise<{ success: boolean; error?: string }>
+  /** 导出全部笔记与书签为一个 Markdown（按书分组，含原文片段与批注） */
+  exportAllNotes: () => Promise<{
+    success: boolean
+    count?: number
+    filePath?: string
+    error?: string
+  }>
   /** 导出校对稿（当前文本 → TXT，每句一行），供外部 Agent 整本校对 */
   exportProofread: (bookId: string) => Promise<{ success: boolean; filePath?: string; error?: string }>
   /** 预览导出校对稿：当前正文句数/字符数/抽样（不落盘），供导出前确认页 */
