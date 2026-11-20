@@ -20,7 +20,10 @@ const BOOK: BookData = {
   ]
 } as unknown as BookData
 
-function makeHarness(options?: { onEmit?: (progress: WikiExportProgress) => void }) {
+function makeHarness(options?: {
+  onEmit?: (progress: WikiExportProgress) => void
+  syncStore?: WikiSyncStore
+}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'tingear-wiki-svc-data-'))
   const rootA = mkdtempSync(join(tmpdir(), 'tingear-wiki-svc-a-'))
   const rootB = mkdtempSync(join(tmpdir(), 'tingear-wiki-svc-b-'))
@@ -37,7 +40,7 @@ function makeHarness(options?: { onEmit?: (progress: WikiExportProgress) => void
   const service = new WikiExportService({
     getSettings: () => settings,
     loadBook: async (bookId) => (bookId === book.id ? book : null),
-    syncStore: store,
+    syncStore: options?.syncStore ?? store,
     emit: options?.onEmit ?? (() => undefined),
     log: () => undefined,
     appVersion: 'test'
@@ -45,6 +48,8 @@ function makeHarness(options?: { onEmit?: (progress: WikiExportProgress) => void
   return {
     rootA,
     rootB,
+    dataDir,
+    store,
     service,
     setProjectRoot: (path: string) => {
       settings.projectRoot = path
@@ -188,4 +193,35 @@ test('取消导出后已写出的分包保留，未写出的不再生成', async
   assert.ok(existsSync(exportedFile(harness.rootA, '测试书-p1.md')))
   assert.ok(!existsSync(exportedFile(harness.rootA, '测试书-p2.md')))
   assert.ok(!existsSync(exportedFile(harness.rootA, '测试书-p3.md')))
+})
+
+test('账本保存失败不报成功，也不会把这本书永久锁在「正在导出」', async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'tingear-wiki-svc-ledger-'))
+  const realStore = new WikiSyncStore(() => dataDir, () => undefined)
+  const throwingStore = {
+    load: (projectRoot: string) => realStore.load(projectRoot),
+    update: async () => {
+      throw new Error('EPERM: 账本不可写')
+    }
+  } as unknown as WikiSyncStore
+  const harness = makeHarness({ syncStore: throwingStore })
+  t.after(() => {
+    harness.cleanup()
+    rmSync(dataDir, { recursive: true, force: true })
+  })
+
+  const first = await harness.service.exportBook({ bookId: 'book-1' })
+  assert.equal(first.ok, true)
+  if (first.ok) {
+    // 文件写出了但账本没记上：必须如实标失败，不能报 exported
+    assert.equal(first.status, 'partial')
+    assert.equal(first.exported, 0)
+    assert.equal(first.failed, 3)
+    assert.match(first.chapters[0].error ?? '', /账本保存失败/)
+  }
+
+  // 锁必须已释放：紧接着的第二次导出不能返回 busy
+  const second = await harness.service.exportBook({ bookId: 'book-1' })
+  assert.equal(second.ok, true)
+  assert.ok(!(second.ok === false && second.code === 'busy'), '账本失败不能把书锁死')
 })

@@ -19,7 +19,7 @@ import {
   packChapters,
   type WikiBookChapterEntry
 } from './wiki-export'
-import type { WikiSyncStore } from './wiki-sync-store'
+import type { WikiSyncLoadResult, WikiSyncStore } from './wiki-sync-store'
 
 type WikiLog = (level: 'info' | 'warn' | 'error', message: string, detail?: string) => void
 
@@ -107,6 +107,21 @@ export class WikiExportService {
 
     this.running.add(request.bookId)
     this.cancelled.delete(request.bookId)
+    try {
+      return await this.doExport(request, settings, loaded, book)
+    } finally {
+      // 成功/失败/取消都要释放：账本写失败曾让这本书永久显示「正在导出」
+      this.running.delete(request.bookId)
+      this.cancelled.delete(request.bookId)
+    }
+  }
+
+  private async doExport(
+    request: WikiExportRequest,
+    settings: WikiSettings,
+    loaded: WikiSyncLoadResult,
+    book: BookData
+  ): Promise<WikiExportResult> {
     const limit = settings.bookFileMaxChars ?? 100000
     const previewData = buildWikiExportPreview(
       book,
@@ -136,7 +151,7 @@ export class WikiExportService {
     }
     if (entries.length === 0) {
       this.running.delete(request.bookId)
-      result.wikiRunning = await probeWikiHealth(settings)
+      result.wikiRunning = await this.probeWikiSafely(settings)
       return result
     }
 
@@ -158,7 +173,7 @@ export class WikiExportService {
         })
       })
       this.running.delete(request.bookId)
-      result.wikiRunning = await probeWikiHealth(settings)
+      result.wikiRunning = await this.probeWikiSafely(settings)
       return result
     }
 
@@ -209,55 +224,68 @@ export class WikiExportService {
       }
     }
 
-    const complete = !failure && !cancelled
-    const errorMessage = complete
+    let complete = !failure && !cancelled
+    let errorMessage = complete
       ? undefined
       : failure || (cancelled ? '导出已取消，文件未完整写出' : '导出未完成')
 
     if (complete || writtenPaths.length > 0) {
-      const write = await this.deps.syncStore.update(settings.projectRoot, (file) => {
-        const now = new Date().toISOString()
-        const existing = file.books[book.id]
-        const bookRecord = existing || {
-          bookId: book.id,
-          bookTitle: book.title,
-          projectRoot: settings.projectRoot,
-          exportedAt: now,
-          chapters: {}
-        }
-        bookRecord.bookTitle = book.title
-        bookRecord.projectRoot = settings.projectRoot
-        bookRecord.exportedAt = now
-        bookRecord.filePaths = expectedPaths
-        const leftover = new Set<string>(
-          (existing?.leftoverPaths || []).filter((path) => existsSync(resolve(root, path)))
-        )
-        for (const record of Object.values(existing?.chapters || {})) {
-          for (const path of record.paths || []) {
-            if (!expectedPaths.includes(path) && existsSync(resolve(root, path))) leftover.add(path)
+      try {
+        const write = await this.deps.syncStore.update(settings.projectRoot, (file) => {
+          const now = new Date().toISOString()
+          const existing = file.books[book.id]
+          const bookRecord = existing || {
+            bookId: book.id,
+            bookTitle: book.title,
+            projectRoot: settings.projectRoot,
+            exportedAt: now,
+            chapters: {}
           }
-        }
-        for (const path of writtenPaths) leftover.delete(path)
-        bookRecord.leftoverPaths = leftover.size > 0 ? Array.from(leftover).sort() : undefined
-        const nextChapters: Record<string, WikiSyncChapterRecord> = {}
-        for (const entry of entries) {
-          nextChapters[entry.key] = {
-            chapterKey: entry.key,
-            chapterIndex: entry.index,
-            chapterTitle: entry.title,
-            contentHash: entry.contentHash,
-            paths: writtenPaths.slice(),
-            status: complete ? 'exported' : 'error',
-            error: errorMessage,
-            exportedAt: now
+          bookRecord.bookTitle = book.title
+          bookRecord.projectRoot = settings.projectRoot
+          bookRecord.exportedAt = now
+          bookRecord.filePaths = expectedPaths
+          const leftover = new Set<string>(
+            (existing?.leftoverPaths || []).filter((path) => existsSync(resolve(root, path)))
+          )
+          for (const record of Object.values(existing?.chapters || {})) {
+            for (const path of record.paths || []) {
+              if (!expectedPaths.includes(path) && existsSync(resolve(root, path))) leftover.add(path)
+            }
           }
+          for (const path of writtenPaths) leftover.delete(path)
+          bookRecord.leftoverPaths = leftover.size > 0 ? Array.from(leftover).sort() : undefined
+          const nextChapters: Record<string, WikiSyncChapterRecord> = {}
+          for (const entry of entries) {
+            nextChapters[entry.key] = {
+              chapterKey: entry.key,
+              chapterIndex: entry.index,
+              chapterTitle: entry.title,
+              contentHash: entry.contentHash,
+              paths: writtenPaths.slice(),
+              status: complete ? 'exported' : 'error',
+              error: errorMessage,
+              exportedAt: now
+            }
+          }
+          bookRecord.chapters = nextChapters
+          file.books[book.id] = bookRecord
+        })
+        if (write.readOnly) {
+          failure = write.warning || '同步记录只读'
+          complete = false
         }
-        bookRecord.chapters = nextChapters
-        file.books[book.id] = bookRecord
-      })
-      if (write.readOnly) {
-        failure = write.warning || '同步记录只读'
+      } catch (error) {
+        // 文件可能已经写出，但账本没存上：如实报「部分完成」并让用户重试，不能报成功
+        const detail = error instanceof Error ? error.message : String(error)
+        complete = false
+        failure = `文件已写出但同步账本保存失败：${detail}（可重试补记账本）`
+        errorMessage = failure
+        this.deps.log('error', `同步账本保存失败：${book.title}`, detail)
       }
+    }
+    if (!complete && !errorMessage) {
+      errorMessage = failure || (cancelled ? '导出已取消，文件未完整写出' : '导出未完成')
     }
 
     if (complete) {
@@ -282,8 +310,17 @@ export class WikiExportService {
 
     this.running.delete(request.bookId)
     this.cancelled.delete(request.bookId)
-    result.wikiRunning = await probeWikiHealth(settings)
+    result.wikiRunning = await this.probeWikiSafely(settings)
     return result
+  }
+
+  /** 探活只是附带信息，失败不能连带导出结果或锁状态 */
+  private async probeWikiSafely(settings: WikiSettings): Promise<boolean> {
+    try {
+      return await probeWikiHealth(settings)
+    } catch {
+      return false
+    }
   }
 
   cancel(bookId: string): void {

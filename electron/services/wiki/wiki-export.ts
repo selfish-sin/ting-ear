@@ -1,4 +1,5 @@
-import { resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { resolve, sep } from 'node:path'
 import type {
   BookData,
   Chapter,
@@ -202,6 +203,16 @@ function sameProject(record: WikiSyncBookRecord | undefined, projectRoot: string
   return Boolean(saved && current && saved === current)
 }
 
+/** 账本记的导出文件是否仍真实存在于项目目录（防止用户在 Wiki 侧删掉后仍显示已导出） */
+function exportedPathsExist(projectRoot: string, paths: string[]): boolean {
+  const root = resolve(projectRoot)
+  return paths.every((path) => {
+    const abs = resolve(root, path)
+    if (abs !== root && !abs.startsWith(`${root}${sep}`)) return false
+    return existsSync(abs)
+  })
+}
+
 function resolveStatus(
   contentHash: string,
   record: WikiSyncBookRecord | undefined,
@@ -216,11 +227,16 @@ function resolveStatus(
   if (saved.status === 'error') return 'error'
   if (saved.contentHash !== contentHash) return 'stale'
   const savedPaths = saved.paths || []
-  if (expectedPaths.length === 0) return savedPaths.length === 0 ? 'exported' : 'stale'
+  if (expectedPaths.length === 0) {
+    if (savedPaths.length === 0) return 'exported'
+    return exportedPathsExist(projectRoot, savedPaths) ? 'exported' : 'notExported'
+  }
   const pathsMatch =
     savedPaths.length === expectedPaths.length && expectedPaths.every((path) => savedPaths.includes(path))
   // hash 相同但文件集合变了（改上限/勾选/旧版按章文件）：需要重导并提示残留
-  return pathsMatch ? 'exported' : 'stale'
+  if (!pathsMatch) return 'stale'
+  // 文件集合一致，但源文件可能已被删除：不能继续宣称「已导出」
+  return exportedPathsExist(projectRoot, expectedPaths) ? 'exported' : 'notExported'
 }
 
 /** 导出预览：章状态、字符量、默认勾选与整本书源文件路径 */
