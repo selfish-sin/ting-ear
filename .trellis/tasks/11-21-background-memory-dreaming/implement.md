@@ -60,15 +60,27 @@
 - 验证：`npm run test:one -- tests/memoryDreamMaintenance.test.ts`。
 - Commit：`feat(memory): 每日全库记忆维护`
 
-## S8 UI 收口
+## S8 UI 收口（事后修正）
 
-- 删除 `TranscriptMemoryPanel.tsx`；`AiReaderView` 去记忆 Tab/确认框/重试状态；`TranscriptPanel` 去补记忆入口。
-- `AsrSettingsPanel`：总开关、阈值、空闲、每日时间、只读状态 + 立即整理；`settingsStore` 同步。
-- 下线 `transcript:memory:*` 写接口及 `memoryIpc.test.ts` 对应用例；更新 `transcriptUi.test.ts`。
+- 保留 `TranscriptMemoryPanel.tsx`、转写台「伴读记忆」Tab、`transcript:memory:*` 管理写接口与 `memoryIpc.test.ts`。
+- 本书 scope：编辑/删除/改状态/合并 +「问这些/问这条」；跨书 scope 更名「跨书 · Dream」，只读浏览为主，不显示追问入口。
+- `AiReaderView` 保留强制整合/补记忆/重试与 [K] 回跳；`TranscriptPanel` 保留补记忆入口。
+- 新增 `src/components/settings/MemorySettingsPage.tsx` 并挂到设置左导航「记忆」：总开关、状态总览、阈值/节律、跨书开关、待整理队列（移出/清空/重试失败）、运行记录、跨书洞见（解决/删除/清空）、立即整理/取消；`AsrSettingsPanel` 移除记忆卡片；`settingsStore` 同步。
 - 验证：`npm run typecheck` → `npm run lint` → `npm test`。
-- Commit：`feat(memory): 记忆改为后台运行，移除转写台呈现`
+- Commit：`fix(memory): 恢复记忆管理页与书内追问，跨书改为浏览为主`
 
-## S9 串联验证与文档
+## S9 跨书阶段
+
+- 新增 `electron/services/ai/memory-dream-cross-book.ts`：`buildCrossBookMaterials`、`parseCrossBookInsights`、`applyCrossBookInsights`。
+- `MemoryDreamRunner` Deep 后调用 `runCrossBook`：≥2 本书、最多 6 本；每本只给总览；1 次模型；洞见引用 ≥2 本书真实 claim；证据复制来源；写 `global.json`。
+- `DreamRunRecord.crossBook` 记录写入条数；`main.ts` 注入 `memoryStore` 与 `loadBook`。
+- 测试：扩充 `tests/memoryDreamRun.test.ts`（总览输入、≥2 本校验、global 写入/去重、runner 端到端）。
+- 验证：`npm run test:one -- tests/memoryDreamRun.test.ts`。
+- 补充：跨书参选书从已有书记忆补足；≥2 本有 claim 才调用；手动空队列也跑跨书；书名/章数走轻量索引；
+  近义洞见 supersede 旧条、global 上限 60；删书剪枝 global 证据；Light 去重结果直接用于 Deep。
+- Commit：`feat(memory): 增加跨书做梦整合阶段`
+
+## S10 串联验证与文档
 
 - 开发版真实路径：开记忆 → 停录 3 次（含一次低字数）→ 观察队列与状态卡 → 触发阈值 Dream → 检查 `memory/*.json`、`dreams.json`、日志与注入。
 - 模拟：模型失败、写盘失败、运行中删书、取消、未来 schema。

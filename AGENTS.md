@@ -36,7 +36,7 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 - 章节大纲 UI 只挂载 `ChapterOutlinePanel`；`ChapterOutline.tsx` / `SectionNav.tsx` 为未使用遗留。
 - AI 阅读模式播放控件是 `AiPlaybackCapsule`；听书模式才显示完整 ProgressBar + ControlBar。
 - 数据目录**分两版**：开发版 `%APPDATA%/ting-ear/dev/听伴/`；日常版由 `settings.json` 的 `dataDir` 指向 `D:/TingEar/data`，默认目录 `%APPDATA%/ting-ear/听伴/` 只放配置。见 `.trellis/spec/two-editions.md`。
-- 设置左导航 7 页：外观 / 模型（含朗读）/ 对话 / 工具 / 知识库 / 清洗 / 系统；主题色固定「太古蓝」`#4F6EF7`（主题色设置已删，纯 CSS 变量）。
+- 设置左导航 9 页：外观 / 模型（含朗读）/ 对话 / 记忆 / 工具 / 知识库 / Wiki / 清洗 / 系统；主题色固定「太古蓝」`#4F6EF7`（主题色设置已删，纯 CSS 变量）。
 - 知识库同步已改为**纯手动**（导入触发与 30s 探针已移除）：书架右键「同步到知识库」+ 批量栏「同步知识库」+ 设置「知识库」tab 对账/行内操作。
 
 ## 双版本环境（每次会话必认）
