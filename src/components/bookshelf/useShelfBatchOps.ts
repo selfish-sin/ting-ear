@@ -1,6 +1,13 @@
 import { useCallback, useState } from 'react'
 import { useBookStore } from '../../stores/bookStore'
-import type { BookData, CustomAlbum, WikiExportResult, WikiOpError } from '../../global'
+import type {
+  BookData,
+  CustomAlbum,
+  WikiExportPreview,
+  WikiExportResult,
+  WikiOpError
+} from '../../global'
+import { classifyWikiBatch } from '../../utils/wikiBatchPlan'
 import type { ShelfDeleteTarget } from './useShelfBookOps'
 
 interface UseShelfBatchOpsParams {
@@ -34,7 +41,11 @@ export function useShelfBatchOps({
 }: UseShelfBatchOpsParams) {
   const [reprocessProgress, setReprocessProgress] = useState<{ done: number; total: number } | null>(null)
   const [kbSyncProgress, setKbSyncProgress] = useState<{ done: number; total: number } | null>(null)
-  const [wikiExportProgress, setWikiExportProgress] = useState<{ done: number; total: number } | null>(null)
+  const [wikiExportProgress, setWikiExportProgress] = useState<{
+    phase: 'scan' | 'export'
+    done: number
+    total: number
+  } | null>(null)
 
   const handleBatchDelete = useCallback(() => {
     const ids = [...selectedIds]
@@ -87,49 +98,78 @@ export function useShelfBatchOps({
     }
   }, [selectedIds, exitSelection, showToast])
 
-  /** 批量导出到 LLM Wiki：逐本整本导出，不强制重写（内容未变的书自动跳过） */
+  /**
+   * 批量导出到 LLM Wiki：先逐本预检（不写盘），提前剔除
+   * 已是最新 / 无可导出章节 / 内容重复 的书，只对真正需要的书整本导出。
+   */
   const handleBatchWikiExport = useCallback(async () => {
     const ids = [...selectedIds]
     if (ids.length === 0) return
-    setWikiExportProgress({ done: 0, total: ids.length })
-    let exported = 0
-    let skipped = 0
+    const previews: WikiExportPreview[] = []
     let failed = 0
     let firstError = ''
+
+    setWikiExportProgress({ phase: 'scan', done: 0, total: ids.length })
     for (let i = 0; i < ids.length; i++) {
       try {
-        const res = (await window.api.wikiExportBook({ bookId: ids[i], force: false })) as
-          | WikiExportResult
-          | WikiOpError
+        const res = (await window.api.wikiPreviewExport(ids[i])) as WikiExportPreview | WikiOpError
         if (res.ok === false) {
           failed++
           if (!firstError) firstError = res.error
-        } else if (res.status === 'cancelled') {
-          failed++
-          if (!firstError) firstError = '导出被取消'
-        } else if (res.exported > 0) {
-          exported++
-          if (res.failed > 0) {
-            failed++
-            if (!firstError) firstError = `${res.failed} 章导出失败`
-          }
         } else {
-          skipped++
+          previews.push(res)
         }
       } catch (err) {
         failed++
         if (!firstError) firstError = String(err)
       }
-      setWikiExportProgress({ done: i + 1, total: ids.length })
+      setWikiExportProgress({ phase: 'scan', done: i + 1, total: ids.length })
+      await new Promise((r) => setTimeout(r, 0))
+    }
+    const { exportIds: candidates, unchanged, duplicates, empty } = classifyWikiBatch(previews)
+
+    let exported = 0
+    let exportFailed = 0
+    for (let i = 0; i < candidates.length; i++) {
+      setWikiExportProgress({ phase: 'export', done: i, total: candidates.length })
+      try {
+        const res = (await window.api.wikiExportBook({ bookId: candidates[i], force: false })) as
+          | WikiExportResult
+          | WikiOpError
+        if (res.ok === false) {
+          exportFailed++
+          if (!firstError) firstError = res.error
+        } else if (res.status === 'cancelled') {
+          exportFailed++
+          if (!firstError) firstError = '导出被取消'
+        } else if (res.exported > 0) {
+          exported++
+          if (res.failed > 0) {
+            exportFailed++
+            if (!firstError) firstError = `${res.failed} 章导出失败`
+          }
+        }
+      } catch (err) {
+        exportFailed++
+        if (!firstError) firstError = String(err)
+      }
+      setWikiExportProgress({ phase: 'export', done: i + 1, total: candidates.length })
       await new Promise((r) => setTimeout(r, 0))
     }
     setWikiExportProgress(null)
     exitSelection()
+
+    const totalFailed = failed + exportFailed
     const parts = [`已导出 ${exported} 本`]
-    if (skipped > 0) parts.push(`${skipped} 本无需更新`)
-    if (failed > 0) parts.push(`${failed} 本失败`)
-    const message = parts.join('，') + (failed > 0 && firstError ? `（${firstError}）` : '')
-    if (failed > 0) showToast('warning', message)
+    if (unchanged.length > 0) parts.push(`${unchanged.length} 本已是最新`)
+    if (duplicates.length > 0) {
+      const names = duplicates.slice(0, 3).join('、') + (duplicates.length > 3 ? ' 等' : '')
+      parts.push(`${duplicates.length} 本内容重复（跳过：${names}）`)
+    }
+    if (empty.length > 0) parts.push(`${empty.length} 本无可导出章节`)
+    if (totalFailed > 0) parts.push(`${totalFailed} 本失败`)
+    const message = parts.join('，') + (totalFailed > 0 && firstError ? `（${firstError}）` : '')
+    if (totalFailed > 0) showToast('warning', message)
     else if (exported > 0) showToast('success', message)
     else showToast('info', message)
   }, [selectedIds, exitSelection, showToast])

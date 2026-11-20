@@ -23,13 +23,17 @@ interface Progress {
   total: number
 }
 
+interface WikiProgress extends Progress {
+  phase: 'scan' | 'export'
+}
+
 interface Props {
   selectedCount: number
   allSelected: boolean
   multiSelectMode: boolean
   reprocessProgress: Progress | null
   kbSyncProgress: Progress | null
-  wikiExportProgress: Progress | null
+  wikiExportProgress: WikiProgress | null
   albums: CustomAlbum[]
   books: BookData[]
   activeAlbumId: string | null
@@ -146,7 +150,7 @@ export default function BatchActionBar({
     kbSyncProgress !== null
       ? `同步中 ${kbSyncProgress.done}/${kbSyncProgress.total}`
       : wikiExportProgress !== null
-        ? `导出 Wiki ${wikiExportProgress.done}/${wikiExportProgress.total}`
+        ? `${wikiExportProgress.phase === 'scan' ? '预检' : '导出'} Wiki ${wikiExportProgress.done}/${wikiExportProgress.total}`
         : reprocessProgress !== null
           ? `清理中 ${reprocessProgress.done}/${reprocessProgress.total}`
           : '更多'
@@ -358,7 +362,7 @@ export default function BatchActionBar({
           >
             <FileUp className={`w-3.5 h-3.5 ${wikiExportProgress ? 'animate-spin' : ''}`} />
             {wikiExportProgress
-              ? `导出 Wiki ${wikiExportProgress.done}/${wikiExportProgress.total}`
+              ? `${wikiExportProgress.phase === 'scan' ? '预检' : '导出'} Wiki ${wikiExportProgress.done}/${wikiExportProgress.total}`
               : '导出到 Wiki'}
           </button>
           <button
