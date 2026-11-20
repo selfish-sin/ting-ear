@@ -25,7 +25,6 @@ import {
   findChapterIndex,
   generatePseudoStructure,
   healBookLayoutForReading,
-  chapterKey,
   loadPlayPref,
   normalizeBookData,
   normalizeChapters,
@@ -51,6 +50,7 @@ import {
 import PlayerOSD from './components/PlayerOSD'
 import { useOsdStore } from './stores/osdStore'
 import { useSettingsStore } from './stores/settingsStore'
+import { resolveTranscriptChapter } from './utils/transcriptEvidence'
 import {
   clampContentOpacity,
   clampDarkContentOpacity,
@@ -1292,21 +1292,21 @@ export default function App() {
                   showToast={showToast}
                   onOpenSettings={() => openSettings('models')}
                   onOpenBookAtById={async (bookId, target) => {
-                    const book = await useBookStore.getState().loadFullBook(bookId)
-                    if (!book) {
-                      showToast('error', '加载书籍数据失败')
-                      return
+                    try {
+                      const book = await useBookStore.getState().loadFullBook(bookId)
+                      if (!book) {
+                        showToast('error', '来源书不存在')
+                        return false
+                      }
+                      const chapterIndex = resolveTranscriptChapter(book, { ...target, bookId })
+                      if ((target.chapterKey || target.chapterTitle) && chapterIndex < 0) {
+                        showToast('warning', '来源章已变化，已打开来源书')
+                      }
+                      return activateReadingBook(book, null, chapterIndex >= 0 ? book.chapters[chapterIndex].startIndex : 0)
+                    } catch (error) {
+                      showToast('error', `加载来源书失败：${error instanceof Error ? error.message : String(error)}`)
+                      return false
                     }
-                    const chapterIndex =
-                      target.chapterKey === undefined
-                        ? -1
-                        : book.chapters.findIndex(
-                            (chapter, index) => chapterKey(chapter, index) === target.chapterKey
-                          )
-                    const sentenceIndex =
-                      target.sentenceIndex ??
-                      (chapterIndex >= 0 ? book.chapters[chapterIndex].startIndex : 0)
-                    activateReadingBook(book, null, sentenceIndex)
                   }}
                 />
               </div>

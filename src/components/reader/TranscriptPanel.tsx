@@ -21,6 +21,7 @@ interface Props {
   onJumpToSentence?: (sentenceIndex: number) => void
   activeSentenceIndex?: number | null
   onRunAnalysis?: () => void
+  onForceMemory?: () => void
   onCancelAnalysis?: () => void
   onPushFinding?: (findingId: string) => void
   onDeepDive?: (findingId: string) => void
@@ -40,11 +41,15 @@ interface Props {
   onRefreshSessions?: () => void
   /** 失败段重转（音频已被清理时不可用） */
   onRetrySegment?: (segmentId: string) => void
+  onPlaySegment?: (segmentId: string) => void
+  playingSegmentId?: string | null
   /** 最近一次记忆整合结果 */
   memoryResult?: TranscriptMemoryResult | null
   onRetryMemory?: () => void
+  memoryRetryBusy?: boolean
   /** 记忆证据要求一次性聚焦的段 */
   focusSegmentId?: string | null
+  focusRequestId?: number
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -92,6 +97,7 @@ export default function TranscriptPanel({
   onJumpToSentence,
   activeSentenceIndex,
   onRunAnalysis,
+  onForceMemory,
   onCancelAnalysis,
   onPushFinding,
   onDeepDive,
@@ -108,9 +114,13 @@ export default function TranscriptPanel({
   onCloseHistory,
   onRefreshSessions,
   onRetrySegment,
+  onPlaySegment,
+  playingSegmentId,
   memoryResult = null,
   onRetryMemory,
-  focusSegmentId = null
+  memoryRetryBusy = false,
+  focusSegmentId = null,
+  focusRequestId
 }: Props) {
   const segmentRefs = useRef(new Map<string, HTMLDivElement>())
   const [highlightId, setHighlightId] = useState<string | null>(null)
@@ -122,14 +132,14 @@ export default function TranscriptPanel({
       ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
     const timer = setTimeout(() => setHighlightId(null), 2200)
     return () => clearTimeout(timer)
-  }, [focusSegmentId])
+  }, [focusSegmentId, focusRequestId])
   const bottomRef = useRef<HTMLDivElement>(null)
   const segmentCount = session?.segments.length ?? 0
   const [historyOpen, setHistoryOpen] = useState(false)
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: 'end' })
-  }, [segmentCount])
+    if (!viewingHistory && !focusSegmentId) bottomRef.current?.scrollIntoView({ block: 'end' })
+  }, [focusSegmentId, segmentCount, viewingHistory])
 
   const formatTime = (value: number): string => {
     const date = new Date(value)
@@ -157,7 +167,7 @@ export default function TranscriptPanel({
     <div className="flex h-full min-h-0 flex-col">
       {viewingHistory && (
         <div className="flex flex-shrink-0 items-center gap-2 border-b border-line bg-surface-muted/60 px-3 py-1.5 text-[10px] text-fg-subtle">
-          <span className="truncate">正在回听历史录音（只读，不影响当前录音）</span>
+          <span className="truncate">正在回听历史录音</span>
           <span className="flex-1" />
           <button
             type="button"
@@ -173,7 +183,7 @@ export default function TranscriptPanel({
           <button
             type="button"
             onClick={onToggle}
-            disabled={isStarting || wrappingUp || viewingHistory}
+            disabled={isStarting || wrappingUp || viewingHistory || analysisBusy || memoryRetryBusy}
             className={`flex h-9 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-medium text-white transition-colors disabled:opacity-60 ${
               isRecording ? 'bg-red-500 hover:bg-red-600' : 'bg-primary hover:bg-primary/90'
             }`}
@@ -349,7 +359,20 @@ export default function TranscriptPanel({
                   >
                     {segmentText(segment)}
                   </div>
-                  {segment.status === 'failed' && onRetrySegment && !viewingHistory && (
+                  {onPlaySegment && (
+                    <button
+                      type="button"
+                      disabled={isRecording || wrappingUp}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onPlaySegment(segment.id)
+                      }}
+                      className="mr-2 mt-1.5 rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-subtle transition-colors hover:bg-surface disabled:opacity-50"
+                    >
+                      {playingSegmentId === segment.id ? '停止回听' : '回听本段'}
+                    </button>
+                  )}
+                  {segment.status === 'failed' && onRetrySegment && (
                     <button
                       type="button"
                       onClick={(event) => {
@@ -370,28 +393,29 @@ export default function TranscriptPanel({
       </div>
 
       <div className="flex-shrink-0 border-t border-line px-3 py-2">
-        {memoryResult && (
+        {memoryResult && !viewingHistory && (
           <div className="mb-1.5 rounded-lg border border-line/70 bg-surface-muted/50 px-2 py-1.5 text-[10px] leading-relaxed text-fg-subtle">
             <div className="flex items-center gap-1.5">
               <span className="min-w-0 flex-1 truncate">
                 {memoryResult.status === 'failed'
                   ? `记忆整合失败：${memoryResult.error || '未知错误'}`
                   : memoryResult.status === 'partial'
-                    ? `记忆部分更新（${memoryResult.applied} 条），部分写入失败`
+                    ? `记忆部分更新（${memoryResult.applied} 条）：${memoryResult.error || '部分写入失败'}`
                     : memoryResult.status === 'skipped'
                       ? '记忆已是最新，本次未重复整合'
                       : memoryResult.applied > 0
                         ? `已更新认知记忆 ${memoryResult.applied} 条`
                         : '本轮无需更新认知记忆'}
               </span>
-              {(memoryResult.status === 'failed' || memoryResult.status === 'partial') &&
+              {(memoryResult.status === 'failed' || memoryResult.outcomes?.book === 'failed' || memoryResult.outcomes?.global === 'failed') &&
                 onRetryMemory && (
                   <button
                     type="button"
                     onClick={onRetryMemory}
+                    disabled={memoryRetryBusy}
                     className="rounded border border-line px-1.5 py-0.5 transition-colors hover:bg-surface"
                   >
-                    重试
+                    {memoryRetryBusy ? '补记忆中…' : '重试'}
                   </button>
                 )}
             </div>
@@ -433,6 +457,16 @@ export default function TranscriptPanel({
               </button>
             )}
           </div>
+        )}
+        {session && !isRecording && !viewingHistory && onForceMemory && (
+          <button
+            type="button"
+            onClick={onForceMemory}
+            disabled={analysisBusy || memoryRetryBusy || wrappingUp || session.segments.length === 0}
+            className="mt-1.5 w-full rounded-xl border border-line px-3 py-1.5 text-[11px] text-fg-muted transition-colors hover:bg-surface-muted disabled:opacity-50"
+          >
+            重新分析并整合记忆…
+          </button>
         )}
         {session && !isRecording && onExport && (
           <button

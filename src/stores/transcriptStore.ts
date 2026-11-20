@@ -16,7 +16,11 @@ interface TranscriptState {
   /** 全局快捷键 toggle 请求计数（App 统一收键，阅读页消费） */
   toggleRequestId: number
   /** 记忆证据要求一次性聚焦的段（打开历史会话后滚动到该段） */
-  evidenceFocus: { sessionId: string; segmentId: string } | null
+  evidenceFocus: { sessionId: string; segmentId: string; requestId: number } | null
+  pendingEvidence: { bookId: string; sessionId: string; segmentId: string } | null
+  requestPendingEvidence: (evidence: { bookId: string; sessionId: string; segmentId: string }) => void
+  clearPendingEvidence: () => void
+  getDisplayedSession: () => TranscriptSession | null
   setSession: (session: TranscriptSession | null) => void
   setAnalysis: (session: TranscriptSession) => void
   setSessions: (sessions: TranscriptSessionSummary[]) => void
@@ -30,13 +34,19 @@ interface TranscriptState {
   reset: () => void
 }
 
-export const useTranscriptStore = create<TranscriptState>((set) => ({
+let evidenceRequestId = 0
+
+export const useTranscriptStore = create<TranscriptState>((set, get) => ({
   session: null,
   sessions: [],
   viewSessionId: null,
   viewSession: null,
   toggleRequestId: 0,
   evidenceFocus: null,
+  pendingEvidence: null,
+  requestPendingEvidence: (pendingEvidence) => set({ pendingEvidence }),
+  clearPendingEvidence: () => set({ pendingEvidence: null }),
+  getDisplayedSession: () => get().viewSession ?? get().session,
   setSession: (session) =>
     set((state) => ({
       session,
@@ -70,7 +80,7 @@ export const useTranscriptStore = create<TranscriptState>((set) => ({
     }),
   requestToggle: () => set((state) => ({ toggleRequestId: state.toggleRequestId + 1 })),
   requestEvidenceFocus: (sessionId, segmentId) =>
-    set({ evidenceFocus: { sessionId, segmentId } }),
+    set({ evidenceFocus: { sessionId, segmentId, requestId: ++evidenceRequestId } }),
   clearEvidenceFocus: () => set({ evidenceFocus: null }),
   reset: () =>
     set({
@@ -78,6 +88,7 @@ export const useTranscriptStore = create<TranscriptState>((set) => ({
       sessions: [],
       viewSessionId: null,
       viewSession: null,
-      evidenceFocus: null
+      evidenceFocus: null,
+      pendingEvidence: null
     })
 }))

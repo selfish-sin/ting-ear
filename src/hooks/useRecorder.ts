@@ -113,7 +113,8 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
   const sessionStartRef = useRef(0)
   const stoppingRef = useRef(false)
   const restartAfterStopRef = useRef(false)
-  const stopResolveRef = useRef<(() => void) | null>(null)
+  const pendingSegmentRef = useRef<Promise<void> | null>(null)
+  const resolveSegmentRef = useRef<(() => void) | null>(null)
   const mimeTypeRef = useRef('')
   const lastLevelRef = useRef(0)
 
@@ -160,6 +161,17 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     }
     const state = { chunks: [] as Blob[], startAt, endAt: startAt, voicedMs: 0 }
     chunkStateRef.current = state
+    let resolveSegment: () => void
+    const completion = new Promise<void>((resolve) => { resolveSegment = resolve })
+    pendingSegmentRef.current = completion
+    const settleSegment = () => {
+      resolveSegment()
+      if (pendingSegmentRef.current === completion) {
+        pendingSegmentRef.current = null
+        resolveSegmentRef.current = null
+      }
+    }
+    resolveSegmentRef.current = settleSegment
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) state.chunks.push(event.data)
     }
@@ -167,7 +179,7 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
       const endAt = state.endAt || performance.now()
       const durationMs = Math.round(endAt - state.startAt)
       const blob = new Blob(state.chunks, { type: recorder.mimeType || mimeTypeRef.current || 'audio/webm' })
-      recorderRef.current = null
+      if (recorderRef.current === recorder) recorderRef.current = null
       // 按有声时长而非整段时长过滤：短声必须先把录音段关掉，再由这里丢弃
       if (blob.size > 0 && state.voicedMs >= (options.minSpeechMs ?? DEFAULT_VAD_CONFIG.minSpeechMs)) {
         onSegmentRef.current({
@@ -179,11 +191,8 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
           durationMs
         })
       }
-      if (stoppingRef.current) {
-        stopResolveRef.current?.()
-        stopResolveRef.current = null
-        return
-      }
+      settleSegment()
+      if (stoppingRef.current) return
       if (restartAfterStopRef.current) {
         restartAfterStopRef.current = false
         startSegment(performance.now())
@@ -191,11 +200,14 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     }
     recorder.onerror = () => {
       emitError({ code: 'recorder_failed', message: '录音器发生错误，当前段已停止。' })
+      settleSegment()
     }
     recorderRef.current = recorder
     try {
       recorder.start()
     } catch (startError) {
+      recorderRef.current = null
+      settleSegment()
       emitError({
         code: 'recorder_failed',
         message: `录音启动失败：${startError instanceof Error ? startError.message : String(startError)}`
@@ -205,19 +217,24 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
 
   const finishSegment = useCallback((endAt: number, voicedMs?: number) => {
     const recorder = recorderRef.current
-    if (!recorder || recorder.state === 'inactive') return
     if (chunkStateRef.current) {
       chunkStateRef.current.endAt = endAt
       if (typeof voicedMs === 'number') {
         chunkStateRef.current.voicedMs = Math.max(chunkStateRef.current.voicedMs, voicedMs)
       }
     }
+    if (!recorder || recorder.state === 'inactive') return
     try {
       recorder.stop()
-    } catch {
+    } catch (stopError) {
       recorderRef.current = null
+      resolveSegmentRef.current?.()
+      emitError({
+        code: 'recorder_failed',
+        message: `录音收尾失败：${stopError instanceof Error ? stopError.message : String(stopError)}`
+      })
     }
-  }, [])
+  }, [emitError])
 
   const tick = useCallback(() => {
     const analyser = analyserRef.current
@@ -295,7 +312,7 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
   }, [cleanup, emitError, isRecording, isStarting, tick])
 
   const stop = useCallback(async () => {
-    if (!isRecording) return
+    if (!isRecording && !pendingSegmentRef.current) return
     setIsRecording(false)
     if (timerRef.current) clearInterval(timerRef.current)
     if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current)
@@ -303,19 +320,10 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     elapsedTimerRef.current = null
     stoppingRef.current = true
     restartAfterStopRef.current = false
-    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-      await new Promise<void>((resolve) => {
-        stopResolveRef.current = resolve
-        const now = performance.now()
-        finishSegment(now, segmenterRef.current.currentVoicedMs(now))
-        setTimeout(() => {
-          if (stopResolveRef.current) {
-            stopResolveRef.current = null
-            resolve()
-          }
-        }, 1500)
-      })
-    }
+    const completion = pendingSegmentRef.current
+    const now = performance.now()
+    finishSegment(now, segmenterRef.current.currentVoicedMs(now))
+    if (completion) await completion
     cleanup()
   }, [cleanup, finishSegment, isRecording])
 
@@ -325,18 +333,14 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
   }, [isRecording, start, stop])
 
   useEffect(() => {
+    const segmenter = segmenterRef.current
     return () => {
       stoppingRef.current = true
-      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-        try {
-          recorderRef.current.stop()
-        } catch {
-          /* ignore */
-        }
-      }
+      const now = performance.now()
+      finishSegment(now, segmenter.currentVoicedMs(now))
       cleanup()
     }
-  }, [cleanup])
+  }, [cleanup, finishSegment])
 
   return {
     isRecording,
