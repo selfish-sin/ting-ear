@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync } from 'fs'
 import type { AppSettings, FloatingBallSettings } from '../../src/global'
 import { DEFAULT_CLEAN_RULES } from '../../src/cleanRules'
 import { DEFAULT_SHORTCUTS, normalizeShortcuts } from '../../src/shortcuts'
+import { DEFAULT_WIKI_SETTINGS, normalizeWikiSettings } from '../../src/wikiSettings'
 import { mergeAiSettings } from './ai/ai-config'
 import { atomicWriteFile } from '../utils/atomicWrite'
 
@@ -46,7 +47,8 @@ const defaultSettings: AppSettings = {
   dataDir: '',
   dataDirHistory: [],
   ai: mergeAiSettings(),
-  transcript: defaultTranscriptSettings
+  transcript: defaultTranscriptSettings,
+  wiki: DEFAULT_WIKI_SETTINGS
 }
 
 export class SettingsService {
@@ -103,6 +105,7 @@ export class SettingsService {
             ...defaultTranscriptSettings,
             ...(parsed.transcript || {})
           },
+          wiki: normalizeWikiSettings(parsed.wiki),
           cleanRules:
             parsed.cleanRules && parsed.cleanRules.length > 0
               ? parsed.cleanRules
@@ -141,7 +144,8 @@ export class SettingsService {
         settings.cleanRules ??
         this.settings.cleanRules ??
         DEFAULT_CLEAN_RULES,
-      ai: mergeAiSettings(settings.ai ?? this.settings.ai)
+      ai: mergeAiSettings(settings.ai ?? this.settings.ai),
+      wiki: normalizeWikiSettings(settings.wiki ?? this.settings.wiki)
     }
     try {
       atomicWriteFile(this.settingsFile, JSON.stringify(this.settings, null, 2))

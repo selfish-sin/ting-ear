@@ -54,6 +54,7 @@ import { registerHistoryHandlers } from './ipc/historyHandlers'
 import { registerAiHandlers } from './ipc/aiHandlers'
 import { registerAtlasHandlers } from './ipc/atlasHandlers'
 import { registerKbHandlers } from './ipc/kbHandlers'
+import { registerWikiHandlers } from './ipc/wikiHandlers'
 import { registerFloatingBallHandlers, sendToMainWindow, showFloatingBallWindow, showMainWindow } from './ipc/floatingBallHandlers'
 import { LogService } from './services/log-service'
 import { SettingsService } from './services/settings-service'
@@ -370,6 +371,7 @@ app.whenReady().then(async () => {
   registerAiHandlers(settingsService, logService)
   registerAtlasHandlers({ getDataDir, settingsService, logService })
   registerKbHandlers(settingsService, logService)
+  registerWikiHandlers(settingsService, logService)
   registerFloatingBallHandlers(logService)
   registerOcrHandlers(logService)
   registerTextCleanHandlers(settingsService, logService)

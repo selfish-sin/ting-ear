@@ -344,7 +344,138 @@ export interface TranscriptMemoryResult {
   error?: string
 }
 
+// === LLM Wiki 联通（连接 + 书源导出） ===
 
+export interface WikiSettings {
+  enabled: boolean
+  /** Wiki 项目根目录（绝对路径） */
+  projectRoot: string
+  /** 本机 API 地址，只允许 loopback */
+  apiBase: string
+  apiToken: string
+  /** 单章导出字符上限；0 = 不拆 */
+  chapterChunkChars?: number
+}
+
+export type WikiErrorCode =
+  | 'notRunning'
+  | 'timeout'
+  | 'badBaseUrl'
+  | 'apiDisabled'
+  | 'tokenMissing'
+  | 'tokenInvalid'
+  | 'pathInvalid'
+  | 'httpError'
+  | 'noBook'
+  | 'notConfigured'
+  | 'disabled'
+  | 'busy'
+  | 'syncReadOnly'
+
+export interface WikiOpError {
+  ok: false
+  code: WikiErrorCode
+  error: string
+  hint?: string
+}
+
+export type WikiTestResult =
+  | {
+      ok: true
+      version?: string
+      authConfigured: boolean
+      allowUnauthenticated: boolean
+      projectMatch: 'matched' | 'pathNotRegistered' | 'noProjects'
+      matchedProjectId?: string
+      warnings: string[]
+    }
+  | WikiOpError
+
+export type WikiChapterSyncStatus = 'notExported' | 'exported' | 'stale' | 'error'
+
+export interface WikiExportChapterPreview {
+  chapterKey: string
+  chapterIndex: number
+  chapterTitle: string
+  sentenceCount: number
+  chars: number
+  parts: number
+  status: WikiChapterSyncStatus
+  contentHash: string
+  defaultSelected: boolean
+  excludeReason?: 'reference' | 'empty'
+}
+
+export interface WikiExportPreview {
+  ok: true
+  bookId: string
+  bookTitle: string
+  totalChars: number
+  estimatedTokens: number
+  chapters: WikiExportChapterPreview[]
+  alreadyExported: number
+  stale: number
+}
+
+export interface WikiExportProgress {
+  bookId: string
+  done: number
+  total: number
+  chapterKey: string
+  chapterTitle: string
+  phase: 'writing' | 'skipped' | 'failed'
+}
+
+export interface WikiExportResult {
+  ok: true
+  bookId: string
+  status: 'done' | 'partial' | 'cancelled'
+  exported: number
+  skipped: number
+  failed: number
+  oversized: number
+  chapters: Array<{
+    chapterKey: string
+    chapterTitle: string
+    status: 'exported' | 'skipped' | 'failed'
+    error?: string
+  }>
+  /** 导出后探测到的 Wiki 运行状态；仅用于提示 */
+  wikiRunning: boolean
+}
+
+export interface WikiSyncChapterRecord {
+  chapterKey: string
+  chapterIndex: number
+  chapterTitle: string
+  contentHash: string
+  /** 相对 projectRoot 的 posix 路径 */
+  paths: string[]
+  status: 'exported' | 'error'
+  error?: string
+  exportedAt: string
+}
+
+export interface WikiSyncBookRecord {
+  bookId: string
+  bookTitle: string
+  projectRoot: string
+  exportedAt: string
+  chapters: Record<string, WikiSyncChapterRecord>
+}
+
+export interface WikiSyncFile {
+  schemaVersion: 1
+  projectRoot: string
+  books: Record<string, WikiSyncBookRecord>
+}
+
+export interface WikiSyncSnapshot {
+  ok: true
+  projectRoot: string
+  books: WikiSyncBookRecord[]
+  warning?: string
+}
 
 export interface Api {
   selectFile: () => Promise<string[] | null>
@@ -694,6 +825,18 @@ export interface Api {
     title: string
     ok: boolean
   }) => void) => () => void
+  /** 测试 LLM Wiki 连接；override 为设置页未保存的草稿值 */
+  wikiTest: (override?: Partial<Pick<WikiSettings, 'projectRoot' | 'apiBase' | 'apiToken'>>) => Promise<WikiTestResult>
+  wikiSelectProjectRoot: () => Promise<{ success: boolean; path?: string; error?: string }>
+  wikiPreviewExport: (bookId: string) => Promise<WikiExportPreview | WikiOpError>
+  wikiExportBook: (request: {
+    bookId: string
+    chapterKeys?: string[]
+    force?: boolean
+  }) => Promise<WikiExportResult | WikiOpError>
+  wikiCancelExport: (bookId: string) => Promise<{ ok: boolean }>
+  wikiGetSync: (bookId?: string) => Promise<WikiSyncSnapshot | WikiOpError>
+  onWikiExportProgress: (callback: (progress: WikiExportProgress) => void) => () => void
   aiVecStatus: (bookId: string) => Promise<{
     exists: boolean
     running: boolean
@@ -2247,6 +2390,8 @@ export interface AppSettings {
     /** 伴读记忆（每次停录额外一次 aux 调用）；默认关闭 */
     memoryEnabled?: boolean
   }
+  /** LLM Wiki 联动（默认关闭） */
+  wiki?: WikiSettings
 }
 
 /** 全局快捷键动作 */

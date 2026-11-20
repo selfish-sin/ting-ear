@@ -277,6 +277,18 @@ const api = {
     ipcRenderer.on('kb:sync-progress', handler)
     return () => ipcRenderer.removeListener('kb:sync-progress', handler)
   },
+  // === LLM Wiki 联动 ===
+  wikiTest: (override?: unknown) => ipcRenderer.invoke('wiki:test', override),
+  wikiSelectProjectRoot: () => ipcRenderer.invoke('wiki:selectProjectRoot'),
+  wikiPreviewExport: (bookId: string) => ipcRenderer.invoke('wiki:previewExport', bookId),
+  wikiExportBook: (request: unknown) => ipcRenderer.invoke('wiki:exportBook', request),
+  wikiCancelExport: (bookId: string) => ipcRenderer.invoke('wiki:cancelExport', bookId),
+  wikiGetSync: (bookId?: string) => ipcRenderer.invoke('wiki:getSync', bookId),
+  onWikiExportProgress: (callback: (progress: unknown) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload)
+    ipcRenderer.on('wiki:export-progress', handler)
+    return () => ipcRenderer.removeListener('wiki:export-progress', handler)
+  },
   aiVecStatus: (bookId: string) => ipcRenderer.invoke('ai:vec:status', bookId),
   aiVecIngest: (book: unknown) => ipcRenderer.invoke('ai:vec:ingest', book),
   aiVecDelete: (bookId: string) => ipcRenderer.invoke('ai:vec:delete', bookId),

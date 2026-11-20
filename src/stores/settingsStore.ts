@@ -3,6 +3,7 @@ import { DEFAULT_CLEAN_RULES } from '../cleanRules'
 import { DEFAULT_SHORTCUTS, normalizeShortcuts } from '../shortcuts'
 import type { AppSettings, FloatingBallSettings, ShortcutMap, BackgroundSettings } from '../global'
 import { mergeAiSettings } from '../aiSettings'
+import { DEFAULT_WIKI_SETTINGS, normalizeWikiSettings } from '../wikiSettings'
 
 const defaultFloatingBall: FloatingBallSettings = {
   enabled: true,
@@ -108,7 +109,8 @@ export const defaultSettings: AppSettings = {
   dataDirHistory: [],
   autoResume: false,
   ai: mergeAiSettings(),
-  background: defaultBackground
+  background: defaultBackground,
+  wiki: DEFAULT_WIKI_SETTINGS
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
@@ -215,7 +217,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
                 ? loadedSettings.cleanRules
                 : DEFAULT_CLEAN_RULES,
             ai: mergeAiSettings(loadedSettings.ai),
-            background: normalizeBackground(loadedSettings.background)
+            background: normalizeBackground(loadedSettings.background),
+            wiki: normalizeWikiSettings(loadedSettings.wiki)
           }
         })
         // Apply window settings
