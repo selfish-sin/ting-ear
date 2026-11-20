@@ -161,6 +161,8 @@ const api = {
     ipcRenderer.on('transcript:analysisProgress', handler)
     return () => ipcRenderer.removeListener('transcript:analysisProgress', handler)
   },
+  transcriptMemoryGet: (bookId: string | null) =>
+    ipcRenderer.invoke('transcript:memory:get', bookId),
   onTranscriptMemoryResult: (callback: (result: unknown) => void) => {
     const handler = (_event: unknown, result: unknown): void => callback(result)
     ipcRenderer.on('transcript:memoryResult', handler)

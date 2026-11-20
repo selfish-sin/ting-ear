@@ -36,6 +36,7 @@ import { useRecorder } from '../../hooks/useRecorder'
 import { ChapterNavLog } from '../../utils/chapterNavLog'
 import { blobToWav16k } from '../../utils/audioConvert'
 import TranscriptPanel from './TranscriptPanel'
+import { TranscriptMemoryPanel } from './TranscriptMemoryPanel'
 import type {
   AiChapterTitleItem,
   AsrEngineConfig,
@@ -78,6 +79,15 @@ export interface BookOutlineJobProgress {
   skipped: number
 }
 
+/** 用 claim 证据里的原文片段在当前书定位句位（去标点空白后包含匹配） */
+function findSentenceIndexByQuote(sentences: string[], quote?: string): number {
+  if (!quote) return -1
+  const fold = (value: string): string => value.replace(/[\s\p{P}\p{S}]/gu, '')
+  const target = fold(quote)
+  if (target.length < 4) return -1
+  return sentences.findIndex((sentence) => fold(sentence).includes(target))
+}
+
 interface AiReaderViewProps {
   immersive?: boolean
   onSpeakRaw?: (text: string, onSentence?: (sentenceIndex: number, total: number) => void) => Promise<void>
@@ -99,6 +109,11 @@ interface AiReaderViewProps {
   showToast?: (type: ToastItem['type'], message: string, duration?: number) => void
   /** AI 未配置时，跳到设置 → AI */
   onOpenSettings?: () => void
+  /** 记忆证据跨书打开：按句位或章键定位到另一本书 */
+  onOpenBookAtById?: (
+    bookId: string,
+    target: { sentenceIndex?: number; chapterKey?: string }
+  ) => void
 }
 
 interface AiReaderContentProps extends AiReaderViewProps {
@@ -200,7 +215,8 @@ export function AiReaderContent({
   onSelectVersion,
   sentenceRange = null,
   showToast,
-  onOpenSettings
+  onOpenSettings,
+  onOpenBookAtById
 }: AiReaderContentProps) {
   /** 缩放作用域 = 正文舞台；hook 靠它判断页面是否真的可见（听书模式 DOM 仍挂载） */
   const zoomScopeRef = useRef<HTMLDivElement>(null)
@@ -245,22 +261,31 @@ export function AiReaderContent({
   const [aiPanelOpen, setAiPanelOpen] = useState(false)
   /** 首次点开 AI 才挂载侧栏，避免进书时就跑 initialize 抢主线程 */
   const [aiPanelMounted, setAiPanelMounted] = useState(false)
-  const [rightPanelTab, setRightPanelTab] = useState<'transcript' | 'chat'>('chat')
+  const [rightPanelTab, setRightPanelTab] = useState<'transcript' | 'memory' | 'chat'>('chat')
   const [asrEngine, setAsrEngine] = useState<AsrEngineConfig | null>(null)
   const [analysisBusy, setAnalysisBusy] = useState(false)
   const [analysisError, setAnalysisError] = useState<string | undefined>(undefined)
   /** 停录收尾阶段：录音中 → 正在收尾 → 等尾段转写 → 分析中 */
   const [wrapUpPhase, setWrapUpPhase] = useState<'idle' | 'stopping' | 'waiting_transcript' | 'analyzing'>('idle')
   const [memoryResult, setMemoryResult] = useState<TranscriptMemoryResult | null>(null)
+  const [memoryRefreshToken, setMemoryRefreshToken] = useState(0)
   const [activeTranscriptSentence, setActiveTranscriptSentence] = useState<number | null>(null)
   const [pushedFindingIds, setPushedFindingIds] = useState<Set<string>>(new Set())
   const [exporting, setExporting] = useState(false)
   const transcriptSession = useTranscriptStore((state) => state.session)
   const viewSession = useTranscriptStore((state) => state.viewSession)
   const viewSessionId = useTranscriptStore((state) => state.viewSessionId)
+  const evidenceFocus = useTranscriptStore((state) => state.evidenceFocus)
   const sessionSummaries = useTranscriptStore((state) => state.sessions)
   /** 面板展示的会话：回听历史时用只读视图，否则用当前活动会话 */
   const displaySession = viewSession ?? transcriptSession
+
+  // 聚焦请求是一次性的：面板滚动高亮后自动清除，避免下次进入误跳
+  useEffect(() => {
+    if (!evidenceFocus) return
+    const timer = setTimeout(() => useTranscriptStore.getState().clearEvidenceFocus(), 3200)
+    return () => clearTimeout(timer)
+  }, [evidenceFocus])
   const highlightedReadIndexes = useMemo(() => {
     const indexes = new Set<number>()
     for (const segment of displaySession?.segments || []) {
@@ -929,6 +954,7 @@ export function AiReaderContent({
       const current = useTranscriptStore.getState().session
       if (!current || result.sessionId !== current.id) return
       setMemoryResult(result)
+      setMemoryRefreshToken((value) => value + 1)
     })
     return () => {
       cleanup?.()
@@ -951,6 +977,88 @@ export function AiReaderContent({
     // 手动重分析不重跑记忆整合，避免同一输入反复调模型
     await startAnalysis(bookId, session.id, { memoryConsolidation: 'skip' })
   }, [currentBook, recorder.isRecording, showToast, startAnalysis, wrapUpPhase])
+
+  /** 书文证据：命中 quote 跳句，失败退到章，再失败提示；跨书交给 App */
+  const handleOpenTextEvidence = useCallback(
+    (evidence: {
+      bookId: string
+      chapterKey?: string
+      chapterTitle?: string
+      quote?: string
+    }) => {
+      const book = currentBook
+      if (!book) return
+      if (recorder.isRecording || analysisBusy) {
+        showToast?.('warning', '录音或分析中不能跳转证据，请先停录')
+        return
+      }
+      const sentenceIndex = findSentenceIndexByQuote(book.sentences, evidence.quote)
+      const isCurrent = !evidence.bookId || evidence.bookId === book.id
+      if (isCurrent) {
+        if (sentenceIndex >= 0) {
+          handleJumpToSentence(sentenceIndex)
+          return
+        }
+        const chapterIndex = evidence.chapterKey
+          ? book.chapters.findIndex(
+              (chapter, index) => chapterKey(chapter, index) === evidence.chapterKey
+            )
+          : -1
+        if (chapterIndex >= 0) {
+          onSeekToSentence?.(book.chapters[chapterIndex].startIndex)
+          showToast?.('warning', '原文已变，只能定位到该章开头')
+          return
+        }
+        showToast?.('warning', '原文已变，找不到对应章')
+        return
+      }
+      if (onOpenBookAtById) {
+        onOpenBookAtById(evidence.bookId, {
+          ...(sentenceIndex >= 0 ? { sentenceIndex } : {}),
+          ...(evidence.chapterKey ? { chapterKey: evidence.chapterKey } : {})
+        })
+        return
+      }
+      showToast?.('warning', '无法直接从记忆打开其它书')
+    },
+    [
+      analysisBusy,
+      currentBook,
+      handleJumpToSentence,
+      onOpenBookAtById,
+      onSeekToSentence,
+      recorder.isRecording,
+      showToast
+    ]
+  )
+
+  /** 口述证据：打开对应历史会话（不影响活动录音），并请求聚焦该段 */
+  const handleOpenOralEvidence = useCallback(
+    async (evidence: { bookId: string; sessionId: string; segmentIds: string[] }) => {
+      if (recorder.isRecording || analysisBusy) {
+        showToast?.('warning', '录音或分析中不能回听证据，请先停录')
+        return
+      }
+      try {
+        const session = await window.api.transcriptGetSession(evidence.bookId, evidence.sessionId)
+        if (!session) {
+          showToast?.('warning', '来源转写已删除，无法回听')
+          return
+        }
+        useTranscriptStore.getState().openViewSession(session)
+        if (evidence.segmentIds[0]) {
+          useTranscriptStore.getState().requestEvidenceFocus(evidence.sessionId, evidence.segmentIds[0])
+        }
+        setRightPanelTab('transcript')
+      } catch (error) {
+        showToast?.(
+          'error',
+          `打开录音会话失败：${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    },
+    [analysisBusy, recorder.isRecording, showToast]
+  )
 
   const handleRetryMemory = useCallback(async () => {
     const session = useTranscriptStore.getState().session
@@ -2069,13 +2177,24 @@ export function AiReaderContent({
               onOpenSettings={onOpenSettings}
               rightPanelTabs={[
                 { id: 'transcript', label: '转写台' },
+                { id: 'memory', label: '伴读记忆' },
                 { id: 'chat', label: '对话' }
               ]}
               rightPanelTab={rightPanelTab}
               onRightPanelTabChange={(tab) =>
-                setRightPanelTab(tab === 'transcript' ? 'transcript' : 'chat')
+                setRightPanelTab(tab === 'transcript' ? 'transcript' : tab === 'memory' ? 'memory' : 'chat')
               }
               alternativeContent={
+                rightPanelTab === 'memory' ? (
+                  <TranscriptMemoryPanel
+                    bookId={currentBook?.id || null}
+                    bookTitle={currentBook?.title}
+                    refreshToken={memoryRefreshToken}
+                    showToast={showToast}
+                    onOpenTextEvidence={handleOpenTextEvidence}
+                    onOpenOralEvidence={(evidence) => void handleOpenOralEvidence(evidence)}
+                  />
+                ) : (
                 <TranscriptPanel
                   session={displaySession}
                   isRecording={recorder.isRecording}
@@ -2107,10 +2226,12 @@ export function AiReaderContent({
                   onRetrySegment={(segmentId) => void handleRetrySegment(segmentId)}
                   memoryResult={memoryResult}
                   onRetryMemory={() => void handleRetryMemory()}
+                  focusSegmentId={evidenceFocus?.segmentId}
                   onRefreshSessions={() => {
                     if (currentBook?.id) void loadSessionSummaries(currentBook.id)
                   }}
                 />
+                )
               }
             />
           </div>

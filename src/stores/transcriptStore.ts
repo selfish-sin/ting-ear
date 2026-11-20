@@ -15,6 +15,8 @@ interface TranscriptState {
   viewSession: TranscriptSession | null
   /** 全局快捷键 toggle 请求计数（App 统一收键，阅读页消费） */
   toggleRequestId: number
+  /** 记忆证据要求一次性聚焦的段（打开历史会话后滚动到该段） */
+  evidenceFocus: { sessionId: string; segmentId: string } | null
   setSession: (session: TranscriptSession | null) => void
   setAnalysis: (session: TranscriptSession) => void
   setSessions: (sessions: TranscriptSessionSummary[]) => void
@@ -23,6 +25,8 @@ interface TranscriptState {
   upsertSegment: (segment: TranscriptSegment) => void
   patchSegment: (segmentId: string, patch: Partial<TranscriptSegment>) => void
   requestToggle: () => void
+  requestEvidenceFocus: (sessionId: string, segmentId: string) => void
+  clearEvidenceFocus: () => void
   reset: () => void
 }
 
@@ -32,6 +36,7 @@ export const useTranscriptStore = create<TranscriptState>((set) => ({
   viewSessionId: null,
   viewSession: null,
   toggleRequestId: 0,
+  evidenceFocus: null,
   setSession: (session) =>
     set((state) => ({
       session,
@@ -64,5 +69,15 @@ export const useTranscriptStore = create<TranscriptState>((set) => ({
       }
     }),
   requestToggle: () => set((state) => ({ toggleRequestId: state.toggleRequestId + 1 })),
-  reset: () => set({ session: null, sessions: [], viewSessionId: null, viewSession: null })
+  requestEvidenceFocus: (sessionId, segmentId) =>
+    set({ evidenceFocus: { sessionId, segmentId } }),
+  clearEvidenceFocus: () => set({ evidenceFocus: null }),
+  reset: () =>
+    set({
+      session: null,
+      sessions: [],
+      viewSessionId: null,
+      viewSession: null,
+      evidenceFocus: null
+    })
 }))

@@ -434,6 +434,8 @@ export interface Api {
   ) => Promise<{ status: 'started' | 'failed'; error?: string }>
   /** 独立记忆整合结果事件（不进入主分析状态机） */
   onTranscriptMemoryResult: (callback: (result: TranscriptMemoryResult) => void) => () => void
+  /** 读取书级（bookId）或全局（null）记忆文件 */
+  transcriptMemoryGet: (bookId: string | null) => Promise<MemoryGetResult>
   transcriptCancelAnalysis: (bookId: string, sessionId: string) => Promise<void>
   transcriptBuildFindingBookmark: (
     bookId: string,

@@ -25,6 +25,7 @@ import {
   findChapterIndex,
   generatePseudoStructure,
   healBookLayoutForReading,
+  chapterKey,
   loadPlayPref,
   normalizeBookData,
   normalizeChapters,
@@ -1290,6 +1291,23 @@ export default function App() {
                   }}
                   showToast={showToast}
                   onOpenSettings={() => openSettings('models')}
+                  onOpenBookAtById={async (bookId, target) => {
+                    const book = await useBookStore.getState().loadFullBook(bookId)
+                    if (!book) {
+                      showToast('error', '加载书籍数据失败')
+                      return
+                    }
+                    const chapterIndex =
+                      target.chapterKey === undefined
+                        ? -1
+                        : book.chapters.findIndex(
+                            (chapter, index) => chapterKey(chapter, index) === target.chapterKey
+                          )
+                    const sentenceIndex =
+                      target.sentenceIndex ??
+                      (chapterIndex >= 0 ? book.chapters[chapterIndex].startIndex : 0)
+                    activateReadingBook(book, null, sentenceIndex)
+                  }}
                 />
               </div>
               {listeningViewMounted ? (

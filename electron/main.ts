@@ -40,6 +40,7 @@ import { registerFileHandlers, setCustomDataDir, flushLibraryProgressOnQuit, dra
 import { registerTtsHandlers } from './ipc/ttsHandlers'
 import { registerAsrHandlers } from './ipc/asrHandlers'
 import { registerTranscriptHandlers } from './ipc/transcriptHandlers'
+import { registerTranscriptMemoryHandlers } from './ipc/transcriptMemoryHandlers'
 import { AsrEngineManager } from './services/asr-engines/asr-engine-manager'
 import { TranscriptService } from './services/transcript-service'
 import { TranscriptAnalysisService } from './services/transcript-analysis'
@@ -346,6 +347,7 @@ app.whenReady().then(async () => {
     }
     }
     })
+  registerTranscriptMemoryHandlers(logService, memoryStore)
   registerTtsHandlers(logService, engineManager)
   registerAsrHandlers(logService, asrEngineManager)
   registerTranscriptHandlers(

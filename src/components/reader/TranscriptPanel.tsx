@@ -43,6 +43,8 @@ interface Props {
   /** 最近一次记忆整合结果 */
   memoryResult?: TranscriptMemoryResult | null
   onRetryMemory?: () => void
+  /** 记忆证据要求一次性聚焦的段 */
+  focusSegmentId?: string | null
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -107,8 +109,20 @@ export default function TranscriptPanel({
   onRefreshSessions,
   onRetrySegment,
   memoryResult = null,
-  onRetryMemory
+  onRetryMemory,
+  focusSegmentId = null
 }: Props) {
+  const segmentRefs = useRef(new Map<string, HTMLDivElement>())
+  const [highlightId, setHighlightId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!focusSegmentId) return
+    setHighlightId(focusSegmentId)
+    segmentRefs.current
+      .get(focusSegmentId)
+      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const timer = setTimeout(() => setHighlightId(null), 2200)
+    return () => clearTimeout(timer)
+  }, [focusSegmentId])
   const bottomRef = useRef<HTMLDivElement>(null)
   const segmentCount = session?.segments.length ?? 0
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -280,6 +294,10 @@ export default function TranscriptPanel({
               return (
                 <div
                   key={segment.id}
+                  ref={(node) => {
+                    if (node) segmentRefs.current.set(segment.id, node)
+                    else segmentRefs.current.delete(segment.id)
+                  }}
                   role={anchored ? 'button' : undefined}
                   tabIndex={anchored ? 0 : undefined}
                   onClick={() => {
@@ -293,7 +311,7 @@ export default function TranscriptPanel({
                     }
                   }}
                   className={`w-full rounded-lg border px-2.5 py-2 text-left transition-colors ${
-                    active
+                    active || highlightId === segment.id
                       ? 'border-primary/50 bg-primary/10'
                       : 'border-line/70 bg-surface/60'
                   } ${
