@@ -10,6 +10,7 @@ import type {
   TranscriptSession
 } from '../../src/global'
 import { chapterKey } from '../../src/utils/bookData'
+import { resolveSegmentText, segmentHasText } from '../../src/utils/transcriptText'
 import { normalizeQuote, similarity } from '../utils/quoteText'
 import {
   applyConsolidationPlan,
@@ -98,9 +99,8 @@ export class TranscriptAnalysisService {
     }
     const session = this.deps.transcript.getSession(bookId, sessionId)
     if (!session) return { status: 'failed', error: '转写会话不存在' }
-    const analyzed = session.segments.filter(
-      (segment) => segment.rawText.trim() && segment.status !== 'failed'
-    )
+    // 取值走统一单点：人工稿优先，人工补写的 failed 段也必须能被整理
+    const analyzed = session.segments.filter((segment) => segmentHasText(segment))
     if (analyzed.length === 0) {
       return { status: 'failed', error: '没有可分析的转写段，请先完成录音与转写' }
     }
@@ -649,7 +649,7 @@ function buildSegmentMessages(reference: string, segments: TranscriptSegment[]):
         id: segment.id,
         time: segment.timeRange,
         chapter: segment.chapterTitle || '',
-        text: segment.rawText.slice(0, 500)
+        text: resolveSegmentText(segment).slice(0, 500)
       })
     )
     .join('\n')
@@ -746,7 +746,7 @@ function buildSegmentPatches(
     const intent = result.intent || 'unknown'
     const confidence = clamp01(result.confidence ?? 0.5)
     const anchor = resolveAnchor(book, ranges, result.anchorQuote, segment.chapterIndex)
-    const cleaned = result.cleanedText?.trim() || segment.rawText
+    const cleaned = result.cleanedText?.trim() || resolveSegmentText(segment)
     const correctedText =
       intent === 'reading' && anchor ? anchor.content : cleaned
     patches.push({

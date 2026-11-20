@@ -6,6 +6,7 @@ import type {
   TranscriptSessionSummary
 } from '../../global'
 import type { RecorderError } from '../../hooks/useRecorder'
+import { resolveSegmentText } from '../../utils/transcriptText'
 
 interface Props {
   session: TranscriptSession | null
@@ -76,8 +77,8 @@ function formatMs(value: number): string {
 }
 
 function segmentText(segment: TranscriptSession['segments'][number]): string {
-  if (segment.correctedText?.trim()) return segment.correctedText
-  if (segment.rawText?.trim()) return segment.rawText
+  const resolved = resolveSegmentText(segment)
+  if (resolved.trim()) return resolved
   if (segment.status === 'transcribing') return '转写中…'
   if (segment.status === 'failed') return segment.error || '转写失败'
   return '（无文本）'
@@ -354,7 +355,7 @@ export default function TranscriptPanel({
                   </div>
                   <div
                     className={`mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed ${
-                      segment.correctedText || segment.rawText ? 'text-fg' : 'text-fg-subtle'
+                      resolveSegmentText(segment).trim() ? 'text-fg' : 'text-fg-subtle'
                     }`}
                   >
                     {segmentText(segment)}

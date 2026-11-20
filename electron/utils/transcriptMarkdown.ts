@@ -1,4 +1,5 @@
 import type { TranscriptSession } from '../../src/global'
+import { resolveSegmentText } from '../../src/utils/transcriptText'
 
 const INTENT_LABEL: Record<string, string> = {
   reading: '朗读',
@@ -70,7 +71,7 @@ export function buildTranscriptMarkdown(
       lines.push(`### ${chapter}`, '')
       lastChapter = chapter
     }
-    const text = segment.correctedText || segment.rawText || '（无文本）'
+    const text = resolveSegmentText(segment).trim() || '（无文本）'
     const intent = INTENT_LABEL[segment.intent || 'unknown'] || ''
     const stamp = formatOffset(segment.timeRange[0])
     lines.push(`- \`${stamp}\`${intent ? `［${intent}］` : ''} ${text}`)

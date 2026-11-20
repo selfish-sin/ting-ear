@@ -9,6 +9,12 @@ import type {
   TranscriptSegment,
   TranscriptSession
 } from '../../../src/global'
+import {
+  isUserEdited,
+  resolveSegmentText,
+  segmentHasText,
+  type ResolvedTextSource
+} from '../../../src/utils/transcriptText'
 import { bigramCoverage, foldInline, normalizeQuote } from '../../utils/quoteText'
 import type { MemoryDroppedAction, MemoryMutationOutcome } from './memory-store'
 import { computeConfidence, dedupeEvidence } from './memory-store'
@@ -136,6 +142,8 @@ export function computeConsolidationFingerprint(session: TranscriptSession): str
       id: segment.id,
       rawText: segment.rawText,
       correctedText: segment.correctedText || '',
+      // 只在有人工稿时才进指纹，保证旧会话指纹不变（否则旧 receipt 全部失效）
+      ...(isUserEdited(segment) ? { editedText: segment.editedText } : {}),
       intent: segment.intent,
       chapter: segment.chapterRef || ''
     }))
@@ -157,14 +165,13 @@ function sessionOrder(session: TranscriptSession): Map<string, number> {
 function commentSegments(session: TranscriptSession): TranscriptSegment[] {
   return session.segments.filter(
     (segment) =>
-      (segment.intent === 'comment' || segment.intent === 'question') &&
-      (segment.rawText.trim() || (segment.correctedText || '').trim())
+      (segment.intent === 'comment' || segment.intent === 'question') && segmentHasText(segment)
   )
 }
 
 function queryTextOf(session: TranscriptSession): string {
   return commentSegments(session)
-    .map((segment) => segment.correctedText || segment.rawText)
+    .map((segment) => resolveSegmentText(segment))
     .join('\n')
 }
 
@@ -298,7 +305,7 @@ function buildDiscoveryBlock(session: TranscriptSession): { text: string; trunca
   if (segments.length > 0) {
     lines.push('【本次评论/提问（按会话顺序）】')
     for (const segment of segments) {
-      const text = foldInline(segment.correctedText || segment.rawText)
+      const text = foldInline(resolveSegmentText(segment))
       lines.push(`- [${segment.intent || 'unknown'}] 段${segment.id}: ${text}`)
     }
   }
@@ -443,7 +450,7 @@ interface EvidenceValidation {
  * - 只取该 evidence 自己的 segmentIds；
  * - 多段必须按 session 顺序连续相邻，否则不拼接匹配；
  * - user_stated 要求来源段 intent 为 comment/question；
- * - 命中 raw → raw；仅命中 correctedText → corrected；都不中则移除 quote。
+ * - 命中 raw → raw；仅命中 correctedText → corrected；命中人工稿 → user_edited；都不中则移除 quote。
  */
 function validateEvidence(
   raw: unknown,
@@ -497,20 +504,13 @@ function validateEvidence(
     } else if (!contiguous) {
       quoteDropped = 'segments_not_contiguous'
     } else {
-      const rawJoined = normalizeQuote(segments.map((segment) => segment.rawText).join(''))
-      if (rawJoined.includes(normalizedQuote)) {
+      // 人工稿优先判定：引文来自用户改稿时不得标成 raw/corrected
+      const matched = matchQuoteSource(segments, normalizedQuote)
+      if (matched) {
         evidence.quote = quote.slice(0, QUOTE_MAX)
-        evidence.quoteSource = 'raw'
+        evidence.quoteSource = matched
       } else {
-        const correctedJoined = normalizeQuote(
-          segments.map((segment) => segment.correctedText || segment.rawText).join('')
-        )
-        if (correctedJoined.includes(normalizedQuote)) {
-          evidence.quote = quote.slice(0, QUOTE_MAX)
-          evidence.quoteSource = 'corrected'
-        } else {
-          quoteDropped = 'quote_not_found'
-        }
+        quoteDropped = 'quote_not_found'
       }
     }
   }
@@ -518,6 +518,29 @@ function validateEvidence(
   if (note) evidence.note = note.slice(0, NOTE_MAX)
   if (!evidence.bookContentHash) delete evidence.bookContentHash
   return { evidence, supportsUserStated, quoteDropped }
+}
+
+/**
+ * 引文命中哪一层文本：人工稿 → 原稿 → 清洗稿。
+ * 只有存在人工稿时才比较人工稿层，避免把未改稿段落误标成 user_edited。
+ */
+function matchQuoteSource(
+  segments: TranscriptSegment[],
+  normalizedQuote: string
+): ResolvedTextSource | null {
+  const layers: Array<{ source: ResolvedTextSource; text: string }> = []
+  if (segments.some((segment) => isUserEdited(segment))) {
+    layers.push({
+      source: 'user_edited',
+      text: segments.map((segment) => (isUserEdited(segment) ? segment.editedText : '')).join('')
+    })
+  }
+  layers.push({ source: 'raw', text: segments.map((segment) => segment.rawText).join('') })
+  layers.push({ source: 'corrected', text: segments.map((segment) => resolveSegmentText(segment)).join('') })
+  for (const layer of layers) {
+    if (normalizeQuote(layer.text).includes(normalizedQuote)) return layer.source
+  }
+  return null
 }
 
 interface NewClaimBuild {

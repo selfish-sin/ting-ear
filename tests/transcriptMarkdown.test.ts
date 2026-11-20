@@ -152,5 +152,24 @@ assert('groups segments by chapter and uses corrected text', () => {
   )
 })
 
+assert('exports human-edited text instead of corrected/raw', () => {
+  const edited = {
+    ...session,
+    segments: [
+      {
+        id: 'seg-9',
+        timeRange: [0, 1000],
+        rawText: '这里我觉得是在讲天赋',
+        correctedText: '这里是清洗后的评论',
+        editedText: '我认为这里讲的是天赋',
+        status: 'corrected',
+        intent: 'comment'
+      }
+    ]
+  } as unknown as TranscriptSession
+  const output = buildTranscriptMarkdown(edited, '黄帝内经')
+  return output.includes('我认为这里讲的是天赋') && !output.includes('这里是清洗后的评论')
+})
+
 console.log(`\nTranscript markdown: ${passed} passed, ${failed} failed\n`)
 if (failed > 0) process.exit(1)

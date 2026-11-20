@@ -241,6 +241,29 @@ async function main(): Promise<void> {
     return !!created && created.evidence[0].quoteSource === 'corrected'
   })
 
+  await check('quote 命中人工稿 → quoteSource=user_edited，且仍算用户原话', async () => {
+    const edited = makeSession([
+      segment('seg-1', '康德这里就是在循环论证', { editedText: '我认为这里是天赋而非循环论证' })
+    ])
+    const result = await run([expAction('我认为这里是天赋而非循环论证', ['seg-1'])], {
+      session: edited
+    })
+    const created = applyScope(result, memoryFile('book', []), edited)?.file.claims[0]
+    return !!created && created.origin === 'user_stated' && created.evidence[0].quoteSource === 'user_edited'
+  })
+
+  await check('人工稿改变整合幂等指纹，未改稿保持原指纹', async () => {
+    const base = makeSession([segment('seg-1', '康德这里就是在循环论证')])
+    const edited = makeSession([
+      segment('seg-1', '康德这里就是在循环论证', { editedText: '我认为这里是天赋' })
+    ])
+    const untouched = makeSession([segment('seg-1', '康德这里就是在循环论证')])
+    return (
+      computeConsolidationFingerprint(base) !== computeConsolidationFingerprint(edited) &&
+      computeConsolidationFingerprint(base) === computeConsolidationFingerprint(untouched)
+    )
+  })
+
   await check('伪造 session/segment → 证据无效，动作丢弃（不写任何 claim）', async () => {
     const result = await run([
       {

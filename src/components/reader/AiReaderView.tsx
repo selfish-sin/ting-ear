@@ -33,6 +33,7 @@ import { useAtlasStore } from '../../stores/atlasStore'
 import { useTranscriptStore } from '../../stores/transcriptStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { resolveTranscriptChapter } from '../../utils/transcriptEvidence'
+import { resolveSegmentText, segmentHasText } from '../../utils/transcriptText'
 import { entitiesForChapter, expandSearchTerms } from '../../utils/atlasView'
 import { useRecorder } from '../../hooks/useRecorder'
 import { ChapterNavLog } from '../../utils/chapterNavLog'
@@ -725,7 +726,7 @@ export function AiReaderContent({
         }
         if (options.analyze) {
           const current = useTranscriptStore.getState().session
-          if (current?.id === session.id && current.segments.some((item) => item.rawText.trim())) {
+          if (current?.id === session.id && current.segments.some((item) => segmentHasText(item))) {
             setWrapUpPhase('analyzing')
             await startAnalysis(session.bookId, session.id, { memoryConsolidation: 'auto' })
           }
@@ -1213,7 +1214,7 @@ export function AiReaderContent({
       !anchorQuote && finding.oralSource && session
         ? session.segments
             .filter((segment) => finding.oralSource?.segmentIds.includes(segment.id))
-            .map((segment) => segment.correctedText || segment.rawText)
+            .map((segment) => resolveSegmentText(segment))
             .filter(Boolean)
             .join(' ')
         : ''
@@ -2248,9 +2249,9 @@ export function AiReaderContent({
               {String(Math.floor((recorder.elapsedMs % 60000) / 1000)).padStart(2, '0')}
             </span>
             <span className="min-w-0 flex-1 truncate text-[11px] text-fg-subtle">
-              {displaySession?.segments[displaySession.segments.length - 1]?.correctedText ||
-                displaySession?.segments[displaySession.segments.length - 1]?.rawText ||
-                '等待第一句…'}
+              {resolveSegmentText(
+                displaySession?.segments[displaySession.segments.length - 1]
+              ) || '等待第一句…'}
             </span>
             <button
               type="button"

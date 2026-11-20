@@ -30,6 +30,7 @@
     "src/utils/lineBreaks.ts",
     "src/utils/tableBlock.ts",
     "src/utils/timeFormat.ts",
+    "src/utils/transcriptText.ts",
     "src/utils/ttsAudio.ts"
   ]
 }

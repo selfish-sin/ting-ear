@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { LogService } from '../services/log-service'
 import type { TranscriptService } from '../services/transcript-service'
 import type { TranscriptAnalysisService } from '../services/transcript-analysis'
+import { resolveSegmentText } from '../../src/utils/transcriptText'
 import { buildTranscriptMarkdown } from '../utils/transcriptMarkdown'
 import type {
   AppSettings,
@@ -205,7 +206,7 @@ export function registerTranscriptHandlers(
       )
       if (!fallback || !fallback.anchor || fallback.anchor === 'pending') return null
       const oralText = oralSegments
-        .map((segment) => segment.correctedText || segment.rawText)
+        .map((segment) => resolveSegmentText(segment))
         .filter(Boolean)
         .join(' ')
         .slice(0, 200)

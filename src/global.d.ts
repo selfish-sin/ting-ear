@@ -113,7 +113,12 @@ export interface TranscriptSegment {
   chapterRef?: string
   chapterTitle?: string
   rawText: string
+  /** 分析遍模型清洗稿：每次整理都会重算覆盖，禁止存人工改稿 */
   correctedText?: string
+  /** 人工改稿正文（用户键盘修改）：显示/导出/整理/提问/证据的首选文本，永不被模型回填覆盖 */
+  editedText?: string
+  /** 人工稿最后保存时间（epoch ms） */
+  editedAt?: number
   status: TranscriptSegmentStatus
   error?: string
   intent?: 'reading' | 'comment' | 'question' | 'unknown'
@@ -215,8 +220,8 @@ export interface MemoryEvidence {
   chapterTitle?: string
   bookContentHash?: string
   quote?: string
-  /** raw=命中原话，corrected=仅命中模型清洗文本；UI 不得把 corrected 展示成逐字原话 */
-  quoteSource?: 'raw' | 'corrected'
+  /** raw=命中原话，corrected=仅命中模型清洗文本，user_edited=命中人工改稿；UI 不得把 corrected 展示成逐字原话 */
+  quoteSource?: 'raw' | 'corrected' | 'user_edited'
   note?: string
   possiblyStale?: boolean
 }

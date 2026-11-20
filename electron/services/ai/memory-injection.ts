@@ -5,6 +5,7 @@ import type {
   TranscriptSegment,
   TranscriptSession
 } from '../../../src/global'
+import { resolveSegmentText, segmentHasText } from '../../../src/utils/transcriptText'
 import { bigramCoverage, foldInline, normalizeQuote } from '../../utils/quoteText'
 import { hasRecallSignal } from './consolidation'
 
@@ -45,8 +46,7 @@ interface MergedClaim {
 function voiceSegments(session: TranscriptSession): TranscriptSegment[] {
   return session.segments.filter(
     (segment) =>
-      (segment.intent === 'comment' || segment.intent === 'question') &&
-      (segment.rawText.trim() || (segment.correctedText || '').trim())
+      (segment.intent === 'comment' || segment.intent === 'question') && segmentHasText(segment)
   )
 }
 
@@ -63,7 +63,7 @@ function chapterKeysOf(session: TranscriptSession): Set<string> {
 
 function queryTextOf(session: TranscriptSession): string {
   return foldInline(voiceSegments(session)
-    .map((segment) => segment.correctedText || segment.rawText)
+    .map((segment) => resolveSegmentText(segment))
     .join(' ')).slice(0, MAX_TOTAL_CHARS)
 }
 
