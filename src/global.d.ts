@@ -169,6 +169,92 @@ export interface TranscriptAnalysisProgress {
   session?: TranscriptSession
 }
 
+// === 朗读伴读・伴读记忆（用户认知层） ===
+
+export type MemoryClaimKind = 'understanding' | 'confusion' | 'stance' | 'question'
+export type MemoryClaimStatus = 'active' | 'superseded' | 'resolved' | 'retracted' | 'needs_review'
+export type MemoryClaimOrigin = 'user_stated' | 'model_inferred'
+
+export interface MemoryEvidence {
+  /** 程序填写：来源书（全局 claim 的 evidence 也必须有） */
+  bookId: string
+  sessionId: string
+  segmentIds: string[]
+  chapterKey?: string
+  /** 程序填写的章节名快照（书删除后仍可显示来源） */
+  chapterTitle?: string
+  bookContentHash?: string
+  quote?: string
+  /** raw=命中原话，corrected=仅命中模型清洗文本；UI 不得把 corrected 展示成逐字原话 */
+  quoteSource?: 'raw' | 'corrected'
+  note?: string
+  possiblyStale?: boolean
+}
+
+export interface MemoryClaim {
+  id: string
+  /** 书级 claim 等于文件名；全局 claim 为 null */
+  bookId: string | null
+  chapterKey?: string
+  kind: MemoryClaimKind
+  text: string
+  status: MemoryClaimStatus
+  origin: MemoryClaimOrigin
+  confidence: number
+  evidence: MemoryEvidence[]
+  premises: string[]
+  predecessor?: string
+  createdAt: string
+  updatedAt: string
+  userEdited: boolean
+}
+
+export interface MemoryConsolidationReceipt {
+  sessionId: string
+  inputFingerprint: string
+  result: 'applied' | 'no_actions'
+  at: string
+}
+
+export interface MemoryFile {
+  schemaVersion: number
+  revision: number
+  scope: 'book' | 'global'
+  bookId: string | null
+  updatedAt: string
+  /** 本文件已处理的输入；与动作同一次原子写 */
+  consolidationReceipts?: MemoryConsolidationReceipt[]
+  claims: MemoryClaim[]
+}
+
+export type MemoryErrorCode =
+  | 'invalid_request'
+  | 'not_found'
+  | 'invalid_transition'
+  | 'storage_corrupt'
+  | 'storage_error'
+  | 'conflict'
+  | 'future_version'
+
+export type MemoryGetResult =
+  | { success: true; file: MemoryFile; warning?: string }
+  | { success: false; error: string; code: MemoryErrorCode }
+
+export type MemoryMutationResult =
+  | { success: true; file: MemoryFile; warning?: string }
+  | { success: false; error: string; code: MemoryErrorCode }
+
+export interface TranscriptMemoryResult {
+  sessionId: string
+  inputFingerprint?: string
+  status: 'skipped' | 'done' | 'partial' | 'failed'
+  applied: number
+  dropped: number
+  outcomes?: Partial<Record<'book' | 'global', 'applied' | 'no_actions' | 'already_complete' | 'failed'>>
+  error?: string
+}
+
+
 
 export interface Api {
   selectFile: () => Promise<string[] | null>
