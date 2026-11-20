@@ -225,12 +225,10 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     } catch (error) {
       logService.warn('AI', '全库检索：书架读取失败，未过滤残留向量库', String(error))
     }
+    // 书架为空是合法状态（刚「清除书架」）：此时必须给空集合，让残留向量/nmem 全部被过滤，
+    // 否则「清空书架后全库问答还能答出已删书内容」。只有读取失败（shelfIds === null）才放弃过滤。
     const bookIds =
-      options.bookIds && options.bookIds.length > 0
-        ? options.bookIds
-        : shelfIds && shelfIds.length > 0
-          ? shelfIds
-          : null
+      options.bookIds && options.bookIds.length > 0 ? options.bookIds : shelfIds
     return retrieveGlobal(query, limit, signal, {
       nmemEnabled: aiSettings.nmem.enabled,
       nmemSearch: (q, n, s) => nmem.search(q, n, s),

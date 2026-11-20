@@ -232,13 +232,38 @@ function migrateToV3(data: Record<string, unknown>): HistoryFileV3 {
   return result
 }
 
+/**
+ * 进程内所有历史仓库实例。`data:clearCache` 在 fileHandlers 里执行，
+ * 拿不到 aiHandlers 内部的仓库实例，因此用注册表统一失效。
+ */
+const liveRepositories = new Set<JsonAiHistoryRepository>()
+
+/** 数据文件被外部清空后调用：所有实例丢弃缓存，避免旧会话被写回 */
+export function invalidateAllAiHistoryCaches(): void {
+  for (const repo of liveRepositories) repo.invalidateCache()
+}
+
 export class JsonAiHistoryRepository implements AiHistoryRepository {
   /** 内存缓存：避免每次 save 都全量 readFileSync 卡主进程 */
   private cache: HistoryFileV3 | null = null
   private persistTimer: ReturnType<typeof setTimeout> | null = null
   private readonly persistDelayMs = 50
 
-  constructor(private readonly dataDir: string | (() => string)) {}
+  constructor(private readonly dataDir: string | (() => string)) {
+    liveRepositories.add(this)
+  }
+
+  /**
+   * 丢弃内存缓存与待写定时器（数据目录被「删除全部」清空后调用）。
+   * 不丢弃的话：下一次 save 会把缓存里的旧会话整包写回，「清空 AI 对话」等于没清。
+   */
+  invalidateCache(): void {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer)
+      this.persistTimer = null
+    }
+    this.cache = null
+  }
 
   private get filePath(): string {
     const dataDir = typeof this.dataDir === 'function' ? this.dataDir() : this.dataDir
