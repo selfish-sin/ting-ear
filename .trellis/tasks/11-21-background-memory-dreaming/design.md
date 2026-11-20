@@ -22,7 +22,7 @@
 
 - **Light（0 次模型）**：取队列前 20 项去重，过滤未达阈值项，暂存候选，不写记忆。
 - **REM（1 次 aux）**：取最近 ≤8 个会话，复用 `buildDiscoveryBlock`，8k 字符预算，输出主题/矛盾/反复项，仅写 `dreams.json`。
-- **Deep（≤5 次 aux）**：逐会话复用现有整合；新增门槛：`user_stated` 直通，`model_inferred` 至少 2 条原始证据（不足则过滤并计入 `gated`）；两侧完成才把队列项标 done，否则 failed 重试；删书在 mutation 内复查。
+- **Deep（≤5 次 aux）**：逐会话复用现有整合；新增门槛：`user_stated` 直通，`model_inferred` 至少 2 条原始证据（不足则过滤并计入 `gated`）；单会话最多自动重试 3 次；两侧完成才把队列项标 done，否则 failed 重试；删书在 mutation 内复查。
 - **每日全库维护（0 次模型）**：重复 claim 保留最早、其余 `needs_review`；低置信且 60 天未更新标 `needs_review`；永不物理删、不改 `userEdited`。
 
 ## IPC 与 UI

@@ -1,7 +1,7 @@
 # 伴读记忆层（后台 Dream）
 
 适用范围：`electron/services/ai/memory-*`、`consolidation.ts`、`electron/services/transcript-analysis.ts`、
-`electron/main.ts` 的调度接线。转写台不再呈现记忆条目（旧 `TranscriptMemoryPanel` 仅保留给历史 UI 测试）。
+`electron/main.ts` 的调度接线。转写台不再呈现记忆条目；旧 `transcript:memory:*` 写接口与面板已移除。
 
 ## 运行开关与触发
 
@@ -10,6 +10,8 @@
 - `MemoryDreamScheduler` 每 60s tick：队列累计字数 ≥ `memoryMinChars`（默认 1000）或条数 ≥ `memoryMinSegments`、
   启动 60s 后、系统空闲 ≥ `dreamIdleMinutes`、每日 `dreamDailyAt`（默认 03:00）或设置页手动触发。
 - 失败退避 30 分钟；录音/分析进行中不启动；同一时刻只允许一个运行；取消在阶段边界生效。
+- 阈值只统计从未尝试的 `pending`；`failed` 不触发 60s 重跑，需等退避/空闲/手动。
+- 单会话 `attempts ≥ 3` 后不再自动进入 Deep；启动时 `recoverInterrupted` 把崩溃残留的 `running` 复位为 `failed`。
 - 设置音频保留策略时先展开最新 `settings.transcript`，保存成功后同步渲染层 settingsStore。
 - 开关读取走 `getSettings` / `isMemoryEnabled` 依赖，不要在服务构造时缓存布尔值。
 
@@ -23,7 +25,9 @@
 | 每日维护 | 0 | 重复 claim、低置信长期未复核 → `needs_review`；永不物理删、不改 `userEdited` 文本 |
 
 - Deep 提升门槛：`user_stated` 直通；`model_inferred` 至少 2 条原始证据，否则过滤并计入 `gated`。
-- 只有整合返回 `done/skipped` 才把队列项标 `done`；失败保留 `failed + lastError`，下次运行重试。
+- 只有整合返回 `done/skipped` 才把队列项标 `done`；失败保留 `failed + lastError`，下次运行重试（受 attempts 上限约束）。
+- 每日维护有文件失败时不标记当天完成，30 分钟后重试；重复项按 `createdAt` 保留最早。
+- 队列损坏隔离后 warning 进入 `DreamStatus.lastError`，设置页可见。
 - 删书在 mutation 内复查（`bookExists`），迟到结果直接丢弃。
 
 ## 分析入口四态
