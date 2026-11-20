@@ -335,11 +335,17 @@ app.whenReady().then(async () => {
       }
     },
     log: (level, message, detail) => {
-      if (level === 'error') activeLog.error('Transcript', message, detail)
-      else if (level === 'warn') activeLog.warn('Transcript', message, detail)
-      else activeLog.info('Transcript', message)
+    if (level === 'error') activeLog.error('Transcript', message, detail)
+    else if (level === 'warn') activeLog.warn('Transcript', message, detail)
+    else activeLog.info('Transcript', message)
+    },
+    isMemoryEnabled: () => activeSettings.get().transcript?.memoryEnabled === true,
+    emitMemoryResult: (result) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('transcript:memoryResult', result)
     }
-  })
+    }
+    })
   registerTtsHandlers(logService, engineManager)
   registerAsrHandlers(logService, asrEngineManager)
   registerTranscriptHandlers(

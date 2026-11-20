@@ -31,13 +31,19 @@ export interface TranscriptAnalysisDeps {
   log: (level: 'info' | 'warn' | 'error', message: string, detail?: string) => void
   /** 伴读记忆存储；缺省时只做原有分析（旧测试/降级环境） */
   memoryStore?: MemoryStore
+  /** 记忆开关（settings.transcript.memoryEnabled）；未提供视为开启（只要装配了存储） */
+  isMemoryEnabled?: () => boolean
+  /** 独立记忆结果事件，不进入主分析状态机 */
+  emitMemoryResult?: (result: TranscriptMemoryResult) => void
 }
 
+export type MemoryConsolidationMode = 'auto' | 'skip' | 'force' | 'retry'
+
 export interface TranscriptAnalysisRunOptions {
-  /** 分析成功后是否执行记忆整合（停录自动分析为 true，手动重分析默认 false） */
-  consolidate?: boolean
-  /** 忽略完成记录强制重跑整合 */
-  forceMemory?: boolean
+  /** auto=主分析+幂等整合；skip=只主分析；force=主分析+强制整合；retry=只补记忆 */
+  memoryConsolidation?: MemoryConsolidationMode
+  /** retry 时校验分析输入指纹，不一致则拒绝 */
+  expectedMemoryInputFingerprint?: string
 }
 
 interface SegmentResult {
@@ -80,8 +86,12 @@ export class TranscriptAnalysisService {
     options: TranscriptAnalysisRunOptions = {}
   ): Promise<{ status: 'started' | 'failed'; error?: string }> {
     const key = `${bookId}/${sessionId}`
+    const mode = options.memoryConsolidation || 'auto'
     if (this.controllers.has(key)) {
       return { status: 'failed', error: '分析正在进行中' }
+    }
+    if (mode === 'retry') {
+      return this.retryMemory(bookId, sessionId, options)
     }
     const session = this.deps.transcript.getSession(bookId, sessionId)
     if (!session) return { status: 'failed', error: '转写会话不存在' }
@@ -118,6 +128,67 @@ export class TranscriptAnalysisService {
     this.controllers.get(`${bookId}/${sessionId}`)?.abort()
   }
 
+  private memoryEnabled(): boolean {
+    return this.deps.isMemoryEnabled ? this.deps.isMemoryEnabled() : true
+  }
+
+  private reportMemory(result: TranscriptMemoryResult): void {
+    try {
+      this.deps.emitMemoryResult?.(result)
+    } catch (error) {
+      this.deps.log('warn', '记忆结果事件发送失败', errorText(error))
+    }
+  }
+
+  /** retry：不重跑主分析，只用已保存的分析结果补记忆 */
+  private async retryMemory(
+    bookId: string,
+    sessionId: string,
+    options: TranscriptAnalysisRunOptions
+  ): Promise<{ status: 'started' | 'failed'; error?: string }> {
+    const session = this.deps.transcript.getSession(bookId, sessionId)
+    if (!session) return { status: 'failed', error: '转写会话不存在' }
+    if (!session.analysis || session.analysis.status !== 'done') {
+      return { status: 'failed', error: '还没有已完成的分析，无法补记忆' }
+    }
+    const fingerprint = computeConsolidationFingerprint(session)
+    if (
+      options.expectedMemoryInputFingerprint &&
+      options.expectedMemoryInputFingerprint !== fingerprint
+    ) {
+      return { status: 'failed', error: '分析结果已变化，请重新分析后再补记忆' }
+    }
+    if (!this.memoryEnabled()) {
+      const result: TranscriptMemoryResult = {
+        sessionId,
+        inputFingerprint: fingerprint,
+        status: 'failed',
+        applied: 0,
+        dropped: 0,
+        error: '记忆功能已关闭，请先在设置中开启'
+      }
+      this.reportMemory(result)
+      return { status: 'failed', error: result.error }
+    }
+    const key = `${bookId}/${sessionId}`
+    const controller = new AbortController()
+    this.controllers.set(key, controller)
+    void this.consolidate(bookId, session, { force: true })
+      .then((result) => this.reportMemory(result))
+      .catch((error) =>
+        this.reportMemory({
+          sessionId,
+          inputFingerprint: fingerprint,
+          status: 'failed',
+          applied: 0,
+          dropped: 0,
+          error: errorText(error)
+        })
+      )
+      .finally(() => this.controllers.delete(key))
+    return { status: 'started' }
+  }
+
   private async execute(
     bookId: string,
     sessionId: string,
@@ -139,7 +210,12 @@ export class TranscriptAnalysisService {
       }
       const ranges = buildRanges(book, initial)
       const reference = buildReferenceText(book, ranges)
-      const injected = await this.loadMemorySection(bookId, initial)
+      const mode = options.memoryConsolidation || 'auto'
+      const memoryOn = this.memoryEnabled() && !!this.deps.memoryStore
+      const injected: { section: string; warning?: string } =
+        mode !== 'skip' && memoryOn
+          ? await this.loadMemorySection(bookId, initial)
+          : { section: '' }
       if (injected.warning) errors.push(injected.warning)
       const segmentResults = new Map<string, SegmentResult>()
 
@@ -220,19 +296,10 @@ export class TranscriptAnalysisService {
         progress: 1,
         session: saved
       })
-      // 小结先可见，再后台整合记忆；整合失败不回滚小结
-      if (this.deps.memoryStore && options.consolidate) {
-        const memory = await this.consolidate(bookId, saved, {
-          force: options.forceMemory === true
-        })
-        this.deps.emit({
-          sessionId,
-          revision: saved.revision,
-          status: 'done',
-          progress: 1,
-          session: saved,
-          memory
-        })
+      // 小结先可见，再整合记忆；整合失败不回滚小结，结果走独立事件
+      if (memoryOn && (mode === 'auto' || mode === 'force')) {
+        const memory = await this.consolidate(bookId, saved, { force: mode === 'force' })
+        this.reportMemory(memory)
       }
     } catch (error) {
       if (controller.signal.aborted) {

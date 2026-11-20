@@ -143,7 +143,10 @@ const api = {
   transcriptRunAnalysis: (
     bookId: string,
     sessionId: string,
-    options?: { consolidate?: boolean; forceMemory?: boolean }
+    options?: {
+      memoryConsolidation?: 'auto' | 'skip' | 'force' | 'retry'
+      expectedMemoryInputFingerprint?: string
+    }
   ) => ipcRenderer.invoke('transcript:runAnalysis', bookId, sessionId, options),
   transcriptCancelAnalysis: (bookId: string, sessionId: string) =>
     ipcRenderer.invoke('transcript:cancelAnalysis', bookId, sessionId),
@@ -157,6 +160,11 @@ const api = {
     const handler = (_event: unknown, progress: unknown): void => callback(progress)
     ipcRenderer.on('transcript:analysisProgress', handler)
     return () => ipcRenderer.removeListener('transcript:analysisProgress', handler)
+  },
+  onTranscriptMemoryResult: (callback: (result: unknown) => void) => {
+    const handler = (_event: unknown, result: unknown): void => callback(result)
+    ipcRenderer.on('transcript:memoryResult', handler)
+    return () => ipcRenderer.removeListener('transcript:memoryResult', handler)
   },
   onWindowWillHide: (callback: () => void) => {
     const handler = (): void => callback()

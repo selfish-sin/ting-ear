@@ -26,7 +26,8 @@ const defaultFloatingBall: FloatingBallSettings = {  enabled: true,
 
 const defaultTranscriptSettings: NonNullable<AppSettings['transcript']> = {
   audioRetention: 'keep',
-  recentSessions: 10
+  recentSessions: 10,
+  memoryEnabled: false
 }
 
 const defaultSettings: AppSettings = {

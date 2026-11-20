@@ -136,7 +136,10 @@ export function registerTranscriptHandlers(
       _event,
       bookId: string,
       sessionId: string,
-      options?: { consolidate?: boolean; forceMemory?: boolean }
+      options?: {
+        memoryConsolidation?: 'auto' | 'skip' | 'force' | 'retry'
+        expectedMemoryInputFingerprint?: string
+      }
     ) => {
       if (!analysis) return { status: 'failed', error: '分析服务未初始化' }
       try {

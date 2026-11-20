@@ -191,8 +191,6 @@ export interface TranscriptAnalysisProgress {
   progress?: number
   error?: string
   session?: TranscriptSession
-  /** 记忆整合结果（分析 done 后异步回填） */
-  memory?: TranscriptMemoryResult
 }
 
 // === 朗读伴读・伴读记忆（用户认知层） ===
@@ -429,8 +427,13 @@ export interface Api {
   transcriptRunAnalysis: (
     bookId: string,
     sessionId: string,
-    options?: { consolidate?: boolean; forceMemory?: boolean }
+    options?: {
+      memoryConsolidation?: 'auto' | 'skip' | 'force' | 'retry'
+      expectedMemoryInputFingerprint?: string
+    }
   ) => Promise<{ status: 'started' | 'failed'; error?: string }>
+  /** 独立记忆整合结果事件（不进入主分析状态机） */
+  onTranscriptMemoryResult: (callback: (result: TranscriptMemoryResult) => void) => () => void
   transcriptCancelAnalysis: (bookId: string, sessionId: string) => Promise<void>
   transcriptBuildFindingBookmark: (
     bookId: string,
@@ -2031,6 +2034,8 @@ export interface AppSettings {
   transcript?: {
     audioRetention: 'keep' | 'recent' | 'none'
     recentSessions: number
+    /** 伴读记忆（每次停录额外一次 aux 调用）；默认关闭 */
+    memoryEnabled?: boolean
   }
 }
 

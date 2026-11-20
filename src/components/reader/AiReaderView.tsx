@@ -617,7 +617,10 @@ export function AiReaderContent({
     async (
       bookId: string,
       sessionId: string,
-      options?: { consolidate?: boolean; forceMemory?: boolean }
+      options?: {
+        memoryConsolidation?: 'auto' | 'skip' | 'force' | 'retry'
+        expectedMemoryInputFingerprint?: string
+      }
     ) => {
       setAnalysisBusy(true)
       setAnalysisError(undefined)
@@ -676,7 +679,7 @@ export function AiReaderContent({
           const current = useTranscriptStore.getState().session
           if (current?.id === session.id && current.segments.some((item) => item.rawText.trim())) {
             setWrapUpPhase('analyzing')
-            await startAnalysis(session.bookId, session.id, { consolidate: true })
+            await startAnalysis(session.bookId, session.id, { memoryConsolidation: 'auto' })
           }
         }
       } finally {
@@ -909,7 +912,6 @@ export function AiReaderContent({
         sessionRef.current = progress.session
         useTranscriptStore.getState().setSession(progress.session)
       }
-      if (progress.memory) setMemoryResult(progress.memory)
       if (progress.status === 'running') {
         setAnalysisBusy(true)
         setAnalysisError(undefined)
@@ -923,8 +925,14 @@ export function AiReaderContent({
         if (progress.error) showToast?.('error', `分析未完成：${progress.error}`)
       }
     })
+    const cleanupMemory = window.api?.onTranscriptMemoryResult((result) => {
+      const current = useTranscriptStore.getState().session
+      if (!current || result.sessionId !== current.id) return
+      setMemoryResult(result)
+    })
     return () => {
       cleanup?.()
+      cleanupMemory?.()
     }
   }, [showToast])
 
@@ -940,16 +948,22 @@ export function AiReaderContent({
       showToast?.('warning', '请先停止录音再分析')
       return
     }
-    // 手动重分析默认不重跑记忆整合，避免同一输入反复调模型
-    await startAnalysis(bookId, session.id, { consolidate: false })
+    // 手动重分析不重跑记忆整合，避免同一输入反复调模型
+    await startAnalysis(bookId, session.id, { memoryConsolidation: 'skip' })
   }, [currentBook, recorder.isRecording, showToast, startAnalysis, wrapUpPhase])
 
   const handleRetryMemory = useCallback(async () => {
     const session = useTranscriptStore.getState().session
     const bookId = currentBook?.id || session?.bookId
     if (!session || !bookId) return
-    await startAnalysis(bookId, session.id, { consolidate: true, forceMemory: true })
-  }, [currentBook, startAnalysis])
+    const result = await window.api.transcriptRunAnalysis(bookId, session.id, {
+      memoryConsolidation: 'retry',
+      expectedMemoryInputFingerprint: memoryResult?.inputFingerprint
+    })
+    if (result.status === 'failed') {
+      showToast?.('warning', result.error || '补记忆未能启动')
+    }
+  }, [currentBook, memoryResult?.inputFingerprint, showToast])
 
   const handleCancelAnalysis = useCallback(() => {
     const session = useTranscriptStore.getState().session

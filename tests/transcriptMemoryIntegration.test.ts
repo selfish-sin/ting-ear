@@ -7,7 +7,10 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { BookData, MemoryFile, TranscriptSegment } from '../src/global'
 import { TranscriptService } from '../electron/services/transcript-service'
-import { TranscriptAnalysisService } from '../electron/services/transcript-analysis'
+import {
+  TranscriptAnalysisService,
+  type TranscriptAnalysisRunOptions
+} from '../electron/services/transcript-analysis'
 import { MemoryStore } from '../electron/services/ai/memory-store'
 
 let passed = 0
@@ -164,14 +167,22 @@ async function readBookMemory(): Promise<MemoryFile | null> {
   return result.ok ? result.file : null
 }
 
-async function runAnalysis(sessionId: string): Promise<void> {
-  const result = await analysis.run('book-1', sessionId, { consolidate: true })
+async function runAnalysisWith(
+  bookId: string,
+  sessionId: string,
+  options: TranscriptAnalysisRunOptions
+): Promise<void> {
+  const result = await analysis.run(bookId, sessionId, options)
   if (result.status !== 'started') throw new Error(result.error || '分析未启动')
   const done = await waitUntil(() => {
-    const session = transcript.getSession('book-1', sessionId)
+    const session = transcript.getSession(bookId, sessionId)
     return session?.analysis?.status === 'done'
   })
   if (!done) throw new Error('分析未在超时内完成')
+}
+
+async function runAnalysis(sessionId: string): Promise<void> {
+  await runAnalysisWith('book-1', sessionId, { memoryConsolidation: 'auto' })
 }
 
 async function main(): Promise<void> {
@@ -287,6 +298,36 @@ async function main(): Promise<void> {
   await check('manual rerun still refreshes summary without touching memory', () => {
     const session = transcript.getSession('book-1', sessionB.id)
     return session?.analysis?.status === 'done' && prompts.some((text) => text.includes('本次会话起始章'))
+  })
+
+  const beforeSkip = await readBookMemory()
+  prompts.length = 0
+  await runAnalysisWith('book-1', sessionA.id, { memoryConsolidation: 'skip' })
+  const afterSkip = await readBookMemory()
+
+  await check('skip mode neither injects memory nor consolidates', () => {
+    return (
+      !prompts.some((text) => text.includes('用户此前在本书')) &&
+      (afterSkip?.revision || 0) === (beforeSkip?.revision || 0) &&
+      (afterSkip?.claims.length || 0) === (beforeSkip?.claims.length || 0)
+    )
+  })
+
+  const disabled = new TranscriptAnalysisService({
+    transcript,
+    memoryStore: store,
+    loadBook: async () => book,
+    callText: async () => JSON.stringify({ actions: [] }),
+    emit: () => undefined,
+    log: () => undefined,
+    isMemoryEnabled: () => false
+  })
+  const disabledRetry = await disabled.run('book-1', sessionB.id, {
+    memoryConsolidation: 'retry'
+  })
+
+  await check('retry reports a visible failure when memory is disabled', () => {
+    return disabledRetry.status === 'failed' && (disabledRetry.error || '').includes('已关闭')
   })
 
   rmSync(root, { recursive: true, force: true })
