@@ -665,6 +665,7 @@ export function AiReaderContent({
         endTime: number
         shortSpeech?: boolean
         voicedMs?: number
+        format?: 'wav' | 'webm'
       },
       bookId: string,
       sessionId: string,
@@ -677,6 +678,7 @@ export function AiReaderContent({
         useTranscriptStore.getState().setSession(next)
       }
       let audio: ArrayBuffer
+      const format = recorded.format === 'webm' ? 'webm' : 'wav'
       try {
         audio = await recorded.blob.arrayBuffer()
         const { audioRef } = await window.api.transcriptSaveAudio(
@@ -684,7 +686,7 @@ export function AiReaderContent({
           sessionId,
           recorded.id,
           audio,
-          'webm'
+          format
         )
         const nav = navLogRef.current.resolveAt(recorded.startTime)
         const draft: TranscriptSegment = {
@@ -717,9 +719,14 @@ export function AiReaderContent({
       await queue.enqueue(recorded.id, async (attempt) => {
         bumpDiagnostics({ uploadAttempts: 1 })
         const meta = { bookId, sessionId, segmentId: recorded.id, attempt }
-        let result = await window.api.asrTranscribe(audio, 'webm', engineId, meta)
-        // 只有格式类拒绝才值得转 16k 单声道 wav 重传；限流/超时转码是白费 CPU
-        if (!result.success && attempt === 1 && needsWavFallback(result.error)) {
+        let result = await window.api.asrTranscribe(audio, format, engineId, meta)
+        // PCM 采集已经是 16k wav；只有历史 webm 段才需要转码兜底
+        if (
+          format === 'webm' &&
+          !result.success &&
+          attempt === 1 &&
+          needsWavFallback(result.error)
+        ) {
           try {
             const wav = await blobToWav16k(recorded.blob)
             const fallback = await window.api.asrTranscribe(wav, 'wav', engineId, meta)

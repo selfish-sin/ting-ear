@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DEFAULT_VAD_CONFIG, VadSegmenter, rmsFromTimeDomain } from '../utils/vad'
+import {
+  PcmRingBuffer,
+  concatSamples,
+  downsampleTo16k,
+  encodeWav16k
+} from '../utils/pcmCapture'
 
 export type RecorderErrorCode =
   | 'permission_denied'
@@ -18,6 +24,8 @@ export interface RecordedSegment {
   id: string
   blob: Blob
   mimeType: string
+  /** 上传/落盘格式：PCM 采集固定为 wav */
+  format: 'wav' | 'webm'
   /** 相对会话开始的毫秒数 */
   startTime: number
   endTime: number
@@ -41,13 +49,6 @@ export interface UseRecorderOptions {
   maxSegmentMs?: number
 }
 
-/** 保留阈值：短于它的段按噪声丢弃；400ms 以上的应答（嗯/对/是的）必须保留并标记 */
-export const MIN_KEEP_VOICED_MS = 400
-/** VAD 采样间隔：从 100ms 降到 50ms，起录判定最多再早 50ms（首音节损失的采样窗口） */
-export const VAD_TICK_MS = 50
-/** 手动停录前补录的尾巴：防止最后一个字被 stop 截断 */
-const STOP_TAIL_PAD_MS = 150
-
 export interface UseRecorderResult {
   isRecording: boolean
   isStarting: boolean
@@ -60,12 +61,16 @@ export interface UseRecorderResult {
   toggle: () => Promise<void>
 }
 
-const MIME_CANDIDATES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']
-
-function pickMimeType(): string {
-  if (typeof MediaRecorder === 'undefined') return ''
-  return MIME_CANDIDATES.find((type) => MediaRecorder.isTypeSupported(type)) || ''
-}
+/** 保留阈值：短于它的段按噪声丢弃；400ms 以上的应答（嗯/对/是的）必须保留并标记 */
+export const MIN_KEEP_VOICED_MS = 400
+/** 起录前回捞的音频：VAD 越过阈值才判定发声，阈值之前的首音节在这里补回 */
+export const PRE_ROLL_MS = 400
+/** 手动停录前补录的尾巴：防止最后一个字被 stop 截断 */
+const STOP_TAIL_PAD_MS = 150
+/** 段尾保留的静音（VAD 要等 silenceMs 才收尾，全留会把静音也上传） */
+const END_PAD_MS = 250
+/** ScriptProcessor 缓冲帧数：48k 下约 85ms 一帧 */
+const FRAME_SAMPLES = 4096
 
 function classifyError(error: unknown): RecorderError {
   const name = error instanceof DOMException ? error.name : ''
@@ -88,12 +93,12 @@ function classifyError(error: unknown): RecorderError {
 }
 
 /**
- * 录音 + 能量 VAD：
- * - 同一路 getUserMedia 流喂 AnalyserNode；
- * - 检测到语音才启动 MediaRecorder，静音 1000ms 结束本段（保证每段是独立完整 webm）；
- * - 最长 20s 强制切段，语音继续时自动接下一段；
- * - 400ms 以上的短语音保留上传并打 shortSpeech 标记，不再静默丢弃；
- * - 停止时释放麦克风轨道与 AudioContext。
+ * 录音 + 能量 VAD（PCM 连续采集）：
+ * - 同一路 getUserMedia 流 → ScriptProcessor 连续拿 PCM，VAD 只做「分段裁决」，不再起停编码器；
+ * - 起录前回捞 `PRE_ROLL_MS`（默认 400ms）环形缓冲，补回首音节；
+ * - 最长 20s 强制切段：直接切缓冲，无重启缝隙；
+ * - 每段编码成 16k 单声道 WAV（可直接上传、可直接重转）；
+ * - 400ms 以上的短语音保留并打 shortSpeech 标记，只有更短的噪声才丢。
  */
 export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
   const onSegmentRef = useRef(options.onSegment)
@@ -112,16 +117,16 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
 
   const streamRef = useRef<MediaStream | null>(null)
   const audioContextRef = useRef<AudioContext | null>(null)
-  const analyserRef = useRef<AnalyserNode | null>(null)
-  const sampleBufferRef = useRef<Float32Array<ArrayBuffer> | null>(null)
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const elapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const recorderRef = useRef<MediaRecorder | null>(null)
-  const chunkStateRef = useRef<{
-    chunks: Blob[]
+  const processorRef = useRef<ScriptProcessorNode | null>(null)
+  const sinkRef = useRef<GainNode | null>(null)
+  const ringRef = useRef<PcmRingBuffer | null>(null)
+  const segmentRef = useRef<{
+    chunks: Float32Array[]
+    /** 含 pre-roll 的段起点（文件时间轴用） */
     startAt: number
-    endAt: number
-    /** VAD 判定的真实有声时长；短声段据此丢弃，不按整段（含静音）时长 */
+    /** VAD 判定发声的时刻（有声时长从这算，不含 pre-roll） */
+    voiceStartAt: number
+    lastVoiceAt: number
     voicedMs: number
   } | null>(null)
   const segmenterRef = useRef(new VadSegmenter({
@@ -129,23 +134,33 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     minSpeechMs: options.minSpeechMs ?? DEFAULT_VAD_CONFIG.minSpeechMs,
     maxSegmentMs: options.maxSegmentMs ?? DEFAULT_VAD_CONFIG.maxSegmentMs
   }))
+  const sampleRateRef = useRef(48_000)
   const sessionStartRef = useRef(0)
+  const elapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const stoppingRef = useRef(false)
-  const restartAfterStopRef = useRef(false)
-  const pendingSegmentRef = useRef<Promise<void> | null>(null)
-  const resolveSegmentRef = useRef<(() => void) | null>(null)
-  const mimeTypeRef = useRef('')
   const lastLevelRef = useRef(0)
 
   const cleanup = useCallback(() => {
-    if (timerRef.current) clearInterval(timerRef.current)
     if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current)
-    timerRef.current = null
     elapsedTimerRef.current = null
-    recorderRef.current = null
-    chunkStateRef.current = null
-    analyserRef.current = null
-    sampleBufferRef.current = null
+    const processor = processorRef.current
+    if (processor) {
+      processor.onaudioprocess = null
+      try {
+        processor.disconnect()
+      } catch {
+        // 已断开时忽略
+      }
+    }
+    processorRef.current = null
+    try {
+      sinkRef.current?.disconnect()
+    } catch {
+      // 忽略
+    }
+    sinkRef.current = null
+    ringRef.current = null
+    segmentRef.current = null
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
     if (audioContextRef.current) {
@@ -162,132 +177,111 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     onErrorRef.current?.(next)
   }, [])
 
-  const startSegment = useCallback((startAt: number) => {
-    const stream = streamRef.current
-    if (!stream || stoppingRef.current) return
-    let recorder: MediaRecorder
-    try {
-      recorder = new MediaRecorder(
-        stream,
-        mimeTypeRef.current ? { mimeType: mimeTypeRef.current } : undefined
-      )
-    } catch (recorderError) {
-      emitError({
-        code: 'recorder_failed',
-        message: `无法创建录音器：${recorderError instanceof Error ? recorderError.message : String(recorderError)}`
-      })
-      return
-    }
-    const state = { chunks: [] as Blob[], startAt, endAt: startAt, voicedMs: 0 }
-    chunkStateRef.current = state
-    let resolveSegment: () => void
-    const completion = new Promise<void>((resolve) => { resolveSegment = resolve })
-    pendingSegmentRef.current = completion
-    const settleSegment = () => {
-      resolveSegment()
-      if (pendingSegmentRef.current === completion) {
-        pendingSegmentRef.current = null
-        resolveSegmentRef.current = null
-      }
-    }
-    resolveSegmentRef.current = settleSegment
-    recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) state.chunks.push(event.data)
-    }
-    recorder.onstop = () => {
-      const endAt = state.endAt || performance.now()
-      const durationMs = Math.round(endAt - state.startAt)
-      const blob = new Blob(state.chunks, { type: recorder.mimeType || mimeTypeRef.current || 'audio/webm' })
-      if (recorderRef.current === recorder) recorderRef.current = null
-      // 只有真正的噪声才丢；400ms 以上的短语音保留上传并打标，不再静默消失。
-      // 保留阈值不得高于调用方显式配置的 minSpeechMs（测试/特殊场景可能设得更低）。
+  /** 当前段编成 WAV 并上报；keepSamples 之外的部分（静音尾巴）丢掉 */
+  const flushSegment = useCallback(
+    (endAt: number, voicedMs: number, keepSamples?: number) => {
+      const segment = segmentRef.current
+      segmentRef.current = null
+      if (!segment) return
+      const raw = concatSamples(segment.chunks)
+      segment.chunks = []
+      if (raw.length === 0) return
+      const keep = Math.max(0, Math.min(raw.length, keepSamples ?? raw.length))
+      if (keep === 0) return
+      const pcm16k = downsampleTo16k(raw.subarray(0, keep), sampleRateRef.current)
+      if (pcm16k.length === 0) return
+      const wav = encodeWav16k(pcm16k)
+      const blob = new Blob([wav], { type: 'audio/wav' })
       const speechFloor = options.minSpeechMs ?? DEFAULT_VAD_CONFIG.minSpeechMs
       const minKeep = Math.min(options.minKeepMs ?? MIN_KEEP_VOICED_MS, speechFloor)
-      if (blob.size > 0 && state.voicedMs >= minKeep) {
-        onSegmentRef.current({
-          id: globalThis.crypto?.randomUUID?.() || `seg-${Date.now()}`,
-          blob,
-          mimeType: blob.type || 'audio/webm',
-          startTime: Math.max(0, Math.round(state.startAt - sessionStartRef.current)),
-          endTime: Math.max(0, Math.round(endAt - sessionStartRef.current)),
-          durationMs,
-          voicedMs: Math.round(state.voicedMs),
-          ...(state.voicedMs < speechFloor ? { shortSpeech: true } : {})
-        })
-      } else if (blob.size > 0) {
-        // 诊断计数：被当噪声丢弃的短促声，必须在界面上可解释
-        onDiagnosticRef.current?.({ type: 'short-dropped', voicedMs: Math.round(state.voicedMs) })
+      if (voicedMs < minKeep) {
+        // 只有真噪声才丢，并且必须让界面能解释
+        onDiagnosticRef.current?.({ type: 'short-dropped', voicedMs: Math.round(voicedMs) })
+        return
       }
-      settleSegment()
-      if (stoppingRef.current) return
-      if (restartAfterStopRef.current) {
-        restartAfterStopRef.current = false
-        startSegment(performance.now())
-      }
-    }
-    recorder.onerror = () => {
-      emitError({ code: 'recorder_failed', message: '录音器发生错误，当前段已停止。' })
-      settleSegment()
-    }
-    recorderRef.current = recorder
-    try {
-      recorder.start()
-    } catch (startError) {
-      recorderRef.current = null
-      settleSegment()
-      emitError({
-        code: 'recorder_failed',
-        message: `录音启动失败：${startError instanceof Error ? startError.message : String(startError)}`
+      onSegmentRef.current({
+        id: globalThis.crypto?.randomUUID?.() || `seg-${Date.now()}`,
+        blob,
+        mimeType: 'audio/wav',
+        format: 'wav',
+        startTime: Math.max(0, Math.round(segment.startAt - sessionStartRef.current)),
+        endTime: Math.max(0, Math.round(endAt - sessionStartRef.current)),
+        durationMs: Math.round(endAt - segment.startAt),
+        voicedMs: Math.round(voicedMs),
+        ...(voicedMs < speechFloor ? { shortSpeech: true } : {})
       })
-    }
-  }, [emitError, options.minKeepMs, options.minSpeechMs])
+    },
+    [options.minKeepMs, options.minSpeechMs]
+  )
 
-  const finishSegment = useCallback((endAt: number, voicedMs?: number) => {
-    const recorder = recorderRef.current
-    if (chunkStateRef.current) {
-      chunkStateRef.current.endAt = endAt
-      if (typeof voicedMs === 'number') {
-        chunkStateRef.current.voicedMs = Math.max(chunkStateRef.current.voicedMs, voicedMs)
+  const beginSegment = useCallback(
+    (now: number) => {
+      const ring = ringRef.current
+      const rate = sampleRateRef.current
+      const preRollSamples = Math.round((PRE_ROLL_MS / 1000) * rate)
+      const preRoll = ring ? ring.takeLast(preRollSamples) : new Float32Array(0)
+      segmentRef.current = {
+        chunks: preRoll.length ? [preRoll] : [],
+        startAt: now - (preRoll.length / rate) * 1000,
+        voiceStartAt: now,
+        lastVoiceAt: now,
+        voicedMs: 0
       }
-    }
-    if (!recorder || recorder.state === 'inactive') return
-    try {
-      recorder.stop()
-    } catch (stopError) {
-      recorderRef.current = null
-      resolveSegmentRef.current?.()
-      emitError({
-        code: 'recorder_failed',
-        message: `录音收尾失败：${stopError instanceof Error ? stopError.message : String(stopError)}`
-      })
-    }
-  }, [emitError])
+    },
+    []
+  )
 
-  const tick = useCallback(() => {
-    const analyser = analyserRef.current
-    const buffer = sampleBufferRef.current
-    if (!analyser || !buffer) return
-    analyser.getFloatTimeDomainData(buffer)
-    const rms = rmsFromTimeDomain(buffer)
-    if (Math.abs(rms - lastLevelRef.current) > 0.004) {
-      lastLevelRef.current = rms
-      setLevel(rms)
-    }
-    const now = performance.now()
-    const events = segmenterRef.current.feed(rms, now)
-    for (const event of events) {
-      if (event.type === 'speech-start') {
-        if (!recorderRef.current) {
+  /** 每帧 PCM：先入环形缓冲，再走 VAD；start/end 都只切缓冲 */
+  const handleFrame = useCallback(
+    (frame: Float32Array) => {
+      const now = performance.now()
+      const rate = sampleRateRef.current
+      ringRef.current?.push(frame)
+      const rms = rmsFromTimeDomain(frame)
+      if (Math.abs(rms - lastLevelRef.current) > 0.004) {
+        lastLevelRef.current = rms
+        setLevel(rms)
+      }
+      const wasSpeaking = segmenterRef.current.isSpeaking
+      const events = segmenterRef.current.feed(rms, now)
+      let startedThisFrame = false
+      for (const event of events) {
+        if (event.type === 'speech-start') {
+          startedThisFrame = true
           onDiagnosticRef.current?.({ type: 'speech-start' })
-          startSegment(now)
+          beginSegment(now)
+        } else {
+          const segment = segmentRef.current
+          if (!segment) continue
+          // 段尾只留 END_PAD_MS 静音；max-duration 时 lastVoice≈now，等于原样收尾
+          const keepMs = Math.max(0, segment.lastVoiceAt - segment.startAt + END_PAD_MS)
+          const keepSamples = Math.round((keepMs / 1000) * rate)
+          flushSegment(now, event.voicedMs, keepSamples)
+          // 30s 边界继续说话：新段从当前时刻开始，缓冲天然连续，无缝隙
+          if (event.reason === 'max-duration' && segmenterRef.current.isSpeaking) {
+            segmentRef.current = {
+              chunks: [],
+              startAt: now,
+              voiceStartAt: now,
+              lastVoiceAt: now,
+              voicedMs: 0
+            }
+            startedThisFrame = true
+          }
         }
-      } else {
-        restartAfterStopRef.current =
-          event.reason === 'max-duration' && Boolean(recorderRef.current)
-        finishSegment(now, event.voicedMs)
       }
-    }
-  }, [finishSegment, startSegment])
+      const segment = segmentRef.current
+      if (!segment) {
+        if (wasSpeaking && !segmenterRef.current.isSpeaking) return
+        return
+      }
+      if (segmenterRef.current.isSpeaking && rms > segmenterRef.current.currentThreshold) {
+        segment.lastVoiceAt = now
+      }
+      if (!startedThisFrame) segment.chunks.push(frame)
+    },
+    [beginSegment, flushSegment]
+  )
 
   const start = useCallback(async () => {
     if (isRecording || isStarting) return
@@ -296,11 +290,6 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         emitError({ code: 'unsupported', message: '当前环境不支持麦克风录音。' })
-        return
-      }
-      mimeTypeRef.current = pickMimeType()
-      if (!mimeTypeRef.current) {
-        emitError({ code: 'unsupported', message: '当前环境不支持 webm/opus 录音。' })
         return
       }
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -316,20 +305,33 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
       const context = new AudioContext()
       audioContextRef.current = context
       if (context.state === 'suspended') await context.resume()
+      sampleRateRef.current = context.sampleRate || 48_000
       const source = context.createMediaStreamSource(stream)
-      const analyser = context.createAnalyser()
-      analyser.fftSize = 2048
-      analyser.smoothingTimeConstant = 0.25
-      source.connect(analyser)
-      analyserRef.current = analyser
-      sampleBufferRef.current = new Float32Array(analyser.fftSize)
+      if (typeof context.createScriptProcessor !== 'function') {
+        emitError({ code: 'unsupported', message: '当前环境不支持 PCM 采集（ScriptProcessor 缺失）。' })
+        cleanup()
+        return
+      }
+      const processor = context.createScriptProcessor(FRAME_SAMPLES, 1, 1)
+      processor.onaudioprocess = (event) => handleFrame(event.inputBuffer.getChannelData(0))
+      // ScriptProcessor 必须接到 destination 才会持续回调；用 0 增益静音，避免回声
+      const sink = context.createGain()
+      sink.gain.value = 0
+      source.connect(processor)
+      processor.connect(sink)
+      sink.connect(context.destination)
+      processorRef.current = processor
+      sinkRef.current = sink
+      const rate = sampleRateRef.current
+      ringRef.current = new PcmRingBuffer(
+        Math.ceil((PRE_ROLL_MS / 1000) * rate) + FRAME_SAMPLES * 2
+      )
       sessionStartRef.current = performance.now()
       stoppingRef.current = false
-      restartAfterStopRef.current = false
       segmenterRef.current.reset()
+      segmentRef.current = null
       setIsRecording(true)
       setElapsedMs(0)
-      timerRef.current = setInterval(tick, VAD_TICK_MS)
       elapsedTimerRef.current = setInterval(() => {
         setElapsedMs(Math.max(0, Math.round(performance.now() - sessionStartRef.current)))
       }, 500)
@@ -339,32 +341,34 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     } finally {
       setIsStarting(false)
     }
-  }, [cleanup, emitError, isRecording, isStarting, tick])
+  }, [cleanup, emitError, handleFrame, isRecording, isStarting])
+
+  const finishCurrent = useCallback(
+    (endAt: number) => {
+      const segment = segmentRef.current
+      if (!segment) return
+      const rate = sampleRateRef.current
+      // 有声时长从 VAD 判定发声算起（不含 pre-roll），否则纯噪声段会被 pre-roll 撑成"有声"
+      const voicedMs = Math.max(0, endAt - segment.voiceStartAt)
+      const keepMs = Math.max(0, endAt - segment.startAt)
+      flushSegment(endAt, Math.max(voicedMs, segment.voicedMs), Math.round((keepMs / 1000) * rate))
+    },
+    [flushSegment]
+  )
 
   const stop = useCallback(async () => {
-    if (!isRecording && !pendingSegmentRef.current) return
+    if (!isRecording && !segmentRef.current) return
     setIsRecording(false)
-    if (timerRef.current) clearInterval(timerRef.current)
     if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current)
-    timerRef.current = null
     elapsedTimerRef.current = null
     stoppingRef.current = true
-    restartAfterStopRef.current = false
-    const completion = pendingSegmentRef.current
-    // 用户往往说完就点停：先把收尾时刻记进段状态（onstop 若在补录期间先到也不会丢段），
-    // 再补录 150ms 尾巴，避免最后一个字被 stop 截断。
-    const state = chunkStateRef.current
-    if (state && recorderRef.current) {
-      const markNow = performance.now()
-      state.endAt = markNow + STOP_TAIL_PAD_MS
-      state.voicedMs = Math.max(state.voicedMs, segmenterRef.current.currentVoicedMs(markNow))
+    // 用户往往说完就点停：先补录 150ms 尾巴，避免最后一个字被截断
+    if (segmentRef.current) {
       await new Promise<void>((resolve) => setTimeout(resolve, STOP_TAIL_PAD_MS))
     }
-    const now = performance.now()
-    finishSegment(now, segmenterRef.current.currentVoicedMs(now))
-    if (completion) await completion
+    finishCurrent(performance.now())
     cleanup()
-  }, [cleanup, finishSegment, isRecording])
+  }, [cleanup, finishCurrent, isRecording])
 
   const toggle = useCallback(async () => {
     if (isRecording) await stop()
@@ -372,14 +376,12 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
   }, [isRecording, start, stop])
 
   useEffect(() => {
-    const segmenter = segmenterRef.current
     return () => {
       stoppingRef.current = true
-      const now = performance.now()
-      finishSegment(now, segmenter.currentVoicedMs(now))
+      finishCurrent(performance.now())
       cleanup()
     }
-  }, [cleanup, finishSegment])
+  }, [cleanup, finishCurrent])
 
   return {
     isRecording,

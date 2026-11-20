@@ -107,54 +107,59 @@ async function run() {
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
       getUserMedia: async () => ({ getTracks: () => tracks, getAudioTracks: () => tracks })
     } })
+    // PCM 采集：驱动 ScriptProcessor 的 onaudioprocess 就是"喂麦克风数据"
+    let frameHandler: ((event: any) => void) | null = null
     class FakeContext {
+      sampleRate = 48000
       state = 'running'
+      destination = {}
       createMediaStreamSource() { return { connect: () => undefined } }
-      createAnalyser() { return { fftSize: 2048, getFloatTimeDomainData: (buffer: Float32Array) => buffer.fill(.2) } }
-      async close() {}
-    }
-    let recorder: FakeRecorder
-    let stopCallback: () => void
-    class FakeRecorder {
-      static isTypeSupported() { return true }
-      state = 'inactive'
-      mimeType = 'audio/webm'
-      onstop?: () => void
-      ondataavailable?: (event: { data: Blob }) => void
-      constructor() { recorder = this }
-      start() { this.state = 'recording' }
-      stop() {
-        this.state = 'inactive'
-        stopCallback = () => {
-          this.ondataavailable?.({ data: new Blob(['audio bytes']) })
-          this.onstop?.()
+      createScriptProcessor() {
+        return {
+          connect: () => undefined,
+          disconnect: () => undefined,
+          get onaudioprocess() { return frameHandler },
+          set onaudioprocess(handler: any) { frameHandler = handler }
         }
       }
+      createGain() {
+        return { gain: { value: 0 }, connect: () => undefined, disconnect: () => undefined }
+      }
+      async close() {}
     }
     ;(window as any).AudioContext = FakeContext
-    ;(window as any).MediaRecorder = FakeRecorder
+    const pushFrame = (level: number) => {
+      const data = new Float32Array(4096).fill(level)
+      frameHandler?.({ inputBuffer: { getChannelData: () => data } })
+    }
     function RecordingTest() {
-      current = useRecorder({ minSpeechMs: 100, onSegment: (segment) => segments.push(segment) })
+      current = useRecorder({ minSpeechMs: 800, onSegment: (segment) => segments.push(segment) })
       return <div>Recorder</div>
     }
     root.render(<RecordingTest />)
     await delay()
     await current!.start()
-    await delay(350)
-    recorder!.stop()
-    let stopSettled = false
-    const stopped = current!.stop().then(() => { stopSettled = true })
-    await delay(50)
-    check('stop waits for an inactive recorder’s pending final event', !stopSettled)
-    stopCallback!()
-    await stopped
-    check('the pending final segment is preserved', segments.length === 1)
-    await delay()
+    // 一段正常语音（8 帧 ≈ 700ms）→ 静音 1.1s 收尾
+    for (let index = 0; index < 8; index++) { pushFrame(0.2); await delay(90) }
+    await delay(1100)
+    pushFrame(0.001)
+    await delay(80)
+    check('PCM 采集：语音结束后输出 16k wav 段', segments.length === 1 &&
+      segments[0].format === 'wav' && segments[0].blob.type === 'audio/wav' && segments[0].blob.size > 44)
+    // 短语音（≈600ms，低于 800ms 但仍 ≥400ms）必须保留并标记
+    for (let index = 0; index < 7; index++) { pushFrame(0.2); await delay(90) }
+    await delay(1100)
+    pushFrame(0.001)
+    await delay(80)
+    check('短语音保留并标记 shortSpeech', segments.length === 2 && segments[1].shortSpeech === true)
+    // 卸载时把当前未收尾的段冲刷出来（stop 后等一帧让闭包里的 isRecording 复位）
+    await current!.stop()
+    await delay(60)
     await current!.start()
-    await delay(350)
+    for (let index = 0; index < 10; index++) { pushFrame(0.2); await delay(90) }
     root.unmount()
-    stopCallback!()
-    check('unmount retains a voiced tail before releasing the microphone', segments.length === 2)
+    await delay(100)
+    check('卸载时冲刷当前段', segments.length === 3)
   } catch (error) {
     results.push({ name: 'UI harness error', passed: false, detail: String(error) })
   }
