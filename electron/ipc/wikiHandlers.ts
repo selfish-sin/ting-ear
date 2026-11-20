@@ -1,7 +1,10 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import type {
   WikiExportResult,
   WikiOpError,
+  WikiProjectOption,
   WikiSyncSnapshot,
   WikiTestResult
 } from '../../src/global'
@@ -16,6 +19,33 @@ import { getBookTaskService, getDataDir } from './fileHandlers'
 function logWiki(logService: LogService, level: 'info' | 'warn' | 'error', message: string, detail?: string) {
   if (level === 'info') logService.info('Wiki', message)
   else logService[level]('Wiki', message, detail)
+}
+
+/** API 不可用时（如未配 token），直接读本机 LLM Wiki 配置里的项目列表 */
+function readLocalWikiProjects(): WikiProjectOption[] {
+  const stateFile = join(app.getPath('appData'), 'com.llmwiki.app', 'app-state.json')
+  if (!existsSync(stateFile)) return []
+  try {
+    const parsed = JSON.parse(readFileSync(stateFile, 'utf-8')) as {
+      projectRegistry?: Record<string, { id?: string; name?: string; path?: string }>
+      recentProjects?: Array<{ id?: string; name?: string; path?: string }>
+    }
+    const merged = new Map<string, WikiProjectOption>()
+    for (const item of Object.values(parsed.projectRegistry || {})) {
+      if (!item?.path) continue
+      if (!item.id) continue
+      merged.set(item.path, { id: item.id, name: item.name || item.path, path: item.path })
+    }
+    for (const item of parsed.recentProjects || []) {
+      if (!item?.path || !item.id) continue
+      if (!merged.has(item.path)) {
+        merged.set(item.path, { id: item.id, name: item.name || item.path, path: item.path })
+      }
+    }
+    return Array.from(merged.values())
+  } catch {
+    return []
+  }
 }
 
 export function registerWikiHandlers(settingsService: SettingsService, logService: LogService): void {
@@ -46,19 +76,34 @@ export function registerWikiHandlers(settingsService: SettingsService, logServic
   })
 
   ipcMain.handle('wiki:listProjects', async (_event, override) => {
-    return listWikiProjects(getWikiSettings(), override || undefined)
+    const remote = await listWikiProjects(getWikiSettings(), override || undefined)
+    if (remote.ok && remote.projects.length > 0) {
+      return { ok: true as const, projects: remote.projects, source: 'api' as const }
+    }
+    const local = readLocalWikiProjects()
+    if (local.length > 0) {
+      return {
+        ok: true as const,
+        projects: local,
+        source: 'local' as const,
+        warning: remote.ok ? undefined : remote.error
+      }
+    }
+    return remote
   })
 
-  ipcMain.handle('wiki:selectProjectRoot', async () => {
+  ipcMain.handle('wiki:selectProjectRoot', async (_event, defaultPath?: string) => {
     try {
       const win =
         BrowserWindow.getFocusedWindow() ||
         BrowserWindow.getAllWindows().find((item) => !item.isDestroyed() && item.isVisible()) ||
         BrowserWindow.getAllWindows()[0]
+      if (win && !win.isDestroyed()) win.focus()
       const options: Electron.OpenDialogOptions = {
         title: '选择 LLM Wiki 项目根目录',
         buttonLabel: '使用此文件夹',
-        properties: ['openDirectory']
+        properties: ['openDirectory', 'createDirectory'],
+        defaultPath: defaultPath && existsSync(defaultPath) ? defaultPath : undefined
       }
       const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
       if (result.canceled || result.filePaths.length === 0) {

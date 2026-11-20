@@ -39,6 +39,7 @@ export default function WikiSettingsPage({ showToast }: Props) {
   const [exportBook, setExportBook] = useState<{ id: string; title: string } | null>(null)
   const [projects, setProjects] = useState<WikiProjectOption[] | null>(null)
   const [loadingProjects, setLoadingProjects] = useState(false)
+  const [projectsHint, setProjectsHint] = useState<string | null>(null)
 
   useEffect(() => {
     if (dirty) return
@@ -101,7 +102,11 @@ export default function WikiSettingsPage({ showToast }: Props) {
 
   const handleSelectRoot = useCallback(async () => {
     try {
-      const result = await window.api.wikiSelectProjectRoot()
+      const result = await window.api.wikiSelectProjectRoot(draft.projectRoot || undefined)
+      if (!result || typeof result.success !== 'boolean') {
+        showToast('error', '目录选择器不可用，请重启听伴，或直接粘贴/用「从 Wiki 读取」填入路径')
+        return
+      }
       if (!result.success) {
         if (result.error !== '取消选择') showToast('error', result.error || '选择目录失败')
         return
@@ -110,7 +115,7 @@ export default function WikiSettingsPage({ showToast }: Props) {
     } catch (error) {
       showToast('error', `打开目录选择器失败：${String(error)}`)
     }
-  }, [showToast, update])
+  }, [draft.projectRoot, showToast, update])
 
   const handleLoadProjects = useCallback(async () => {
     setLoadingProjects(true)
@@ -125,13 +130,24 @@ export default function WikiSettingsPage({ showToast }: Props) {
         return
       }
       setProjects(result.projects)
+      const fromLocal = result.source === 'local'
+      setProjectsHint(
+        fromLocal
+          ? `列表来自本机 Wiki 配置${result.warning ? `（API 读取失败：${result.warning}）` : ''}；填入目录后即可导出，测试连接仍需有效 Token。`
+          : null
+      )
       if (result.projects.length === 0) {
         showToast('info', 'Wiki 里还没有项目，先在 LLM Wiki 新建一个')
       } else if (result.projects.length === 1 && result.projects[0].path) {
         update({ projectRoot: result.projects[0].path })
-        showToast('success', `已填入项目：${result.projects[0].name}`)
+        showToast(
+          'success',
+          fromLocal
+            ? `已从本机 Wiki 配置填入：${result.projects[0].name}（测试连接仍需有效 Token）`
+            : `已填入项目：${result.projects[0].name}`
+        )
       } else {
-        showToast('info', '已读取项目列表，请在下拉框中选择')
+        showToast('info', fromLocal ? '已从本机 Wiki 配置读取项目，请在下拉框中选择' : '已读取项目列表，请在下拉框中选择')
       }
     } catch (error) {
       showToast('error', `读取项目失败：${String(error)}`)
@@ -198,6 +214,7 @@ export default function WikiSettingsPage({ showToast }: Props) {
               ))}
             </select>
           ) : null}
+          {projectsHint ? <div className="mt-1 w-[730px] max-w-full text-[11px] text-amber-500">{projectsHint}</div> : null}
         </SettingsRow>
         <SettingsRow label="API 地址" description="默认 http://127.0.0.1:19828，仅支持 loopback。">
           <input

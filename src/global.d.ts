@@ -834,10 +834,12 @@ export interface Api {
   }) => void) => () => void
   /** 测试 LLM Wiki 连接；override 为设置页未保存的草稿值 */
   wikiTest: (override?: Partial<Pick<WikiSettings, 'projectRoot' | 'apiBase' | 'apiToken'>>) => Promise<WikiTestResult>
-  wikiSelectProjectRoot: () => Promise<{ success: boolean; path?: string; error?: string }>
+  wikiSelectProjectRoot: (defaultPath?: string) => Promise<{ success: boolean; path?: string; error?: string }>
   wikiListProjects: (
     override?: Partial<Pick<WikiSettings, 'projectRoot' | 'apiBase' | 'apiToken'>>
-  ) => Promise<{ ok: true; projects: WikiProjectOption[] } | WikiOpError>
+  ) => Promise<
+    { ok: true; projects: WikiProjectOption[]; source?: 'api' | 'local'; warning?: string } | WikiOpError
+  >
   wikiPreviewExport: (bookId: string) => Promise<WikiExportPreview | WikiOpError>
   wikiExportBook: (request: {
     bookId: string
