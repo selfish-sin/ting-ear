@@ -9,6 +9,7 @@ import {
   ListTree,
   Loader2,
   MessageSquareText,
+  MoreHorizontal,
   Search,
   Sparkles,
   Trash2,
@@ -260,6 +261,9 @@ export function AiReaderContent({
   const [chapterDropdownRect, setChapterDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null)
   const [versionDropdownOpen, setVersionDropdownOpen] = useState(false)
   const [versionDropdownRect, setVersionDropdownRect] = useState<DropdownAnchor | null>(null)
+  /** 窄窗口下把次要工具收进「更多」，避免顶栏挤掉中间的模式切换 */
+  const [moreToolsOpen, setMoreToolsOpen] = useState(false)
+  const [moreToolsRect, setMoreToolsRect] = useState<DropdownAnchor | null>(null)
   /** 版本下拉里待删除的历史记录；null=未打开确认框 */
   const [deleteVersionRecord, setDeleteVersionRecord] = useState<EditRecord | null>(null)
   const [aiPanelOpen, setAiPanelOpen] = useState(false)
@@ -2256,41 +2260,45 @@ export function AiReaderContent({
             <span className="mr-1 hidden truncate text-[11px] text-fg-subtle xl:inline" style={{ maxWidth: '8rem' }}>
               {currentBook.title}
             </span>
-            <button
-              type="button"
-              data-book-outline-btn="true"
-              className="icon-btn"
-              title={
-                bookOutlineJob
-                  ? '全书大纲生成中…点击进度条可取消'
-                  : '全书大纲（手动；Shift+点击=强制重生成）'
-              }
-              disabled={Boolean(bookOutlineJob)}
-              onClick={(event) => {
-                requestBookOutlines(event.shiftKey)
-              }}
-            >
-              {bookOutlineJob ? (
-                <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              ) : (
-                <ListTree className="h-4 w-4" />
-              )}
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              title="AI 生成章节名（按内容为「未命名/合并拼接/硬切分段」章节命名；原章与纯编号不变）"
-              disabled={chapterTitleBusy}
-              onClick={requestChapterTitles}
-            >
-              {chapterTitleBusy ? (
-                <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              ) : (
-                <Sparkles className="h-4 w-4" />
-              )}
-            </button>
+            <span className="hidden xl:inline-flex">
+              <button
+                type="button"
+                data-book-outline-btn="true"
+                className="icon-btn"
+                title={
+                  bookOutlineJob
+                    ? '全书大纲生成中…点击进度条可取消'
+                    : '全书大纲（手动；Shift+点击=强制重生成）'
+                }
+                disabled={Boolean(bookOutlineJob)}
+                onClick={(event) => {
+                  requestBookOutlines(event.shiftKey)
+                }}
+              >
+                {bookOutlineJob ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                ) : (
+                  <ListTree className="h-4 w-4" />
+                )}
+              </button>
+            </span>
+            <span className="hidden xl:inline-flex">
+              <button
+                type="button"
+                className="icon-btn"
+                title="AI 生成章节名（按内容为「未命名/合并拼接/硬切分段」章节命名；原章与纯编号不变）"
+                disabled={chapterTitleBusy}
+                onClick={requestChapterTitles}
+              >
+                {chapterTitleBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+              </button>
+            </span>
             {onSelectVersion && (
-              <>
+              <span className="hidden xl:inline-flex">
                 <button
                   type="button"
                   onClick={(event) => {
@@ -2365,12 +2373,14 @@ export function AiReaderContent({
                         ))
                     : null}
                 </AnchoredDropdown>
-              </>
+              </span>
             )}
             {onReselectRange && (
-              <button type="button" onClick={() => onReselectRange()} className="icon-btn" title="重选章节范围">
-                <ListChecks className="h-4 w-4" />
-              </button>
+              <span className="hidden xl:inline-flex">
+                <button type="button" onClick={() => onReselectRange()} className="icon-btn" title="重选章节范围">
+                  <ListChecks className="h-4 w-4" />
+                </button>
+              </span>
             )}
             <button
               type="button"
@@ -2395,6 +2405,83 @@ export function AiReaderContent({
             >
               <MessageSquareText className="h-4 w-4" />
             </button>
+            {/* 窄窗口：次要工具收进「更多」，中间的模式切换与播放胶囊优先占位 */}
+            <span className="xl:hidden">
+              <button
+                type="button"
+                onClick={(event) => {
+                  const r = (event.currentTarget as HTMLButtonElement).getBoundingClientRect()
+                  setMoreToolsRect({ top: r.bottom, left: r.left, width: r.width })
+                  setMoreToolsOpen((value) => !value)
+                }}
+                aria-haspopup="menu"
+                aria-expanded={moreToolsOpen}
+                className={`icon-btn ${moreToolsOpen ? 'bg-primary/10 text-primary' : ''}`}
+                title="更多工具（全书大纲 / 章名 / 版本 / 重选范围）"
+                aria-label="更多工具"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+            </span>
+            <AnchoredDropdown
+              open={moreToolsOpen}
+              anchor={moreToolsRect}
+              onClose={() => setMoreToolsOpen(false)}
+              align="right"
+              minWidth={196}
+            >
+              <button
+                type="button"
+                disabled={Boolean(bookOutlineJob)}
+                onClick={(event) => {
+                  setMoreToolsOpen(false)
+                  requestBookOutlines(event.shiftKey)
+                }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg transition-colors hover:bg-surface-muted disabled:opacity-50 dark:hover:bg-surface/5"
+              >
+                <ListTree className="h-4 w-4" />
+                <span>{bookOutlineJob ? '全书大纲生成中…' : '全书大纲'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={chapterTitleBusy}
+                onClick={() => {
+                  setMoreToolsOpen(false)
+                  requestChapterTitles()
+                }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg transition-colors hover:bg-surface-muted disabled:opacity-50 dark:hover:bg-surface/5"
+              >
+                <Sparkles className="h-4 w-4" />
+                <span>AI 生成章节名</span>
+              </button>
+              {onSelectVersion && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreToolsOpen(false)
+                    if (moreToolsRect) setVersionDropdownRect(moreToolsRect)
+                    setVersionDropdownOpen(true)
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg transition-colors hover:bg-surface-muted dark:hover:bg-surface/5"
+                >
+                  <Layers className="h-4 w-4" />
+                  <span>切换版本</span>
+                </button>
+              )}
+              {onReselectRange && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreToolsOpen(false)
+                    onReselectRange()
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg transition-colors hover:bg-surface-muted dark:hover:bg-surface/5"
+                >
+                  <ListChecks className="h-4 w-4" />
+                  <span>重选章节范围</span>
+                </button>
+              )}
+            </AnchoredDropdown>
           </>
         }
       />

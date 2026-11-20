@@ -19,18 +19,18 @@ function ReaderHeaderImpl({ left, right, immersive = false }: ReaderHeaderProps)
 
   return (
     <header className="panel-chrome flex h-11 flex-shrink-0 items-center gap-2 border-b border-line/5 bg-surface/50 px-3 backdrop-blur-sm">
-      {/* 左：章节选择等 */}
-      <div className="flex min-w-0 flex-1 items-center gap-1">
+      {/* 左：章节选择等（窄窗口下让位，先保模式切换与播放控件） */}
+      <div className="flex min-w-0 flex-1 basis-0 items-center gap-1">
         {left}
       </div>
 
-      {/* 中：模式切换，始终居中 */}
-      <div className="flex-shrink-0">
+      {/* 中：模式切换，始终居中且不可压缩 */}
+      <div className="flex-shrink-0 px-1">
         <ModeSwitch />
       </div>
 
-      {/* 右：工具按钮 */}
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-0.5">
+      {/* 右：工具按钮（各自不可压缩，宁可换到「更多」菜单也不挤中间） */}
+      <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-0.5 [&>*]:flex-shrink-0">
         {right}
       </div>
     </header>

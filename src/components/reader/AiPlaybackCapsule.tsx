@@ -70,8 +70,9 @@ export default function AiPlaybackCapsule({
 
   const isHeader = variant === 'header'
   // 胶囊整体中性透明；只有主播放键用主题色点缀
+  // 注意：display 交给各使用点（窄屏要能隐藏上一句/下一句）
   const sideBtn =
-    'flex h-6 w-6 items-center justify-center rounded text-fg-muted transition-colors hover:bg-primary/10 hover:text-primary '
+    'h-6 w-6 items-center justify-center rounded text-fg-muted transition-colors hover:bg-primary/10 hover:text-primary '
 
   return (
     <div
@@ -84,7 +85,14 @@ export default function AiPlaybackCapsule({
       }
       title={preview || '点击正文句子设定播放起点，再按播放'}
     >
-      <button type="button" onClick={onPrevSentence} className={sideBtn} title="上一句" aria-label="上一句">
+      {/* 窄窗口只留播放/暂停：上一句下一句收进「更多」不值当，键盘与点击正文也能换句 */}
+      <button
+        type="button"
+        onClick={onPrevSentence}
+        className={`${sideBtn} hidden md:flex`}
+        title="上一句"
+        aria-label="上一句"
+      >
         <SkipBack className="h-3.5 w-3.5" />
       </button>
       <button
@@ -96,7 +104,13 @@ export default function AiPlaybackCapsule({
       >
         {playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3 fill-current" />}
       </button>
-      <button type="button" onClick={onNextSentence} className={sideBtn} title="下一句" aria-label="下一句">
+      <button
+        type="button"
+        onClick={onNextSentence}
+        className={`${sideBtn} hidden md:flex`}
+        title="下一句"
+        aria-label="下一句"
+      >
         <SkipForward className="h-3.5 w-3.5" />
       </button>
       <span
