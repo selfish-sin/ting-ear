@@ -9,8 +9,13 @@ import type {
   TranscriptSegment,
   TranscriptSession
 } from '../../src/global'
+import { createHash } from 'node:crypto'
 import { chapterKey } from '../../src/utils/bookData'
-import { resolveSegmentText, segmentHasText } from '../../src/utils/transcriptText'
+import {
+  computeTranscriptInputSignature,
+  resolveSegmentText,
+  segmentHasText
+} from '../../src/utils/transcriptText'
 import { normalizeQuote, similarity } from '../utils/quoteText'
 import {
   applyConsolidationPlan,
@@ -108,10 +113,17 @@ export class TranscriptAnalysisService {
     const controller = new AbortController()
     this.controllers.set(key, controller)
     try {
+      // 运行中也要保留上一次成功结果与删除墓碑；关闭状态则随新结果重新打开
       const running = await this.deps.transcript.applyAnalysis(
         bookId,
         sessionId,
-        { summary: '', findings: [], status: 'running' },
+        {
+          summary: '',
+          findings: [],
+          status: 'running',
+          inputFingerprint: computeTranscriptInputSignature(session),
+          ...carryOverAnalysis(session.analysis)
+        },
         []
       )
       this.deps.emit({
@@ -289,11 +301,16 @@ export class TranscriptAnalysisService {
         analyzed,
         results: segmentResults
       })
+      const carry = carryOverAnalysis(initial.analysis)
       const analysis: TranscriptAnalysis = {
         summary,
-        findings: anchoredFindings,
+        // 用户删掉的条目不会因为重新整理复活（D1）
+        findings: filterTombstones(anchoredFindings, initial.analysis?.removedFindingIds),
         status: 'done',
-        error: errors.length ? errors.join('；') : undefined
+        error: errors.length ? errors.join('；') : undefined,
+        generatedAt: new Date().toISOString(),
+        inputFingerprint: computeTranscriptInputSignature(initial),
+        ...carry
       }
       const saved = await this.deps.transcript.applyAnalysis(bookId, sessionId, analysis, patches)
       this.deps.emit({
@@ -312,7 +329,13 @@ export class TranscriptAnalysisService {
         const cancelled = await this.deps.transcript.applyAnalysis(
           bookId,
           sessionId,
-          { summary: '', findings: [], status: 'cancelled', error: '分析已取消' },
+          {
+            summary: '',
+            findings: [],
+            status: 'cancelled',
+            error: '分析已取消',
+            ...carryOverAnalysis(initial.analysis)
+          },
           []
         )
         this.deps.emit({
@@ -329,7 +352,13 @@ export class TranscriptAnalysisService {
       const failed = await this.deps.transcript.applyAnalysis(
         bookId,
         sessionId,
-        { summary: '', findings: [], status: 'failed', error: message },
+        {
+          summary: '',
+          findings: [],
+          status: 'failed',
+          error: message,
+          ...carryOverAnalysis(initial.analysis)
+        },
         []
       )
       this.deps.emit({
@@ -596,6 +625,53 @@ export class TranscriptAnalysisService {
   }
 }
 
+/**
+ * 运行/失败/取消时保留的字段：
+ * - lastSuccess：本次将被覆盖的上一份成功结果（failure 时仍可查看）；
+ * - removedFindingIds：删除墓碑跨重新整理保留（D1，需用户显式恢复才复活）；
+ * dismissedAt / clearedAt 不保留：新结果要重新可见。
+ */
+function carryOverAnalysis(previous?: TranscriptAnalysis): Partial<TranscriptAnalysis> {
+  if (!previous) return {}
+  const replaced =
+    previous.status === 'done' && (previous.summary.trim() || previous.findings.length > 0)
+      ? {
+          summary: previous.summary,
+          findings: previous.findings,
+          generatedAt: previous.generatedAt || ''
+        }
+      : previous.lastSuccess
+  return {
+    ...(replaced ? { lastSuccess: replaced } : {}),
+    ...(previous.removedFindingIds?.length
+      ? { removedFindingIds: previous.removedFindingIds }
+      : {})
+  }
+}
+
+/** 按删除墓碑过滤（重新整理不复活被删条目） */
+export function filterTombstones<T extends { id: string }>(
+  findings: T[],
+  removedIds?: string[]
+): T[] {
+  if (!removedIds?.length) return findings
+  const removed = new Set(removedIds)
+  return findings.filter((finding) => !removed.has(finding.id))
+}
+
+/**
+ * finding id 必须跨整理稳定：删除墓碑、存笔记映射（finding-<id>）都靠它。
+ * 用「类型 + 书文出处 + 文本」哈希，不能用时间戳，否则重新整理后 id 全变、墓碑失效。
+ */
+export function stableFindingId(
+  text: string,
+  kind: string,
+  anchor?: { sentenceIndex: number; chapterKey: string }
+): string {
+  const payload = `${kind}|${anchor ? `${anchor.sentenceIndex}:${anchor.chapterKey}` : ''}|${text.trim()}`
+  return `f-${createHash('sha1').update(payload).digest('hex').slice(0, 12)}`
+}
+
 function buildRanges(book: BookData, session: TranscriptSession): Range[] {
   const seen = new Set<number>()
   const ranges: Range[] = []
@@ -813,11 +889,11 @@ function buildFindings(
   findings: FindingResult[],
   ctx: { session: TranscriptSession; analyzed: TranscriptSegment[]; results: Map<string, SegmentResult> }
 ): TranscriptFinding[] {
-  return findings.map((finding, index) => {
+  const built = findings.map((finding) => {
     const oral = resolveOralSource(finding.segmentIds, ctx.analyzed, ctx.results)
     const anchor = resolveAnchor(book, ranges, finding.anchorQuote, oral?.chapterIndex)
     const result: TranscriptFinding = {
-      id: `f-${Date.now()}-${index}`,
+      id: stableFindingId(finding.text, finding.kind, anchor),
       text: finding.text,
       kind: finding.kind,
       anchor
@@ -847,6 +923,13 @@ function buildFindings(
       }
     }
     return result
+  })
+  // 同文本同出处的重复发现只保留一条（稳定 id 会撞）
+  const seen = new Set<string>()
+  return built.filter((finding) => {
+    if (seen.has(finding.id)) return false
+    seen.add(finding.id)
+    return true
   })
 }
 

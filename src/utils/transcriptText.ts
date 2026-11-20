@@ -47,6 +47,32 @@ export function isUserEdited(
   return typeof segment?.editedText === 'string' && !!segment.editedText.trim()
 }
 
+/**
+ * 整理输入签名：段顺序 + 段 id + 输入文本（同步、无依赖，渲染层与主进程共用）。
+ *
+ * 输入文本只取 ASR 原稿或人工稿，**不含 correctedText**——清洗稿是整理自己的产物，
+ * 算进来会让每次成功整理后立刻被判成 stale；intent/anchor 同理。用途：判断
+ * 「转写改过了，当前结果基于旧稿」。
+ */
+export function computeTranscriptInputSignature(session: {
+  segments: Array<Pick<TranscriptSegment, 'id' | 'rawText' | 'editedText'>>
+}): string {
+  let hash = 0x811c9dc5
+  const feed = (text: string): void => {
+    for (let index = 0; index < text.length; index++) {
+      hash ^= text.charCodeAt(index)
+      hash = Math.imul(hash, 0x01000193)
+    }
+  }
+  for (const segment of session.segments || []) {
+    feed(segment.id)
+    feed('\u0001')
+    feed(isUserEdited(segment) ? segment.editedText || '' : segment.rawText || '')
+    feed('\u0002')
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
 export type ResolvedTextSource = 'user_edited' | 'corrected' | 'raw'
 
 /**

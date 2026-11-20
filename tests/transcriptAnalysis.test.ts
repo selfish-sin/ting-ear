@@ -7,10 +7,26 @@ import {
   parseJson,
   resolveAnchor
 } from '../electron/services/transcript-analysis'
+import { computeTranscriptInputSignature } from '../src/utils/transcriptText'
 import type { BookData, TranscriptSegment, TranscriptSession } from '../src/global'
 
 let passed = 0
 let failed = 0
+
+async function check(label: string, fn: () => boolean | Promise<boolean>): Promise<void> {
+  try {
+    if (await fn()) {
+      passed++
+      console.log(`  ok ${label}`)
+    } else {
+      failed++
+      console.log(`  fail ${label} - assertion returned false`)
+    }
+  } catch (error) {
+    failed++
+    console.log(`  fail ${label} - threw: ${(error as Error).message}`)
+  }
+}
 
 function assert(label: string, fn: () => boolean): void {
   try {
@@ -251,4 +267,155 @@ async function runServiceTests(): Promise<void> {
   if (failed > 0) process.exit(1)
 }
 
-void runServiceTests()
+/** 生命周期：稳定 finding id / 墓碑不复活 / 失败保留上次成功 / 输入签名随改稿变化 */
+async function runLifecycleTests(): Promise<void> {
+  const chapterBook = {
+    id: 'b-life',
+    sentences: ['第一句原文。', '昔在黄帝，生而神灵。'],
+    chapters: [{ title: '第一章', startIndex: 0, sentenceCount: 2 }],
+    structureMeta: { contentHash: 'hash-life' }
+  } as unknown as BookData
+  let current = {
+    id: 's-life',
+    bookId: 'b-life',
+    startTime: Date.now() - 60_000,
+    startChapterKey: '0:0:2',
+    bookContentHash: 'hash-life',
+    navLog: [{ chapterKey: '0:0:2', chapterIndex: 0, title: '第一章', startIndex: 0, ts: 0 }],
+    segments: [
+      {
+        id: 'seg-a',
+        timeRange: [0, 3000],
+        chapterIndex: 0,
+        chapterRef: '0:0:2',
+        rawText: '我觉得这里是在讲天赋',
+        status: 'transcribed',
+        intent: 'comment'
+      },
+      {
+        id: 'seg-b',
+        timeRange: [3000, 6000],
+        chapterIndex: 0,
+        chapterRef: '0:0:2',
+        rawText: '昔在黄帝生而神灵',
+        status: 'transcribed',
+        intent: 'reading'
+      }
+    ],
+    analysis: undefined,
+    engineId: 'test',
+    revision: 1,
+    schema: 1
+  } as unknown as TranscriptSession
+  const transcript = {
+    getSession: () => current,
+    applyAnalysis: async (
+      _bookId: string,
+      _sessionId: string,
+      analysis: unknown,
+      patches: Array<{ id: string; patch: Record<string, unknown> }>
+    ) => {
+      current = {
+        ...current,
+        analysis: analysis as TranscriptSession['analysis'],
+        segments: current.segments.map((segment) => {
+          const patch = patches.find((item) => item.id === segment.id)
+          return patch ? ({ ...segment, ...patch.patch } as TranscriptSegment) : segment
+        })
+      } as TranscriptSession
+      return current
+    }
+  }
+  let failLoad = false
+  const service = new TranscriptAnalysisService({
+    transcript: transcript as never,
+    loadBook: async () => (failLoad ? null : chapterBook),
+    callText: async (messages) => {
+      const prompt = messages[messages.length - 1].content
+      if (prompt.includes('待判断的转写段')) {
+        return JSON.stringify({
+          segments: [
+            { id: 'seg-a', intent: 'comment', cleanedText: '我觉得这里是在讲天赋' },
+            { id: 'seg-b', intent: 'reading', cleanedText: '昔在黄帝，生而神灵', anchorQuote: '生而神灵' }
+          ]
+        })
+      }
+      return JSON.stringify({
+        summary: '这次的小结',
+        findings: [
+          {
+            text: '把生而神灵理解为天赋',
+            kind: 'insight',
+            anchorQuote: '生而神灵',
+            segmentIds: ['seg-a']
+          },
+          { text: '第二个发现', kind: 'confusion', segmentIds: ['seg-a'] }
+        ]
+      })
+    },
+    emit: () => undefined,
+    log: () => undefined
+  })
+
+  await service.run('b-life', 's-life')
+  await waitForDone(() => current)
+  const firstIds = (current.analysis?.findings || []).map((item) => item.id)
+  const firstFingerprint = current.analysis?.inputFingerprint
+
+  assert('success writes generatedAt and inputFingerprint', () => {
+    return (
+      current.analysis?.status === 'done' &&
+      Boolean(current.analysis?.generatedAt) &&
+      Boolean(firstFingerprint) &&
+      firstIds.length === 2
+    )
+  })
+
+  await check('finding ids stay stable across re-analysis', async () => {
+    await service.run('b-life', 's-life')
+    await waitForDone(() => current)
+    const again = (current.analysis?.findings || []).map((item) => item.id)
+    return again.join(',') === firstIds.join(',')
+  })
+
+  await check('removed findings stay removed after re-analysis (tombstone)', async () => {
+    current = {
+      ...current,
+      analysis: { ...current.analysis!, removedFindingIds: [firstIds[0]] }
+    }
+    await service.run('b-life', 's-life')
+    await waitForDone(() => current)
+    const ids = (current.analysis?.findings || []).map((item) => item.id)
+    return !ids.includes(firstIds[0]) && ids.includes(firstIds[1]) && current.analysis?.removedFindingIds?.includes(firstIds[0]) === true
+  })
+
+  assert('failed run keeps the previous successful result in lastSuccess', async () => {
+    failLoad = true
+    await service.run('b-life', 's-life')
+    await waitForDone(() => current)
+    return (
+      current.analysis?.status === 'failed' &&
+      current.analysis?.summary === '' &&
+      current.analysis?.lastSuccess?.summary === '这次的小结' &&
+      (current.analysis?.lastSuccess?.findings.length || 0) === 1
+    )
+  })
+
+  assert('editing a segment changes the input signature, stored fingerprint stays', async () => {
+    failLoad = false
+    const before = computeTranscriptInputSignature({ segments: current.segments })
+    current = {
+      ...current,
+      segments: current.segments.map((segment) =>
+        segment.id === 'seg-a' ? { ...segment, editedText: '我认为这里讲的是天赋' } : segment
+      )
+    }
+    const after = computeTranscriptInputSignature({ segments: current.segments })
+    return before !== after && current.analysis?.inputFingerprint === firstFingerprint && before === firstFingerprint
+  })
+
+  console.log(`\nTranscript analysis lifecycle: ${passed} passed, ${failed} failed\n`)
+  if (failed > 0) process.exit(1)
+}
+
+void runServiceTests().then(runLifecycleTests)

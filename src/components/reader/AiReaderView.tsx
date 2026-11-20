@@ -33,7 +33,7 @@ import { useAtlasStore } from '../../stores/atlasStore'
 import { useTranscriptStore } from '../../stores/transcriptStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { resolveTranscriptChapter } from '../../utils/transcriptEvidence'
-import { resolveSegmentText, segmentHasText } from '../../utils/transcriptText'
+import { resolveSegmentText } from '../../utils/transcriptText'
 import { AsrUploadQueue } from '../../utils/asrUploadQueue'
 import { entitiesForChapter, expandSearchTerms } from '../../utils/atlasView'
 import { useRecorder } from '../../hooks/useRecorder'
@@ -265,8 +265,8 @@ export function AiReaderContent({
   const [asrEngine, setAsrEngine] = useState<AsrEngineConfig | null>(null)
   const [analysisBusy, setAnalysisBusy] = useState(false)
   const [analysisError, setAnalysisError] = useState<string | undefined>(undefined)
-  /** 停录收尾阶段：录音中 → 正在收尾 → 等尾段转写 → 分析中 */
-  const [wrapUpPhase, setWrapUpPhase] = useState<'idle' | 'stopping' | 'waiting_transcript' | 'analyzing'>('idle')
+  /** 停录收尾阶段：收尾只做保存（不跑模型），分析由用户主动发起 */
+  const [wrapUpPhase, setWrapUpPhase] = useState<'idle' | 'stopping' | 'waiting_transcript'>('idle')
   const [memoryResult, setMemoryResult] = useState<TranscriptMemoryResult | null>(null)
   const [memoryRefreshToken, setMemoryRefreshToken] = useState(0)
   const [forceMemoryConfirm, setForceMemoryConfirm] = useState(false)
@@ -336,7 +336,7 @@ export function AiReaderContent({
   >([])
   /** 收尾入口在下方定义；换书 effect 通过 ref 调用，避免声明顺序问题 */
   const finalizeRecordingRef = useRef<
-    (options: { analyze: boolean; session?: TranscriptSession }) => Promise<void>
+    (options?: { session?: TranscriptSession }) => Promise<void>
   >(async () => undefined)
   const sessionStartRef = useRef(0)
   const navLogRef = useRef(new ChapterNavLog())
@@ -537,7 +537,7 @@ export function AiReaderContent({
     setMemoryResult(null)
     setMemoryRetryBusy(false)
     useTranscriptStore.getState().setSession(null)
-    if (stale) void finalizeRecordingRef.current({ analyze: false, session: stale })
+    if (stale) void finalizeRecordingRef.current({ session: stale })
   }, [currentBook?.id])
 
   // 读取当前转写引擎，用于面板展示与 Key 就绪提示
@@ -753,7 +753,7 @@ export function AiReaderContent({
    * 顺序：停录接收尾段 → 等该会话转写归零 → 保存 endTime/navLog → （可选）自动分析。
    */
   const finalizeRecording = useCallback(
-    async (options: { analyze: boolean; session?: TranscriptSession }) => {
+    async (options: { session?: TranscriptSession } = {}) => {
       const session = options.session ?? sessionRef.current
       if (!session) {
         if (recorder.isRecording) await recorder.stop()
@@ -780,20 +780,13 @@ export function AiReaderContent({
             `保存转写会话失败：${error instanceof Error ? error.message : String(error)}`
           )
         }
-        if (options.analyze) {
-          const current = useTranscriptStore.getState().session
-          if (current?.id === session.id && current.segments.some((item) => segmentHasText(item))) {
-            setWrapUpPhase('analyzing')
-            await startAnalysis(session.bookId, session.id, { memoryConsolidation: 'auto' })
-          }
-        }
       } finally {
         setWrapUpPhase('idle')
         // 收尾期间用户可能已在新书开录：只清自己这一条
         if (sessionRef.current?.id === session.id) sessionRef.current = null
       }
     },
-    [loadSessionSummaries, recorder, settleTranscriptTasks, showToast, startAnalysis]
+    [loadSessionSummaries, recorder, settleTranscriptTasks, showToast]
   )
 
   finalizeRecordingRef.current = finalizeRecording
@@ -920,7 +913,7 @@ export function AiReaderContent({
     if (readerMode === 'ai-reading') return
     const session = sessionRef.current
     if (!session) return
-    void finalizeRecordingRef.current({ analyze: false, session })
+    void finalizeRecordingRef.current({ session })
   }, [readerMode])
 
   // 卸载离开阅读：不能 await，但仍尽力保存会话尾段元数据（麦克风由 useRecorder cleanup 释放）
@@ -928,7 +921,7 @@ export function AiReaderContent({
     return () => {
       const session = sessionRef.current
       if (!session) return
-      void finalizeRecordingRef.current({ analyze: false, session })
+      void finalizeRecordingRef.current({ session })
     }
   }, [])
 
@@ -937,7 +930,7 @@ export function AiReaderContent({
     const unsubscribe = window.api.onWindowWillHide(() => {
       const session = sessionRef.current
       if (!session) return
-      void finalizeRecordingRef.current({ analyze: false, session })
+      void finalizeRecordingRef.current({ session })
     })
     return unsubscribe
   }, [])
@@ -945,7 +938,8 @@ export function AiReaderContent({
   const handleToggleRecording = useCallback(async () => {
     if (wrapUpPhase !== 'idle' || analysisBusy || memoryRetryBusy || recorder.isStarting) return
     if (recorder.isRecording) {
-      await finalizeRecording({ analyze: true })
+      // 停录只保存：分析与记忆整合由用户显式发起（默认不花模型调用）
+      await finalizeRecording()
       return
     }
 
@@ -1113,21 +1107,34 @@ export function AiReaderContent({
     }
   }, [showToast])
 
-  const handleRunAnalysis = useCallback(async () => {
-    const session = useTranscriptStore.getState().session
-    if (!session) return
-    const bookId = currentBook?.id || session.bookId
-    if (wrapUpPhase !== 'idle' || analysisBusy || memoryRetryBusy) {
-      showToast?.('warning', '正在收尾本次录音，请稍候')
-      return
-    }
-    if (recorder.isRecording) {
-      showToast?.('warning', '请先停止录音再分析')
-      return
-    }
-    // 手动重分析不重跑记忆整合，避免同一输入反复调模型
-    await startAnalysis(bookId, session.id, { memoryConsolidation: 'skip' })
-  }, [analysisBusy, currentBook, memoryRetryBusy, recorder.isRecording, showToast, startAnalysis, wrapUpPhase])
+  const handleRunAnalysis = useCallback(
+    async (options?: { skipMemory?: boolean }) => {
+      const session = useTranscriptStore.getState().getDisplayedSession()
+      if (!session) return
+      const bookId = currentBook?.id || session.bookId
+      if (wrapUpPhase !== 'idle' || analysisBusy || memoryRetryBusy) {
+        showToast?.('warning', '正在收尾本次录音，请稍候')
+        return
+      }
+      if (recorder.isRecording) {
+        showToast?.('warning', '请先停止录音再整理')
+        return
+      }
+      // 记忆开启时默认 auto（幂等整合）；用户勾"只整理不更新记忆"才 skip
+      const mode: 'auto' | 'skip' = memoryEnabled && !options?.skipMemory ? 'auto' : 'skip'
+      await startAnalysis(bookId, session.id, { memoryConsolidation: mode })
+    },
+    [
+      analysisBusy,
+      currentBook,
+      memoryEnabled,
+      memoryRetryBusy,
+      recorder.isRecording,
+      showToast,
+      startAnalysis,
+      wrapUpPhase
+    ]
+  )
 
   /** 记忆引文来自口述，只定位可核实的来源章。 */
   const handleOpenTextEvidence = useCallback(
@@ -2415,6 +2422,7 @@ export function AiReaderContent({
                   exporting={exporting}
                   analysisBusy={analysisBusy}
                   analysisError={analysisError}
+                  memoryEnabled={memoryEnabled}
                   wrapUpPhase={wrapUpPhase}
                   sessions={sessionSummaries}
                   viewingHistory={Boolean(viewSession)}

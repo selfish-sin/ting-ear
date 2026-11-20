@@ -166,6 +166,22 @@ export interface TranscriptAnalysis {
   findings: TranscriptFinding[]
   status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
   error?: string
+  /** 结果生成时间（ISO）；旧数据缺失时按未知处理 */
+  generatedAt?: string
+  /** 生成这份结果时的整理输入签名（见 computeTranscriptInputSignature） */
+  inputFingerprint?: string
+  /** 用户关闭结果区（结果仍保留，可重新打开） */
+  dismissedAt?: string
+  /** 用户删除的 finding id 墓碑：重新整理不会复活，除非显式恢复 */
+  removedFindingIds?: string[]
+  /** 用户清空过本次结果（列表不能显示成「未分析」） */
+  clearedAt?: string
+  /** 上一次成功结果：运行/失败/取消时继续展示，不丢上次成果 */
+  lastSuccess?: {
+    summary: string
+    findings: TranscriptFinding[]
+    generatedAt: string
+  }
 }
 
 export interface TranscriptSession {

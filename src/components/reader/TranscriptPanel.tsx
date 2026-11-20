@@ -22,7 +22,10 @@ interface Props {
   onToggle: () => void
   onJumpToSentence?: (sentenceIndex: number) => void
   activeSentenceIndex?: number | null
-  onRunAnalysis?: () => void
+  /** 整理：skipMemory=true 表示只整理、不更新伴读记忆 */
+  onRunAnalysis?: (options?: { skipMemory?: boolean }) => void
+  /** 伴读记忆开关：关闭时不展示记忆相关选项 */
+  memoryEnabled?: boolean
   onForceMemory?: () => void
   onCancelAnalysis?: () => void
   onPushFinding?: (findingId: string) => void
@@ -32,8 +35,8 @@ interface Props {
   exporting?: boolean
   analysisBusy?: boolean
   analysisError?: string
-  /** 停录收尾阶段：界面显示进度并禁用重复操作 */
-  wrapUpPhase?: 'idle' | 'stopping' | 'waiting_transcript' | 'analyzing'
+  /** 停录收尾阶段：界面显示进度并禁用重复操作（收尾只保存，不再有 analyzing） */
+  wrapUpPhase?: 'idle' | 'stopping' | 'waiting_transcript'
   /** 本书录音历史（回听入口） */
   sessions?: TranscriptSessionSummary[]
   viewingHistory?: boolean
@@ -112,6 +115,7 @@ export default function TranscriptPanel({
   onJumpToSentence,
   activeSentenceIndex,
   onRunAnalysis,
+  memoryEnabled = false,
   onForceMemory,
   onCancelAnalysis,
   onPushFinding,
@@ -175,9 +179,15 @@ export default function TranscriptPanel({
       ? '正在收尾…'
       : wrapUpPhase === 'waiting_transcript'
         ? `等待转写完成${transcribing > 0 ? `（剩余 ${transcribing} 段）` : ''}…`
-        : wrapUpPhase === 'analyzing'
-          ? '正在分析…'
-          : ''
+        : ''
+  const [skipMemory, setSkipMemory] = useState(false)
+  const analysisStatus = session?.analysis?.status
+  const analysisLabel =
+    analysisStatus === 'done'
+      ? '重新整理'
+      : analysisStatus === 'failed' || analysisStatus === 'cancelled'
+        ? '重试整理'
+        : '整理这次录音'
 
   // === 人工改稿：录音/收尾期间禁止编辑（保守策略），切换录音时确认草稿归属 ===
   const editingLocked = isRecording || wrappingUp
@@ -627,7 +637,7 @@ export default function TranscriptPanel({
           <div className="flex gap-1.5">
             <button
               type="button"
-              onClick={onRunAnalysis}
+              onClick={() => onRunAnalysis?.({ skipMemory })}
               disabled={!onRunAnalysis || analysisBusy || viewingHistory || session.segments.length === 0}
               className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
             >
@@ -636,7 +646,7 @@ export default function TranscriptPanel({
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              {analysisBusy ? '分析中…' : session.analysis?.status === 'done' ? '重新分析' : '停录分析'}
+              {analysisBusy ? '整理中…' : analysisLabel}
             </button>
             {analysisBusy && onCancelAnalysis && (
               <button
@@ -649,6 +659,22 @@ export default function TranscriptPanel({
             )}
           </div>
         )}
+        {session && !isRecording && memoryEnabled && !analysisBusy && (
+          <label className="mt-1.5 flex items-start gap-1.5 text-[10px] leading-relaxed text-fg-subtle">
+            <input
+              type="checkbox"
+              checked={skipMemory}
+              onChange={(event) => setSkipMemory(event.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              只整理，不更新伴读记忆
+              {skipMemory
+                ? ''
+                : '（默认会同时更新本书记忆，额外 1 次模型调用；跨书知识由 LLM Wiki 负责）'}
+            </span>
+          </label>
+        )}
         {session && !isRecording && !viewingHistory && onForceMemory && (
           <button
             type="button"
@@ -656,7 +682,7 @@ export default function TranscriptPanel({
             disabled={analysisBusy || memoryRetryBusy || wrappingUp || session.segments.length === 0}
             className="mt-1.5 w-full rounded-xl border border-line px-3 py-1.5 text-[11px] text-fg-muted transition-colors hover:bg-surface-muted disabled:opacity-50"
           >
-            重新分析并整合记忆…
+            重新整理并强制更新本书记忆…
           </button>
         )}
         {session && !isRecording && onExport && (
