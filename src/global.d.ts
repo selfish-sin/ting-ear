@@ -83,6 +83,12 @@ export type AsrAudioFormat = 'webm' | 'wav' | 'mp3' | 'm4a' | 'ogg'
 
 // === 朗读伴读・转写台 ===
 
+export interface BookDeleteResult {
+  success: boolean
+  error?: string
+  warning?: string
+}
+
 export interface TranscriptAnchor {
   sentenceIndex: number
   chapterKey: string
@@ -809,7 +815,7 @@ export interface Api {
   onExportError: (callback: (data: { message: string }) => void) => () => void
 
   // Book operations
-  deleteBook: (bookId: string) => Promise<{ success: boolean; error?: string }>
+  deleteBook: (bookId: string) => Promise<BookDeleteResult>
   reprocessBook: (bookId: string) => Promise<{
     success: boolean
     book?: BookData

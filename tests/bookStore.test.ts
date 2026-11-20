@@ -123,7 +123,33 @@ void (async () => {
 
     console.log('  ok renameChaptersBatch applies map with one persist')
     console.log('  ok renameChaptersBatch skips invalid entries atomically')
-    console.log('Book store result: 4 passed')
+    globalRef.window = {
+      api: {
+        deleteBook: async () => ({ success: false, error: '模拟磁盘失败' })
+      }
+    }
+    const removed = await useBookStore.getState().removeBook(batchBook.id)
+    assert.equal(removed, false)
+    assert.ok(useBookStore.getState().books.some((item) => item.id === batchBook.id),
+      'failed deletion must retain the shelf entry')
+    assert.equal(useBookStore.getState().currentBook?.id, batchBook.id,
+      'failed deletion must retain the reading session')
+    let deleteCalls = 0
+    globalRef.window = {
+      api: {
+        deleteBook: async () => {
+          deleteCalls += 1
+          return { success: true, warning: '书级记忆清理失败' }
+        }
+      }
+    }
+    const warnings: string[] = []
+    assert.equal(await useBookStore.getState().removeBook(batchBook.id, (message) => warnings.push(message)), true)
+    assert.equal(deleteCalls, 1)
+    assert.equal(useBookStore.getState().books.length, 0)
+    assert.deepEqual(warnings, ['书级记忆清理失败'])
+    console.log('  ok book deletion retains failed entries and calls persistence once on success')
+    console.log('Book store result: 5 passed')
   } catch (error) {
     console.error('Book store batch rename FAIL:', error)
     process.exitCode = 1

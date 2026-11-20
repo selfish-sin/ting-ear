@@ -9,7 +9,7 @@ import type { SettingsService } from '../services/settings-service'
 import type { EngineManager } from '../services/tts-engines/engine-manager'
 import { checkMemoryMigrationConflicts } from '../services/ai/memory-store'
 import type { MemoryStore } from '../services/ai/memory-store'
-import type { BookData, Bookmark, CustomAlbum } from '../../src/global'
+import type { BookData, BookDeleteResult, Bookmark, CustomAlbum } from '../../src/global'
 import type { BookPatch } from '../../src/global'
 import { BookTaskService } from '../services/book-task-service'
 import { validateAlbums } from '../../src/utils/albumUtils'
@@ -622,12 +622,13 @@ export function registerFileHandlers(
   })
 
   // === Delete a book ===
-  ipcMain.handle('file:deleteBook', async (_event, bookId: string) => {
+  ipcMain.handle('file:deleteBook', async (_event, bookId: string): Promise<BookDeleteResult> => {
     if (!isBookId(bookId)) {
       return { success: false, error: '书籍 ID 无效' }
     }
     try {
       libraryStorage.deleteBook(bookId)
+      const cleanupWarnings: string[] = []
       try {
         const albums = validateAlbums(loadJsonFile<unknown>('albums.json', []))
         const cleanedAlbums = albums.map((album) => ({
@@ -648,15 +649,21 @@ export function registerFileHandlers(
             )
           )
         }
-      } catch {
-        // A malformed album file should not prevent deleting the book.
+      } catch (error) {
+        cleanupWarnings.push('书已删除，专辑引用清理失败')
+        logService.warn('Storage', '删除书籍后的专辑引用清理失败', String(error), { bookId })
       }
       // Also delete bookmarks for this book
       const bookmarkFile = join(getDataDir(), 'bookmarks.json')
-      if (existsSync(bookmarkFile)) {
-        const bookmarks = JSON.parse(readFileSync(bookmarkFile, 'utf-8'))
-        const filteredBookmarks = bookmarks.filter((b: { bookId: string }) => b.bookId !== bookId)
-        await saveJsonFile('bookmarks.json', filteredBookmarks)
+      try {
+        if (existsSync(bookmarkFile)) {
+          const bookmarks = JSON.parse(readFileSync(bookmarkFile, 'utf-8'))
+          const filteredBookmarks = bookmarks.filter((b: { bookId: string }) => b.bookId !== bookId)
+          await saveJsonFile('bookmarks.json', filteredBookmarks)
+        }
+      } catch (error) {
+        cleanupWarnings.push('书已删除，书签引用清理失败')
+        logService.warn('Storage', '删除书籍后的书签清理失败', String(error), { bookId })
       }
       // 书级记忆 best-effort 清理：失败只告警，不阻塞删书；全局文件不动
       if (memoryStore) {
@@ -667,6 +674,7 @@ export function registerFileHandlers(
               removed: memoryResult.removed.length
             })
           } else {
+            cleanupWarnings.push(`书已删除，书级记忆清理失败：${memoryResult.warning || bookId}`)
             logService.warn(
               'TranscriptMemory',
               `删除书籍后清理书级记忆失败: ${bookId}`,
@@ -674,11 +682,12 @@ export function registerFileHandlers(
             )
           }
         } catch (error) {
+          cleanupWarnings.push(`书已删除，书级记忆清理失败：${String(error)}`)
           logService.warn('TranscriptMemory', `删除书籍后清理书级记忆异常: ${bookId}`, String(error))
         }
       }
       logService.info('Storage', `删除书籍: ${bookId}`)
-      return { success: true }
+      return { success: true, ...(cleanupWarnings.length ? { warning: cleanupWarnings.join('；') } : {}) }
     } catch (error) {
       return { success: false, error: String(error) }
     }

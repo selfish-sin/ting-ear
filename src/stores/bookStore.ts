@@ -58,7 +58,7 @@ interface BookState {
   restoreChapterTitle: (bookId: string, chapterIndex: number) => Promise<boolean>
   deleteEditRecord: (bookId: string, recordId: string) => Promise<boolean>
   /** 删除书籍：唯一落盘入口，返回是否成功（避免书架层重复调 IPC） */
-  removeBook: (bookId: string) => Promise<boolean>
+  removeBook: (bookId: string, onWarning?: (message: string) => void) => Promise<boolean>
   setCurrentBook: (book: BookData | null) => void
   setSentences: (sentences: string[]) => void
   setChapters: (chapters: Chapter[]) => void
@@ -385,21 +385,22 @@ export const useBookStore = create<BookState>((set, get) => ({
 
   deleteEditRecord: (bookId, recordId) => persistPatch(bookId, { kind: 'delete-edit-record', recordId }),
 
-  removeBook: (bookId) => {
-    set((s) => ({
-      books: s.books.filter((b) => b.id !== bookId),
-      currentBook: s.currentBook?.id === bookId ? null : s.currentBook,
-      sentences: s.currentBook?.id === bookId ? [] : s.sentences,
-      chapters: s.currentBook?.id === bookId ? [] : s.chapters,
-      sentenceRange: s.currentBook?.id === bookId ? null : s.sentenceRange,
-      currentVersionId: s.currentBook?.id === bookId ? null : s.currentVersionId
-    }))
-    dirtyBooks.delete(bookId)
-    lastUse.delete(bookId)
+  removeBook: (bookId, onWarning) => {
     return queueBookWrite(bookId, async () => {
       try {
         const result = await window.api?.deleteBook(bookId)
         if (!result?.success) throw new Error(result?.error || '删除书籍失败')
+        set((s) => ({
+          books: s.books.filter((b) => b.id !== bookId),
+          currentBook: s.currentBook?.id === bookId ? null : s.currentBook,
+          sentences: s.currentBook?.id === bookId ? [] : s.sentences,
+          chapters: s.currentBook?.id === bookId ? [] : s.chapters,
+          sentenceRange: s.currentBook?.id === bookId ? null : s.sentenceRange,
+          currentVersionId: s.currentBook?.id === bookId ? null : s.currentVersionId
+        }))
+        dirtyBooks.delete(bookId)
+        lastUse.delete(bookId)
+        if (result.warning) onWarning?.(result.warning)
         return true
       } catch (error) {
         reportPersistenceError(error)

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { BookDeleteResult } from '../src/global'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { AtlasProgress, PlayerSnapshot, SubtitleStyle } from '../src/global'
 
@@ -27,7 +28,7 @@ const api = {
     ipcRenderer.on('file:import-progress', handler)
     return () => ipcRenderer.removeListener('file:import-progress', handler)
   },
-  deleteBook: (bookId: string) => ipcRenderer.invoke('file:deleteBook', bookId),
+  deleteBook: (bookId: string): Promise<BookDeleteResult> => ipcRenderer.invoke('file:deleteBook', bookId),
   reprocessBook: (bookId: string) => ipcRenderer.invoke('book:reprocess', bookId),
   exportBookmarks: (bookId: string) => ipcRenderer.invoke('file:exportBookmarks', bookId),
   /** 导出全部笔记与书签为一个 Markdown（按书分组，含原文片段与批注） */
