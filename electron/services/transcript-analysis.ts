@@ -151,6 +151,11 @@ export class TranscriptAnalysisService {
     this.controllers.get(`${bookId}/${sessionId}`)?.abort()
   }
 
+  /** 是否有正在进行的分析（供后台整理避让） */
+  isBusy(): boolean {
+    return this.controllers.size > 0
+  }
+
   /** 供后台 Dream 复用：单会话整合，可过滤未达提升门槛的动作 */
   async consolidateSession(
     bookId: string,

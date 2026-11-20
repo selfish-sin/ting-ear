@@ -290,7 +290,7 @@ function selectCandidates(
   return { book: selectedBook, global: selectedGlobal, truncated }
 }
 
-function buildDiscoveryBlock(session: TranscriptSession): { text: string; truncated: boolean } {
+export function buildDiscoveryBlock(session: TranscriptSession): { text: string; truncated: boolean } {
   const lines: string[] = []
   const summary = session.analysis?.summary?.trim()
   if (summary) lines.push(`【本次小结】${foldInline(summary)}`)

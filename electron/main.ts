@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, globalShortcut, protocol, net } from 'electron'
+import { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, globalShortcut, protocol, net, powerMonitor } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { pathToFileURL } from 'url'
@@ -44,6 +44,14 @@ import { registerTranscriptMemoryHandlers } from './ipc/transcriptMemoryHandlers
 import { registerMemoryDreamHandlers } from './ipc/memoryDreamHandlers'
 import type { MemoryDreamController } from './ipc/memoryDreamHandlers'
 import { buildDreamQueueInput, MemoryDreamQueue } from './services/ai/memory-dream-queue'
+import { MemoryDreamStore } from './services/ai/memory-dream-store'
+import { MemoryDreamRunner } from './services/ai/memory-dream-runner'
+import { MemoryDreamScheduler } from './services/ai/memory-dream-scheduler'
+import { runDreamMaintenance } from './services/ai/memory-dream-maintenance'
+import {
+  MEMORY_DREAM_CHANNELS,
+  normalizeDreamSettings
+} from './services/ai/memory-dream-contract'
 import { AsrEngineManager } from './services/asr-engines/asr-engine-manager'
 import { TranscriptService } from './services/transcript-service'
 import { TranscriptAnalysisService } from './services/transcript-analysis'
@@ -331,13 +339,17 @@ app.whenReady().then(async () => {
   })
   registerFileHandlers(logService, settingsService, engineManager, memoryStore)
   const bookTasks = getBookTaskService()
+  const callAuxText = async (
+    messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
+    signal: AbortSignal
+  ): Promise<string> => {
+    const config = resolveEngine(mergeAiSettings(activeSettings.get().ai), 'aux')
+    return collectStreamText(config, messages, signal, { maxTokens: 2400 })
+  }
   const transcriptAnalysis = new TranscriptAnalysisService({
     transcript: transcriptService,
     memoryStore,
-    callText: async (messages, signal) => {
-      const config = resolveEngine(mergeAiSettings(activeSettings.get().ai), 'aux')
-      return collectStreamText(config, messages, signal, { maxTokens: 2400 })
-    },
+    callText: callAuxText,
     callConsolidationText: async (messages, signal) => {
       const config = resolveEngine(mergeAiSettings(activeSettings.get().ai), 'aux')
       return collectStreamText({ ...config, fallbackModel: '' }, messages, signal, {
@@ -368,13 +380,76 @@ app.whenReady().then(async () => {
     }
   })
   registerTranscriptMemoryHandlers(logService, memoryStore)
+  const dreamStore = new MemoryDreamStore(getDataDir, (level, message, detail) => {
+    if (level === 'error') activeLog.error('MemoryDream', message, detail)
+    else if (level === 'warn') activeLog.warn('MemoryDream', message, detail)
+    else activeLog.info('MemoryDream', message)
+  })
+  const dreamRunner = new MemoryDreamRunner({
+    queue: dreamQueue,
+    dreamStore,
+    transcript: transcriptService,
+    consolidateSession: (bookId, session, options) =>
+      transcriptAnalysis.consolidateSession(bookId, session, options),
+    callText: callAuxText,
+    getLimits: () => {
+      const config = normalizeDreamSettings(activeSettings.get().transcript)
+      return {
+        minChars: config.memoryMinChars,
+        minSegments: config.memoryMinSegments,
+        maxSessionsPerRun: config.dreamMaxSessionsPerRun
+      }
+    },
+    log: (level, message, detail) => {
+      if (level === 'error') activeLog.error('MemoryDream', message, detail)
+      else if (level === 'warn') activeLog.warn('MemoryDream', message, detail)
+      else activeLog.info('MemoryDream', message)
+    }
+  })
+  const dreamScheduler = new MemoryDreamScheduler({
+    queue: dreamQueue,
+    dreamStore,
+    runner: dreamRunner,
+    getSettings: () => activeSettings.get(),
+    isBusy: () => transcriptAnalysis.isBusy(),
+    idleSeconds: () => powerMonitor.getSystemIdleTime(),
+    uptimeSeconds: () => process.uptime(),
+    runMaintenance: () =>
+      runDreamMaintenance({
+        getDataDir,
+        memoryStore,
+        log: (level, message, detail) => {
+          if (level === 'error') activeLog.error('MemoryDream', message, detail)
+          else if (level === 'warn') activeLog.warn('MemoryDream', message, detail)
+          else activeLog.info('MemoryDream', message)
+        }
+      }),
+    notify: () => {
+      void dreamScheduler
+        .getStatus()
+        .then((status) => {
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) win.webContents.send(MEMORY_DREAM_CHANNELS.changed, status)
+          }
+        })
+        .catch((error) => {
+          activeLog.warn('MemoryDream', '推送整理状态失败', String(error))
+        })
+    },
+    log: (level, message, detail) => {
+      if (level === 'error') activeLog.error('MemoryDream', message, detail)
+      else if (level === 'warn') activeLog.warn('MemoryDream', message, detail)
+      else activeLog.info('MemoryDream', message)
+    }
+  })
   const memoryDreamController: MemoryDreamController = {
-    getStatus: () =>
-      dreamQueue.status(activeSettings.get().transcript?.memoryEnabled === true, false),
-    runNow: async () => ({ ok: false, error: '后台记忆整理尚未就绪' }),
-    cancel: async () => ({ ok: true })
+    getStatus: () => dreamScheduler.getStatus(),
+    runNow: () => dreamScheduler.runNow(),
+    cancel: async () => dreamScheduler.cancel()
   }
   registerMemoryDreamHandlers(activeLog, memoryDreamController)
+  dreamScheduler.start()
+  app.on('before-quit', () => dreamScheduler.stop())
   registerTtsHandlers(logService, engineManager)
   registerAsrHandlers(logService, asrEngineManager)
   registerTranscriptHandlers(
