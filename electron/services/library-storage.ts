@@ -27,6 +27,7 @@ import {
   normalizeBookData
 } from '../../src/utils/bookData'
 import { bookContentFingerprint } from '../../src/utils/contentHash'
+import { normalizeProgressMap } from '../utils/progress-map'
 
 export interface BookProgressRecord {
   currentSentenceIndex: number
@@ -341,7 +342,8 @@ export class LibraryStorage {
 
   loadProgressMap(): ProgressMap {
     if (this.progressCache) return this.progressCache
-    this.progressCache = readJson<ProgressMap>(this.progressPath(), {})
+    // 历史版本/清理逻辑可能把文件写成 []（数组）：类型不对就当空映射，避免后续写回把索引键混进进度
+    this.progressCache = normalizeProgressMap<BookProgressRecord>(readJson(this.progressPath(), {}))
     return this.progressCache
   }
 

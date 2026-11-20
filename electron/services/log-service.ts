@@ -70,10 +70,21 @@ export class LogService {
     }
   }
 
-  /** 数据目录切换后重新从新路径加载 */
+  /**
+   * 数据目录切换后重新从新路径加载。
+   * 注意：这里**不能**先 flush —— 调用点已经切到新目录，而内存里可能是上一个目录
+   * （或启动时的空数组）的日志，flush 会先把目标目录已有的 logs.json 覆盖掉再读回空列表。
+   * 未落盘的少量日志直接丢弃：切目录只在启动时发生，此时没有任何待写内容。
+   */
   reloadFromDisk(): void {
     this._loaded = true // 标记已加载，跳过懒加载
-    this.flushSync()
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer)
+      this.flushTimer = null
+    }
+    this.pendingSinceFlush = 0
+    this.dirty = false
+    this.logs = []
     try {
       this.ensureDir()
       const logFile = this.getLogFile()
