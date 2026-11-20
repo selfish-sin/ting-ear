@@ -1157,7 +1157,7 @@ export default function BookShelf({
       />
 
       <WikiExportDialog
-        book={wikiExportBook ? { id: wikiExportBook.id, title: wikiExportBook.title } : null}
+        book={wikiExportBook}
         onClose={() => setWikiExportBook(null)}
         showToast={showToast}
       />
