@@ -1533,6 +1533,8 @@ export interface AiHistoryMessage {
   versions?: AiAnswerVersion[]
   /** 上次生成是否被用户停止（半截/超时截断），归档版本时用来标记「未完成」 */
   cancelled?: boolean
+  /** 本轮提问带的口述/记忆范围（落盘；用于重开后仍能看出基于哪场录音、[T]/[K] 回跳） */
+  askContext?: AiAskContextSummary
 }
 
 /** 助手回答的历史版本快照（重新生成/重试前的旧回答）。消息体永远是最新版，旧版按时间序放 versions[] */
@@ -1771,6 +1773,36 @@ export interface AiChatMemoryContext {
   omitted?: number
 }
 
+/**
+ * 提问范围摘要：随消息落进对话历史，重开后仍能看出「这条回答基于哪场录音」。
+ * 只存 id 索引与计数，不重复存正文。
+ */
+export interface AiAskTranscriptRef {
+  index: number
+  segmentId: string
+  startTime: number
+  intent?: string
+  edited?: boolean
+}
+
+export interface AiAskMemoryRef {
+  index: number
+  claimId: string
+}
+
+export interface AiAskContextSummary {
+  bookId?: string
+  sessionId?: string
+  /** 录音开始时间：消息上显示「基于 14:02 的录音」 */
+  sessionStartTime?: number
+  transcriptRefs?: AiAskTranscriptRef[]
+  omittedSegments?: number
+  memoryScope?: 'book' | 'global' | 'wiki'
+  memoryRefs?: AiAskMemoryRef[]
+  omittedMemory?: number
+  generatedAt: string
+}
+
 export interface AiChatPayload {
   bookId: string
   bookTitle: string
@@ -1938,6 +1970,8 @@ export interface AiChatMessage {
   suggestionsMeta?: { usedFallback?: boolean; engineName?: string; error?: string }
   /** 本轮注入的笔记（仅内存，不落盘；重载历史后 [M1] 退化为纯文本） */
   notes?: AiChatNoteRef[]
+  /** 本轮提问带的口述/记忆范围（随消息落盘，[T]/[K] 回跳靠它） */
+  askContext?: AiAskContextSummary
   /** 重新生成前的历史回答版本（旧→新；消息体始终保存最新版） */
   versions?: AiAnswerVersion[]
   /** 上次生成是否被用户停止（半截），归档版本时用来标记「未完成」 */

@@ -49,8 +49,14 @@ interface Props {
   onOpenTextEvidence?: (evidence: TextEvidence) => void
   /** 口述证据：打开对应历史会话并聚焦段 */
   onOpenOralEvidence?: (evidence: OralEvidence) => void
-  /** 带上当前范围的记忆去对话里提问（book=本书，global=不分书的全局记忆） */
-  onAskMemory?: (scope: 'book' | 'global') => void
+  /** 带上当前范围的记忆去对话里提问（book=本书，global=不分书的全局记忆）；claimIds 限单条 */
+  onAskMemory?: (scope: 'book' | 'global', claimIds?: string[]) => void
+  /** 外部要求定位某条记忆（回答里的 [K1] 回跳） */
+  focusClaimRequest?: {
+    claimId: string
+    scope: 'book' | 'global'
+    requestId: number
+  } | null
 }
 
 interface LoadedFiles {
@@ -99,7 +105,8 @@ export function TranscriptMemoryPanel({
   showToast,
   onOpenTextEvidence,
   onOpenOralEvidence,
-  onAskMemory
+  onAskMemory,
+  focusClaimRequest = null
 }: Props): ReactElement {
   const [scope, setScope] = useState<'book' | 'global'>(bookId ? 'book' : 'global')
   const [files, setFiles] = useState<LoadedFiles>({ book: null, global: null })
@@ -244,6 +251,15 @@ export function TranscriptMemoryPanel({
       rowRefs.current.get(claimId)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
     }, 60)
   }, [])
+
+  // 回答 [K1] 回跳：先切到对应范围，再滚动到该条
+  useEffect(() => {
+    if (!focusClaimRequest) return
+    if (focusClaimRequest.scope === 'book' && !bookId) return
+    setScope(focusClaimRequest.scope === 'book' ? 'book' : 'global')
+    const timer = setTimeout(() => focusClaim(focusClaimRequest.claimId), 80)
+    return () => clearTimeout(timer)
+  }, [bookId, focusClaim, focusClaimRequest])
 
   const renderEvolution = (claim: MemoryClaim): ReactElement | null => {
     const claims = currentFile?.claims || []
@@ -423,6 +439,16 @@ export function TranscriptMemoryPanel({
           >
             合并到…
           </button>
+          {onAskMemory && (
+            <button
+              type="button"
+              onClick={() => onAskMemory(scope, [claim.id])}
+              className="text-primary hover:underline"
+              title="只带这一条记忆去对话里提问"
+            >
+              问这条
+            </button>
+          )}
         </div>
       )}
       {statusMenuId === claim.id && (

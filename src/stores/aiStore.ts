@@ -10,6 +10,7 @@ import type {
   AiChatMessage,
   AiChatNoteRef,
   AiChatTranscriptContext,
+  AiAskContextSummary,
   AiChatSourcesEvent,
   AiChatSuggestionsEvent,
   AiConvScope,
@@ -32,6 +33,8 @@ import { findChapterIndex } from '../utils/bookData'
 import { entitiesForChapter } from '../utils/atlasView'
 import { useAtlasStore } from './atlasStore'
 import { useBookmarkStore } from './bookmarkStore'
+import { useTranscriptStore } from './transcriptStore'
+import { buildTranscriptAskContext, summarizeAskContext } from '../utils/transcriptAskContext'
 import { useBookStore } from './bookStore'
 import { usePlayerStore } from './playerStore'
 import { useSettingsStore } from './settingsStore'
@@ -172,6 +175,33 @@ let initializationGeneration = 0
 let nextChatFocusRequestId = 0
 /** 会话切换代际：每次 switch/delete/new/换书都递增，加载完成的旧结果据此丢弃 */
 let conversationSwitchGeneration = 0
+
+/**
+ * 重新生成/编辑重发时尽量恢复口述材料：只有当那场录音还挂在当前会话/历史视图里才能重建；
+ * 记忆材料只保留 [K] 映射（正文不在消息里），不会重复发送。
+ */
+function rebuildAskContext(summary?: AiAskContextSummary): {
+  transcriptContext?: AiChatTranscriptContext
+  askContext?: AiAskContextSummary
+} {
+  if (!summary) return {}
+  const store = useTranscriptStore.getState()
+  const session =
+    store.session?.id === summary.sessionId
+      ? store.session
+      : store.viewSession?.id === summary.sessionId
+        ? store.viewSession
+        : null
+  const segmentIds = summary.transcriptRefs?.map((ref) => ref.segmentId) || []
+  const transcriptContext =
+    session && segmentIds.length > 0
+      ? buildTranscriptAskContext(session, { segmentIds }) || undefined
+      : undefined
+  return {
+    ...(transcriptContext ? { transcriptContext } : {}),
+    askContext: summary
+  }
+}
 
 function disposeListeners(): void {
   flushChunks?.(true)
@@ -374,6 +404,8 @@ export const useAiStore = create<AiState>((set, get) => {
       forceToolName?: string
       transcriptContext?: AiChatTranscriptContext
       memoryContext?: AiChatMemoryContext
+      /** 本轮提问范围（随消息落盘，[T]/[K] 回跳与「基于哪场录音」靠它） */
+      askContext?: AiAskContextSummary
     },
     /** 原位覆写 index 处的助手消息（重新生成用，不追加新消息） */
     inPlaceIndex?: number
@@ -462,6 +494,7 @@ export const useAiStore = create<AiState>((set, get) => {
       steps: [],
       retrievalStatus: 'searching',
       notes: noteRefs.length > 0 ? noteRefs : undefined,
+      ...(options?.askContext ? { askContext: options.askContext } : {}),
       error: undefined
     }
 
@@ -922,12 +955,32 @@ export const useAiStore = create<AiState>((set, get) => {
         }))
       }
 
+      // 提问材料（转写台/记忆面板交接）只在这一次发送生效，发完即清
+      const pendingAsk = get().pendingAskContext
+      const mergedOptions = {
+        ...options,
+        ...(options?.transcriptContext || pendingAsk?.transcriptContext
+          ? { transcriptContext: options?.transcriptContext ?? pendingAsk?.transcriptContext }
+          : {}),
+        ...(options?.memoryContext || pendingAsk?.memoryContext
+          ? { memoryContext: options?.memoryContext ?? pendingAsk?.memoryContext }
+          : {})
+      }
+      if (pendingAsk) set({ pendingAskContext: null })
+      // 范围摘要随消息落盘：[T]/[K] 回跳与「基于哪场录音」都靠它
+      const askSummary = summarizeAskContext({
+        bookId: state.bookId,
+        transcriptContext: mergedOptions.transcriptContext,
+        memoryContext: mergedOptions.memoryContext
+      })
+
       const userMessage: AiChatMessage = {
         id: newId('user'),
         role: 'user',
         parts: [{ type: 'text', text }],
         createdAt: new Date().toISOString(),
-        status: 'complete'
+        status: 'complete',
+        ...(askSummary ? { askContext: askSummary } : {})
       }
       const assistantMessage: AiChatMessage = {
         id: newId('assistant'),
@@ -950,20 +1003,11 @@ export const useAiStore = create<AiState>((set, get) => {
         activeConvId
       }))
 
-      // 提问材料（转写台/记忆面板交接）只在这一次发送生效，发完即清
-      const pendingAsk = get().pendingAskContext
-      const mergedOptions = {
-        ...options,
-        ...(options?.transcriptContext || pendingAsk?.transcriptContext
-          ? { transcriptContext: options?.transcriptContext ?? pendingAsk?.transcriptContext }
-          : {}),
-        ...(options?.memoryContext || pendingAsk?.memoryContext
-          ? { memoryContext: options?.memoryContext ?? pendingAsk?.memoryContext }
-          : {})
-      }
-      if (pendingAsk) set({ pendingAskContext: null })
       // 强制调用模式由 startGeneration 统一读取（编辑重发/重新生成/重试也生效）
-      return startGeneration(promptMessages, assistantMessage, mergedOptions)
+      return startGeneration(promptMessages, assistantMessage, {
+        ...mergedOptions,
+        ...(askSummary ? { askContext: askSummary } : {})
+      })
     },
 
     cancelStream: async () => {
@@ -1263,7 +1307,14 @@ export const useAiStore = create<AiState>((set, get) => {
         sources: [],
         retrievalStatus: 'searching'
       }
-      return startGeneration(promptMessages, assistantMessage)
+      return startGeneration(
+        promptMessages,
+        {
+          ...assistantMessage,
+          ...(edited.askContext ? { askContext: edited.askContext } : {})
+        },
+        rebuildAskContext(edited.askContext)
+      )
     },
 
     regenerate: async (assistantMessageId) => {
@@ -1320,7 +1371,14 @@ export const useAiStore = create<AiState>((set, get) => {
         versions: [...(oldMessage.versions || []), archived]
       }
       // 原位替换（不追加）：startGeneration 在第 index 处覆写该消息
-      return startGeneration(promptMessages, assistantMessage, undefined, index)
+      // 重新生成沿用这条提问原来的口述材料（录音仍在时可重建，否则只保留 [T] 映射）
+      const restored = rebuildAskContext(state.messages[userIndex].askContext)
+      return startGeneration(
+        promptMessages,
+        { ...assistantMessage, ...(restored.askContext ? { askContext: restored.askContext } : {}) },
+        restored,
+        index
+      )
     },
 
     retryError: async (assistantMessageId) => {

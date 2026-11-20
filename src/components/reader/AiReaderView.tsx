@@ -43,6 +43,7 @@ import { blobToWav16k } from '../../utils/audioConvert'
 import TranscriptPanel from './TranscriptPanel'
 import { TranscriptMemoryPanel } from './TranscriptMemoryPanel'
 import type {
+  AiAskContextSummary,
   AiChapterTitleItem,
   AiChatMemoryContext,
   AiChatTranscriptContext,
@@ -1483,7 +1484,7 @@ export function AiReaderContent({
 
   /** 问这些记忆：按面板范围（本书 / 不分书的全局）组装 */
   const handleAskMemory = useCallback(
-    async (scope: 'book' | 'global') => {
+    async (scope: 'book' | 'global', claimIds?: string[]) => {
       const bookId = currentBook?.id
       if (scope === 'book' && !bookId) {
         showToast?.('warning', '还没有打开书，只能问全局记忆')
@@ -1495,7 +1496,11 @@ export function AiReaderContent({
           showToast?.('error', `读取记忆失败：${result.error || '未知错误'}`)
           return
         }
-        const context = buildMemoryAskContext(result.file.claims, scope)
+        const context = buildMemoryAskContext(
+          result.file.claims,
+          scope,
+          claimIds?.length ? { claimIds } : {}
+        )
         if (!context) {
           showToast?.('warning', '这一范围还没有可用记忆')
           return
@@ -1526,6 +1531,56 @@ export function AiReaderContent({
             : ''
         }和你的问题一起发送给当前对话模型；回答里用 [K1]… 标注出处。`
       : ''
+
+  /** 回答里的 [T]/[K] 回跳：口述段复用证据回听链路，记忆定位到条目 */
+  const memoryFocusSeqRef = useRef(0)
+  const [memoryFocusRequest, setMemoryFocusRequest] = useState<{
+    claimId: string
+    scope: 'book' | 'global'
+    requestId: number
+  } | null>(null)
+  const handleNavigateAsk = useCallback(
+    (kind: 'transcript' | 'memory', index: number, summary: AiAskContextSummary) => {
+      if (kind === 'memory') {
+        setAiPanelMounted(true)
+        setAiPanelOpen(true)
+        setRightPanelTab('memory')
+        const ref =
+          index > 0
+            ? summary.memoryRefs?.find((item) => item.index === index)
+            : summary.memoryRefs?.[0]
+        if (!ref) {
+          showToast?.('warning', '这条记忆的出处信息缺失')
+          return
+        }
+        if (summary.memoryScope === 'wiki') {
+          showToast?.('info', 'LLM Wiki 的记忆还没接入，已打开全局（不分书）记忆')
+        }
+        memoryFocusSeqRef.current += 1
+        setMemoryFocusRequest({
+          claimId: ref.claimId,
+          scope: summary.memoryScope === 'book' ? 'book' : 'global',
+          requestId: memoryFocusSeqRef.current
+        })
+        return
+      }
+      const bookId = summary.bookId || currentBook?.id
+      const ref =
+        index > 0
+          ? summary.transcriptRefs?.find((item) => item.index === index)
+          : summary.transcriptRefs?.[0]
+      if (!bookId || !summary.sessionId || !ref) {
+        showToast?.('warning', '这场录音的出处信息缺失，无法回跳')
+        return
+      }
+      void handleOpenOralEvidence({
+        bookId,
+        sessionId: summary.sessionId,
+        segmentIds: [ref.segmentId]
+      })
+    },
+    [currentBook?.id, handleOpenOralEvidence, showToast]
+  )
 
   const handleDeepDive = useCallback((findingId: string) => {
     const session = useTranscriptStore.getState().getDisplayedSession()
@@ -2592,6 +2647,7 @@ export function AiReaderContent({
             aria-hidden={!aiPanelOpen || immersive}
           >
             <AiChatPanel
+              onNavigateAsk={handleNavigateAsk}
               onSpeakRaw={onSpeakRaw}
               onStopRaw={onStopRaw}
               onJumpToChapter={jumpToConversationChapter}
@@ -2614,7 +2670,8 @@ export function AiReaderContent({
                     showToast={showToast}
                     onOpenTextEvidence={handleOpenTextEvidence}
                     onOpenOralEvidence={(evidence) => void handleOpenOralEvidence(evidence)}
-                    onAskMemory={(scope) => void handleAskMemory(scope)}
+                    onAskMemory={(scope, claimIds) => void handleAskMemory(scope, claimIds)}
+                    focusClaimRequest={memoryFocusRequest}
                   />
                 ) : (
                 <TranscriptPanel

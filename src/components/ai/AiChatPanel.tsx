@@ -50,6 +50,12 @@ interface AiChatPanelContentProps {
   onRetryNmem?: () => Promise<void>
   onSyncBookToNmem?: () => Promise<boolean>
   onNavigateSource?: (source: AiSourceRef) => void
+  /** 回答里 [T]/[K] 的回跳（口述段 / 记忆条目） */
+  onNavigateAsk?: (
+    kind: 'transcript' | 'memory',
+    index: number,
+    summary: import('../../global').AiAskContextSummary
+  ) => void
   /** AI 未配置横幅上的「去设置」入口；缺省时只显示提示文案 */
   onOpenSettings?: () => void
   quotes?: string[]
@@ -288,6 +294,7 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
   onRetryNmem = async () => undefined,
   onSyncBookToNmem,
   onNavigateSource = () => undefined,
+  onNavigateAsk,
   quotes = [],
   onRemoveQuote = () => undefined,
   onSpeakRaw,
@@ -627,6 +634,7 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
             messages={messages}
             isStreaming={isStreaming}
             onNavigateSource={onNavigateSource}
+            onNavigateAsk={onNavigateAsk}
             onSpeakRaw={onSpeakRaw}
             onStopRaw={onStopRaw}
             onCopy={onCopyMessage}
@@ -736,6 +744,7 @@ function AiChatPanel({
   onStopRaw,
   onJumpToChapter,
   onOpenSettings,
+  onNavigateAsk,
   rightPanelTabs,
   rightPanelTab,
   onRightPanelTabChange,
@@ -745,6 +754,11 @@ function AiChatPanel({
   onStopRaw?: () => void
   onJumpToChapter?: (chapterKey: string) => void
   onOpenSettings?: () => void
+  onNavigateAsk?: (
+    kind: 'transcript' | 'memory',
+    index: number,
+    summary: import('../../global').AiAskContextSummary
+  ) => void
   rightPanelTabs?: Array<{ id: string; label: string }>
   rightPanelTab?: string
   onRightPanelTabChange?: (tab: string) => void
@@ -979,6 +993,7 @@ function AiChatPanel({
         onRetryNmem={handleRetryNmem}
         onSyncBookToNmem={syncCurrentBookToNmem}
         onNavigateSource={navigateSource}
+        onNavigateAsk={onNavigateAsk}
         onClear={handleClear}
         quotes={quotes}
         onRemoveQuote={removeQuote}

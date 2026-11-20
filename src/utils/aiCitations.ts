@@ -26,13 +26,17 @@ export function assignWebCiteKeys(sources: AiWebSourceRef[]): AiWebSourceRef[] {
   })
 }
 
-/** 把 [1] / [W1] / [A1] / [M1] 变成可点 markdown 链接 */
+/**
+ * 把 [1] / [W1] / [A1] / [M1] / [T1] / [K1] 变成可点 markdown 链接。
+ * [T] 是本次口述、[K] 是认知记忆，各自独立命名空间，只有本轮带了材料才转换。
+ */
 export function withCitationLinks(
   content: string,
   sources: AiSourceRef[],
   webSources: AiWebSourceRef[] = [],
   /** 本轮注入的笔记条数；[M1]…[Mn] 之外的编号保持原文 */
-  noteCount = 0
+  noteCount = 0,
+  ask?: { transcriptCount?: number; memoryCount?: number }
 ): string {
   if (!content) return content
   const bookIndexes = new Set(sources.map((source) => source.index))
@@ -55,6 +59,24 @@ export function withCitationLinks(
     next = next.replace(/\[M(\d+)](?!\()/g, (match, value: string) => {
       const index = Number(value)
       return index >= 1 && index <= noteCount ? `[M${index}](#ting-ear-note-M${index})` : match
+    })
+  }
+  const transcriptCount = ask?.transcriptCount ?? 0
+  if (transcriptCount > 0) {
+    next = next.replace(/\[T(\d+)](?!\()/g, (match, value: string) => {
+      const index = Number(value)
+      return index >= 1 && index <= transcriptCount
+        ? `[T${index}](#ting-ear-oral-T${index})`
+        : match
+    })
+  }
+  const memoryCount = ask?.memoryCount ?? 0
+  if (memoryCount > 0) {
+    next = next.replace(/\[K(\d+)](?!\()/g, (match, value: string) => {
+      const index = Number(value)
+      return index >= 1 && index <= memoryCount
+        ? `[K${index}](#ting-ear-memory-K${index})`
+        : match
     })
   }
   return next

@@ -15,6 +15,7 @@ import {
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type {
+  AiAskContextSummary,
   AiChatMessage,
   AiChatNoteRef,
   AiSourceRef,
@@ -109,6 +110,11 @@ interface ChatMessagesProps {
   onSelectVersion?: (messageId: string, versionIndex: number) => void
   /** 页面形态变体：global=全库对话页（空态用全库文案与全库向示例问题） */
   variant?: 'book' | 'global'
+  /**
+   * [T]/[K] 回跳：kind=transcript 时 index 是口述段编号（0=整场），
+   * kind=memory 时是记忆编号；summary 是这条提问落盘的范围。
+   */
+  onNavigateAsk?: (kind: 'transcript' | 'memory', index: number, summary: AiAskContextSummary) => void
 }
 
 const AssistantMarkdown = memo(function AssistantMarkdown({
@@ -116,22 +122,30 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
   sources,
   webSources,
   notes,
-  onNavigateSource
+  askContext,
+  onNavigateSource,
+  onNavigateAsk
 }: {
   content: string
   sources?: AiSourceRef[]
   webSources?: AiWebSourceRef[]
   /** 本轮注入的笔记：用于把 [M1] 渲染成带原文提示的角标 */
   notes?: AiChatNoteRef[]
+  /** 本轮提问带的口述/记忆范围：[T1]/[K1] 转成可点编号 */
+  askContext?: AiAskContextSummary
   onNavigateSource: (source: AiSourceRef) => void
+  onNavigateAsk?: (kind: 'transcript' | 'memory', index: number, summary: AiAskContextSummary) => void
 }) {
-  // 缓存引用链接转换结果：content/sources/webSources/notes 不变时不重算（流式中历史消息命中）
+  // 缓存引用链接转换结果：content/sources/webSources/notes/askContext 不变时不重算
   const markedContent = useMemo(
     () =>
       normalizeMathDelimiters(
-        withCitationLinks(content, sources || [], webSources || [], notes?.length ?? 0)
+        withCitationLinks(content, sources || [], webSources || [], notes?.length ?? 0, {
+          transcriptCount: askContext?.transcriptRefs?.length ?? 0,
+          memoryCount: askContext?.memoryRefs?.length ?? 0
+        })
       ),
-    [content, sources, webSources, notes]
+    [content, sources, webSources, notes, askContext]
   )
   return (
     <ReactMarkdown
@@ -166,6 +180,40 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
               >
                 {children}
               </span>
+            )
+          }
+          // 本次口述 [T1]：点击回听/定位到对应录音段
+          const oralMatch = /^#ting-ear-oral-T(\d+)$/.exec(href || '')
+          if (oralMatch) {
+            const index = Number(oralMatch[1])
+            const ref = askContext?.transcriptRefs?.find((item) => item.index === index)
+            if (!ref || !askContext || !onNavigateAsk) return <span>{children}</span>
+            return (
+              <button
+                type="button"
+                onClick={() => onNavigateAsk('transcript', index, askContext)}
+                title={`口述 ${formatAskClock(ref.startTime)}${ref.edited ? '（人工改稿）' : ''}：点击定位该段`}
+                className="mx-0.5 cursor-pointer rounded bg-primary/10 px-1 py-0.5 align-baseline text-[0.85em] text-primary hover:bg-primary/20"
+              >
+                {children}
+              </button>
+            )
+          }
+          // 认知记忆 [K1]：点击打开记忆面板并定位该条
+          const memoryMatch = /^#ting-ear-memory-K(\d+)$/.exec(href || '')
+          if (memoryMatch) {
+            const index = Number(memoryMatch[1])
+            const ref = askContext?.memoryRefs?.find((item) => item.index === index)
+            if (!ref || !askContext || !onNavigateAsk) return <span>{children}</span>
+            return (
+              <button
+                type="button"
+                onClick={() => onNavigateAsk('memory', index, askContext)}
+                title="认知记忆：点击定位该条"
+                className="mx-0.5 cursor-pointer rounded bg-primary/10 px-1 py-0.5 align-baseline text-[0.85em] text-primary hover:bg-primary/20"
+              >
+                {children}
+              </button>
             )
           }
           // 普通 http(s) 链接：点开用系统浏览器；非法协议渲染成普通文本，不做成假链接
@@ -205,11 +253,16 @@ const AssistantMarkdown = memo(function AssistantMarkdown({
 function TimelineStep({
   step,
   message,
-  onNavigateSource
+  askContext,
+  onNavigateSource,
+  onNavigateAsk
 }: {
   step: AiTurnStep
   message: AiChatMessage
+  /** 这条回答对应的提问范围（自身没有时沿用同一轮前面的用户消息） */
+  askContext?: AiAskContextSummary
   onNavigateSource: (source: AiSourceRef) => void
+  onNavigateAsk?: (kind: 'transcript' | 'memory', index: number, summary: AiAskContextSummary) => void
 }) {
   if (step.type === 'reasoning') {
     return (
@@ -237,7 +290,9 @@ function TimelineStep({
       sources={message.sources}
       webSources={message.webSources}
       notes={message.notes}
+      askContext={askContext}
       onNavigateSource={onNavigateSource}
+      onNavigateAsk={onNavigateAsk}
     />
   )
 }
@@ -272,9 +327,15 @@ function ActionButton({
 
 const ignoreNavigation = () => undefined
 
+/** 会话内毫秒时钟 → mm:ss（口述编号的悬浮提示用） */
+function formatAskClock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
 type MessageRowProps = Pick<ChatMessagesProps,
   'onNavigateSource' | 'onSpeakRaw' | 'onCopy' | 'onDelete' | 'onEdit' | 'onRegenerate' | 'onRetry' |
-  'onSuggestion' | 'onRegenerateSuggestions' | 'onSelectVersion'> & {
+  'onSuggestion' | 'onRegenerateSuggestions' | 'onSelectVersion' | 'onNavigateAsk'> & {
   message: AiChatMessage
   versionIndex: number
   isStreaming: boolean
@@ -284,6 +345,8 @@ type MessageRowProps = Pick<ChatMessagesProps,
   isEditing: boolean
   isCopied: boolean
   isSpeaking: boolean
+  /** 这条消息对应的提问范围（助手消息自身没存时沿用同轮用户消息） */
+  askContext?: AiAskContextSummary
   editDraft: string
   setEditDraft: (text: string) => void
   setEditingId: (id: string | null) => void
@@ -295,10 +358,11 @@ type MessageRowProps = Pick<ChatMessagesProps,
 
 const MessageRow = memo(function MessageRow({
   message, versionIndex, isStreaming, isLastAssistant, variant, shelfTitleById,
-  isEditing, isCopied, isSpeaking, editDraft, setEditDraft, setEditingId,
+  isEditing, isCopied, isSpeaking, askContext, editDraft, setEditDraft, setEditingId,
   handleCopy, startEdit, submitEdit, toggleSpeech,
   onNavigateSource = ignoreNavigation, onSpeakRaw, onCopy, onDelete, onEdit,
-  onRegenerate, onRetry, onSuggestion, onRegenerateSuggestions, onSelectVersion
+  onRegenerate, onRetry, onSuggestion, onRegenerateSuggestions, onSelectVersion,
+  onNavigateAsk
 }: MessageRowProps) {
 
           const content = message.parts.map((part) => part.text).join('')
@@ -395,7 +459,47 @@ const MessageRow = memo(function MessageRow({
                       </div>
                     </div>
                   ) : (
-                    <p className="whitespace-pre-wrap break-words">{content}</p>
+                    <>
+                      <p className="whitespace-pre-wrap break-words">{content}</p>
+                      {message.askContext && (message.askContext.transcriptRefs?.length ||
+                        message.askContext.memoryRefs?.length) ? (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] text-fg-subtle">
+                          {message.askContext.transcriptRefs?.length ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onNavigateAsk?.('transcript', 0, message.askContext!)
+                              }
+                              disabled={!onNavigateAsk}
+                              className="rounded border border-line px-1.5 py-0.5 text-fg-subtle transition-colors hover:bg-surface disabled:opacity-60"
+                              title="打开这次录音（含提问时使用的转写范围）"
+                            >
+                              依据：本次口述 {message.askContext.transcriptRefs.length} 段
+                              {message.askContext.omittedSegments
+                                ? `（省略 ${message.askContext.omittedSegments}）`
+                                : ''}
+                            </button>
+                          ) : null}
+                          {message.askContext.memoryRefs?.length ? (
+                            <button
+                              type="button"
+                              onClick={() => onNavigateAsk?.('memory', 0, message.askContext!)}
+                              disabled={!onNavigateAsk}
+                              className="rounded border border-line px-1.5 py-0.5 text-fg-subtle transition-colors hover:bg-surface disabled:opacity-60"
+                              title="打开伴读记忆面板"
+                            >
+                              {message.askContext.memoryScope === 'global'
+                                ? '全局（不分书）记忆'
+                                : '本书记忆'}{' '}
+                              {message.askContext.memoryRefs.length} 条
+                              {message.askContext.omittedMemory
+                                ? `（省略 ${message.askContext.omittedMemory}）`
+                                : ''}
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </>
                   )
                 ) : (
                   <div className="ai-markdown break-words">
@@ -466,7 +570,9 @@ const MessageRow = memo(function MessageRow({
                           key={step.id}
                           step={step}
                           message={display}
+                          askContext={askContext}
                           onNavigateSource={onNavigateSource}
+                          onNavigateAsk={onNavigateAsk}
                         />
                       ))}
                     </div>
@@ -627,6 +733,7 @@ export default function ChatMessages({
   onStarter,
   onSuggestion,
   onRegenerateSuggestions,
+  onNavigateAsk,
   selectedVersionMap = {},
   onSelectVersion,
   variant = 'book'
@@ -648,6 +755,22 @@ export default function ChatMessages({
       ? messages.length - CHAT_INITIAL_VISIBLE
       : 0
   const visibleMessages = hiddenCount > 0 ? messages.slice(-CHAT_INITIAL_VISIBLE) : messages
+  /**
+   * 提问范围按轮归属：助手消息落盘时没有 askContext，沿用它前面的用户消息。
+   * [T1]/[K1] 的编号映射与「依据」胶囊都靠这张表。
+   */
+  const askContextByMessageId = useMemo(() => {
+    const map = new Map<string, AiAskContextSummary>()
+    let current: AiAskContextSummary | undefined
+    for (const message of messages) {
+      if (message.role === 'user') {
+        current = message.askContext
+        continue
+      }
+      if (current) map.set(message.id, current)
+    }
+    return map
+  }, [messages])
   const lastMessageId = messages[messages.length - 1]?.id
   const toggleSpeech = useCallback((messageId: string, content: string) => {
     if (!onSpeakRaw) return
@@ -781,13 +904,15 @@ export default function ChatMessages({
             versionIndex={selectedVersionMap[message.id] ?? 0}
             isStreaming={isStreaming} isLastAssistant={message.id === lastMessageId && message.role === 'assistant'}
             variant={variant} shelfTitleById={shelfTitleById}
-            isEditing={editingId === message.id} editDraft={editingId === message.id ? editDraft : ''}
+            isEditing={editingId === message.id} askContext={askContextByMessageId.get(message.id)}
+            editDraft={editingId === message.id ? editDraft : ''}
             isCopied={copiedId === message.id} isSpeaking={speakingMessageId === message.id}
             setEditDraft={setEditDraft} setEditingId={setEditingId}
             handleCopy={handleCopy} startEdit={startEdit} submitEdit={submitEdit} toggleSpeech={toggleSpeech}
             onNavigateSource={onNavigateSource} onSpeakRaw={onSpeakRaw} onCopy={onCopy}
             onDelete={onDelete} onEdit={onEdit} onRegenerate={onRegenerate} onRetry={onRetry}
             onSuggestion={onSuggestion} onRegenerateSuggestions={onRegenerateSuggestions} onSelectVersion={onSelectVersion}
+            onNavigateAsk={onNavigateAsk}
           />
         ))}
         <div ref={endRef} />

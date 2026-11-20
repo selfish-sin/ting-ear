@@ -1,4 +1,5 @@
 import type {
+  AiAskContextSummary,
   AiChatMemoryClaimRef,
   AiChatMemoryContext,
   AiChatTranscriptContext,
@@ -68,6 +69,42 @@ export function buildTranscriptAskContext(
     segments: kept,
     ...(omittedSegments > 0 ? { omitted: { segments: omittedSegments, chars: omittedChars } } : {})
   }
+}
+
+/**
+ * 提问范围摘要（落进对话历史）：只留 id 索引与计数，不重复存正文。
+ * [T1] → segmentId、[K1] → claimId 的回跳就靠这份映射。
+ */
+export function summarizeAskContext(input: {
+  bookId?: string
+  transcriptContext?: AiChatTranscriptContext | null
+  memoryContext?: AiChatMemoryContext | null
+}): AiAskContextSummary | null {
+  const { transcriptContext, memoryContext } = input
+  if (!transcriptContext && !memoryContext) return null
+  const summary: AiAskContextSummary = { generatedAt: new Date().toISOString() }
+  if (input.bookId) summary.bookId = input.bookId
+  if (transcriptContext) {
+    summary.sessionId = transcriptContext.sessionId
+    summary.sessionStartTime = transcriptContext.sessionStartTime
+    summary.transcriptRefs = transcriptContext.segments.map((segment, index) => ({
+      index: index + 1,
+      segmentId: segment.id,
+      startTime: segment.startTime,
+      ...(segment.intent ? { intent: segment.intent } : {}),
+      ...(segment.edited ? { edited: true } : {})
+    }))
+    if (transcriptContext.omitted) summary.omittedSegments = transcriptContext.omitted.segments
+  }
+  if (memoryContext) {
+    summary.memoryScope = memoryContext.scope
+    summary.memoryRefs = memoryContext.claims.map((claim, index) => ({
+      index: index + 1,
+      claimId: claim.id
+    }))
+    if (memoryContext.omitted) summary.omittedMemory = memoryContext.omitted
+  }
+  return summary
 }
 
 /**

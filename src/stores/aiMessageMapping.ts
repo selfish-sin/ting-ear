@@ -33,7 +33,8 @@ export function toHistoryMessages(messages: AiChatMessage[]): AiHistoryMessage[]
       retrievalError: message.retrievalError,
       suggestions: message.suggestions,
       versions: message.versions,
-      cancelled: message.cancelled
+      cancelled: message.cancelled,
+      askContext: message.askContext
     }))
 }
 
@@ -56,7 +57,8 @@ export function toChatMessage(message: AiHistoryMessage): AiChatMessage | null {
     retrievalError: message.retrievalError,
     suggestions: message.suggestions,
     versions: message.versions,
-    cancelled: message.cancelled
+    cancelled: message.cancelled,
+    askContext: message.askContext
   }
 }
 

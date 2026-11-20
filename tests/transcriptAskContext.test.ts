@@ -4,7 +4,13 @@
  */
 import type { AiChatPayload, MemoryClaim, TranscriptSession } from '../src/global'
 import { memoryAskPrompt, transcriptAskPrompt } from '../electron/services/ai/chat-prompt'
-import { buildMemoryAskContext, buildTranscriptAskContext } from '../src/utils/transcriptAskContext'
+import {
+  buildMemoryAskContext,
+  buildTranscriptAskContext,
+  summarizeAskContext
+} from '../src/utils/transcriptAskContext'
+import { withCitationLinks } from '../src/utils/aiCitations'
+import { toChatMessage, toHistoryMessages } from '../src/stores/aiMessageMapping'
 
 let passed = 0
 let failed = 0
@@ -168,6 +174,73 @@ assert('memory prompt numbers claims as [K1] and marks needs_review', () => {
 assert('prompts are empty without context', () => {
   const payload = {} as AiChatPayload
   return transcriptAskPrompt(payload).length === 0 && memoryAskPrompt(payload).length === 0
+})
+
+console.log('\nAsk context summary & citations')
+
+const summary = summarizeAskContext({
+  bookId: 'b-1',
+  transcriptContext: context,
+  memoryContext: memory
+})
+
+assert('summary maps [T1..] / [K1..] to ids and keeps counts', () => {
+  return (
+    !!summary &&
+    summary.bookId === 'b-1' &&
+    summary.sessionId === 's-ask' &&
+    summary.transcriptRefs?.[0].index === 1 &&
+    summary.transcriptRefs?.[0].segmentId === context!.segments[0].id &&
+    summary.memoryRefs?.[0].index === 1 &&
+    summary.memoryRefs?.[0].claimId === memory!.claims[0].id &&
+    summary.memoryScope === 'book' &&
+    typeof summary.generatedAt === 'string'
+  )
+})
+
+assert('summary is null without any material', () => {
+  return summarizeAskContext({ bookId: 'b-1' }) === null
+})
+
+assert('citation links convert [T]/[K] within range only', () => {
+  const marked = withCitationLinks(
+    '据 [T1] 与 [T9]，也见 [K1]、[K5] 和 [1]',
+    [{ index: 1, bookId: 'b-1', bookTitle: '书', chapterIndex: 0, sentenceIndex: 0, content: '原文' }],
+    [],
+    0,
+    { transcriptCount: 2, memoryCount: 2 }
+  )
+  return (
+    marked.includes('[T1](#ting-ear-oral-T1)') &&
+    marked.includes('[K1](#ting-ear-memory-K1)') &&
+    marked.includes('[T9]') &&
+    marked.includes('[K5]') &&
+    marked.includes('[1](#ting-ear-citation-1)')
+  )
+})
+
+assert('message mapping keeps askContext across reload', () => {
+  const chat = toChatMessage({
+    role: 'user',
+    content: '这次口述怎么理解',
+    id: 'u-1',
+    askContext: summary || undefined
+  } as never)
+  const history = toHistoryMessages([
+    {
+      id: 'u-1',
+      role: 'user',
+      parts: [{ type: 'text', text: '这次口述怎么理解' }],
+      createdAt: '2026-11-20T00:00:00.000Z',
+      status: 'complete',
+      askContext: summary || undefined
+    }
+  ])
+  return (
+    !!chat &&
+    chat.askContext?.sessionId === 's-ask' &&
+    history[0]?.askContext?.sessionId === 's-ask'
+  )
 })
 
 console.log(`\nTranscript ask context: ${passed} passed, ${failed} failed\n`)
