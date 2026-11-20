@@ -6,13 +6,16 @@ import type {
   TranscriptSession
 } from '../../../src/global'
 import { bigramCoverage, foldInline, normalizeQuote } from '../../utils/quoteText'
+import { hasRecallSignal } from './consolidation'
 
-/** 单次注入预算（设计 §2.6.2） */
+/** 单次注入预算与章节配额 */
 const MAX_BOOK_ITEMS = 12
 const MAX_GLOBAL_ITEMS = 3
 const MAX_ITEMS_PER_CHAPTER = 4
-const MAX_TOTAL_CHARS = 5_000
+const MAX_TOTAL_CHARS = 4_000
 const MAX_CLAIM_TEXT = 160
+const MAX_UNCHAPTERED = 2
+const MAX_RECALLED = 2
 const MAX_EXTRAS_PER_ITEM = 3
 const MIN_SECTION_CHARS = 60
 const RELATED_COVERAGE = 0.2
@@ -59,9 +62,9 @@ function chapterKeysOf(session: TranscriptSession): Set<string> {
 }
 
 function queryTextOf(session: TranscriptSession): string {
-  return voiceSegments(session)
+  return foldInline(voiceSegments(session)
     .map((segment) => segment.correctedText || segment.rawText)
-    .join('\n')
+    .join(' ')).slice(0, MAX_TOTAL_CHARS)
 }
 
 function clipText(text: string): string {
@@ -87,7 +90,7 @@ function canMerge(left: MemoryClaim, right: MemoryClaim): boolean {
 function selectRanked(
   claims: MemoryClaim[],
   ctx: { chapterKeys: Set<string>; queryText: string; global: boolean }
-): MemoryClaim[] {
+): Array<{ claim: MemoryClaim; bucket: number; coverage: number }> {
   const scored = claims
     .filter((claim) => claim.status === 'active' || claim.status === 'needs_review')
     .map((claim) => {
@@ -99,9 +102,9 @@ function selectRanked(
   scored.sort((left, right) => {
     if (right.bucket !== left.bucket) return right.bucket - left.bucket
     if (right.coverage !== left.coverage) return right.coverage - left.coverage
-    return right.claim.updatedAt.localeCompare(left.claim.updatedAt)
+    return right.claim.updatedAt.localeCompare(left.claim.updatedAt) || left.claim.id.localeCompare(right.claim.id)
   })
-  return scored.map((item) => item.claim)
+  return scored
 }
 
 function mergeClaims(claims: MemoryClaim[], global: boolean): MergedClaim[] {
@@ -117,19 +120,27 @@ function mergeClaims(claims: MemoryClaim[], global: boolean): MergedClaim[] {
   return merged
 }
 
-function itemLine(item: MergedClaim): string {
+function itemLine(item: MergedClaim, byId: Map<string, MemoryClaim>, recalled: Set<string>): string {
   const claim = item.primary
-  const tags: string[] = [claim.id, claim.status === 'needs_review' ? 'needs_review' : 'active']
+  const tags: string[] = [claim.id, claim.status === 'needs_review' ? 'needs_review][待复核' : 'active']
   tags.push(claim.kind === 'understanding' ? '理解' : claim.kind === 'confusion' ? '困惑' : claim.kind === 'stance' ? '立场' : '问题')
   if (item.global) tags.unshift('跨书')
   else if (claim.chapterKey) tags.push(claim.chapterKey)
   tags.push(claim.updatedAt.slice(0, 10))
+  if (claim.userEdited) tags.push('已编辑')
+  if (recalled.has(claim.id)) tags.push('可能对应，待核对')
   if (evidenceStale(claim.evidence)) tags.push('证据可能已过期')
   const head = `[${tags.join('][')}]`
   const lines = [`${head} ${clipText(claim.text)}`]
+  const predecessor = claim.predecessor ? byId.get(claim.predecessor) : undefined
+  if (claim.status === 'active' && predecessor?.status === 'superseded' && predecessor.bookId === claim.bookId) {
+    lines.push(`  本条修正了较早判断：${clipText(predecessor.text)}`)
+  }
   for (const extra of item.extras) {
-    const note = evidenceStale(extra.evidence) ? '，证据可能已过期' : ''
-    lines.push(`  另一次记录（${extra.chapterKey || '跨书'}${note}）：${clipText(extra.text)}`)
+    const notes = [extra.chapterKey || '跨书']
+    if (extra.status === 'needs_review') notes.push('待复核')
+    if (evidenceStale(extra.evidence)) notes.push('证据可能已过期')
+    lines.push(`  另一次记录（${notes.join('，')}）：${clipText(extra.text)}`)
   }
   return lines.join('\n')
 }
@@ -140,30 +151,32 @@ function itemLine(item: MergedClaim): string {
  * - 同话题合并，正文用首条原文，其余另起一行；
  * - 失效证据不阻断注入，按条注记；
  * - 只有书本没有强相关条目时才补最多 3 条全局；
- * - 预算 12 条 / 5000 字，过短不注入。
+ * - 预算总计 12 条 / 4000 字，过短或不相关的跨书条目不注入。
  */
 export function buildMemoryInjectionSection(input: MemoryInjectionInput): MemoryInjectionResult {
   const chapterKeys = chapterKeysOf(input.session)
   const queryText = queryTextOf(input.session)
   // 书级文件理论上只含本书 claim；仍按 bookId 过滤，防脏数据跨书注入
-  const bookClaims = input.bookMemory.claims.filter(
-    (claim) => claim.bookId === null || claim.bookId === input.bookId
-  )
+  const bookClaims = input.bookMemory.claims.filter((claim) => claim.bookId === input.bookId)
+  const globalClaims = input.globalMemory.claims.filter((claim) => claim.bookId === null)
   const bookRanked = selectRanked(bookClaims, {
     chapterKeys,
     queryText,
     global: false
   })
-  const hasStrongBook = bookRanked.some(
-    (claim) =>
-      (!!claim.chapterKey && chapterKeys.has(claim.chapterKey)) ||
-      (!!queryText && bigramCoverage(claim.text, queryText) >= RELATED_COVERAGE)
-  )
-  const allBook = mergeClaims(bookRanked, false)
+  const hasStrongBook = bookRanked.some(({ bucket, coverage }) => bucket === 3 || coverage >= RELATED_COVERAGE)
+  const recalled = new Set(hasRecallSignal(queryText)
+    ? bookRanked.filter(({ bucket }) => bucket === 0).slice(0, MAX_RECALLED).map(({ claim }) => claim.id)
+    : [])
+  const allBook = mergeClaims(bookRanked
+    .filter(({ claim, bucket }) => bucket > 0 || recalled.has(claim.id))
+    .map(({ claim }) => claim), false)
   const allGlobal = hasStrongBook
     ? []
     : mergeClaims(
-        selectRanked(input.globalMemory.claims, { chapterKeys, queryText, global: true }),
+        selectRanked(globalClaims, { chapterKeys, queryText, global: true })
+          .filter(({ coverage }) => coverage >= RELATED_COVERAGE)
+          .map(({ claim }) => claim),
         true
       )
   // 每章最多 4 条，避免单章挤占其它章的对照信息
@@ -173,7 +186,7 @@ export function buildMemoryInjectionSection(input: MemoryInjectionInput): Memory
   for (const item of allBook) {
     const key = item.primary.chapterKey || ''
     const count = perChapter.get(key) || 0
-    if (key && count >= MAX_ITEMS_PER_CHAPTER) {
+    if (count >= (key ? MAX_ITEMS_PER_CHAPTER : MAX_UNCHAPTERED)) {
       itemTruncated = true
       continue
     }
@@ -181,7 +194,9 @@ export function buildMemoryInjectionSection(input: MemoryInjectionInput): Memory
     chapterLimited.push(item)
   }
   const bookItems = chapterLimited.slice(0, MAX_BOOK_ITEMS)
-  const globalItems = allGlobal.slice(0, MAX_GLOBAL_ITEMS)
+  const globalItems = allGlobal.slice(0, Math.min(MAX_GLOBAL_ITEMS, MAX_BOOK_ITEMS - bookItems.length))
+  const bookById = new Map(bookClaims.map((claim) => [claim.id, claim]))
+  const globalById = new Map(globalClaims.map((claim) => [claim.id, claim]))
 
   if (bookItems.length === 0 && globalItems.length === 0) {
     return { section: '', bookItems: 0, globalItems: 0, truncated: false, injected: false }
@@ -195,7 +210,7 @@ export function buildMemoryInjectionSection(input: MemoryInjectionInput): Memory
   let bookCount = 0
   let globalCount = 0
   for (const item of [...bookItems, ...globalItems]) {
-    const line = itemLine(item)
+    const line = itemLine(item, item.global ? globalById : bookById, recalled)
     if (chars + line.length + 1 > MAX_TOTAL_CHARS) {
       truncated = true
       break

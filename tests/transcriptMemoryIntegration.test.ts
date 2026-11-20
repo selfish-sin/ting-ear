@@ -2,10 +2,11 @@
  * 伴读记忆闭环集成测试：三轮跨章（EXP → 注入 → REV → 幂等跳过）。
  * Run: npx tsx tests/transcriptMemoryIntegration.test.ts
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import type { BookData, MemoryFile, TranscriptSegment } from '../src/global'
+import type { BookData, MemoryFile, TranscriptMemoryResult, TranscriptSegment } from '../src/global'
+import { computeConsolidationFingerprint } from '../electron/services/ai/consolidation'
 import { TranscriptService } from '../electron/services/transcript-service'
 import {
   TranscriptAnalysisService,
@@ -185,6 +186,169 @@ async function runAnalysis(sessionId: string): Promise<void> {
   await runAnalysisWith('book-1', sessionId, { memoryConsolidation: 'auto' })
 }
 
+async function checkMemoryLifecycle(): Promise<void> {
+  const fixtureDir = mkdtempSync(join(tmpdir(), 'tingear-memory-lifecycle-'))
+  try {
+    const fixtureTranscript = new TranscriptService(() => fixtureDir)
+    const fixtureStore = new MemoryStore(() => fixtureDir)
+    const fixtureBookId = 'book-retry'
+    const chapter = '第二章'
+    const text = '意识的先验统一是认识前提'
+    const fixtureSession = fixtureTranscript.createSession(fixtureBookId, chapter, 'engine')
+    await fixtureTranscript.appendSegment(fixtureBookId, fixtureSession.id, {
+      id: 'seg-retry',
+      timeRange: [0, 2000],
+      chapterRef: chapter,
+      rawText: text,
+      status: 'transcribed'
+    })
+    const events: TranscriptMemoryResult[] = []
+    const logs: string[] = []
+    let summaryPrompt = ''
+    let modelCalls = 0
+    let bookExists = true
+    let deleteDuringCall = false
+    let breakStorage = false
+    let badResponse = false
+    const service = new TranscriptAnalysisService({
+      transcript: fixtureTranscript,
+      memoryStore: fixtureStore,
+      loadBook: async () => ({ ...book, id: fixtureBookId }),
+      bookExists: () => bookExists,
+      callText: async (messages) => {
+        const prompt = messages.map((message) => message.content).join('\n')
+        modelCalls += 1
+        if (prompt.includes('逐段判断意图')) {
+          return JSON.stringify({ segments: [{ id: 'seg-retry', intent: 'comment' }] })
+        }
+        if (prompt.includes('整合助教')) {
+          if (deleteDuringCall) {
+            bookExists = false
+            await fixtureStore.deleteBookMemory(fixtureBookId)
+          }
+          if (badResponse) return 'unparseable'
+          return JSON.stringify({
+            actions: [fixtureBookId, null].map((bookId) => ({
+              op: 'EXP',
+              claim: {
+                bookId,
+                kind: 'stance',
+                text,
+                evidence: [{ sessionId: fixtureSession.id, segmentIds: ['seg-retry'] }]
+              }
+            }))
+          })
+        }
+        summaryPrompt = prompt
+        return JSON.stringify({ summary: text, findings: [] })
+      },
+      emit: (progress) => {
+        if (breakStorage && progress.status === 'done') {
+          rmSync(join(fixtureDir, 'memory'), { recursive: true, force: true })
+          writeFileSync(join(fixtureDir, 'memory'), '不是目录')
+        }
+      },
+      emitMemoryResult: (result) => events.push(result),
+      log: (_level, message) => logs.push(message)
+    })
+    await fixtureStore.mutate(null, (file) => ({
+      file: {
+        ...file,
+        claims: [{
+          ...memorySeed,
+          id: 'related-global',
+          bookId: null,
+          text,
+          evidence: [{
+            bookId: fixtureBookId,
+            bookContentHash: 'old-hash',
+            sessionId: 's-old',
+            segmentIds: ['seg-old']
+          }]
+        }]
+      }
+    }))
+    const globalPath = join(fixtureDir, 'memory', 'global.json')
+    const bookPath = join(fixtureDir, 'memory', `${fixtureBookId}.json`)
+    const futureBook = '{"schemaVersion":99}'
+    writeFileSync(bookPath, futureBook)
+    await service.run(fixtureBookId, fixtureSession.id)
+    await waitUntil(() => events.length === 1)
+    await check('summary uses the healthy scope, current speech classifications and current content hash', () =>
+      summaryPrompt.includes('related-global') && summaryPrompt.includes('证据可能已过期')
+    )
+    await check('a future-version book file leaves the successful global commit intact', () =>
+      events[0]?.status === 'partial' && events[0].outcomes?.book === 'failed' &&
+      events[0].outcomes?.global === 'applied'
+    )
+    const saved = fixtureTranscript.getSession(fixtureBookId, fixtureSession.id)!
+    const fingerprint = computeConsolidationFingerprint(saved)
+    const beforePartial = await fixtureStore.load(null)
+    // One scope needs repair. Leave the other scope's actual receipt and revision in place.
+    rmSync(bookPath)
+    const callsBeforeRetry = modelCalls
+    await service.run(fixtureBookId, fixtureSession.id, {
+      memoryConsolidation: 'retry', expectedMemoryInputFingerprint: fingerprint
+    })
+    await waitUntil(() => events.length === 2)
+    const afterPartial = await fixtureStore.load(null)
+    await check('retry calls only consolidation and never rewrites a completed scope', () =>
+      events[1]?.outcomes?.book === 'applied' &&
+      events[1].outcomes?.global === 'already_complete' &&
+      beforePartial.ok && afterPartial.ok && beforePartial.file.revision === afterPartial.file.revision &&
+      modelCalls === callsBeforeRetry + 1
+    )
+    await check('retry refuses requests without the saved fingerprint', async () => {
+      const previousEvents = events.length
+      const started = await service.run(fixtureBookId, fixtureSession.id, { memoryConsolidation: 'retry' })
+      if (started.status === 'started') await waitUntil(() => events.length > previousEvents)
+      return started.status === 'failed' && !!started.error?.includes('指纹')
+    })
+    deleteDuringCall = true
+    const eventBeforeDelete = events.length
+    await service.run(fixtureBookId, fixtureSession.id, { memoryConsolidation: 'force' })
+    await waitUntil(() => events.length > eventBeforeDelete)
+    const late = await fixtureStore.load(fixtureBookId)
+    await check('deletion during the model call cannot recreate book memory', () =>
+      late.ok && late.status === 'empty'
+    )
+    bookExists = true
+    deleteDuringCall = false
+    badResponse = true
+    const eventBeforeParse = events.length
+    await service.run(fixtureBookId, fixtureSession.id, { memoryConsolidation: 'force' })
+    await waitUntil(() => events.length > eventBeforeParse)
+    await check('bad consolidation response leaves the saved summary and logs the failure', () =>
+      events.at(-1)?.status === 'failed' && logs.some((message) => message.includes('记忆整合失败')) &&
+      fixtureTranscript.getSession(fixtureBookId, fixtureSession.id)?.analysis?.summary === text
+    )
+    badResponse = false
+    breakStorage = true
+    mkdirSync(join(fixtureDir, 'memory'), { recursive: true })
+    writeFileSync(globalPath, '{}')
+    const eventBeforeStorage = events.length
+    await service.run(fixtureBookId, fixtureSession.id, { memoryConsolidation: 'force' })
+    await waitUntil(() => events.length > eventBeforeStorage)
+    await check('an unexpected memory storage error cannot overwrite completed analysis', () =>
+      events.at(-1)?.status === 'failed' &&
+      fixtureTranscript.getSession(fixtureBookId, fixtureSession.id)?.analysis?.status === 'done'
+    )
+  } finally {
+    rmSync(fixtureDir, { recursive: true, force: true })
+  }
+}
+
+const memorySeed = {
+  kind: 'stance',
+  status: 'active',
+  origin: 'model_inferred',
+  confidence: 0.4,
+  premises: [],
+  userEdited: false,
+  createdAt: '2026-11-20T00:00:00.000Z',
+  updatedAt: '2026-11-20T00:00:00.000Z'
+} as const
+
 async function main(): Promise<void> {
   console.log('\nTranscript memory integration')
 
@@ -357,6 +521,7 @@ async function main(): Promise<void> {
     return memoryRound === roundsBeforeDisabledAuto
   })
 
+  await checkMemoryLifecycle()
   rmSync(root, { recursive: true, force: true })
   console.log(`\nTranscript memory integration: ${passed} passed, ${failed} failed\n`)
   if (failed > 0) process.exit(1)

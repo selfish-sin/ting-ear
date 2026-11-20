@@ -93,19 +93,20 @@ assert('empty memory injects nothing', () => {
   return result.injected === false && result.section === ''
 })
 
-assert('current chapter claim is injected before others', () => {
+assert('current chapter claim is injected ahead of text matches, with unrelated chapters omitted', () => {
   const result = buildMemoryInjectionSection({
     bookId: 'book-1',
     session,
     bookMemory: memory('book', [
-      claim('c-other-chapter', { chapterKey: 'ch-9', text: '别的章的判断' }),
-      claim('c-this-chapter', { chapterKey: 'ch-1', text: '这一章的判断' })
+      claim('c-other-chapter', { chapterKey: 'ch-9', text: '别的章里还是在循环论证' }),
+      claim('c-this-chapter', { chapterKey: 'ch-1', text: '这一章的判断' }),
+      claim('c-unrelated', { chapterKey: 'ch-9', text: '星座与海洋' })
     ]),
     globalMemory: memory('global', [])
   })
   const firstIndex = result.section.indexOf('c-this-chapter')
   const secondIndex = result.section.indexOf('c-other-chapter')
-  return result.injected && firstIndex >= 0 && firstIndex < secondIndex
+  return result.injected && firstIndex >= 0 && firstIndex < secondIndex && !result.section.includes('c-unrelated')
 })
 
 assert('same-topic claims merge into one item with extra record line', () => {
@@ -158,13 +159,13 @@ assert('global memories are added only when no strong book match exists', () => 
     bookId: 'book-1',
     session,
     bookMemory: memory('book', [claim('c-strong', { chapterKey: 'ch-1' })]),
-    globalMemory: memory('global', [claim('g-1', { bookId: null, text: '跨书偏好' })])
+    globalMemory: memory('global', [claim('g-1', { bookId: null, text: '这里还是在循环论证' })])
   })
   const withoutStrong = buildMemoryInjectionSection({
     bookId: 'book-1',
     session,
     bookMemory: memory('book', []),
-    globalMemory: memory('global', [claim('g-1', { bookId: null, text: '跨书偏好' })])
+    globalMemory: memory('global', [claim('g-1', { bookId: null, text: '这里还是在循环论证' })])
   })
   return (
     withStrong.globalItems === 0 &&
@@ -224,6 +225,32 @@ assert('terminated claims are never injected', () => {
     globalMemory: memory('global', [])
   })
   return result.injected === false
+})
+
+assert('an active successor carries its historical correction without promoting the retired claim', () => {
+  const result = buildMemoryInjectionSection({
+    bookId: 'book-1',
+    session,
+    bookMemory: memory('book', [
+      claim('c-old', { status: 'superseded', text: '过往认为存在循环论证' }),
+      claim('c-new', { predecessor: 'c-old', text: '现在认为统觉作为前提' })
+    ]),
+    globalMemory: memory('global', [])
+  })
+  return result.bookItems === 1 && result.section.includes('过往认为存在循环论证')
+})
+
+assert('short or unrelated cross-book memories are not sent to the summary model', () => {
+  const result = buildMemoryInjectionSection({
+    bookId: 'book-1',
+    session,
+    bookMemory: memory('book', []),
+    globalMemory: memory('global', [
+      claim('g-short', { bookId: null, text: '循环' }),
+      claim('g-unrelated', { bookId: null, text: '读者在另一部书里关注海洋和民俗' })
+    ])
+  })
+  return result.section === ''
 })
 
 console.log(`\nMemory injection: ${passed} passed, ${failed} failed\n`)

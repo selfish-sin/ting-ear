@@ -179,7 +179,7 @@ function chapterKeysOf(session: TranscriptSession): Set<string> {
   return keys
 }
 
-function hasRecallSignal(text: string): boolean {
+export function hasRecallSignal(text: string): boolean {
   return RECALL_MARKERS.some((marker) => text.includes(marker))
 }
 
@@ -733,6 +733,9 @@ export async function runConsolidation(input: ConsolidationInput): Promise<Conso
     }
     plansByScope.get(scope.scope)?.push(action)
   }
+  for (const item of dropped) {
+    log('warn', '整合动作被丢弃', { bookId: input.bookId, sessionId: input.session.id, ...item })
+  }
   const fingerprint = computeConsolidationFingerprint(input.session)
   const at = nowIso()
   const plans: ConsolidationPlan[] = []
@@ -861,6 +864,9 @@ export function applyConsolidationPlan(
           session,
           now
         })
+        for (const reason of built.quoteDropped) {
+          log('warn', '记忆证据引文已降级', { sessionId: session.id, actionIndex: action.index, reason })
+        }
         if (!built.claim) {
           drop(action, built.dropped || 'invalid_claim')
           continue
@@ -915,12 +921,19 @@ export function applyConsolidationPlan(
       const target = claims[liveIndex]
 
       if (action.op === 'REV') {
+        if (!supportEvidence(action.claim?.evidence, session, plan.sourceBookId)) {
+          drop(action, 'missing_support')
+          continue
+        }
         const built = buildNewClaim(action.claim as Record<string, unknown>, {
           scope: plan.scope,
           bookId: plan.sourceBookId,
           session,
           now
         })
+        for (const reason of built.quoteDropped) {
+          log('warn', '记忆证据引文已降级', { sessionId: session.id, actionIndex: action.index, reason })
+        }
         if (!built.claim) {
           drop(action, built.dropped || 'invalid_claim')
           continue

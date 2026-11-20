@@ -641,6 +641,7 @@ export class MemoryStore {
   ): Promise<{ ok: boolean; changed: number; error?: string }> {
     if (!currentContentHash) return { ok: true, changed: 0 }
     let changed = 0
+    const errors: string[] = []
     for (const target of [bookId, null] as Array<string | null>) {
       const result = await this.mutate(target, (file) => {
         let touched = 0
@@ -657,16 +658,16 @@ export class MemoryStore {
           touched += 1
           return { ...claim, evidence }
         })
-        changed += touched
         return {
           file: { ...file, claims },
-          applied: 0,
+          applied: touched,
           skipWrite: touched === 0
         }
       })
-      if (!result.ok) return { ok: false, changed, error: result.error }
+      if (result.ok) changed += result.applied
+      else errors.push(result.error)
     }
-    return { ok: true, changed }
+    return errors.length ? { ok: false, changed, error: errors.join('；') } : { ok: true, changed }
   }
 
   /**

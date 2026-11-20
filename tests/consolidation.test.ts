@@ -282,6 +282,24 @@ async function main(): Promise<void> {
     )
   })
 
+  await check('REV：只有朗读原文的出处不能修正用户立场', async () => {
+    const old = claim('c-old')
+    const file = memoryFile('book', [old])
+    const result = await run([{
+      op: 'REV',
+      targetId: old.id,
+      claim: {
+        bookId: 'book-1',
+        kind: 'understanding',
+        text: '把书里的说法归给了用户',
+        origin: 'model_inferred',
+        evidence: [{ sessionId: SESSION.id, segmentIds: ['seg-2'] }]
+      }
+    }], { book: file })
+    const outcome = applyScope(result, file)
+    return outcome?.file.claims.length === 1 && outcome.file.claims[0].status === 'active'
+  })
+
   await check('REV：旧条目 superseded，新条目 predecessor=targetId', async () => {
     const old = claim('c-old', { text: '旧判断：循环论证', evidence: [evidence()] })
     const result = await run(

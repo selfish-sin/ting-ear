@@ -329,6 +329,12 @@ app.whenReady().then(async () => {
       const config = resolveEngine(mergeAiSettings(activeSettings.get().ai), 'aux')
       return collectStreamText(config, messages, signal, { maxTokens: 2400 })
     },
+    callConsolidationText: async (messages, signal) => {
+      const config = resolveEngine(mergeAiSettings(activeSettings.get().ai), 'aux')
+      return collectStreamText({ ...config, fallbackModel: '' }, messages, signal, {
+        maxTokens: 2400
+      })
+    },
     loadBook: async (bookId) => (bookTasks ? bookTasks.load(bookId) : null),
     emit: (progress) => {
       for (const win of BrowserWindow.getAllWindows()) {
@@ -336,18 +342,18 @@ app.whenReady().then(async () => {
       }
     },
     log: (level, message, detail) => {
-    if (level === 'error') activeLog.error('Transcript', message, detail)
-    else if (level === 'warn') activeLog.warn('Transcript', message, detail)
-    else activeLog.info('Transcript', message)
+      if (level === 'error') activeLog.error('Transcript', message, detail)
+      else if (level === 'warn') activeLog.warn('Transcript', message, detail)
+      else activeLog.info('Transcript', message)
     },
     isMemoryEnabled: () => activeSettings.get().transcript?.memoryEnabled === true,
     bookExists: (bookId) => existsSync(join(getDataDir(), 'library', 'books', `${bookId}.json`)),
     emitMemoryResult: (result) => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.webContents.send('transcript:memoryResult', result)
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('transcript:memoryResult', result)
+      }
     }
-    }
-    })
+  })
   registerTranscriptMemoryHandlers(logService, memoryStore)
   registerTtsHandlers(logService, engineManager)
   registerAsrHandlers(logService, asrEngineManager)
