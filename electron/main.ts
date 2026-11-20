@@ -111,6 +111,8 @@ function createWindow(): BrowserWindow {
   mainWindow.on('close', (event) => {
     if (mainWindow && !(app as AppWithQuitFlag).isQuitting) {
       event.preventDefault()
+      // 通知渲染层先收尾录音并释放麦克风（隐藏窗口不销毁渲染进程）
+      mainWindow.webContents.send('window:will-hide')
       mainWindow.hide()
       if (settingsService?.get().floatingBallEnabled && logService) {
         showFloatingBallWindow(logService)

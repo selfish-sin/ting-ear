@@ -248,6 +248,8 @@ export function AiReaderContent({
   const [asrEngine, setAsrEngine] = useState<AsrEngineConfig | null>(null)
   const [analysisBusy, setAnalysisBusy] = useState(false)
   const [analysisError, setAnalysisError] = useState<string | undefined>(undefined)
+  /** 停录收尾阶段：录音中 → 正在收尾 → 等尾段转写 → 分析中 */
+  const [wrapUpPhase, setWrapUpPhase] = useState<'idle' | 'stopping' | 'waiting_transcript' | 'analyzing'>('idle')
   const [activeTranscriptSentence, setActiveTranscriptSentence] = useState<number | null>(null)
   const [pushedFindingIds, setPushedFindingIds] = useState<Set<string>>(new Set())
   const [exporting, setExporting] = useState(false)
@@ -262,7 +264,20 @@ export function AiReaderContent({
     return indexes
   }, [transcriptSession])
   const sessionRef = useRef<TranscriptSession | null>(null)
-  const pendingSegmentsRef = useRef<Array<Promise<void>>>([])
+  /** 每个段任务绑定固定会话：迟到 ASR 结果只写原会话，不串到新书 */
+  const pendingSegmentsRef = useRef<
+    Array<{
+      bookId: string
+      sessionId: string
+      segmentId: string
+      promise: Promise<void>
+      settled: boolean
+    }>
+  >([])
+  /** 收尾入口在下方定义；换书 effect 通过 ref 调用，避免声明顺序问题 */
+  const finalizeRecordingRef = useRef<
+    (options: { analyze: boolean; session?: TranscriptSession }) => Promise<void>
+  >(async () => undefined)
   const sessionStartRef = useRef(0)
   const navLogRef = useRef(new ChapterNavLog())
   const pendingChatFocusRequestId = useAiStore((s) => s.pendingChatFocusRequestId)
@@ -440,6 +455,8 @@ export function AiReaderContent({
   }, [seekOnly, scrollToSentence])
 
   // 换书时清空大纲缓存并取消全书任务（activeChapter 由句子索引派生，无需手动重置）
+  // 录音收尾放在 handleToggleRecording 之后的同职责 effect 里（需要先定义收尾函数）
+  const previousBookIdRef = useRef(currentBook?.id)
   useEffect(() => {
     setChapterRecords(new Map())
     setOutlineStates({})
@@ -450,9 +467,16 @@ export function AiReaderContent({
     setBookOutlineJob(null)
     setAiPanelMounted(false)
     setAiPanelOpen(false)
-    useTranscriptStore.getState().setSession(null)
-    sessionRef.current = null
     setPushedFindingIds(new Set())
+    const changed = previousBookIdRef.current !== currentBook?.id
+    previousBookIdRef.current = currentBook?.id
+    if (!changed) return
+    const stale = sessionRef.current
+    sessionRef.current = null
+    setAnalysisBusy(false)
+    setAnalysisError(undefined)
+    useTranscriptStore.getState().setSession(null)
+    if (stale) void finalizeRecordingRef.current({ analyze: false, session: stale })
   }, [currentBook?.id])
 
   // 读取当前转写引擎，用于面板展示与 Key 就绪提示
@@ -469,21 +493,32 @@ export function AiReaderContent({
     }
   }, [aiPanelOpen, rightPanelTab])
 
+  /**
+   * 段处理：bookId/sessionId/engineId 全部来自任务登记时的快照。
+   * 迟到结果只更新原会话，当前已换书/换会话时只写盘不碰 UI。
+   */
   const handleSegment = useCallback(
-    async (recorded: {
-      id: string
-      blob: Blob
-      startTime: number
-      endTime: number
-    }): Promise<void> => {
-      const book = currentBook
-      const activeSession = sessionRef.current
-      if (!book || !activeSession) return
+    async (
+      recorded: {
+        id: string
+        blob: Blob
+        startTime: number
+        endTime: number
+      },
+      bookId: string,
+      sessionId: string,
+      engineId: string
+    ): Promise<void> => {
+      const applyIfCurrent = (next: TranscriptSession) => {
+        if (sessionRef.current?.id !== sessionId) return
+        sessionRef.current = next
+        useTranscriptStore.getState().setSession(next)
+      }
       try {
         const audio = await recorded.blob.arrayBuffer()
         const { audioRef } = await window.api.transcriptSaveAudio(
-          book.id,
-          activeSession.id,
+          bookId,
+          sessionId,
           recorded.id,
           audio,
           'webm'
@@ -499,15 +534,14 @@ export function AiReaderContent({
           rawText: '',
           status: 'transcribing'
         }
-        let next = await window.api.transcriptAppendSegment(book.id, activeSession.id, draft)
-        sessionRef.current = next
-        useTranscriptStore.getState().setSession(next)
+        let next = await window.api.transcriptAppendSegment(bookId, sessionId, draft)
+        applyIfCurrent(next)
 
-        let result = await window.api.asrTranscribe(audio, 'webm', activeSession.engineId)
+        let result = await window.api.asrTranscribe(audio, 'webm', engineId)
         if (!result.success) {
           try {
             const wav = await blobToWav16k(recorded.blob)
-            const fallback = await window.api.asrTranscribe(wav, 'wav', activeSession.engineId)
+            const fallback = await window.api.asrTranscribe(wav, 'wav', engineId)
             if (fallback.success) result = fallback
             else result = { ...fallback, error: fallback.error || result.error }
           } catch (convertError) {
@@ -517,14 +551,8 @@ export function AiReaderContent({
         const patch: Partial<TranscriptSegment> = result.success
           ? { rawText: result.text || '', status: 'transcribed', error: undefined }
           : { status: 'failed', error: result.error || '转写失败' }
-        next = await window.api.transcriptUpdateSegment(
-          book.id,
-          activeSession.id,
-          recorded.id,
-          patch
-        )
-        sessionRef.current = next
-        useTranscriptStore.getState().setSession(next)
+        next = await window.api.transcriptUpdateSegment(bookId, sessionId, recorded.id, patch)
+        applyIfCurrent(next)
         if (!result.success) showToast?.('error', `转写失败：${result.error || '未知错误'}`)
       } catch (error) {
         showToast?.(
@@ -533,37 +561,143 @@ export function AiReaderContent({
         )
       }
     },
-    [currentBook, showToast]
+    [showToast]
   )
 
   const recorder = useRecorder({
     onSegment: (segment) => {
-      void handleSegment(segment)
+      const session = sessionRef.current
+      if (!session) return
+      const task = {
+        bookId: session.bookId,
+        sessionId: session.id,
+        segmentId: segment.id,
+        settled: false,
+        promise: Promise.resolve()
+      }
+      task.promise = handleSegment(segment, session.bookId, session.id, session.engineId)
+      pendingSegmentsRef.current.push(task)
+      void task.promise.finally(() => {
+        task.settled = true
+      })
     },
     onError: (error) => showToast?.('error', error.message)
   })
 
-  const handleToggleRecording = useCallback(async () => {
-    if (recorder.isRecording) {
-      await recorder.stop()
-      const session = sessionRef.current
-      if (session && currentBook) {
+  /** 等该会话的全部段转写（含停录尾段）落地；尾段可能在 stop 返回后才登记，故循环等待 */
+  const settleTranscriptTasks = useCallback(async (bookId: string, sessionId: string) => {
+    for (let guard = 0; guard < 120; guard++) {
+      const pending = pendingSegmentsRef.current.filter(
+        (task) => !task.settled && task.bookId === bookId && task.sessionId === sessionId
+      )
+      if (pending.length === 0) break
+      await Promise.allSettled(pending.map((task) => task.promise))
+    }
+    pendingSegmentsRef.current = pendingSegmentsRef.current.filter((task) => !task.settled)
+  }, [])
+
+  const startAnalysis = useCallback(
+    async (bookId: string, sessionId: string) => {
+      setAnalysisBusy(true)
+      setAnalysisError(undefined)
+      try {
+        const result = await window.api.transcriptRunAnalysis(bookId, sessionId)
+        if (result.status === 'failed') {
+          setAnalysisBusy(false)
+          setAnalysisError(result.error)
+          showToast?.('error', result.error || '分析启动失败')
+        }
+      } catch (error) {
+        setAnalysisBusy(false)
+        const message = error instanceof Error ? error.message : String(error)
+        setAnalysisError(message)
+        showToast?.('error', `分析启动失败：${message}`)
+      }
+    },
+    [showToast]
+  )
+
+  /**
+   * 统一收尾入口：停录 / 换书 / 切听书 / 离开阅读都走这里。
+   * 顺序：停录接收尾段 → 等该会话转写归零 → 保存 endTime/navLog → （可选）自动分析。
+   */
+  const finalizeRecording = useCallback(
+    async (options: { analyze: boolean; session?: TranscriptSession }) => {
+      const session = options.session ?? sessionRef.current
+      if (!session) {
+        if (recorder.isRecording) await recorder.stop()
+        return
+      }
+      setWrapUpPhase('stopping')
+      try {
+        if (recorder.isRecording) await recorder.stop()
+        setWrapUpPhase('waiting_transcript')
+        await settleTranscriptTasks(session.bookId, session.id)
         try {
-          const next = await window.api.transcriptUpdateSession(currentBook.id, session.id, {
+          const next = await window.api.transcriptUpdateSession(session.bookId, session.id, {
             endTime: Date.now(),
             navLog: navLogRef.current.list()
           })
-          sessionRef.current = next
-          useTranscriptStore.getState().setSession(next)
+          if (sessionRef.current?.id === session.id) {
+            sessionRef.current = next
+            useTranscriptStore.getState().setSession(next)
+          }
         } catch (error) {
           showToast?.(
             'error',
             `保存转写会话失败：${error instanceof Error ? error.message : String(error)}`
           )
         }
+        if (options.analyze) {
+          const current = useTranscriptStore.getState().session
+          if (current?.id === session.id && current.segments.some((item) => item.rawText.trim())) {
+            setWrapUpPhase('analyzing')
+            await startAnalysis(session.bookId, session.id)
+          }
+        }
+      } finally {
+        setWrapUpPhase('idle')
+        // 收尾期间用户可能已在新书开录：只清自己这一条
+        if (sessionRef.current?.id === session.id) sessionRef.current = null
       }
-      await Promise.allSettled(pendingSegmentsRef.current)
-      sessionRef.current = null
+    },
+    [recorder, settleTranscriptTasks, showToast, startAnalysis]
+  )
+
+  finalizeRecordingRef.current = finalizeRecording
+
+  const readerMode = useBookStore((state) => state.readerMode)
+  // 切听书 / 离开 AI 阅读：先收尾录音，迟到结果只写原会话
+  useEffect(() => {
+    if (readerMode === 'ai-reading') return
+    const session = sessionRef.current
+    if (!session) return
+    void finalizeRecordingRef.current({ analyze: false, session })
+  }, [readerMode])
+
+  // 卸载离开阅读：不能 await，但仍尽力保存会话尾段元数据（麦克风由 useRecorder cleanup 释放）
+  useEffect(() => {
+    return () => {
+      const session = sessionRef.current
+      if (!session) return
+      void finalizeRecordingRef.current({ analyze: false, session })
+    }
+  }, [])
+
+  // 关闭窗口/隐藏到托盘：先停录音并释放麦克风
+  useEffect(() => {
+    const unsubscribe = window.api.onWindowWillHide(() => {
+      const session = sessionRef.current
+      if (!session) return
+      void finalizeRecordingRef.current({ analyze: false, session })
+    })
+    return unsubscribe
+  }, [])
+
+  const handleToggleRecording = useCallback(async () => {
+    if (wrapUpPhase !== 'idle') return
+    if (recorder.isRecording) {
+      await finalizeRecording({ analyze: true })
       return
     }
 
@@ -572,7 +706,9 @@ export function AiReaderContent({
       showToast?.('warning', '临时文本不支持朗读记录，请先加入书架')
       return
     }
-    await Promise.allSettled(pendingSegmentsRef.current)
+    // 录音会拾取外放声音：开始前暂停 TTS，停录后由用户主动恢复
+    onPause?.()
+    pendingSegmentsRef.current = pendingSegmentsRef.current.filter((task) => !task.settled)
     sessionRef.current = null
     setAiPanelMounted(true)
     setAiPanelOpen(true)
@@ -627,7 +763,15 @@ export function AiReaderContent({
         `开始录音失败：${error instanceof Error ? error.message : String(error)}`
       )
     }
-  }, [currentBook, currentSentenceIndex, recorder, showToast])
+  }, [
+    currentBook,
+    currentSentenceIndex,
+    finalizeRecording,
+    onPause,
+    recorder,
+    showToast,
+    wrapUpPhase
+  ])
 
   // 录音期间记录章节导航时间线（停录时随会话落盘）
   useEffect(() => {
@@ -690,27 +834,18 @@ export function AiReaderContent({
 
   const handleRunAnalysis = useCallback(async () => {
     const session = useTranscriptStore.getState().session
-    if (!session || !currentBook) return
+    if (!session) return
+    const bookId = currentBook?.id || session.bookId
+    if (wrapUpPhase !== 'idle') {
+      showToast?.('warning', '正在收尾本次录音，请稍候')
+      return
+    }
     if (recorder.isRecording) {
       showToast?.('warning', '请先停止录音再分析')
       return
     }
-    setAnalysisBusy(true)
-    setAnalysisError(undefined)
-    try {
-      const result = await window.api.transcriptRunAnalysis(currentBook.id, session.id)
-      if (result.status === 'failed') {
-        setAnalysisBusy(false)
-        setAnalysisError(result.error)
-        showToast?.('error', result.error || '分析启动失败')
-      }
-    } catch (error) {
-      setAnalysisBusy(false)
-      const message = error instanceof Error ? error.message : String(error)
-      setAnalysisError(message)
-      showToast?.('error', `分析启动失败：${message}`)
-    }
-  }, [currentBook, recorder.isRecording, showToast])
+    await startAnalysis(bookId, session.id)
+  }, [currentBook, recorder.isRecording, showToast, startAnalysis, wrapUpPhase])
 
   const handleCancelAnalysis = useCallback(() => {
     const session = useTranscriptStore.getState().session
@@ -1835,6 +1970,7 @@ export function AiReaderContent({
                   exporting={exporting}
                   analysisBusy={analysisBusy}
                   analysisError={analysisError}
+                  wrapUpPhase={wrapUpPhase}
                 />
               }
             />

@@ -155,6 +155,11 @@ const api = {
     ipcRenderer.on('transcript:analysisProgress', handler)
     return () => ipcRenderer.removeListener('transcript:analysisProgress', handler)
   },
+  onWindowWillHide: (callback: () => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('window:will-hide', handler)
+    return () => ipcRenderer.removeListener('window:will-hide', handler)
+  },
 
   // === Bookmark operations ===
   saveBookmarks: (bookmarks: unknown) => ipcRenderer.invoke('bookmark:save', bookmarks),

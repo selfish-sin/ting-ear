@@ -418,6 +418,8 @@ export interface Api {
   onTranscriptAnalysisProgress: (
     callback: (progress: TranscriptAnalysisProgress) => void
   ) => () => void
+  /** 主窗关闭到托盘前触发：渲染层需收尾录音并释放麦克风 */
+  onWindowWillHide: (callback: () => void) => () => void
   // Bookmark operations
   saveBookmarks: (bookmarks: Bookmark[]) => Promise<void>
   loadBookmarks: () => Promise<Bookmark[]>

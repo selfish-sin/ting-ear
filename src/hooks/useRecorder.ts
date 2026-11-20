@@ -98,7 +98,13 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const elapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
-  const chunkStateRef = useRef<{ chunks: Blob[]; startAt: number; endAt: number } | null>(null)
+  const chunkStateRef = useRef<{
+    chunks: Blob[]
+    startAt: number
+    endAt: number
+    /** VAD 判定的真实有声时长；短声段据此丢弃，不按整段（含静音）时长 */
+    voicedMs: number
+  } | null>(null)
   const segmenterRef = useRef(new VadSegmenter({
     silenceMs: options.silenceMs ?? DEFAULT_VAD_CONFIG.silenceMs,
     minSpeechMs: options.minSpeechMs ?? DEFAULT_VAD_CONFIG.minSpeechMs,
@@ -152,7 +158,7 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
       })
       return
     }
-    const state = { chunks: [] as Blob[], startAt, endAt: startAt }
+    const state = { chunks: [] as Blob[], startAt, endAt: startAt, voicedMs: 0 }
     chunkStateRef.current = state
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) state.chunks.push(event.data)
@@ -162,7 +168,8 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
       const durationMs = Math.round(endAt - state.startAt)
       const blob = new Blob(state.chunks, { type: recorder.mimeType || mimeTypeRef.current || 'audio/webm' })
       recorderRef.current = null
-      if (blob.size > 0 && durationMs >= (options.minSpeechMs ?? DEFAULT_VAD_CONFIG.minSpeechMs)) {
+      // 按有声时长而非整段时长过滤：短声必须先把录音段关掉，再由这里丢弃
+      if (blob.size > 0 && state.voicedMs >= (options.minSpeechMs ?? DEFAULT_VAD_CONFIG.minSpeechMs)) {
         onSegmentRef.current({
           id: globalThis.crypto?.randomUUID?.() || `seg-${Date.now()}`,
           blob,
@@ -196,10 +203,15 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     }
   }, [emitError, options.minSpeechMs])
 
-  const finishSegment = useCallback((endAt: number) => {
+  const finishSegment = useCallback((endAt: number, voicedMs?: number) => {
     const recorder = recorderRef.current
     if (!recorder || recorder.state === 'inactive') return
-    if (chunkStateRef.current) chunkStateRef.current.endAt = endAt
+    if (chunkStateRef.current) {
+      chunkStateRef.current.endAt = endAt
+      if (typeof voicedMs === 'number') {
+        chunkStateRef.current.voicedMs = Math.max(chunkStateRef.current.voicedMs, voicedMs)
+      }
+    }
     try {
       recorder.stop()
     } catch {
@@ -225,7 +237,7 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
       } else {
         restartAfterStopRef.current =
           event.reason === 'max-duration' && Boolean(recorderRef.current)
-        finishSegment(now)
+        finishSegment(now, event.voicedMs)
       }
     }
   }, [finishSegment, startSegment])
@@ -294,7 +306,8 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       await new Promise<void>((resolve) => {
         stopResolveRef.current = resolve
-        finishSegment(performance.now())
+        const now = performance.now()
+        finishSegment(now, segmenterRef.current.currentVoicedMs(now))
         setTimeout(() => {
           if (stopResolveRef.current) {
             stopResolveRef.current = null

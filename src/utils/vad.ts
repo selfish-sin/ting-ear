@@ -31,6 +31,8 @@ export interface VadEvent {
   /** 相对调用方时钟的毫秒值（hook 内统一使用 performance.now()） */
   startTime: number
   endTime: number
+  /** 段内实际有声时长：消费方据此决定保留还是丢弃（短声也必须先停段） */
+  voicedMs: number
   reason: 'silence' | 'max-duration'
 }
 
@@ -82,20 +84,22 @@ export class VadSegmenter {
           type: 'speech-start',
           startTime: now,
           endTime: now,
+          voicedMs: 0,
           reason: 'silence'
         })
       } else {
         this.lastVoiceAt = now
       }
     } else if (this.speaking && now - this.lastVoiceAt >= this.config.silenceMs) {
-      if (this.lastVoiceAt - this.segmentStart >= this.config.minSpeechMs) {
-        events.push({
-          type: 'segment-end',
-          startTime: this.segmentStart,
-          endTime: this.lastVoiceAt,
-          reason: 'silence'
-        })
-      }
+      // 短声也必须发结束事件：先关闭当前录音段，再由消费方按 voicedMs 决定保留或丢弃。
+      // 只发 speech-start 不发结束后，录音器会一直录到下一次发声，产生超长静音段。
+      events.push({
+        type: 'segment-end',
+        startTime: this.segmentStart,
+        endTime: this.lastVoiceAt,
+        voicedMs: Math.max(0, this.lastVoiceAt - this.segmentStart),
+        reason: 'silence'
+      })
       this.speaking = false
     }
 
@@ -105,6 +109,7 @@ export class VadSegmenter {
         type: 'segment-end',
         startTime: this.segmentStart,
         endTime: now,
+        voicedMs: Math.max(0, now - this.segmentStart),
         reason: 'max-duration'
       })
       this.segmentStart = now
@@ -112,6 +117,12 @@ export class VadSegmenter {
     }
 
     return events
+  }
+
+  /** 当前未结束段的有声时长（停录收尾时用宽松上界，保证尾段不被误丢） */
+  currentVoicedMs(now: number): number {
+    if (!this.speaking) return 0
+    return Math.max(0, now - this.segmentStart)
   }
 
   reset(): void {

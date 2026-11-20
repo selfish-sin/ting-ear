@@ -25,6 +25,8 @@ interface Props {
   exporting?: boolean
   analysisBusy?: boolean
   analysisError?: string
+  /** 停录收尾阶段：界面显示进度并禁用重复操作 */
+  wrapUpPhase?: 'idle' | 'stopping' | 'waiting_transcript' | 'analyzing'
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -79,6 +81,7 @@ export default function TranscriptPanel({
   onExport,
   exporting = false,
   analysisBusy = false,
+  wrapUpPhase = 'idle',
   analysisError
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -89,6 +92,15 @@ export default function TranscriptPanel({
   }, [segmentCount])
 
   const transcribing = session?.segments.filter((item) => item.status === 'transcribing').length ?? 0
+  const wrappingUp = wrapUpPhase !== 'idle'
+  const wrapUpLabel =
+    wrapUpPhase === 'stopping'
+      ? '正在收尾…'
+      : wrapUpPhase === 'waiting_transcript'
+        ? `等待转写完成${transcribing > 0 ? `（剩余 ${transcribing} 段）` : ''}…`
+        : wrapUpPhase === 'analyzing'
+          ? '正在分析…'
+          : ''
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -97,24 +109,40 @@ export default function TranscriptPanel({
           <button
             type="button"
             onClick={onToggle}
-            disabled={isStarting}
+            disabled={isStarting || wrappingUp}
             className={`flex h-9 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-medium text-white transition-colors disabled:opacity-60 ${
               isRecording ? 'bg-red-500 hover:bg-red-600' : 'bg-primary hover:bg-primary/90'
             }`}
           >
-            {isStarting ? (
+            {wrappingUp || isStarting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : isRecording ? (
               <MicOff className="h-4 w-4" />
             ) : (
               <Mic className="h-4 w-4" />
             )}
-            {isStarting ? '启动中…' : isRecording ? `停止朗读（${formatMs(elapsedMs)}）` : '开始朗读'}
+            {wrappingUp
+              ? wrapUpLabel
+              : isStarting
+                ? '启动中…'
+                : isRecording
+                  ? `停止朗读（${formatMs(elapsedMs)}）`
+                  : '开始朗读'}
           </button>
         </div>
         <div className="mt-2 flex items-center gap-2 text-[10px] text-fg-subtle">
-          <span className={`h-1.5 w-1.5 rounded-full ${isRecording ? 'animate-pulse bg-red-500' : 'bg-fg-subtle/40'}`} />
-          <span className="truncate">{isRecording ? deviceLabel || '正在录音' : '未录音'}</span>
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              wrappingUp
+                ? 'animate-pulse bg-primary'
+                : isRecording
+                  ? 'animate-pulse bg-red-500'
+                  : 'bg-fg-subtle/40'
+            }`}
+          />
+          <span className="truncate">
+            {wrappingUp ? wrapUpLabel : isRecording ? deviceLabel || '正在录音' : '未录音'}
+          </span>
           <span className="flex-1" />
           <span className="truncate">{engineName ? `引擎：${engineName}` : '引擎：未选择'}</span>
         </div>

@@ -47,14 +47,36 @@ assert('speech start then silence end after configured gap', () => {
   )
 })
 
-assert('short blip below minSpeechMs is dropped', () => {
+assert('short blip still closes the recorder segment and reports short voicedMs', () => {
   const vad = new VadSegmenter({ silenceMs: 500, minSpeechMs: 800 })
   const events = [
     ...vad.feed(0.2, 0),
     ...vad.feed(0.001, 100),
     ...vad.feed(0.001, 700)
   ]
-  return events.filter((event) => event.type === 'segment-end').length === 0
+  const ends = events.filter((event) => event.type === 'segment-end')
+  return ends.length === 1 && ends[0].voicedMs < 800 && !vad.isSpeaking
+})
+
+assert('after a dropped short blip the next real speech starts a fresh segment', () => {
+  const vad = new VadSegmenter({ silenceMs: 500, minSpeechMs: 800 })
+  vad.feed(0.2, 0)
+  vad.feed(0.001, 700)
+  const events = [
+    ...vad.feed(0.2, 1000),
+    ...vad.feed(0.2, 2000),
+    ...vad.feed(0.001, 2600)
+  ]
+  const starts = events.filter((event) => event.type === 'speech-start')
+  const ends = events.filter((event) => event.type === 'segment-end')
+  return starts.length === 1 && ends.length === 1 && ends[0].voicedMs >= 800
+})
+
+assert('stopping mid-segment exposes voiced duration for the tail segment', () => {
+  const vad = new VadSegmenter({ silenceMs: 1000, minSpeechMs: 800 })
+  vad.feed(0.2, 0)
+  vad.feed(0.2, 1200)
+  return vad.isSpeaking && vad.currentVoicedMs(1200) === 1200 && vad.currentVoicedMs(0) === 0
 })
 
 assert('max duration forces segment end and keeps speaking', () => {
