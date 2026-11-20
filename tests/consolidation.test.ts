@@ -219,7 +219,8 @@ async function main(): Promise<void> {
       }
     ])
     const created = applyScope(result, memoryFile('book', []))?.file.claims[0]
-    return !!created && created.origin === 'model_inferred' && created.evidence.length === 1
+    return !!created && created.origin === 'model_inferred' && created.evidence.length === 1 &&
+      created.confidence === 0.4 && !created.evidence[0].quoteSource
   })
 
   await check('quote 在 evidence 之外的段出现 → 降级（不借用别段原文）', async () => {
@@ -458,7 +459,8 @@ async function main(): Promise<void> {
     if (!plan) return false
     plan.snapshot = {}
     const outcome = applyConsolidationPlan(plan, SESSION)(memoryFile('book', [old]))
-    return outcome.applied === 0 && outcome.dropped[0]?.reason === 'not_visible'
+    return outcome.applied === 0 && outcome.dropped[0]?.reason === 'not_visible' &&
+      outcome.skipWrite === true && !isConsolidationComplete(outcome.file, SESSION.id, plan.receipt.inputFingerprint)
   })
 
   await check('迟到动作：目标 text 已变 → stale_target', async () => {

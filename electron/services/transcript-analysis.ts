@@ -491,6 +491,7 @@ export class TranscriptAnalysisService {
         this.deps.log(level, message, context ? JSON.stringify(context) : undefined)
       )
       let alreadyComplete = false
+      let scopeRejected = false
       const result = await store.mutate(scope === 'book' ? bookId : null, (file) => {
         if (signal.aborted) throw new MemoryDomainError('storage_error', '记忆整合已取消')
         if (this.deps.bookExists && !this.deps.bookExists(bookId)) {
@@ -502,6 +503,10 @@ export class TranscriptAnalysisService {
           return { file, skipWrite: true }
         }
         if (applyPlan) return applyPlan(file)
+        if (run.prepared!.dropped.length > 0) {
+          scopeRejected = true
+          return { file, skipWrite: true }
+        }
         return {
           file: {
             ...file,
@@ -517,7 +522,13 @@ export class TranscriptAnalysisService {
       if (result.ok) {
         applied += result.applied
         dropped += result.dropped.length
-        outcomes[scope] = alreadyComplete ? 'already_complete' : result.applied > 0 ? 'applied' : 'no_actions'
+        if (scopeRejected || (result.applied === 0 && result.dropped.length > 0)) {
+          outcomes[scope] = 'failed'
+          failedScopes += 1
+          errors.push(`${scope === 'book' ? '书级' : '全局'}整合动作未通过校验，本侧未记录完成`)
+        } else {
+          outcomes[scope] = alreadyComplete ? 'already_complete' : result.applied > 0 ? 'applied' : 'no_actions'
+        }
       } else {
         outcomes[scope] = 'failed'
         failedScopes += 1

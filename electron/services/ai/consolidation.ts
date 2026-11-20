@@ -483,7 +483,6 @@ function validateEvidence(
   const firstSegment = segments[0]
   const chapterKey =
     firstSegment.chapterRef ||
-    (typeof record.chapterKey === 'string' ? record.chapterKey : '') ||
     session.startChapterKey
   if (chapterKey) evidence.chapterKey = chapterKey
   if (firstSegment.chapterTitle) evidence.chapterTitle = firstSegment.chapterTitle
@@ -493,6 +492,8 @@ function validateEvidence(
     const normalizedQuote = normalizeQuote(quote)
     if (!normalizedQuote) {
       quoteDropped = 'empty_quote'
+    } else if (!supportsUserStated) {
+      quoteDropped = 'not_user_speech'
     } else if (!contiguous) {
       quoteDropped = 'segments_not_contiguous'
     } else {
@@ -1005,6 +1006,9 @@ export function applyConsolidationPlan(
       }
     }
 
+    if (applied === 0 && dropped.length > 0) {
+      return { file, applied, dropped, skipWrite: true }
+    }
     const receipts: MemoryConsolidationReceipt[] = [...(file.consolidationReceipts || [])]
     const existing = receipts.findIndex(
       (item) =>

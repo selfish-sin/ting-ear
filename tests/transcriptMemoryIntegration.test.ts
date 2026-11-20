@@ -210,6 +210,7 @@ async function checkMemoryLifecycle(): Promise<void> {
     let deleteDuringCall = false
     let breakStorage = false
     let badResponse = false
+    let rejectActions = false
     const service = new TranscriptAnalysisService({
       transcript: fixtureTranscript,
       memoryStore: fixtureStore,
@@ -227,6 +228,9 @@ async function checkMemoryLifecycle(): Promise<void> {
             await fixtureStore.deleteBookMemory(fixtureBookId)
           }
           if (badResponse) return 'unparseable'
+          if (rejectActions) return JSON.stringify({ actions: [{
+            op: 'EXP', claim: { bookId: fixtureBookId, kind: 'stance', text, evidence: [] }
+          }] })
           return JSON.stringify({
             actions: [fixtureBookId, null].map((bookId) => ({
               op: 'EXP',
@@ -323,6 +327,16 @@ async function checkMemoryLifecycle(): Promise<void> {
       fixtureTranscript.getSession(fixtureBookId, fixtureSession.id)?.analysis?.summary === text
     )
     badResponse = false
+    rejectActions = true
+    const eventBeforeRejected = events.length
+    await service.run(fixtureBookId, fixtureSession.id, { memoryConsolidation: 'auto' })
+    await waitUntil(() => events.length > eventBeforeRejected)
+    const rejected = await fixtureStore.load(fixtureBookId)
+    await check('an all-rejected scope stays incomplete and reports a retryable failure', () =>
+      events.at(-1)?.outcomes?.book === 'failed' && rejected.ok &&
+      !(rejected.file.consolidationReceipts || []).length
+    )
+    rejectActions = false
     breakStorage = true
     mkdirSync(join(fixtureDir, 'memory'), { recursive: true })
     writeFileSync(globalPath, '{}')
