@@ -1,5 +1,5 @@
 ﻿import type { DreamStatus, DreamTrigger, AppSettings } from '../../../src/global'
-import { normalizeDreamSettings } from './memory-dream-contract'
+import { DREAM_MAX_ATTEMPTS, normalizeDreamSettings } from './memory-dream-contract'
 import type { MemoryDreamQueue } from './memory-dream-queue'
 import type { MemoryDreamStore } from './memory-dream-store'
 import type { MemoryDreamRunner } from './memory-dream-runner'
@@ -85,8 +85,11 @@ export class MemoryDreamScheduler {
       this.deps.log('warn', '读取待整理队列失败，跳过本轮', loaded.error)
       return
     }
+    // 达到尝试上限的 failed 项不再算「待整理」：否则空闲/启动分支每 60s 触发一轮空转
     const retryable = loaded.file.items.filter(
-      (item) => item.status === 'pending' || item.status === 'failed'
+      (item) =>
+        item.status === 'pending' ||
+        (item.status === 'failed' && (item.attempts ?? 0) < DREAM_MAX_ATTEMPTS)
     )
     // 阈值只统计从未尝试过的 pending；failed 需等退避/空闲/手动，避免 60s 热循环
     const fresh = retryable.filter((item) => item.status === 'pending')
@@ -149,6 +152,7 @@ export class MemoryDreamScheduler {
     return {
       ...queueStatus,
       lastRun,
+      recentRuns: dream.ok ? [...dream.file.runs].reverse().slice(0, 10) : [],
       nextRunAt: this.nextDailyAt(config.dreamDailyAt),
       lastError: this.lastError || lastRun?.error || null
     }

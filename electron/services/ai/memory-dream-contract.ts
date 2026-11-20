@@ -18,6 +18,8 @@ export interface DreamSettings {
   dreamStartupDelaySec: number
   /** 单次 Deep 最多处理的会话数 */
   dreamMaxSessionsPerRun: number
+  /** 是否允许跨书整合（默认开启） */
+  dreamCrossBookEnabled: boolean
 }
 
 export const DEFAULT_DREAM_SETTINGS: DreamSettings = {
@@ -26,7 +28,8 @@ export const DEFAULT_DREAM_SETTINGS: DreamSettings = {
   dreamIdleMinutes: 10,
   dreamDailyAt: '03:00',
   dreamStartupDelaySec: 60,
-  dreamMaxSessionsPerRun: 5
+  dreamMaxSessionsPerRun: 5,
+  dreamCrossBookEnabled: true
 }
 
 export const DREAM_LIMITS = {
@@ -35,10 +38,19 @@ export const DREAM_LIMITS = {
   maxIdleMinutes: 24 * 60
 } as const
 
+/**
+ * 单会话自动尝试上限（单点）：Deep 达到后不再消耗模型；
+ * 调度器也不再把这类 failed 项当成「待整理」，否则空闲时每 60s 空转一轮。
+ */
+export const DREAM_MAX_ATTEMPTS = 3
+
 export const MEMORY_DREAM_CHANNELS = {
   status: 'memory:dream:status',
   run: 'memory:dream:run',
   cancel: 'memory:dream:cancel',
+  queueRemove: 'memory:dream:queueRemove',
+  queueClear: 'memory:dream:queueClear',
+  retryFailed: 'memory:dream:retryFailed',
   activity: 'memory:dream:activity',
   changed: 'memory:dream:changed'
 } as const
@@ -86,7 +98,8 @@ export function normalizeDreamSettings(input?: Partial<DreamSettings> | null): D
       1,
       DREAM_LIMITS.maxSessionsPerRun,
       DEFAULT_DREAM_SETTINGS.dreamMaxSessionsPerRun
-    )
+    ),
+    dreamCrossBookEnabled: input?.dreamCrossBookEnabled !== false
   }
 }
 
