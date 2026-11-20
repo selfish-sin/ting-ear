@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import type {
   BookData,
   Chapter,
@@ -11,6 +12,13 @@ import { hashSentences } from '../../../src/utils/contentHash'
 
 /** 参考文献/索引/附录等默认不导出，用户仍可手动勾选 */
 const REFERENCE_TITLE_RE = /^(参考文献|引用文献|索引|附录|后记|致谢|跋|注释|译名对照)/
+
+/** 项目路径归一口径：绝对路径、统一斜杠、Windows 大小写不敏感 */
+export function normalizeProjectRoot(value: string): string {
+  const trimmed = String(value || '').trim()
+  if (!trimmed) return ''
+  return resolve(trimmed).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
 
 export function safeBookDirName(bookId: string): string {
   return /^[A-Za-z0-9._-]+$/.test(bookId) ? bookId : `b-${hashSentences([bookId])}`
@@ -113,22 +121,46 @@ export function isReferenceChapter(title: string): boolean {
   return REFERENCE_TITLE_RE.test((title || '').trim())
 }
 
+/** 章 hash 必须覆盖标题，否则改标题不会触发 stale，导出文件里仍是旧标题 */
+export function chapterContentHash(title: string, sentences: string[]): string {
+  return hashSentences([title, ...sentences])
+}
+
+function sameProject(record: WikiSyncBookRecord | undefined, projectRoot: string): boolean {
+  const saved = normalizeProjectRoot(record?.projectRoot || '')
+  const current = normalizeProjectRoot(projectRoot)
+  return Boolean(saved && current && saved === current)
+}
+
 function resolveStatus(
   contentHash: string,
   record: WikiSyncBookRecord | undefined,
-  key: string
-): WikiChapterSyncStatus {
+  key: string,
+  projectRoot: string,
+  expectedPaths: string[]
+): { status: WikiChapterSyncStatus; leftoverPaths: string[] } {
   const saved = record?.chapters?.[key]
-  if (!saved) return 'notExported'
-  if (saved.status === 'error') return 'error'
-  return saved.contentHash === contentHash ? 'exported' : 'stale'
+  if (!saved) return { status: 'notExported', leftoverPaths: [] }
+  if (saved.status === 'error') return { status: 'error', leftoverPaths: [] }
+  // 账本记的是别的项目：旧文件不在当前项目里，视为未导出（重新导出即可，不必 force）
+  if (!sameProject(record, projectRoot)) return { status: 'notExported', leftoverPaths: [] }
+  if (saved.contentHash !== contentHash) return { status: 'stale', leftoverPaths: [] }
+  // hash 相同但分包集合变了（改单章上限 / 句数变化后残留旧分包）：需要重导并提示残留文件
+  const expected = new Set(expectedPaths)
+  const leftoverPaths = (saved.paths || []).filter((path) => !expected.has(path))
+  const pathsMatch =
+    (saved.paths || []).length === expectedPaths.length && expectedPaths.every((path) => saved.paths?.includes(path))
+  return pathsMatch
+    ? { status: 'exported', leftoverPaths: [] }
+    : { status: 'stale', leftoverPaths }
 }
 
 /** 导出预览：章状态、字符量、默认勾选 */
 export function buildWikiExportPreview(
   book: BookData,
   syncBook: WikiSyncBookRecord | undefined,
-  chunkChars: number
+  chunkChars: number,
+  projectRoot: string
 ): WikiExportPreview {
   const chapters: WikiExportChapterPreview[] = []
   let totalChars = 0
@@ -140,10 +172,13 @@ export function buildWikiExportPreview(
     const sentences = getChapterSentences(book, chapter)
     const chars = chapterChars(sentences)
     const key = chapterKey(chapter, index)
-    const contentHash = hashSentences(sentences)
-    const status = resolveStatus(contentHash, syncBook, key)
     const title = displayChapterTitle(chapter, index)
+    const contentHash = chapterContentHash(title, sentences)
     const parts = limit > 0 ? splitSentencesByChars(sentences, limit).length : 1
+    const expectedPaths = Array.from({ length: Math.max(1, parts) }, (_, part) =>
+      exportRelPath(book.id, chapter, index, part + 1, parts)
+    )
+    const { status, leftoverPaths } = resolveStatus(contentHash, syncBook, key, projectRoot, expectedPaths)
     let excludeReason: 'reference' | 'empty' | undefined
     if (sentences.length === 0) excludeReason = 'empty'
     else if (isReferenceChapter(title)) excludeReason = 'reference'
@@ -160,7 +195,8 @@ export function buildWikiExportPreview(
       status,
       contentHash,
       defaultSelected: status !== 'exported' && !excludeReason,
-      excludeReason
+      excludeReason,
+      leftoverPaths: leftoverPaths.length > 0 ? leftoverPaths : undefined
     })
   })
 

@@ -59,7 +59,7 @@ export class WikiExportService {
     if (!book) return { ok: false, code: 'noBook', error: '未找到这本书或正文尚未加载' }
     const loaded = this.deps.syncStore.load(settings.projectRoot)
     const record = loaded.file.books[bookId]
-    return buildWikiExportPreview(book, record, settings.chapterChunkChars ?? 12000)
+    return buildWikiExportPreview(book, record, settings.chapterChunkChars ?? 12000, settings.projectRoot)
   }
 
   async exportBook(request: WikiExportRequest): Promise<WikiExportResult | WikiOpError> {
@@ -82,7 +82,12 @@ export class WikiExportService {
     this.cancelled.delete(request.bookId)
     const limit = settings.chapterChunkChars ?? 12000
     const keys = request.chapterKeys?.length ? new Set(request.chapterKeys) : null
-    const previewData = buildWikiExportPreview(book, loaded.file.books[book.id], limit)
+    const previewData = buildWikiExportPreview(
+      book,
+      loaded.file.books[book.id],
+      limit,
+      settings.projectRoot
+    )
     const selection = previewData.chapters
       .filter((item) => (keys ? keys.has(item.chapterKey) : item.defaultSelected))
       .map((item) => ({
@@ -135,6 +140,14 @@ export class WikiExportService {
           result.skipped += 1
           done += 1
           result.chapters.push({ chapterKey: key, chapterTitle: title, status: 'skipped' })
+          this.deps.emit({
+            bookId: book.id,
+            done,
+            total,
+            chapterKey: key,
+            chapterTitle: title,
+            phase: 'skipped'
+          })
           continue
         }
         const groups = splitSentencesByChars(sentences, limit)
@@ -225,7 +238,8 @@ export class WikiExportService {
 
     this.running.delete(request.bookId)
     this.cancelled.delete(request.bookId)
-    if (result.status !== 'cancelled' && result.failed > 0) result.status = 'partial'
+    // 有失败时优先报 partial，避免取消状态把已发生的失败盖掉
+    if (result.failed > 0) result.status = 'partial'
     result.wikiRunning = await probeWikiHealth(settings)
     return result
   }

@@ -411,6 +411,8 @@ export interface WikiExportChapterPreview {
   contentHash: string
   defaultSelected: boolean
   excludeReason?: 'reference' | 'empty'
+  /** 账本里有、但当前拆分不再需要的旧分包（听伴不删除，需在 Wiki 侧手动清理） */
+  leftoverPaths?: string[]
 }
 
 export interface WikiExportPreview {

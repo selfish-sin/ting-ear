@@ -73,7 +73,7 @@ test('预览计算字符、拆分数与默认勾选，参考文献与空章默�
   const sentences = ['第一句', '第二句', '第三句', '第四句']
   const chapters = [chapter('第一章', 0, 3), chapter('参考文献', 3, 1)]
   const book = makeBook(chapters, sentences)
-  const preview = buildWikiExportPreview(book, undefined, 5)
+  const preview = buildWikiExportPreview(book, undefined, 5, 'D:/wiki')
   assert.equal(preview.ok, true)
   assert.equal(preview.chapters.length, 2)
   assert.equal(preview.chapters[0].chars, 9)
@@ -87,7 +87,7 @@ test('账本 hash 相同时标记已导出，不同时标记内容已变', () =>
   const sentences = ['甲', '乙']
   const chapters = [chapter('第一章', 0, 2)]
   const book = makeBook(chapters, sentences)
-  const initial = buildWikiExportPreview(book, undefined, 0)
+  const initial = buildWikiExportPreview(book, undefined, 0, 'D:/wiki')
   const record: WikiSyncBookRecord = {
     bookId: book.id,
     bookTitle: book.title,
@@ -105,14 +105,69 @@ test('账本 hash 相同时标记已导出，不同时标记内容已变', () =>
       }
     }
   }
-  const synced = buildWikiExportPreview(book, record, 0)
+  const synced = buildWikiExportPreview(book, record, 0, 'D:/wiki')
   assert.equal(synced.chapters[0].status, 'exported')
   assert.equal(synced.chapters[0].defaultSelected, false)
   assert.equal(synced.alreadyExported, 1)
 
   const changed = makeBook(chapters, ['甲', '乙丙'])
-  const stale = buildWikiExportPreview(changed, record, 0)
+  const stale = buildWikiExportPreview(changed, record, 0, 'D:/wiki')
   assert.equal(stale.chapters[0].status, 'stale')
   assert.equal(stale.chapters[0].defaultSelected, true)
   assert.equal(stale.stale, 1)
+})
+
+function exportedRecord(book: BookData, projectRoot: string, paths: string[]): WikiSyncBookRecord {
+  const chapter = book.chapters[0]
+  const preview = buildWikiExportPreview(book, undefined, 0, projectRoot)
+  return {
+    bookId: book.id,
+    bookTitle: book.title,
+    projectRoot,
+    exportedAt: '2026-11-20T00:00:00.000Z',
+    chapters: {
+      '0:0:2': {
+        chapterKey: '0:0:2',
+        chapterIndex: 0,
+        chapterTitle: chapter.title,
+        contentHash: preview.chapters[0].contentHash,
+        paths,
+        status: 'exported',
+        exportedAt: '2026-11-20T00:00:00.000Z'
+      }
+    }
+  }
+}
+
+test('换 Wiki 项目后旧账本不再算已导出（P0）', () => {
+  const book = makeBook([chapter('第一章', 0, 2)], ['甲', '乙'])
+  const record = exportedRecord(book, 'D:/wiki-a', ['raw/sources/ting-ear/books/book-1/ch-0-0-2.md'])
+  const preview = buildWikiExportPreview(book, record, 0, 'D:/wiki-b')
+  assert.equal(preview.chapters[0].status, 'notExported')
+  assert.equal(preview.chapters[0].defaultSelected, true)
+  assert.equal(preview.alreadyExported, 0)
+
+  const sameRoot = buildWikiExportPreview(book, record, 0, 'D:/wiki-a')
+  assert.equal(sameRoot.chapters[0].status, 'exported')
+})
+
+test('只改章节标题也会触发 stale', () => {
+  const sentences = ['甲', '乙']
+  const book = makeBook([chapter('第一章', 0, 2)], sentences)
+  const record = exportedRecord(book, 'D:/wiki', ['raw/sources/ting-ear/books/book-1/ch-0-0-2.md'])
+  const renamed = makeBook([chapter('第一章（修订）', 0, 2)], sentences)
+  const preview = buildWikiExportPreview(renamed, record, 0, 'D:/wiki')
+  assert.equal(preview.chapters[0].status, 'stale')
+  assert.equal(preview.chapters[0].defaultSelected, true)
+})
+
+test('分包集合变化时标记 stale 并列出残留旧分包', () => {
+  const book = makeBook([chapter('第一章', 0, 2)], ['甲甲甲甲', '乙乙乙乙'])
+  const oldPath = 'raw/sources/ting-ear/books/book-1/ch-0-0-2.md'
+  const record = exportedRecord(book, 'D:/wiki', [oldPath])
+  // 限制 5 字后应拆成 2 个文件，旧单文件成为残留
+  const preview = buildWikiExportPreview(book, record, 5, 'D:/wiki')
+  assert.equal(preview.chapters[0].status, 'stale')
+  assert.equal(preview.chapters[0].parts, 2)
+  assert.deepEqual(preview.chapters[0].leftoverPaths, [oldPath])
 })
