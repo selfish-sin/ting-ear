@@ -211,6 +211,12 @@ export interface TranscriptSessionSummary {
   endTime?: number
   summary?: string
   segmentCount: number
+  /** 整理状态：历史列表不能只看 summary 判断「已分析」 */
+  analysisStatus?: TranscriptAnalysis['status']
+  findingCount?: number
+  /** 用户清空过结果：列表显示「已清空」而不是「未分析」 */
+  clearedAt?: string
+  hasAnalysis?: boolean
 }
 
 export interface TranscriptAnalysisProgress {
@@ -498,6 +504,35 @@ export interface Api {
     sessionId: string,
     findingId: string
   ) => Promise<Bookmark | null>
+  /** 关闭/重开结果区（跨重启保留） */
+  transcriptAnalysisDismiss: (
+    bookId: string,
+    sessionId: string,
+    dismissed: boolean
+  ) => Promise<TranscriptSession>
+  /** 删除单条 finding：写墓碑，重新整理不复活 */
+  transcriptFindingDelete: (
+    bookId: string,
+    sessionId: string,
+    findingId: string
+  ) => Promise<TranscriptSession>
+  /** 记录「已存为笔记」，把 bookmarkId 落到 finding 上 */
+  transcriptFindingPushed: (
+    bookId: string,
+    sessionId: string,
+    findingId: string,
+    bookmarkId: string
+  ) => Promise<TranscriptSession>
+  /** 清空本次整理结果（保留生成时间与墓碑） */
+  transcriptAnalysisClear: (
+    bookId: string,
+    sessionId: string
+  ) => Promise<TranscriptSession>
+  /** 恢复被删条目：清墓碑，下次整理才重新出现 */
+  transcriptAnalysisRestoreFindings: (
+    bookId: string,
+    sessionId: string
+  ) => Promise<TranscriptSession>
   transcriptExportMarkdown: (
     bookId: string,
     sessionId: string,

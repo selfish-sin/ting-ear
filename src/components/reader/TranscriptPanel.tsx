@@ -7,7 +7,11 @@ import type {
 } from '../../global'
 import type { RecorderError } from '../../hooks/useRecorder'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { EDITED_TEXT_MAX, resolveSegmentText } from '../../utils/transcriptText'
+import {
+  computeTranscriptInputSignature,
+  EDITED_TEXT_MAX,
+  resolveSegmentText
+} from '../../utils/transcriptText'
 
 interface Props {
   session: TranscriptSession | null
@@ -26,6 +30,14 @@ interface Props {
   onRunAnalysis?: (options?: { skipMemory?: boolean }) => void
   /** 伴读记忆开关：关闭时不展示记忆相关选项 */
   memoryEnabled?: boolean
+  /** 关闭/重开结果区（落盘 dismissedAt） */
+  onDismissAnalysis?: (dismissed: boolean) => void
+  /** 删除单条整理结果（写墓碑，重新整理不复活） */
+  onDeleteFinding?: (findingId: string) => void
+  /** 清空本次整理结果 */
+  onClearAnalysis?: () => void
+  /** 清除删除墓碑（重新整理后才会重新出现） */
+  onRestoreRemovedFindings?: () => void
   onForceMemory?: () => void
   onCancelAnalysis?: () => void
   onPushFinding?: (findingId: string) => void
@@ -93,6 +105,26 @@ function formatHHmm(value: number): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
+/** 历史列表徽标：不能只看 summary（清空过、失败过都要能区分） */
+function historyBadge(item: TranscriptSessionSummary): { label: string; className: string } {
+  if (item.analysisStatus === 'running') return { label: '整理中', className: 'text-primary' }
+  if (item.analysisStatus === 'failed' || item.analysisStatus === 'cancelled') {
+    return { label: '整理失败', className: 'text-amber-600 dark:text-amber-400' }
+  }
+  if (item.clearedAt) return { label: '已清空', className: 'text-fg-subtle' }
+  if (item.hasAnalysis || item.summary) {
+    return { label: '已整理', className: 'text-emerald-600 dark:text-emerald-400' }
+  }
+  return { label: '未整理', className: '' }
+}
+
+/** ISO 时间 → 「11月20日 14:32」；非法/缺失返回空串（旧数据不假装有时间） */
+function formatMonthDayTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${formatHHmm(date.getTime())}`
+}
+
 function segmentText(segment: TranscriptSession['segments'][number]): string {
   const resolved = resolveSegmentText(segment)
   if (resolved.trim()) return resolved
@@ -116,6 +148,10 @@ export default function TranscriptPanel({
   activeSentenceIndex,
   onRunAnalysis,
   memoryEnabled = false,
+  onDismissAnalysis,
+  onDeleteFinding,
+  onClearAnalysis,
+  onRestoreRemovedFindings,
   onForceMemory,
   onCancelAnalysis,
   onPushFinding,
@@ -188,6 +224,56 @@ export default function TranscriptPanel({
       : analysisStatus === 'failed' || analysisStatus === 'cancelled'
         ? '重试整理'
         : '整理这次录音'
+
+  // === 整理结果区（默认收起；关闭状态落盘；删除单条写墓碑） ===
+  const [resultOpen, setResultOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [clearConfirm, setClearConfirm] = useState(false)
+  useEffect(() => {
+    setResultOpen(false)
+  }, [session?.id])
+  const analysis = session?.analysis
+  const fallback = analysis && analysis.status !== 'done' ? analysis.lastSuccess : undefined
+  const shownSummary =
+    analysis?.clearedAt
+      ? ''
+      : analysis?.status === 'done'
+        ? analysis.summary
+        : fallback?.summary || ''
+  const shownFindings =
+    analysis?.clearedAt
+      ? []
+      : analysis?.status === 'done'
+        ? analysis.findings
+        : fallback?.findings || []
+  const shownGeneratedAt =
+    analysis?.status === 'done' ? analysis.generatedAt : fallback?.generatedAt
+  const dismissed = Boolean(analysis?.dismissedAt)
+  const inputStale = Boolean(
+    analysis?.inputFingerprint &&
+      session &&
+      analysis.inputFingerprint !== computeTranscriptInputSignature(session)
+  )
+  const hasResult = Boolean(
+    analysis &&
+      (analysis.summary ||
+        analysis.findings.length ||
+        fallback ||
+        analysis.clearedAt ||
+        analysis.dismissedAt)
+  )
+  const removedCount = analysis?.removedFindingIds?.length ?? 0
+  const generatedLabel = shownGeneratedAt ? formatMonthDayTime(shownGeneratedAt) : ''
+  const resultStatusLabel =
+    analysis?.status === 'running'
+      ? '整理中'
+      : analysis?.status === 'failed'
+        ? '整理失败'
+        : analysis?.status === 'cancelled'
+          ? '已取消'
+          : analysis?.clearedAt
+            ? '已清空'
+            : ''
 
   // === 人工改稿：录音/收尾期间禁止编辑（保守策略），切换录音时确认草稿归属 ===
   const editingLocked = isRecording || wrappingUp
@@ -362,13 +448,14 @@ export default function TranscriptPanel({
                     <span>{durationOf(item)}</span>
                     <span>{item.segmentCount} 段</span>
                     <span className="flex-1" />
-                    {item.summary ? (
-                      <span className="text-emerald-600 dark:text-emerald-400">已分析</span>
-                    ) : (
-                      <span>未分析</span>
-                    )}
+                    {(() => {
+                      const badge = historyBadge(item)
+                      return <span className={badge.className}>{badge.label}</span>
+                    })()}
                   </div>
-                  <div className="mt-0.5 truncate text-fg">{item.summary || '（无小结）'}</div>
+                  <div className="mt-0.5 truncate text-fg">
+                    {item.clearedAt ? '（结果已清空）' : item.summary || '（无小结）'}
+                  </div>
                 </button>
               ))
             )}
@@ -695,80 +782,211 @@ export default function TranscriptPanel({
             {exporting ? '导出中…' : '导出 Markdown'}
           </button>
         )}
-        {session &&
-          session.analysis?.status === 'done' &&
-          (session.analysis.summary || session.analysis.findings.length > 0) && (
+        {session && hasResult && (
           <div className="mt-2 rounded-lg border border-line/70 bg-surface-muted/40 px-2.5 py-2 text-[11px] leading-relaxed text-fg">
-            <div className="mb-1 font-medium text-fg-subtle">本次发现</div>
-            {session.analysis.summary}
-            {session.analysis.findings.length > 0 && (
-              <div className="mt-2 space-y-1.5">
-                {session.analysis.findings.map((finding) => (
-                  <div
-                    key={finding.id}
-                    className="rounded-md border border-line/60 bg-surface/70 px-2 py-1.5"
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-expanded={resultOpen && !dismissed}
+                aria-controls="transcript-result"
+                onClick={() => setResultOpen((open) => !open)}
+                className="min-w-0 flex-1 truncate text-left font-medium text-fg-subtle hover:text-fg"
+              >
+                整理结果
+                {shownFindings.length > 0 ? `（${shownFindings.length} 条）` : ''}
+                {generatedLabel ? ` · ${generatedLabel}` : ''}
+                {resultStatusLabel ? ` · ${resultStatusLabel}` : ''}
+                {inputStale ? ' · 转写已修改' : ''}
+              </button>
+              {dismissed ? (
+                <button
+                  type="button"
+                  onClick={() => onDismissAnalysis?.(false)}
+                  className="rounded border border-line px-1.5 py-0.5 text-[10px] text-fg transition-colors hover:bg-surface"
+                >
+                  查看
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setResultOpen((open) => !open)}
+                    className="rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-subtle transition-colors hover:bg-surface"
                   >
-                    <div className="mb-0.5 flex items-center gap-1 text-[9px] text-fg-subtle">
-                      <span className="rounded bg-surface-muted px-1 py-px">
-                        {finding.kind === 'confusion'
-                          ? '困惑'
-                          : finding.kind === 'question'
-                            ? '问题'
-                            : '洞见'}
-                      </span>
-                      {finding.oralSource && (
-                        <span className="truncate">
-                          口述 {formatMs(finding.oralSource.timeRange[0])}
-                        </span>
-                      )}
-                      {finding.textSource?.sentenceIndex !== undefined ? (
-                        <span className="truncate">
-                          书文 第 {finding.textSource.sentenceIndex + 1} 句
-                        </span>
-                      ) : finding.textSource ? (
-                        <span className="truncate">
-                          书文 {finding.textSource.chapterTitle || '未定位到句'}
-                        </span>
-                      ) : finding.anchor ? (
-                        <span className="truncate">已锚定原文</span>
-                      ) : null}
-                    </div>
-                    <div className="text-[11px] leading-relaxed text-fg">{finding.text}</div>
-                    {onPushFinding && (
+                    {resultOpen ? '收起' : '展开'}
+                  </button>
+                  {onDismissAnalysis && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissAnalysis(true)}
+                      className="rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-subtle transition-colors hover:bg-surface"
+                    >
+                      关闭
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+            {dismissed ? (
+              <p className="mt-1 text-[10px] text-fg-subtle">
+                结果已关闭，内容仍保存在这次录音里；点「查看」重新打开。
+              </p>
+            ) : resultOpen ? (
+              <div id="transcript-result" className="mt-1.5 max-h-64 overflow-y-auto">
+                {inputStale && (
+                  <p className="mb-1.5 text-[10px] text-amber-600 dark:text-amber-400">
+                    转写已修改，可重新整理；当前结果基于 {generatedLabel || '修改前'} 的版本。
+                  </p>
+                )}
+                {analysis?.status === 'running' && (
+                  <p className="mb-1.5 text-[10px] text-primary">
+                    正在整理…
+                    {fallback ? '上次成功结果仍可查看' : ''}
+                  </p>
+                )}
+                {(analysis?.status === 'failed' || analysis?.status === 'cancelled') && (
+                  <p className="mb-1.5 text-[10px] text-amber-600 dark:text-amber-400">
+                    {analysis.status === 'failed'
+                      ? `本次整理失败：${analysis.error || '未知错误'}`
+                      : '本次整理已取消'}
+                    {fallback ? '；下面是上一次成功结果' : ''}
+                  </p>
+                )}
+                {analysis?.clearedAt && !shownSummary && shownFindings.length === 0 && (
+                  <p className="text-[10px] text-fg-subtle">
+                    本次结果已清空（生成时间与删除记录仍保留）。
+                  </p>
+                )}
+                {shownSummary && <div className="whitespace-pre-wrap">{shownSummary}</div>}
+                {shownFindings.length > 0 && (
+                  <div className="mt-2 space-y-1.5">
+                    {shownFindings.map((finding) => (
+                      <div
+                        key={finding.id}
+                        className="rounded-md border border-line/60 bg-surface/70 px-2 py-1.5"
+                      >
+                        <div className="mb-0.5 flex items-center gap-1 text-[9px] text-fg-subtle">
+                          <span className="rounded bg-surface-muted px-1 py-px">
+                            {finding.kind === 'confusion'
+                              ? '困惑'
+                              : finding.kind === 'question'
+                                ? '问题'
+                                : '洞见'}
+                          </span>
+                          {finding.oralSource && (
+                            <span className="truncate">
+                              口述 {formatMs(finding.oralSource.timeRange[0])}
+                            </span>
+                          )}
+                          {finding.textSource?.sentenceIndex !== undefined ? (
+                            <span className="truncate">
+                              书文 第 {finding.textSource.sentenceIndex + 1} 句
+                            </span>
+                          ) : finding.textSource ? (
+                            <span className="truncate">
+                              书文 {finding.textSource.chapterTitle || '未定位到句'}
+                            </span>
+                          ) : finding.anchor ? (
+                            <span className="truncate">已锚定原文</span>
+                          ) : null}
+                        </div>
+                        <div className="text-[11px] leading-relaxed text-fg">{finding.text}</div>
+                        {onPushFinding && (
+                          <button
+                            type="button"
+                            disabled={
+                              (!finding.anchor && !finding.oralSource) ||
+                              pushedFindingIds?.has(finding.id)
+                            }
+                            onClick={() => onPushFinding(finding.id)}
+                            className="mt-1 text-[10px] text-primary hover:underline disabled:text-fg-subtle disabled:no-underline"
+                          >
+                            {pushedFindingIds?.has(finding.id) ? '已存为笔记' : '存为笔记'}
+                          </button>
+                        )}
+                        {onDeepDive && (
+                          <button
+                            type="button"
+                            onClick={() => onDeepDive(finding.id)}
+                            className="ml-2 mt-1 text-[10px] text-primary hover:underline"
+                          >
+                            深挖
+                          </button>
+                        )}
+                        {onDeleteFinding && !fallback && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(finding.id)}
+                            className="ml-2 mt-1 text-[10px] text-fg-subtle hover:text-red-500"
+                          >
+                            删除
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {removedCount > 0 && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-fg-subtle">
+                    <span>已删除 {removedCount} 条（重新整理不会恢复）</span>
+                    {onRestoreRemovedFindings && (
                       <button
                         type="button"
-                        disabled={
-                          (!finding.anchor && !finding.oralSource) ||
-                          pushedFindingIds?.has(finding.id)
-                        }
-                        onClick={() => onPushFinding(finding.id)}
-                        className="mt-1 text-[10px] text-primary hover:underline disabled:text-fg-subtle disabled:no-underline"
+                        onClick={onRestoreRemovedFindings}
+                        className="text-primary hover:underline"
                       >
-                        {pushedFindingIds?.has(finding.id) ? '已存为笔记' : '存为笔记'}
-                      </button>
-                    )}
-                    {onDeepDive && (
-                      <button
-                        type="button"
-                        onClick={() => onDeepDive(finding.id)}
-                        className="ml-2 mt-1 text-[10px] text-primary hover:underline"
-                      >
-                        深挖
+                        恢复已删条目
                       </button>
                     )}
                   </div>
-                ))}
+                )}
+                {analysis?.status === 'done' &&
+                  (shownSummary || shownFindings.length > 0) &&
+                  onClearAnalysis && (
+                    <button
+                      type="button"
+                      onClick={() => setClearConfirm(true)}
+                      className="mt-2 rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-subtle transition-colors hover:bg-surface"
+                    >
+                      清空本次结果
+                    </button>
+                  )}
+                {analysis?.error && analysis.status === 'done' && (
+                  <div className="mt-1.5 text-[10px] text-amber-600 dark:text-amber-400">
+                    {analysis.error}
+                  </div>
+                )}
               </div>
-            )}
-            {session.analysis.error && (
-              <div className="mt-1.5 text-[10px] text-amber-600 dark:text-amber-400">
-                {session.analysis.error}
-              </div>
-            )}
+            ) : null}
           </div>
         )}
       </div>
 
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="删除这条整理结果"
+        description="只影响本次整理结果：不会删除本书记忆与已存笔记。删除后即使重新整理也不会恢复（需显式「恢复已删条目」）。"
+        confirmLabel="删除"
+        danger
+        onConfirm={() => {
+          const findingId = deleteTarget
+          setDeleteTarget(null)
+          if (findingId) onDeleteFinding?.(findingId)
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
+      <ConfirmDialog
+        open={clearConfirm}
+        title="清空本次整理结果"
+        description="将清除本次小结与全部条目，保留生成时间与已删除记录；已存笔记与本书记忆不受影响。"
+        confirmLabel="清空"
+        danger
+        onConfirm={() => {
+          setClearConfirm(false)
+          onClearAnalysis?.()
+        }}
+        onCancel={() => setClearConfirm(false)}
+      />
       <ConfirmDialog
         open={leaveSwitch && !!edit}
         title="有未保存的人工改稿"

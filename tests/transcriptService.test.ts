@@ -216,6 +216,110 @@ async function main(): Promise<void> {
     return list.length === 2 && list[0].id === newer.id && list[1].id === older.id
   })
 
+  await check('finding 删除写墓碑并立即过滤，重复删除幂等', async () => {
+    const target = service.createSession('book-6', '0:0:5', 'siliconflow')
+    await service.applyAnalysis(
+      'book-6',
+      target.id,
+      {
+        summary: '小结',
+        status: 'done',
+        generatedAt: '2026-11-20T00:00:00.000Z',
+        findings: [
+          { id: 'f-a', text: 'A', kind: 'insight' },
+          { id: 'f-b', text: 'B', kind: 'confusion' }
+        ]
+      },
+      []
+    )
+    const once = await service.deleteFinding('book-6', target.id, 'f-a')
+    const twice = await service.deleteFinding('book-6', target.id, 'f-a')
+    return (
+      once.analysis?.findings.length === 1 &&
+      once.analysis?.findings[0].id === 'f-b' &&
+      once.analysis?.removedFindingIds?.includes('f-a') === true &&
+      twice.analysis?.removedFindingIds?.length === 1
+    )
+  })
+
+  await check('关闭结果区落盘，重新打开清除标记', async () => {
+    const target = service.createSession('book-7', '0:0:5', 'siliconflow')
+    await service.applyAnalysis(
+      'book-7',
+      target.id,
+      { summary: '小结', status: 'done', findings: [{ id: 'f-1', text: 'X', kind: 'insight' }] },
+      []
+    )
+    const closed = await service.setAnalysisDismissed('book-7', target.id, true)
+    const reopened = await service.setAnalysisDismissed('book-7', target.id, false)
+    return (
+      typeof closed.analysis?.dismissedAt === 'string' &&
+      reopened.analysis?.dismissedAt === undefined &&
+      reopened.analysis?.summary === '小结'
+    )
+  })
+
+  await check('清空结果保留墓碑与生成时间，listSessions 标记已清空', async () => {
+    const target = service.createSession('book-8', '0:0:5', 'siliconflow', { startTime: 9000 })
+    await service.applyAnalysis(
+      'book-8',
+      target.id,
+      {
+        summary: '小结',
+        status: 'done',
+        generatedAt: '2026-11-20T00:00:00.000Z',
+        findings: [{ id: 'f-1', text: 'X', kind: 'insight' }],
+        removedFindingIds: ['f-gone']
+      },
+      []
+    )
+    const cleared = await service.clearAnalysis('book-8', target.id)
+    const summary = service.listSessions('book-8')[0]
+    return (
+      cleared.analysis?.summary === '' &&
+      cleared.analysis?.findings.length === 0 &&
+      cleared.analysis?.removedFindingIds?.[0] === 'f-gone' &&
+      cleared.analysis?.generatedAt === '2026-11-20T00:00:00.000Z' &&
+      typeof cleared.analysis?.clearedAt === 'string' &&
+      summary.clearedAt !== undefined &&
+      summary.hasAnalysis === true &&
+      summary.findingCount === 0
+    )
+  })
+
+  await check('markFindingPushed 落 bookmarkId，重复调用不再写盘', async () => {
+    const target = service.createSession('book-9', '0:0:5', 'siliconflow')
+    await service.applyAnalysis(
+      'book-9',
+      target.id,
+      { summary: '小结', status: 'done', findings: [{ id: 'f-1', text: 'X', kind: 'insight' }] },
+      []
+    )
+    const pushed = await service.markFindingPushed('book-9', target.id, 'f-1', 'finding-f-1')
+    const again = await service.markFindingPushed('book-9', target.id, 'f-1', 'finding-f-1')
+    return (
+      pushed.analysis?.findings[0].bookmarkId === 'finding-f-1' &&
+      pushed.analysis?.findings[0].pushedToNote === true &&
+      again.revision === pushed.revision
+    )
+  })
+
+  await check('恢复被删条目清墓碑但不凭空生成', async () => {
+    const target = service.createSession('book-10', '0:0:5', 'siliconflow')
+    await service.applyAnalysis(
+      'book-10',
+      target.id,
+      { summary: '小结', status: 'done', findings: [{ id: 'f-1', text: 'X', kind: 'insight' }] },
+      []
+    )
+    await service.deleteFinding('book-10', target.id, 'f-1')
+    const restored = await service.restoreRemovedFindings('book-10', target.id)
+    return (
+      restored.analysis?.removedFindingIds === undefined &&
+      restored.analysis?.findings.length === 0
+    )
+  })
+
   await check('audio retention keeps only newest N sessions and preserves text', () => {
     const older = service.createSession('book-4', '0:0:5', 'siliconflow', { startTime: 2_000_000_001_000 })
     const newer = service.createSession('book-4', '0:0:5', 'siliconflow', { startTime: 2_000_000_002_000 })

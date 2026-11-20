@@ -192,6 +192,51 @@ export function registerTranscriptHandlers(
   )
 
   ipcMain.handle(
+    'transcript:analysis:dismiss',
+    async (_event, bookId: string, sessionId: string, dismissed: boolean) => {
+      if (typeof dismissed !== 'boolean') throw new Error('dismissed 必须是布尔值')
+      return service.setAnalysisDismissed(bookId, sessionId, dismissed)
+    }
+  )
+
+  ipcMain.handle(
+    'transcript:finding:delete',
+    async (_event, bookId: string, sessionId: string, findingId: string) => {
+      if (typeof findingId !== 'string' || !findingId.trim()) throw new Error('发现 id 非法')
+      return service.deleteFinding(bookId, sessionId, findingId)
+    }
+  )
+
+  ipcMain.handle(
+    'transcript:finding:pushed',
+    async (
+      _event,
+      bookId: string,
+      sessionId: string,
+      findingId: string,
+      bookmarkId: string
+    ) => {
+      if (typeof findingId !== 'string' || !findingId.trim()) throw new Error('发现 id 非法')
+      if (typeof bookmarkId !== 'string' || !bookmarkId.trim()) throw new Error('笔记 id 非法')
+      return service.markFindingPushed(bookId, sessionId, findingId, bookmarkId)
+    }
+  )
+
+  ipcMain.handle(
+    'transcript:analysis:clear',
+    async (_event, bookId: string, sessionId: string) => {
+      return service.clearAnalysis(bookId, sessionId)
+    }
+  )
+
+  ipcMain.handle(
+    'transcript:analysis:restoreFindings',
+    async (_event, bookId: string, sessionId: string) => {
+      return service.restoreRemovedFindings(bookId, sessionId)
+    }
+  )
+
+  ipcMain.handle(
     'transcript:buildFindingBookmark',
     async (
       _event,

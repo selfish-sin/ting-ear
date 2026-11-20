@@ -181,7 +181,17 @@ export class TranscriptService {
           startTime: session.startTime,
           endTime: session.endTime,
           summary: session.analysis?.summary,
-          segmentCount: session.segments.length
+          segmentCount: session.segments.length,
+          analysisStatus: session.analysis?.status,
+          findingCount: session.analysis?.findings.length ?? 0,
+          clearedAt: session.analysis?.clearedAt,
+          hasAnalysis: Boolean(
+            session.analysis &&
+              (session.analysis.summary ||
+                session.analysis.findings.length > 0 ||
+                session.analysis.lastSuccess ||
+                session.analysis.clearedAt)
+          )
         })
       } catch (error) {
         console.error(`[Transcript] 跳过损坏会话 ${file}:`, error)
@@ -360,6 +370,106 @@ export class TranscriptService {
       }
     }
     return removed
+  }
+
+  /** 关闭/重新打开结果区：只写 dismissedAt，结果内容不动 */
+  setAnalysisDismissed(
+    bookId: string,
+    sessionId: string,
+    dismissed: boolean
+  ): Promise<TranscriptSession> {
+    return this.enqueue(`${bookId}/${sessionId}`, () => {
+      const session = this.requireSession(bookId, sessionId)
+      if (!session.analysis) return session
+      const analysis = { ...session.analysis }
+      if (dismissed) analysis.dismissedAt = new Date().toISOString()
+      else delete analysis.dismissedAt
+      session.analysis = analysis
+      session.revision += 1
+      this.writeSession(bookId, session)
+      return session
+    })
+  }
+
+  /** 删除单条 finding：写墓碑并立即从结果里过滤（重复删除幂等） */
+  deleteFinding(
+    bookId: string,
+    sessionId: string,
+    findingId: string
+  ): Promise<TranscriptSession> {
+    assertSafeId(findingId, '发现 id')
+    return this.enqueue(`${bookId}/${sessionId}`, () => {
+      const session = this.requireSession(bookId, sessionId)
+      if (!session.analysis) throw new Error('还没有整理结果')
+      const removed = new Set(session.analysis.removedFindingIds || [])
+      removed.add(findingId)
+      const findings = session.analysis.findings.filter((item) => item.id !== findingId)
+      session.analysis = {
+        ...session.analysis,
+        findings,
+        removedFindingIds: [...removed]
+      }
+      session.revision += 1
+      this.writeSession(bookId, session)
+      return session
+    })
+  }
+
+  /** 清空本次结果：保留生成时间与墓碑，只用 clearedAt 标记（列表不能显示成「未分析」） */
+  clearAnalysis(bookId: string, sessionId: string): Promise<TranscriptSession> {
+    return this.enqueue(`${bookId}/${sessionId}`, () => {
+      const session = this.requireSession(bookId, sessionId)
+      if (!session.analysis) return session
+      session.analysis = {
+        ...session.analysis,
+        summary: '',
+        findings: [],
+        clearedAt: new Date().toISOString()
+      }
+      session.revision += 1
+      this.writeSession(bookId, session)
+      return session
+    })
+  }
+
+  /** 恢复被删条目：先清墓碑，重新整理后才会重新出现（D1：需显式恢复） */
+  restoreRemovedFindings(bookId: string, sessionId: string): Promise<TranscriptSession> {
+    return this.enqueue(`${bookId}/${sessionId}`, () => {
+      const session = this.requireSession(bookId, sessionId)
+      if (!session.analysis?.removedFindingIds?.length) return session
+      const analysis = { ...session.analysis }
+      delete analysis.removedFindingIds
+      session.analysis = analysis
+      session.revision += 1
+      this.writeSession(bookId, session)
+      return session
+    })
+  }
+
+  /** 把「已存为笔记」落到 finding 上（bookmarkId 由 buildFindingBookmark 约定生成） */
+  markFindingPushed(
+    bookId: string,
+    sessionId: string,
+    findingId: string,
+    bookmarkId: string
+  ): Promise<TranscriptSession> {
+    assertSafeId(findingId, '发现 id')
+    assertSafeId(bookmarkId, '笔记 id')
+    return this.enqueue(`${bookId}/${sessionId}`, () => {
+      const session = this.requireSession(bookId, sessionId)
+      if (!session.analysis) return session
+      let changed = false
+      const findings = session.analysis.findings.map((item) => {
+        if (item.id !== findingId || item.bookmarkId === bookmarkId) return item
+        changed = true
+        return { ...item, bookmarkId, pushedToNote: true }
+      })
+      if (!changed) return session
+      session.analysis = { ...session.analysis, findings }
+      session.revision += 1
+      this.writeSession(bookId, session)
+      return session
+    })
   }
 
   /** 分析结果整批回填（S6 使用）；仅主进程调用 */

@@ -273,7 +273,6 @@ export function AiReaderContent({
   const memoryEnabled = useSettingsStore((state) => state.settings.transcript?.memoryEnabled === true)
   const [memoryRetryBusy, setMemoryRetryBusy] = useState(false)
   const [activeTranscriptSentence, setActiveTranscriptSentence] = useState<number | null>(null)
-  const [pushedFindingIds, setPushedFindingIds] = useState<Set<string>>(new Set())
   const [exporting, setExporting] = useState(false)
   const transcriptSession = useTranscriptStore((state) => state.session)
   const viewSession = useTranscriptStore((state) => state.viewSession)
@@ -282,6 +281,14 @@ export function AiReaderContent({
   const sessionSummaries = useTranscriptStore((state) => state.sessions)
   /** 面板展示的会话：回听历史时用只读视图，否则用当前活动会话 */
   const displaySession = viewSession ?? transcriptSession
+  /** 已存为笔记的条目来自落盘的 bookmarkId（不再只存在组件内存里） */
+  const pushedFindingIds = useMemo(() => {
+    const set = new Set<string>()
+    for (const finding of displaySession?.analysis?.findings || []) {
+      if (finding.bookmarkId) set.add(finding.id)
+    }
+    return set
+  }, [displaySession])
   const pendingEvidence = useTranscriptStore((state) => state.pendingEvidence)
   const currentBookIdRef = useRef(currentBook?.id)
   currentBookIdRef.current = currentBook?.id
@@ -303,6 +310,19 @@ export function AiReaderContent({
     stopTranscriptAudio()
     return stopTranscriptAudio
   }, [displaySession?.id, stopTranscriptAudio])
+
+  /**
+   * 会话快照单点回写：历史会话写 viewSession，活动会话同步 sessionRef + store。
+   * 编辑、结果管理、整理进度都走这里，避免历史操作把活动会话顶掉。
+   */
+  const applySessionSnapshot = useCallback((next: TranscriptSession) => {
+    const state = useTranscriptStore.getState()
+    if (state.viewSession?.id === next.id) state.openViewSession(next)
+    if (state.session?.id === next.id) {
+      sessionRef.current = next
+      state.setSession(next)
+    }
+  }, [])
 
   useEffect(() => {
     if (!memoryEnabled && rightPanelTab === 'memory') setRightPanelTab('transcript')
@@ -527,7 +547,6 @@ export function AiReaderContent({
     setBookOutlineJob(null)
     setAiPanelMounted(false)
     setAiPanelOpen(false)
-    setPushedFindingIds(new Set())
     const changed = previousBookIdRef.current !== currentBook?.id
     previousBookIdRef.current = currentBook?.id
     if (!changed) return
@@ -1076,26 +1095,12 @@ export function AiReaderContent({
      * 进度/结果按 sessionId 路由：历史会话整理要写回 viewSession，
      * 活动录音会话走 setSession + sessionRef；两者都不匹配时忽略（迟到的旧会话）。
      */
-    const applyProgressSession = (session: TranscriptSession): 'active' | 'view' => {
-      const state = useTranscriptStore.getState()
-      const isView = state.viewSession?.id === session.id
-      const isActive = state.session?.id === session.id
-      if (isView) state.openViewSession(session)
-      if (isActive) {
-        sessionRef.current = session
-        state.setSession(session)
-      }
-      return isView ? 'view' : 'active'
-    }
     const cleanup = window.api?.onTranscriptAnalysisProgress((progress) => {
       const state = useTranscriptStore.getState()
       if (progress.sessionId !== state.session?.id && progress.sessionId !== state.viewSession?.id) {
         return
       }
-      if (progress.session) {
-        const target = applyProgressSession(progress.session)
-        if (target === 'view') setAnalysisBusy(progress.status === 'running')
-      }
+      if (progress.session) applySessionSnapshot(progress.session)
       if (progress.status === 'running') {
         setAnalysisBusy(true)
         setAnalysisError(undefined)
@@ -1127,7 +1132,7 @@ export function AiReaderContent({
       cleanup?.()
       cleanupMemory?.()
     }
-  }, [loadSessionSummaries, showToast])
+  }, [applySessionSnapshot, loadSessionSummaries, showToast])
 
   const handleRunAnalysis = useCallback(
     async (options?: { skipMemory?: boolean }) => {
@@ -1300,10 +1305,11 @@ export function AiReaderContent({
   }, [analysisBusy, currentBook, memoryResult?.inputFingerprint, memoryRetryBusy, recorder.isRecording, showToast])
 
   const handleCancelAnalysis = useCallback(() => {
-    const session = useTranscriptStore.getState().session
-    if (!session || !currentBook) return
-    void window.api.transcriptCancelAnalysis(currentBook.id, session.id)
-  }, [currentBook])
+    // 历史会话也可能在整理：取消要打给正在整理的那一场
+    const session = useTranscriptStore.getState().getDisplayedSession()
+    if (!session) return
+    void window.api.transcriptCancelAnalysis(session.bookId, session.id)
+  }, [])
 
   const handlePushFinding = useCallback(
     async (findingId: string) => {
@@ -1319,18 +1325,85 @@ export function AiReaderContent({
         return
       }
       const result = await useBookmarkStore.getState().addNote(bookmark)
-      if (result === 'added') {
-        setPushedFindingIds((prev) => new Set(prev).add(findingId))
-        showToast?.('success', '已存为笔记，可在书签页查看')
-      } else if (result === 'duplicate') {
-        setPushedFindingIds((prev) => new Set(prev).add(findingId))
-        showToast?.('info', '这条发现已经存过笔记了')
-      } else {
+      if (result === 'failed') {
         showToast?.('error', '存笔记失败，请重试')
+        return
+      }
+      if (result === 'duplicate') showToast?.('info', '这条发现已经存过笔记了')
+      else showToast?.('success', '已存为笔记，可在书签页查看')
+      // 把 bookmarkId 落到 finding 上：重开面板后按钮不会退回「存为笔记」
+      try {
+        const next = await window.api.transcriptFindingPushed(
+          session.bookId,
+          session.id,
+          findingId,
+          bookmark.id
+        )
+        applySessionSnapshot(next)
+      } catch (error) {
+        showToast?.(
+          'warning',
+          `已存笔记，但状态记录失败：${error instanceof Error ? error.message : String(error)}`
+        )
       }
     },
-    [currentBook, showToast]
+    [applySessionSnapshot, currentBook, showToast]
   )
+
+  /** 结果区关闭/重开、删除单条、清空、恢复已删条目：全部落盘后回写展示会话 */
+  const mutateAnalysis = useCallback(
+    async (
+      action: (session: TranscriptSession) => Promise<TranscriptSession>,
+      failureLabel: string
+    ): Promise<void> => {
+      const session = useTranscriptStore.getState().getDisplayedSession()
+      if (!session) return
+      try {
+        applySessionSnapshot(await action(session))
+      } catch (error) {
+        showToast?.(
+          'error',
+          `${failureLabel}：${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    },
+    [applySessionSnapshot, showToast]
+  )
+
+  const handleDismissAnalysis = useCallback(
+    (dismissed: boolean) => {
+      void mutateAnalysis(
+        (session) =>
+          window.api.transcriptAnalysisDismiss(session.bookId, session.id, dismissed),
+        '更新结果区状态失败'
+      )
+    },
+    [mutateAnalysis]
+  )
+
+  const handleDeleteFinding = useCallback(
+    (findingId: string) => {
+      void mutateAnalysis(
+        (session) => window.api.transcriptFindingDelete(session.bookId, session.id, findingId),
+        '删除整理结果失败'
+      )
+    },
+    [mutateAnalysis]
+  )
+
+  const handleClearAnalysis = useCallback(() => {
+    void mutateAnalysis(
+      (session) => window.api.transcriptAnalysisClear(session.bookId, session.id),
+      '清空整理结果失败'
+    )
+  }, [mutateAnalysis])
+
+  const handleRestoreRemovedFindings = useCallback(() => {
+    void mutateAnalysis(
+      (session) => window.api.transcriptAnalysisRestoreFindings(session.bookId, session.id),
+      '恢复已删条目失败'
+    )
+  }, [mutateAnalysis])
 
   const handleDeepDive = useCallback((findingId: string) => {
     const session = useTranscriptStore.getState().getDisplayedSession()
@@ -2440,6 +2513,10 @@ export function AiReaderContent({
                   onPushFinding={(findingId) => void handlePushFinding(findingId)}
                   onDeepDive={handleDeepDive}
                   pushedFindingIds={pushedFindingIds}
+                  onDismissAnalysis={handleDismissAnalysis}
+                  onDeleteFinding={handleDeleteFinding}
+                  onClearAnalysis={handleClearAnalysis}
+                  onRestoreRemovedFindings={handleRestoreRemovedFindings}
                   onExport={() => void handleExport()}
                   exporting={exporting}
                   analysisBusy={analysisBusy}

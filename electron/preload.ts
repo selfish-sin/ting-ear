@@ -159,6 +159,20 @@ const api = {
     ipcRenderer.invoke('transcript:cancelAnalysis', bookId, sessionId),
   transcriptBuildFindingBookmark: (bookId: string, sessionId: string, findingId: string) =>
     ipcRenderer.invoke('transcript:buildFindingBookmark', bookId, sessionId, findingId),
+  transcriptAnalysisDismiss: (bookId: string, sessionId: string, dismissed: boolean) =>
+    ipcRenderer.invoke('transcript:analysis:dismiss', bookId, sessionId, dismissed),
+  transcriptFindingDelete: (bookId: string, sessionId: string, findingId: string) =>
+    ipcRenderer.invoke('transcript:finding:delete', bookId, sessionId, findingId),
+  transcriptFindingPushed: (
+    bookId: string,
+    sessionId: string,
+    findingId: string,
+    bookmarkId: string
+  ) => ipcRenderer.invoke('transcript:finding:pushed', bookId, sessionId, findingId, bookmarkId),
+  transcriptAnalysisClear: (bookId: string, sessionId: string) =>
+    ipcRenderer.invoke('transcript:analysis:clear', bookId, sessionId),
+  transcriptAnalysisRestoreFindings: (bookId: string, sessionId: string) =>
+    ipcRenderer.invoke('transcript:analysis:restoreFindings', bookId, sessionId),
   transcriptExportMarkdown: (bookId: string, sessionId: string, bookTitle?: string) =>
     ipcRenderer.invoke('transcript:exportMarkdown', bookId, sessionId, bookTitle),
   onTranscriptAnalysisProgress: (
