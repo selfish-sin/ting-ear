@@ -1072,11 +1072,29 @@ export function AiReaderContent({
   )
 
   useEffect(() => {
+    /**
+     * 进度/结果按 sessionId 路由：历史会话整理要写回 viewSession，
+     * 活动录音会话走 setSession + sessionRef；两者都不匹配时忽略（迟到的旧会话）。
+     */
+    const applyProgressSession = (session: TranscriptSession): 'active' | 'view' => {
+      const state = useTranscriptStore.getState()
+      const isView = state.viewSession?.id === session.id
+      const isActive = state.session?.id === session.id
+      if (isView) state.openViewSession(session)
+      if (isActive) {
+        sessionRef.current = session
+        state.setSession(session)
+      }
+      return isView ? 'view' : 'active'
+    }
     const cleanup = window.api?.onTranscriptAnalysisProgress((progress) => {
-      const current = useTranscriptStore.getState().session
-      if (!current || progress.sessionId !== current.id) return
+      const state = useTranscriptStore.getState()
+      if (progress.sessionId !== state.session?.id && progress.sessionId !== state.viewSession?.id) {
+        return
+      }
       if (progress.session) {
-        useTranscriptStore.getState().setSession(progress.session)
+        const target = applyProgressSession(progress.session)
+        if (target === 'view') setAnalysisBusy(progress.status === 'running')
       }
       if (progress.status === 'running') {
         setAnalysisBusy(true)
@@ -1086,14 +1104,18 @@ export function AiReaderContent({
       setAnalysisBusy(false)
       if (progress.status === 'done') {
         setAnalysisError(progress.session?.analysis?.error)
+        // 历史列表的「已整理/已清空」依赖 listSessions，完成后刷新一次
+        if (progress.session) void loadSessionSummaries(progress.session.bookId)
       } else {
         setAnalysisError(progress.error)
-        if (progress.error) showToast?.('error', `分析未完成：${progress.error}`)
+        if (progress.error) showToast?.('error', `整理未完成：${progress.error}`)
       }
     })
     const cleanupMemory = window.api?.onTranscriptMemoryResult((result) => {
-      const current = useTranscriptStore.getState().session
-      if (!current || result.sessionId !== current.id) return
+      const state = useTranscriptStore.getState()
+      const isView = state.viewSession?.id === result.sessionId
+      const isActive = state.session?.id === result.sessionId
+      if (!isView && !isActive) return
       setMemoryResult(result)
       setMemoryRetryBusy(false)
       setMemoryRefreshToken((value) => value + 1)
@@ -1105,7 +1127,7 @@ export function AiReaderContent({
       cleanup?.()
       cleanupMemory?.()
     }
-  }, [showToast])
+  }, [loadSessionSummaries, showToast])
 
   const handleRunAnalysis = useCallback(
     async (options?: { skipMemory?: boolean }) => {
@@ -2412,7 +2434,7 @@ export function AiReaderContent({
                   onToggle={() => void handleToggleRecording()}
                   onJumpToSentence={handleJumpToSentence}
                   activeSentenceIndex={activeTranscriptSentence}
-                  onRunAnalysis={() => void handleRunAnalysis()}
+                  onRunAnalysis={(options) => void handleRunAnalysis(options)}
                   onForceMemory={memoryEnabled ? () => setForceMemoryConfirm(true) : undefined}
                   onCancelAnalysis={handleCancelAnalysis}
                   onPushFinding={(findingId) => void handlePushFinding(findingId)}
@@ -2479,12 +2501,12 @@ export function AiReaderContent({
 
       <ConfirmDialog
         open={forceMemoryConfirm}
-        title="重新分析并整合记忆"
-        description="将重新生成本次小结，并再次调用辅助任务引擎整合本书与全局记忆，可能产生额外费用。"
-        confirmLabel="重新分析并整合"
+        title="重新整理并强制更新本书记忆"
+        description="将重新生成本次小结，并再次调用辅助任务引擎强制整合本书记忆（不做幂等跳过），可能产生额外费用。跨书知识由 LLM Wiki 负责，这里不会改动它。"
+        confirmLabel="重新整理并整合"
         onConfirm={() => {
           setForceMemoryConfirm(false)
-          const session = useTranscriptStore.getState().session
+          const session = useTranscriptStore.getState().getDisplayedSession()
           if (session && !recorder.isRecording && !analysisBusy && !memoryRetryBusy) {
             void startAnalysis(session.bookId, session.id, { memoryConsolidation: 'force' })
           }

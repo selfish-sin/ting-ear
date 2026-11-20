@@ -594,7 +594,7 @@ export default function TranscriptPanel({
       </div>
 
       <div className="flex-shrink-0 border-t border-line px-3 py-2">
-        {memoryResult && !viewingHistory && (
+        {memoryResult && (
           <div className="mb-1.5 rounded-lg border border-line/70 bg-surface-muted/50 px-2 py-1.5 text-[10px] leading-relaxed text-fg-subtle">
             <div className="flex items-center gap-1.5">
               <span className="min-w-0 flex-1 truncate">
@@ -638,7 +638,7 @@ export default function TranscriptPanel({
             <button
               type="button"
               onClick={() => onRunAnalysis?.({ skipMemory })}
-              disabled={!onRunAnalysis || analysisBusy || viewingHistory || session.segments.length === 0}
+              disabled={!onRunAnalysis || analysisBusy || session.segments.length === 0}
               className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
             >
               {analysisBusy ? (
@@ -675,7 +675,7 @@ export default function TranscriptPanel({
             </span>
           </label>
         )}
-        {session && !isRecording && !viewingHistory && onForceMemory && (
+        {session && !isRecording && onForceMemory && (
           <button
             type="button"
             onClick={onForceMemory}
