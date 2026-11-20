@@ -489,7 +489,7 @@ const MessageRow = memo(function MessageRow({
                               title="打开伴读记忆面板"
                             >
                               {message.askContext.memoryScope === 'global'
-                                ? '全局（不分书）记忆'
+                                ? '跨书记忆'
                                 : '本书记忆'}{' '}
                               {message.askContext.memoryRefs.length} 条
                               {message.askContext.omittedMemory

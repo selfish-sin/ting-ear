@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { BookOpen, Cpu, Database, Eraser, MessageCircle, Palette, Settings, Wrench } from 'lucide-react'
+import { BookOpen, Brain, Cpu, Database, Eraser, MessageCircle, Palette, Settings, Wrench } from 'lucide-react'
 import type { SettingsPageId } from './types'
 
 export interface SettingsAnchor {
@@ -72,6 +72,35 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
       { id: 'retrieval-params', label: '每轮带多少', keywords: ['topK', '引用', '证据', '历史', '本章注入'] },
       { id: 'prompts', label: '提示词', keywords: ['提示词', 'system', '大纲提示词'] },
       { id: 'routing', label: '问题分类', keywords: ['正则', '问候', '全书', '当前章'] }
+    ]
+  },
+  {
+    id: 'memory',
+    label: '记忆',
+    icon: Brain,
+    group: 'smart',
+    keywords: ['记忆', '做梦', 'dream', '跨书', '伴读', '后台整理', '洞见'],
+    anchors: [
+      {
+        id: 'memory-status',
+        label: '运行状态',
+        keywords: ['状态', '整理中', '立即整理', '取消', '待整理', '队列']
+      },
+      {
+        id: 'memory-queue',
+        label: '待整理队列',
+        keywords: ['队列', '待整理', '清空', '重试', '失败', '移出']
+      },
+      {
+        id: 'memory-rhythm',
+        label: '整理节奏',
+        keywords: ['阈值', '字数', '空闲', '每日维护', '启动补跑', '单次会话']
+      },
+      {
+        id: 'memory-cross',
+        label: '跨书洞见',
+        keywords: ['跨书', '洞见', '全局', '引用', '证据']
+      }
     ]
   },
   {

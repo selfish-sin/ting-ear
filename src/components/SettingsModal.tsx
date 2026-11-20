@@ -6,6 +6,7 @@ import type { SettingsPageId, SettingsToast } from './settings/types'
 import AppearanceSettingsPage from './settings/AppearanceSettingsPage'
 import ModelsSettingsPage from './settings/ModelsSettingsPage'
 import ChatSettingsPage from './settings/ChatSettingsPage'
+import MemorySettingsPage from './settings/MemorySettingsPage'
 import ToolsSettingsPage from './settings/ToolsSettingsPage'
 import KbSettingsPage from './settings/KbSettingsPage'
 import WikiSettingsPage from './settings/WikiSettingsPage'
@@ -183,6 +184,7 @@ export default function SettingsModal({ onClose, showToast, initialPage }: Setti
             {activePage === 'appearance' && <AppearanceSettingsPage showToast={showToast} />}
             {activePage === 'models' && <ModelsSettingsPage showToast={showToast} />}
             {activePage === 'chat' && <ChatSettingsPage />}
+            {activePage === 'memory' && <MemorySettingsPage showToast={showToast} />}
             {activePage === 'tools' && <ToolsSettingsPage />}
             {activePage === 'kb' && <KbSettingsPage showToast={showToast} />}
             {activePage === 'wiki' && <WikiSettingsPage showToast={showToast} />}

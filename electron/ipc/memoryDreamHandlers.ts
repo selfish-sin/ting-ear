@@ -16,6 +16,13 @@ export interface MemoryDreamController {
   getStatus: () => DreamStatus | Promise<DreamStatus>
   runNow: () => Promise<{ ok: boolean; error?: string }>
   cancel: () => Promise<{ ok: boolean }>
+  removeQueueItem: (
+    bookId: string,
+    sessionId: string,
+    inputFingerprint: string
+  ) => Promise<{ ok: boolean; error?: string }>
+  clearQueue: () => Promise<{ ok: boolean; removed: number; error?: string }>
+  retryFailed: () => Promise<{ ok: boolean; reset: number; error?: string }>
   setBusy: (busy: boolean) => void
 }
 
@@ -58,6 +65,45 @@ export function registerMemoryDreamHandlers(
       const message = error instanceof Error ? error.message : String(error)
       logService.error('MemoryDream', '取消整理失败', message)
       return { ok: false }
+    }
+  })
+
+  ipcMain.handle(
+    MEMORY_DREAM_CHANNELS.queueRemove,
+    async (_event, bookId: string, sessionId: string, inputFingerprint: string) => {
+      try {
+        const result = await controller.removeQueueItem(bookId, sessionId, inputFingerprint)
+        logService.info('MemoryDream', result.ok ? '移除待整理项' : `移除待整理项失败: ${result.error}`)
+        return result
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        logService.error('MemoryDream', '移除待整理项异常', message)
+        return { ok: false, error: message }
+      }
+    }
+  )
+
+  ipcMain.handle(MEMORY_DREAM_CHANNELS.queueClear, async () => {
+    try {
+      const result = await controller.clearQueue()
+      logService.info('MemoryDream', `清空待整理队列: ${result.removed} 条`)
+      return result
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      logService.error('MemoryDream', '清空待整理队列异常', message)
+      return { ok: false, removed: 0, error: message }
+    }
+  })
+
+  ipcMain.handle(MEMORY_DREAM_CHANNELS.retryFailed, async () => {
+    try {
+      const result = await controller.retryFailed()
+      logService.info('MemoryDream', `重试失败项: ${result.reset} 条`)
+      return result
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      logService.error('MemoryDream', '重试失败项异常', message)
+      return { ok: false, reset: 0, error: message }
     }
   })
 }

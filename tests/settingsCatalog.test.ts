@@ -5,13 +5,16 @@ import { filterSettingsNav, firstMatchingAnchor, SETTINGS_NAV } from '../src/com
 function run(): void {
   console.log('\nsettings catalog')
 
-  assert.equal(SETTINGS_NAV.map((i) => i.id).join(','), 'appearance,models,chat,tools,kb,wiki,clean,system')
+  assert.equal(
+    SETTINGS_NAV.map((i) => i.id).join(','),
+    'appearance,models,chat,memory,tools,kb,wiki,clean,system'
+  )
   assert.ok(SETTINGS_NAV.find((i) => i.id === 'models')?.anchors.some((a) => a.id === 'tts'))
   assert.ok(
     SETTINGS_NAV.every((i) => i.icon && typeof i.icon.render === 'function'),
     '每个导航项都有 lucide 图标'
   )
-  console.log('  ok 8 pages, 朗读是模型页锚点, 全部导航项带图标')
+  console.log('  ok 9 pages, 朗读是模型页锚点, 全部导航项带图标')
 
   const empty = filterSettingsNav('   ')
   assert.equal(empty.length, SETTINGS_NAV.length)
@@ -26,6 +29,11 @@ function run(): void {
   assert.deepEqual(yinse.map((i) => i.id), ['models'])
   assert.equal(firstMatchingAnchor(yinse[0], '音色'), 'tts')
   console.log('  ok 音色 → 模型/朗读')
+
+  const dream = filterSettingsNav('做梦')
+  assert.deepEqual(dream.map((i) => i.id), ['memory'])
+  assert.equal(firstMatchingAnchor(dream[0], '跨书'), 'memory-cross')
+  console.log('  ok 做梦 → 记忆/跨书洞见')
 
   const nmem = filterSettingsNav('Nowledge')
   assert.deepEqual(nmem.map((i) => i.id), ['kb'])
@@ -45,7 +53,7 @@ function run(): void {
   assert.equal(looksLikeEmbeddingModel('gpt-4o-mini'), false)
   console.log('  ok embedding name heuristic')
 
-  console.log('settings catalog result: 8 passed')
+  console.log('settings catalog result: 9 passed')
 }
 
 run()

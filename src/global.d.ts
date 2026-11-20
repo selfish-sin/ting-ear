@@ -334,6 +334,10 @@ export type MemoryMutationResult =
   | { success: true; file: MemoryFile; warning?: string }
   | { success: false; error: string; code: MemoryErrorCode }
 
+export type MemoryClearResult =
+  | { success: true; removed: number; warning?: string }
+  | { success: false; error: string; code: MemoryErrorCode }
+
 export interface TranscriptMemoryResult {
   sessionId: string
   inputFingerprint?: string
@@ -381,10 +385,33 @@ export interface DreamRunRecord {
   dropped?: number
   skipped: number
   failed: number
+  /** 跨书阶段新写入 global.json 的洞见数 */
+  crossBook?: number
   modelCalls: number
   promptChars: number
   themes?: string[]
   error?: string
+}
+
+export interface DreamQueueSummary {
+  bookId: string
+  /** 主进程补上的书名；渲染层可直接显示 */
+  bookTitle?: string
+  sessionId: string
+  inputFingerprint: string
+  chars: number
+  segments: number
+  status: DreamQueueItemStatus
+  attempts: number
+  lastError?: string
+  createdAt: string
+}
+
+export interface MemoryStats {
+  /** 有书级记忆文件的书本数 */
+  bookCount: number
+  /** global.json 里的全部 claim 数 */
+  globalClaims: number
 }
 
 export interface DreamStatus {
@@ -395,6 +422,12 @@ export interface DreamStatus {
   lastRun: DreamRunRecord | null
   nextRunAt: string | null
   lastError: string | null
+  /** 待整理/失败/运行中的队列摘要（最多 50 条） */
+  pendingItems?: DreamQueueSummary[]
+  /** 最近运行记录，新的在前（最多 10 条） */
+  recentRuns?: DreamRunRecord[]
+  /** 记忆规模概览 */
+  memoryStats?: MemoryStats
 }
 
 // === LLM Wiki 联通（连接 + 书源导出） ===
@@ -711,16 +744,53 @@ export interface Api {
       expectedMemoryInputFingerprint?: string
     }
   ) => Promise<{ status: 'started' | 'failed'; error?: string }>
+  /** 独立记忆整合结果事件（不进入主分析状态机） */
+  onTranscriptMemoryResult: (callback: (result: TranscriptMemoryResult) => void) => () => void
   /** 后台记忆整合状态（只读） */
   memoryDreamStatus: () => Promise<DreamStatus>
   /** 手动触发一次后台整合 */
   memoryDreamRun: () => Promise<{ ok: boolean; error?: string }>
   /** 取消当前后台整合 */
   memoryDreamCancel: () => Promise<{ ok: boolean }>
+  /** 从待整理队列移除一条 */
+  memoryDreamQueueRemove: (
+    bookId: string,
+    sessionId: string,
+    inputFingerprint: string
+  ) => Promise<{ ok: boolean; error?: string }>
+  /** 清空待整理/失败队列（保留已完成记录） */
+  memoryDreamQueueClear: () => Promise<{ ok: boolean; removed: number; error?: string }>
+  /** 把失败项重置为待整理，允许重新尝试 */
+  memoryDreamRetryFailed: () => Promise<{ ok: boolean; reset: number; error?: string }>
   /** 渲染层录音/分析占用状态，后台整理据此避让 */
   memoryDreamSetBusy?: (busy: boolean) => void
   /** 后台整合状态变化推送 */
   onMemoryDreamChanged: (callback: (status: DreamStatus) => void) => () => void
+  /** 读取书级（bookId）或全局（null）记忆文件 */
+  transcriptMemoryGet: (bookId: string | null) => Promise<MemoryGetResult>
+  transcriptMemoryUpdate: (
+    bookId: string | null,
+    claimId: string,
+    text: string
+  ) => Promise<MemoryMutationResult>
+  transcriptMemoryDelete: (
+    bookId: string | null,
+    claimId: string
+  ) => Promise<MemoryMutationResult>
+  transcriptMemoryChangeStatus: (
+    bookId: string | null,
+    claimId: string,
+    status: MemoryClaimStatus
+  ) => Promise<MemoryMutationResult>
+  transcriptMemoryMerge: (
+    bookId: string | null,
+    keepId: string,
+    removeId: string
+  ) => Promise<MemoryMutationResult>
+  /** 清空某本书的 claim；keepUserEdited=true 时保留人工编辑过的条目 */
+  transcriptMemoryClearBook: (bookId: string, keepUserEdited: boolean) => Promise<MemoryClearResult>
+  /** 清空跨书全局 claim；keepUserEdited=true 时保留人工编辑过的条目 */
+  transcriptMemoryClearGlobal: (keepUserEdited: boolean) => Promise<MemoryClearResult>
   transcriptCancelAnalysis: (bookId: string, sessionId: string) => Promise<void>
   transcriptBuildFindingBookmark: (
     bookId: string,
@@ -2504,6 +2574,8 @@ export interface AppSettings {
     dreamStartupDelaySec?: number
     /** 单次最多处理的会话数 */
     dreamMaxSessionsPerRun?: number
+    /** 是否允许跨书整合（默认开启） */
+    dreamCrossBookEnabled?: boolean
   }
   /** LLM Wiki 联动（默认关闭） */
   wiki?: WikiSettings

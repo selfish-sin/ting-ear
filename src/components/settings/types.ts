@@ -11,6 +11,7 @@ export type SettingsPageId =
   | 'appearance'
   | 'models'
   | 'chat'
+  | 'memory'
   | 'tools'
   | 'kb'
   | 'wiki'

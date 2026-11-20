@@ -403,6 +403,92 @@ async function main(): Promise<void> {
     return result.ok && result.removed.length === 4 && remains.length === 0
   })
 
+  await check('删书剪枝 global 证据：部分保留、清空标 needs_review', async () => {
+    await store.mutate(null, (file) => ({
+      file: {
+        ...file,
+        claims: [
+          ...file.claims,
+          claim('cross-prune-a', null, {
+            evidence: [
+              evidence({ bookId: 'book-prune' }),
+              evidence({ bookId: 'book-keep', sessionId: 's-keep', segmentIds: ['seg-keep'] })
+            ]
+          }),
+          claim('cross-prune-b', null, {
+            evidence: [evidence({ bookId: 'book-prune', sessionId: 's-only', segmentIds: ['seg-only'] })]
+          })
+        ]
+      },
+      applied: 1
+    }))
+    const pruned = await store.pruneGlobalEvidenceForBook('book-prune')
+    const global = await store.load(null)
+    if (!global.ok) return false
+    const kept = global.file.claims.find((item) => item.id === 'cross-prune-a')
+    const emptied = global.file.claims.find((item) => item.id === 'cross-prune-b')
+    return (
+      pruned.ok &&
+      pruned.changed === 2 &&
+      kept?.evidence.length === 1 &&
+      kept.evidence[0].bookId === 'book-keep' &&
+      kept.status === 'active' &&
+      emptied?.evidence.length === 0 &&
+      emptied.status === 'needs_review'
+    )
+  })
+
+  await check('clearGlobalModelClaims 默认保留人工编辑，彻底清空可全删', async () => {
+    await store.mutate(null, (file) => ({
+      file: {
+        ...file,
+        claims: [
+          ...file.claims,
+          claim('clear-model', null),
+          { ...claim('clear-user', null), userEdited: true }
+        ]
+      },
+      applied: 1
+    }))
+    const keep = await store.clearGlobalModelClaims(true)
+    const afterKeep = await store.load(null)
+    if (!keep.ok || !afterKeep.ok) return false
+    const userKept = afterKeep.file.claims.some((item) => item.id === 'clear-user')
+    const modelGone = !afterKeep.file.claims.some((item) => item.id === 'clear-model')
+    const all = await store.clearGlobalModelClaims(false)
+    const afterAll = await store.load(null)
+    if (!all.ok || !afterAll.ok) return false
+    return (
+      keep.removed >= 1 &&
+      userKept &&
+      modelGone &&
+      all.ok &&
+      !afterAll.file.claims.some((item) => item.id === 'clear-user')
+    )
+  })
+
+  await check('clearBookClaims 默认保留人工编辑', async () => {
+    await store.mutate('book-clear', (file) => ({
+      file: {
+        ...file,
+        claims: [
+          ...file.claims,
+          claim('b-model', 'book-clear'),
+          { ...claim('b-user', 'book-clear'), userEdited: true }
+        ]
+      },
+      applied: 1
+    }))
+    const result = await store.clearBookClaims('book-clear', true)
+    const file = await store.load('book-clear')
+    if (!result.ok || !file.ok) return false
+    return (
+      result.removed === 1 &&
+      !file.file.claims.some((item) => item.id === 'b-model') &&
+      file.file.claims.some((item) => item.id === 'b-user')
+    )
+  })
+
   await check('迁移预检：目标同名（含大小写别名）即冲突，不碰目标文件', async () => {
     const sourceDir = join(root, 'migrate-source')
     const targetDir = join(root, 'migrate-target')

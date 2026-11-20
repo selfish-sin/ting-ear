@@ -36,10 +36,11 @@ protocol.registerSchemesAsPrivileged([
 interface AppWithQuitFlag {
   isQuitting?: boolean
 }
-import { registerFileHandlers, setCustomDataDir, flushLibraryProgressOnQuit, drainBookTasksOnQuit, getDataDir, getBookTaskService } from './ipc/fileHandlers'
+import { registerFileHandlers, setCustomDataDir, flushLibraryProgressOnQuit, drainBookTasksOnQuit, getDataDir, getBookTaskService, getLibraryStorage } from './ipc/fileHandlers'
 import { registerTtsHandlers } from './ipc/ttsHandlers'
 import { registerAsrHandlers } from './ipc/asrHandlers'
 import { registerTranscriptHandlers } from './ipc/transcriptHandlers'
+import { registerTranscriptMemoryHandlers } from './ipc/transcriptMemoryHandlers'
 import { registerMemoryDreamHandlers } from './ipc/memoryDreamHandlers'
 import type { MemoryDreamController } from './ipc/memoryDreamHandlers'
 import { buildDreamQueueInput, MemoryDreamQueue } from './services/ai/memory-dream-queue'
@@ -378,6 +379,7 @@ app.whenReady().then(async () => {
       }
     }
   })
+  registerTranscriptMemoryHandlers(logService, memoryStore)
   const dreamStore = new MemoryDreamStore(getDataDir, (level, message, detail) => {
     if (level === 'error') activeLog.error('MemoryDream', message, detail)
     else if (level === 'warn') activeLog.warn('MemoryDream', message, detail)
@@ -386,7 +388,14 @@ app.whenReady().then(async () => {
   const dreamRunner = new MemoryDreamRunner({
     queue: dreamQueue,
     dreamStore,
+    memoryStore,
     transcript: transcriptService,
+    // 跨书只读书架索引（书名/章数），不把整本正文拉进主进程
+    loadBookMeta: async (bookId) => {
+      const entry = getLibraryStorage()?.getBookContext(bookId).entry
+      if (!entry) return null
+      return { title: entry.title, chapterTitles: [], chapterCount: entry.chapterCount }
+    },
     consolidateSession: (bookId, session, options) =>
       transcriptAnalysis.consolidateSession(bookId, session, options),
     callText: callAuxText,
@@ -398,6 +407,8 @@ app.whenReady().then(async () => {
         maxSessionsPerRun: config.dreamMaxSessionsPerRun
       }
     },
+    isCrossBookEnabled: () =>
+      normalizeDreamSettings(activeSettings.get().transcript).dreamCrossBookEnabled,
     log: (level, message, detail) => {
       if (level === 'error') activeLog.error('MemoryDream', message, detail)
       else if (level === 'warn') activeLog.warn('MemoryDream', message, detail)
@@ -442,9 +453,32 @@ app.whenReady().then(async () => {
     }
   })
   const memoryDreamController: MemoryDreamController = {
-    getStatus: () => dreamScheduler.getStatus(),
+    getStatus: async () => {
+      const status = await dreamScheduler.getStatus()
+      const storage = getLibraryStorage()
+      const titleFor = (bookId: string): string => {
+        try {
+          return storage?.getBookContext(bookId).entry?.title || bookId
+        } catch {
+          return bookId
+        }
+      }
+      const pendingItems = status.pendingItems?.map((item) => ({
+        ...item,
+        bookTitle: titleFor(item.bookId)
+      }))
+      return {
+        ...status,
+        pendingItems,
+        memoryStats: await memoryStore.stats()
+      }
+    },
     runNow: () => dreamScheduler.runNow(),
     cancel: async () => dreamScheduler.cancel(),
+    removeQueueItem: (bookId, sessionId, inputFingerprint) =>
+      dreamQueue.remove(bookId, sessionId, inputFingerprint),
+    clearQueue: () => dreamQueue.clearPending(),
+    retryFailed: () => dreamQueue.retryFailed(),
     setBusy: (busy) => {
       rendererMemoryBusy = busy
     }

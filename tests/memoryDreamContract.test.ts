@@ -36,8 +36,13 @@ check('默认调度参数', () => {
     DEFAULT_DREAM_SETTINGS.dreamIdleMinutes === 10 &&
     DEFAULT_DREAM_SETTINGS.dreamDailyAt === '03:00' &&
     DEFAULT_DREAM_SETTINGS.dreamStartupDelaySec === 60 &&
-    DEFAULT_DREAM_SETTINGS.dreamMaxSessionsPerRun === 5
+    DEFAULT_DREAM_SETTINGS.dreamMaxSessionsPerRun === 5 &&
+    DEFAULT_DREAM_SETTINGS.dreamCrossBookEnabled === true
   )
+})
+
+check('跨书整合可以单独关闭', () => {
+  return normalizeDreamSettings({ dreamCrossBookEnabled: false }).dreamCrossBookEnabled === false
 })
 
 check('未配置时归一化得到默认值', () => {

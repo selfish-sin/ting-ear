@@ -715,6 +715,80 @@ export class MemoryStore {
     })
   }
 
+  /**
+   * 删书后的跨书记忆收尾：只剪掉该书 evidence，不物理删 claim。
+   * 证据被剪空的 active 条目降为 needs_review，交由用户决定保留或删除。
+   */
+  async pruneGlobalEvidenceForBook(
+    bookId: string
+  ): Promise<{ ok: boolean; changed: number; error?: string }> {
+    let changed = 0
+    const result = await this.mutate(null, (file) => {
+      const now = new Date().toISOString()
+      let touched = 0
+      const claims = file.claims.map((claim) => {
+        if (claim.bookId !== null) return claim
+        const evidence = claim.evidence.filter((item) => item.bookId !== bookId)
+        if (evidence.length === claim.evidence.length) return claim
+        touched += 1
+        const next: MemoryClaim = { ...claim, evidence, updatedAt: now }
+        if (evidence.length === 0 && next.status === 'active') next.status = 'needs_review'
+        return next
+      })
+      if (touched === 0) return { file, applied: 0, skipWrite: true }
+      changed = touched
+      return { file: { ...file, claims }, applied: touched }
+    })
+    return result.ok ? { ok: true, changed } : { ok: false, changed, error: result.error }
+  }
+
+  /** 记忆规模概览：有书级记忆的书数 + global claim 总数（不逐本解析，避免开销） */
+  async stats(): Promise<{ bookCount: number; globalClaims: number }> {
+    const dir = this.memoryDir()
+    let bookCount = 0
+    if (existsSync(dir)) {
+      const reserved = new Set(['global.json', 'pending.json', 'dreams.json'])
+      for (const name of readdirSync(dir)) {
+        if (!name.endsWith('.json') || reserved.has(name)) continue
+        if (name.includes('.corrupt-') || name.includes('.recovery-')) continue
+        bookCount += 1
+      }
+    }
+    const global = await this.load(null)
+    return { bookCount, globalClaims: global.ok ? global.file.claims.length : 0 }
+  }
+
+  /** 用户主动清空某本书的 claim；默认保留人工编辑过的条目 */
+  async clearBookClaims(
+    bookId: string,
+    keepUserEdited = true
+  ): Promise<{ ok: boolean; removed: number; error?: string }> {
+    let removed = 0
+    const result = await this.mutate(bookId, (file) => {
+      const claims = keepUserEdited ? file.claims.filter((claim) => claim.userEdited) : []
+      const count = file.claims.length - claims.length
+      if (count === 0) return { file, applied: 0, skipWrite: true }
+      removed = count
+      return { file: { ...file, claims }, applied: count }
+    })
+    return result.ok ? { ok: true, removed } : { ok: false, removed: 0, error: result.error }
+  }
+
+  /** 用户主动清空跨书全局 claim；默认保留人工编辑过的条目 */
+  async clearGlobalModelClaims(
+    keepUserEdited = true
+  ): Promise<{ ok: boolean; removed: number; error?: string }> {
+    let removed = 0
+    const result = await this.mutate(null, (file) => {
+      const claims = keepUserEdited ? file.claims.filter((claim) => claim.userEdited) : []
+      const count = file.claims.length - claims.length
+      if (count === 0) return { file, applied: 0, skipWrite: true }
+      removed = count
+      return { file: { ...file, claims }, applied: count }
+    })
+    return result.ok ? { ok: true, removed } : { ok: false, removed: 0, error: result.error }
+  }
+
   // === 用户主权写操作（S5 IPC 复用同一实现） ===
 
   updateClaimText(bookId: string | null, claimId: string, text: string): Promise<MemoryStoreMutationResult> {

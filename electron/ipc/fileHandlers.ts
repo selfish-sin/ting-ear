@@ -667,7 +667,7 @@ export function registerFileHandlers(
         cleanupWarnings.push('书已删除，书签引用清理失败')
         logService.warn('Storage', '删除书籍后的书签清理失败', String(error), { bookId })
       }
-      // 书级记忆 best-effort 清理：失败只告警，不阻塞删书；全局文件不动
+      // 书级记忆 best-effort 清理：失败只告警，不阻塞删书
       if (memoryStore) {
         try {
           const memoryResult = await memoryStore.deleteBookMemory(bookId)
@@ -686,6 +686,27 @@ export function registerFileHandlers(
         } catch (error) {
           cleanupWarnings.push(`书已删除，书级记忆清理失败：${String(error)}`)
           logService.warn('TranscriptMemory', `删除书籍后清理书级记忆异常: ${bookId}`, String(error))
+        }
+        // 跨书记忆里属于该书的证据也要剪掉，否则面板会指向已不存在的来源
+        try {
+          const pruned = await memoryStore.pruneGlobalEvidenceForBook(bookId)
+          if (pruned.ok) {
+            if (pruned.changed > 0) {
+              logService.info('TranscriptMemory', `删除书籍后剪枝跨书记忆证据: ${bookId}`, {
+                changed: pruned.changed
+              })
+            }
+          } else {
+            cleanupWarnings.push(`书已删除，跨书记忆证据剪枝失败：${pruned.error || bookId}`)
+            logService.warn('TranscriptMemory', `删除书籍后剪枝跨书记忆证据失败: ${bookId}`, pruned.error)
+          }
+        } catch (error) {
+          cleanupWarnings.push(`书已删除，跨书记忆证据剪枝失败：${String(error)}`)
+          logService.warn(
+            'TranscriptMemory',
+            `删除书籍后剪枝跨书记忆证据异常: ${bookId}`,
+            String(error)
+          )
         }
       }
       // 待整理队列 best-effort 清理：删书后不再尝试整合该书

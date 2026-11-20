@@ -35,7 +35,7 @@ import { useTranscriptStore } from '../../stores/transcriptStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { resolveTranscriptChapter } from '../../utils/transcriptEvidence'
 import { resolveSegmentText } from '../../utils/transcriptText'
-import { buildTranscriptAskContext } from '../../utils/transcriptAskContext'
+import { buildMemoryAskContext, buildTranscriptAskContext } from '../../utils/transcriptAskContext'
 import { AsrUploadQueue } from '../../utils/asrUploadQueue'
 import { entitiesForChapter, expandSearchTerms } from '../../utils/atlasView'
 import { useRecorder } from '../../hooks/useRecorder'
@@ -43,9 +43,11 @@ import { ChapterNavLog } from '../../utils/chapterNavLog'
 import { blobToWav16k } from '../../utils/audioConvert'
 import { decideRecordingShortcut } from '../../utils/recordingGuard'
 import TranscriptPanel from './TranscriptPanel'
+import { TranscriptMemoryPanel } from './TranscriptMemoryPanel'
 import type {
   AiAskContextSummary,
   AiChapterTitleItem,
+  AiChatMemoryContext,
   AiChatTranscriptContext,
   AsrEngineConfig,
   Block,
@@ -55,6 +57,7 @@ import type {
   EditRecord,
   StructuredChapter,
   ToastItem,
+  TranscriptMemoryResult,
   TranscriptSegment,
   TranscriptSession
 } from '../../global'
@@ -267,17 +270,22 @@ export function AiReaderContent({
   const [aiPanelOpen, setAiPanelOpen] = useState(false)
   /** 首次点开 AI 才挂载侧栏，避免进书时就跑 initialize 抢主线程 */
   const [aiPanelMounted, setAiPanelMounted] = useState(false)
-  const [rightPanelTab, setRightPanelTab] = useState<'transcript' | 'chat'>('chat')
+  const [rightPanelTab, setRightPanelTab] = useState<'transcript' | 'memory' | 'chat'>('chat')
   const [asrEngine, setAsrEngine] = useState<AsrEngineConfig | null>(null)
   const [analysisBusy, setAnalysisBusy] = useState(false)
   const [analysisError, setAnalysisError] = useState<string | undefined>(undefined)
   /** 停录收尾阶段：收尾只做保存（不跑模型），分析由用户主动发起 */
   const [wrapUpPhase, setWrapUpPhase] = useState<'idle' | 'stopping' | 'waiting_transcript'>('idle')
-  /** 待确认的口述材料；确认后才挂到下一次发送 */
+  const [memoryResult, setMemoryResult] = useState<TranscriptMemoryResult | null>(null)
+  const [memoryRefreshToken, setMemoryRefreshToken] = useState(0)
+  const [forceMemoryConfirm, setForceMemoryConfirm] = useState(false)
+  /** 待确认的提问材料（口述 / 记忆）；确认后才挂到下一次发送 */
   const [askConfirm, setAskConfirm] = useState<{
     transcriptContext?: AiChatTranscriptContext
+    memoryContext?: AiChatMemoryContext
   } | null>(null)
   const memoryEnabled = useSettingsStore((state) => state.settings.transcript?.memoryEnabled === true)
+  const [memoryRetryBusy, setMemoryRetryBusy] = useState(false)
   const [activeTranscriptSentence, setActiveTranscriptSentence] = useState<number | null>(null)
   const [exporting, setExporting] = useState(false)
   const transcriptSession = useTranscriptStore((state) => state.session)
@@ -360,6 +368,10 @@ export function AiReaderContent({
     },
     [applySessionSnapshot]
   )
+
+  useEffect(() => {
+    if (!memoryEnabled && rightPanelTab === 'memory') setRightPanelTab('transcript')
+  }, [memoryEnabled, rightPanelTab])
 
   // 聚焦请求是一次性的：面板滚动高亮后自动清除，避免下次进入误跳
   useEffect(() => {
@@ -586,6 +598,8 @@ export function AiReaderContent({
     const stale = sessionRef.current
     setAnalysisBusy(false)
     setAnalysisError(undefined)
+    setMemoryResult(null)
+    setMemoryRetryBusy(false)
     useTranscriptStore.getState().setSession(null)
     if (stale) void finalizeRecordingRef.current({ session: stale })
   }, [currentBook?.id])
@@ -783,7 +797,7 @@ export function AiReaderContent({
     }
   })
 
-  // 录音/分析期间通知主进程暂停后台做梦，避免抢 CPU 与网络；卸载时复位
+  // 录音/分析期间通知主进程暂停后台做梦；卸载时复位，避免永久 busy
   useEffect(() => {
     const setBusy = (busy: boolean): void => {
       window.api?.memoryDreamSetBusy?.(busy)
@@ -817,6 +831,8 @@ export function AiReaderContent({
     ) => {
       setAnalysisBusy(true)
       setAnalysisError(undefined)
+      // 新一轮分析开始即清掉上一次整合提示，避免旧结果被误读成当前结果
+      setMemoryResult(null)
       try {
         const result = await window.api.transcriptRunAnalysis(bookId, sessionId, options)
         if (result.status === 'failed') {
@@ -1023,7 +1039,7 @@ export function AiReaderContent({
   }, [])
 
   const handleToggleRecording = useCallback(async () => {
-    if (wrapUpPhase !== 'idle' || analysisBusy || recorder.isStarting) return
+    if (wrapUpPhase !== 'idle' || analysisBusy || memoryRetryBusy || recorder.isStarting) return
     if (recorder.isRecording) {
       // 停录只保存：分析与记忆整合由用户显式发起（默认不花模型调用）
       await finalizeRecording()
@@ -1111,6 +1127,7 @@ export function AiReaderContent({
     showToast,
     wrapUpPhase,
     analysisBusy,
+    memoryRetryBusy,
     stopTranscriptAudio
   ])
 
@@ -1210,17 +1227,30 @@ export function AiReaderContent({
         if (progress.error) showToast?.('error', `整理未完成：${progress.error}`)
       }
     })
+    const cleanupMemory = window.api?.onTranscriptMemoryResult((result) => {
+      const state = useTranscriptStore.getState()
+      const isView = state.viewSession?.id === result.sessionId
+      const isActive = state.session?.id === result.sessionId
+      if (!isView && !isActive) return
+      setMemoryResult(result)
+      setMemoryRetryBusy(false)
+      setMemoryRefreshToken((value) => value + 1)
+      if (result.status === 'failed' || result.status === 'partial') {
+        showToast?.('warning', `记忆未全部更新：${result.error || '请查看转写台详情'}`)
+      }
+    })
     return () => {
       cleanup?.()
+      cleanupMemory?.()
     }
   }, [applySessionSnapshot, loadSessionSummaries, showToast])
 
   const handleRunAnalysis = useCallback(
-    async () => {
+    async (options?: { skipMemory?: boolean }) => {
       const session = useTranscriptStore.getState().getDisplayedSession()
       if (!session) return
       const bookId = currentBook?.id || session.bookId
-      if (wrapUpPhase !== 'idle' || analysisBusy) {
+      if (wrapUpPhase !== 'idle' || analysisBusy || memoryRetryBusy) {
         showToast?.('warning', '正在收尾本次录音，请稍候')
         return
       }
@@ -1228,17 +1258,60 @@ export function AiReaderContent({
         showToast?.('warning', '请先停止录音再整理')
         return
       }
-      // 记忆开启时停录只入队；关闭时完全跳过记忆
-      const mode: 'auto' | 'skip' = memoryEnabled ? 'auto' : 'skip'
+      // 记忆开启时默认 auto（幂等整合）；用户勾"只整理不更新记忆"才 skip
+      const mode: 'auto' | 'skip' = memoryEnabled && !options?.skipMemory ? 'auto' : 'skip'
       await startAnalysis(bookId, session.id, { memoryConsolidation: mode })
     },
     [
       analysisBusy,
       currentBook,
       memoryEnabled,
+      memoryRetryBusy,
       recorder.isRecording,
       showToast,
       startAnalysis,
+      wrapUpPhase
+    ]
+  )
+
+  /** 记忆引文来自口述，只定位可核实的来源章。 */
+  const handleOpenTextEvidence = useCallback(
+    (evidence: {
+      bookId: string
+      chapterKey?: string
+      chapterTitle?: string
+    }) => {
+      const book = currentBook
+      if (!book) return
+      if (recorder.isRecording || recorder.isStarting || analysisBusy || wrapUpPhase !== 'idle') {
+        showToast?.('warning', '录音或分析中不能跳转证据，请先停录')
+        return
+      }
+      const isCurrent = evidence.bookId === book.id
+      if (isCurrent) {
+        const chapterIndex = resolveTranscriptChapter(book, evidence)
+        if (chapterIndex >= 0) {
+          onSeekToSentence?.(book.chapters[chapterIndex].startIndex)
+          showToast?.('info', '已打开来源章，口述引文可在录音原段核对')
+          return
+        }
+        showToast?.('warning', '原文已变，找不到对应章')
+        return
+      }
+      if (onOpenBookAtById) {
+        void onOpenBookAtById(evidence.bookId, evidence)
+        return
+      }
+      showToast?.('warning', '无法直接从记忆打开其它书')
+    },
+    [
+      analysisBusy,
+      currentBook,
+      onOpenBookAtById,
+      onSeekToSentence,
+      recorder.isRecording,
+      recorder.isStarting,
+      showToast,
       wrapUpPhase
     ]
   )
@@ -1321,6 +1394,26 @@ export function AiReaderContent({
       showToast?.('error', `回听失败：${error instanceof Error ? error.message : String(error)}`)
     }
   }, [playingSegmentId, recorder.isRecording, showToast, stopTranscriptAudio, wrapUpPhase])
+
+  const handleRetryMemory = useCallback(async () => {
+    const session = useTranscriptStore.getState().session
+    const bookId = currentBook?.id || session?.bookId
+    if (!session || !bookId || memoryRetryBusy || analysisBusy || recorder.isRecording) return
+    setMemoryRetryBusy(true)
+    try {
+      const result = await window.api.transcriptRunAnalysis(bookId, session.id, {
+        memoryConsolidation: 'retry',
+        expectedMemoryInputFingerprint: memoryResult?.inputFingerprint
+      })
+      if (result.status === 'failed') {
+        setMemoryRetryBusy(false)
+        showToast?.('warning', result.error || '补记忆未能启动')
+      }
+    } catch (error) {
+      setMemoryRetryBusy(false)
+      showToast?.('error', `补记忆失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }, [analysisBusy, currentBook, memoryResult?.inputFingerprint, memoryRetryBusy, recorder.isRecording, showToast])
 
   const handleCancelAnalysis = useCallback(() => {
     // 历史会话也可能在整理：取消要打给正在整理的那一场
@@ -1439,18 +1532,86 @@ export function AiReaderContent({
     setAskConfirm({ transcriptContext: context })
   }, [analysisBusy, recorder.isRecording, showToast])
 
+  /** 问这些记忆：按面板范围（本书 / 不分书的全局）组装 */
+  const handleAskMemory = useCallback(
+    async (scope: 'book' | 'global', claimIds?: string[]) => {
+      const bookId = currentBook?.id
+      if (scope === 'book' && !bookId) {
+        showToast?.('warning', '还没有打开书，只能问全局记忆')
+        return
+      }
+      try {
+        const result = await window.api.transcriptMemoryGet(scope === 'book' ? bookId! : null)
+        if (!result.success) {
+          showToast?.('error', `读取记忆失败：${result.error || '未知错误'}`)
+          return
+        }
+        const context = buildMemoryAskContext(
+          result.file.claims,
+          scope,
+          claimIds?.length ? { claimIds } : {}
+        )
+        if (!context) {
+          showToast?.('warning', '这一范围还没有可用记忆')
+          return
+        }
+        setAskConfirm({ memoryContext: context })
+      } catch (error) {
+        showToast?.(
+          'error',
+          `读取记忆失败：${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    },
+    [currentBook?.id, showToast]
+  )
+
   const askConfirmDescription = askConfirm?.transcriptContext
     ? `将把这次口述的 ${askConfirm.transcriptContext.segments.length} 段${
         askConfirm.transcriptContext.omitted
           ? `（另省略 ${askConfirm.transcriptContext.omitted.segments} 段）`
           : ''
       }和你的问题一起发送给当前对话模型；回答里用 [T1]… 标注出处。`
-    : ''
+    : askConfirm?.memoryContext
+      ? `将把${
+          askConfirm.memoryContext.scope === 'book' ? '本书记忆' : '跨书记忆'
+        }的 ${askConfirm.memoryContext.claims.length} 条${
+          askConfirm.memoryContext.omitted
+            ? `（另省略 ${askConfirm.memoryContext.omitted} 条）`
+            : ''
+        }和你的问题一起发送给当前对话模型；回答里用 [K1]… 标注出处。`
+      : ''
 
+  /** 回答里的 [T]/[K] 回跳：口述段复用证据回听链路，记忆定位到条目 */
+  const memoryFocusSeqRef = useRef(0)
+  const [memoryFocusRequest, setMemoryFocusRequest] = useState<{
+    claimId: string
+    scope: 'book' | 'global'
+    requestId: number
+  } | null>(null)
   const handleNavigateAsk = useCallback(
     (kind: 'transcript' | 'memory', index: number, summary: AiAskContextSummary) => {
       if (kind === 'memory') {
-        showToast?.('info', '伴读记忆已在后台整理，转写台不再展示条目')
+        setAiPanelMounted(true)
+        setAiPanelOpen(true)
+        setRightPanelTab('memory')
+        const ref =
+          index > 0
+            ? summary.memoryRefs?.find((item) => item.index === index)
+            : summary.memoryRefs?.[0]
+        if (!ref) {
+          showToast?.('warning', '这条记忆的出处信息缺失')
+          return
+        }
+        if (summary.memoryScope === 'wiki') {
+          showToast?.('info', 'LLM Wiki 的记忆还没接入，已打开跨书记忆')
+        }
+        memoryFocusSeqRef.current += 1
+        setMemoryFocusRequest({
+          claimId: ref.claimId,
+          scope: summary.memoryScope === 'book' ? 'book' : 'global',
+          requestId: memoryFocusSeqRef.current
+        })
         return
       }
       const bookId = summary.bookId || currentBook?.id
@@ -2626,13 +2787,26 @@ export function AiReaderContent({
               onOpenSettings={onOpenSettings}
               rightPanelTabs={[
                 { id: 'transcript', label: '转写台' },
+                ...(memoryEnabled ? [{ id: 'memory', label: '伴读记忆' }] : []),
                 { id: 'chat', label: '对话' }
               ]}
               rightPanelTab={rightPanelTab}
               onRightPanelTabChange={(tab) =>
-                setRightPanelTab(tab === 'transcript' ? 'transcript' : 'chat')
+                setRightPanelTab(tab === 'transcript' ? 'transcript' : tab === 'memory' ? 'memory' : 'chat')
               }
               alternativeContent={
+                rightPanelTab === 'memory' ? (
+                  <TranscriptMemoryPanel
+                    bookId={currentBook?.id || null}
+                    bookTitle={currentBook?.title}
+                    refreshToken={memoryRefreshToken}
+                    showToast={showToast}
+                    onOpenTextEvidence={handleOpenTextEvidence}
+                    onOpenOralEvidence={(evidence) => void handleOpenOralEvidence(evidence)}
+                    onAskMemory={(scope, claimIds) => void handleAskMemory(scope, claimIds)}
+                    focusClaimRequest={memoryFocusRequest}
+                  />
+                ) : (
                 <TranscriptPanel
                   session={displaySession}
                   isRecording={recorder.isRecording}
@@ -2648,7 +2822,8 @@ export function AiReaderContent({
                   onToggle={() => void handleToggleRecording()}
                   onJumpToSentence={handleJumpToSentence}
                   activeSentenceIndex={activeTranscriptSentence}
-                  onRunAnalysis={() => void handleRunAnalysis()}
+                  onRunAnalysis={(options) => void handleRunAnalysis(options)}
+                  onForceMemory={memoryEnabled ? () => setForceMemoryConfirm(true) : undefined}
                   onCancelAnalysis={handleCancelAnalysis}
                   onPushFinding={(findingId) => void handlePushFinding(findingId)}
                   onDeepDive={handleDeepDive}
@@ -2662,6 +2837,7 @@ export function AiReaderContent({
                   exporting={exporting}
                   analysisBusy={analysisBusy}
                   analysisError={analysisError}
+                  memoryEnabled={memoryEnabled}
                   diagnostics={displaySession?.diagnostics}
                   wrapUpPhase={wrapUpPhase}
                   sessions={sessionSummaries}
@@ -2672,6 +2848,9 @@ export function AiReaderContent({
                   onRetrySegment={(segmentId) => void handleRetrySegment(segmentId)}
                   onPlaySegment={(segmentId) => void handlePlaySegment(segmentId)}
                   playingSegmentId={playingSegmentId}
+                  memoryResult={memoryResult}
+                  onRetryMemory={() => void handleRetryMemory()}
+                  memoryRetryBusy={memoryRetryBusy}
                   focusSegmentId={evidenceFocus?.segmentId}
                   focusRequestId={evidenceFocus?.requestId}
                   onSaveSegmentText={handleSaveSegmentText}
@@ -2679,6 +2858,7 @@ export function AiReaderContent({
                     if (currentBook?.id) void loadSessionSummaries(currentBook.id)
                   }}
                 />
+                )
               }
             />
           </div>
@@ -2731,6 +2911,21 @@ export function AiReaderContent({
           setRightPanelTab('chat')
         }}
         onCancel={() => setAskConfirm(null)}
+      />
+
+      <ConfirmDialog
+        open={forceMemoryConfirm}
+        title="重新整理并强制更新本书记忆"
+        description="将重新生成本次小结，并再次调用辅助任务引擎强制整合本书记忆（不做幂等跳过），可能产生额外费用。跨书洞见由后台做梦生成，这里不会改动它。"
+        confirmLabel="重新整理并整合"
+        onConfirm={() => {
+          setForceMemoryConfirm(false)
+          const session = useTranscriptStore.getState().getDisplayedSession()
+          if (session && !recorder.isRecording && !analysisBusy && !memoryRetryBusy) {
+            void startAnalysis(session.bookId, session.id, { memoryConsolidation: 'force' })
+          }
+        }}
+        onCancel={() => setForceMemoryConfirm(false)}
       />
 
       <ConfirmDialog

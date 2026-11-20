@@ -1,6 +1,6 @@
 /**
  * Real Electron/React lifecycle checks with isolated data and a simulated microphone.
- * Covers delayed recorder final events, settings sync, and history playback.
+ * Covers delayed recorder final events and memory-panel request/write races.
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -59,7 +59,7 @@ try {
     console.log(`  ${check.passed ? 'ok' : 'FAIL'} ${check.name}${check.detail ? ' ' + check.detail : ''}`)
   }
   assert.equal(result.status, 0, result.error?.message || result.stderr)
-  assert.equal(checks.length, 6)
+  assert.equal(checks.length, 9)
   assert.ok(checks.every((check) => check.passed))
 } finally {
   rmSync(testDir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 })

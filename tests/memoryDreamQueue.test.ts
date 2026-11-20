@@ -77,7 +77,13 @@ await check('状态计数包含待处理/失败/运行中', async () => {
   await queue.updateStatus('book-1', 'session-1', 'fp-1', { status: 'done' })
   await queue.updateStatus('book-1', 'session-1', 'fp-2', { status: 'failed', attempts: 1, lastError: 'boom' })
   const status = await queue.status(true, false)
-  return status.queueCount === 6 && status.queueChars > 0 && status.enabled && !status.running
+  return (
+    status.queueCount === 6 &&
+    status.queueChars > 0 &&
+    status.enabled &&
+    !status.running &&
+    status.pendingItems?.length === 6
+  )
 })
 
 await check('done 后重复入队不复活', async () => {
@@ -106,6 +112,35 @@ await check('recoverInterrupted 把 running 复位为 failed 并计数', async (
     item?.status === 'failed' &&
     item.attempts === 2 &&
     item.lastError === '上次整理中断'
+  )
+})
+
+await check('retryFailed 重置失败项的尝试次数与错误', async () => {
+  const result = await queue.retryFailed()
+  const loaded = await queue.load()
+  if (!result.ok || !loaded.ok) return false
+  const item = loaded.file.items.find((entry) => entry.sessionId === 'crash')
+  return (
+    result.reset === 1 &&
+    item?.status === 'pending' &&
+    item.attempts === 0 &&
+    item.lastError === undefined
+  )
+})
+
+await check('clearPending 保留已完成和运行中记录', async () => {
+  await queue.updateStatus('book-1', 'crash', 'crash', { status: 'done' })
+  await queue.enqueue({ ...base, sessionId: 'drop-me', inputFingerprint: 'drop-me' })
+  await queue.enqueue({ ...base, sessionId: 'running-keep', inputFingerprint: 'running-keep' })
+  await queue.updateStatus('book-1', 'running-keep', 'running-keep', { status: 'running' })
+  const result = await queue.clearPending()
+  const loaded = await queue.load()
+  if (!result.ok || !loaded.ok) return false
+  return (
+    result.removed === 1 &&
+    loaded.file.items.length === 2 &&
+    loaded.file.items.some((item) => item.status === 'done') &&
+    loaded.file.items.some((item) => item.status === 'running')
   )
 })
 

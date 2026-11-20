@@ -189,7 +189,8 @@ export class MemoryDreamQueue {
     })
   }
 
-  async setLastRun(record: DreamRunRecord): Promise<{ ok: boolean; error?: string }> {    return this.exclusive(async () => {
+  async setLastRun(record: DreamRunRecord): Promise<{ ok: boolean; error?: string }> {
+    return this.exclusive(async () => {
       const loaded = this.read()
       if (!loaded.ok) return { ok: false, error: loaded.error }
       return this.write({
@@ -197,6 +198,38 @@ export class MemoryDreamQueue {
         lastRun: record,
         updatedAt: new Date().toISOString()
       })
+    })
+  }
+
+  /** 清空待整理/失败项；已完成记录保留用于幂等判断，running 项保留避免打断正在进行的整理 */
+  async clearPending(): Promise<{ ok: boolean; removed: number; error?: string }> {
+    return this.exclusive(async () => {
+      const loaded = this.read()
+      if (!loaded.ok) return { ok: false, removed: 0, error: loaded.error }
+      const items = loaded.file.items.filter(
+        (item) => item.status === 'done' || item.status === 'running'
+      )
+      const removed = loaded.file.items.length - items.length
+      if (removed === 0) return { ok: true, removed: 0 }
+      const write = this.write({ ...loaded.file, items, updatedAt: new Date().toISOString() })
+      return write.ok ? { ok: true, removed } : { ok: false, removed: 0, error: write.error }
+    })
+  }
+
+  /** 失败项重置为待整理，清零尝试次数，交给下一轮重新判断 */
+  async retryFailed(): Promise<{ ok: boolean; reset: number; error?: string }> {
+    return this.exclusive(async () => {
+      const loaded = this.read()
+      if (!loaded.ok) return { ok: false, reset: 0, error: loaded.error }
+      let reset = 0
+      const items = loaded.file.items.map((item) => {
+        if (item.status !== 'failed') return item
+        reset += 1
+        return { ...item, status: 'pending' as const, attempts: 0, lastError: undefined }
+      })
+      if (reset === 0) return { ok: true, reset: 0 }
+      const write = this.write({ ...loaded.file, items, updatedAt: new Date().toISOString() })
+      return write.ok ? { ok: true, reset } : { ok: false, reset: 0, error: write.error }
     })
   }
 
@@ -247,7 +280,21 @@ export class MemoryDreamQueue {
       queueChars: pending.reduce((sum, item) => sum + item.chars, 0),
       lastRun: loaded.file.lastRun || null,
       nextRunAt: null,
-      lastError: lastError || this.warning
+      lastError: lastError || this.warning,
+      pendingItems: [...pending]
+        .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+        .slice(0, 50)
+        .map((item) => ({
+          bookId: item.bookId,
+          sessionId: item.sessionId,
+          inputFingerprint: item.inputFingerprint,
+          chars: item.chars,
+          segments: item.segments,
+          status: item.status,
+          attempts: item.attempts,
+          lastError: item.lastError,
+          createdAt: item.createdAt
+        }))
     }
   }
 
