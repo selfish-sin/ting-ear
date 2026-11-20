@@ -184,6 +184,29 @@ export interface TranscriptAnalysis {
   }
 }
 
+/** 录音诊断计数（会话级累加；只记数字，不记正文/音频） */
+export interface TranscriptDiagnostics {
+  /** VAD 判定到的语音起点次数 */
+  detectedSpeechStarts: number
+  /** 实际上传的段数（含空文本） */
+  keptSegments: number
+  /** 短于保留阈值被丢弃的短促声（噪声） */
+  droppedShortSegments: number
+  /** 上传尝试次数（含重试） */
+  uploadAttempts: number
+  /** 最终失败的段数 */
+  uploadFailures: number
+  /** 触发过重试的段数 */
+  retriedUploads: number
+  /** 识别成功但文本为空的段数 */
+  emptyTextSegments: number
+  /** 累计有声时长（毫秒） */
+  voicedMsTotal: number
+  /** 累计音频字节 */
+  audioBytesTotal: number
+  updatedAt?: string
+}
+
 export interface TranscriptSession {
   id: string
   bookId: string
@@ -200,6 +223,8 @@ export interface TranscriptSession {
   }>
   segments: TranscriptSegment[]
   analysis?: TranscriptAnalysis
+  /** 录音诊断计数（旧会话没有；缺失表示未采集过） */
+  diagnostics?: TranscriptDiagnostics
   engineId: string
   revision: number
   schema: number
@@ -388,10 +413,12 @@ export interface Api {
   asrGetEngines: () => Promise<AsrEngineConfig[]>
   asrGetActiveEngine: () => Promise<string>
   asrSetActiveEngine: (engineId: string) => Promise<{ success: boolean; error?: string }>
+  /** meta 只用于段级日志（id/重试次数），不参与识别 */
   asrTranscribe: (
     audio: ArrayBuffer,
     format: AsrAudioFormat,
-    engineId?: string
+    engineId?: string,
+    meta?: { bookId?: string; sessionId?: string; segmentId?: string; attempt?: number }
   ) => Promise<AsrResult>
   asrTestEngine: (engineId?: string) => Promise<AsrTestResult>
   asrAddEngine: (config: AsrEngineConfig) => Promise<{ success: boolean; error?: string }>
@@ -504,6 +531,12 @@ export interface Api {
     sessionId: string,
     findingId: string
   ) => Promise<Bookmark | null>
+  /** 录音诊断计数增量（只做加法，走会话写队列） */
+  transcriptDiagnosticsUpdate: (
+    bookId: string,
+    sessionId: string,
+    delta: Partial<TranscriptDiagnostics>
+  ) => Promise<TranscriptSession>
   /** 关闭/重开结果区（跨重启保留） */
   transcriptAnalysisDismiss: (
     bookId: string,

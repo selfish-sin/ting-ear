@@ -12,6 +12,7 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type {
+  TranscriptDiagnostics,
   TranscriptSegment,
   TranscriptSession,
   TranscriptSessionSummary
@@ -49,6 +50,31 @@ function pickPatch(
 }
 /** 本进程启动时间：只有早于它的 running/transcribing 才视为上次崩溃残留 */
 const PROCESS_STARTED_AT = Date.now()
+
+/** 诊断计数只做数值累加，字段单点定义 */
+const DIAGNOSTIC_FIELDS = [
+  'detectedSpeechStarts',
+  'keptSegments',
+  'droppedShortSegments',
+  'uploadAttempts',
+  'uploadFailures',
+  'retriedUploads',
+  'emptyTextSegments',
+  'voicedMsTotal',
+  'audioBytesTotal'
+] as const
+
+const EMPTY_DIAGNOSTICS: TranscriptDiagnostics = {
+  detectedSpeechStarts: 0,
+  keptSegments: 0,
+  droppedShortSegments: 0,
+  uploadAttempts: 0,
+  uploadFailures: 0,
+  retriedUploads: 0,
+  emptyTextSegments: 0,
+  voicedMsTotal: 0,
+  audioBytesTotal: 0
+}
 
 function assertSafeId(value: unknown, label: string): asserts value is string {
   if (
@@ -370,6 +396,35 @@ export class TranscriptService {
       }
     }
     return removed
+  }
+
+  /**
+   * 诊断计数增量落盘（并发安全：只做加法，走同一会话队列）。
+   * 用于复盘「漏句」：语音起点数、保留/丢弃段数、上传次数与失败数。
+   */
+  updateDiagnostics(
+    bookId: string,
+    sessionId: string,
+    delta: Partial<TranscriptDiagnostics>
+  ): Promise<TranscriptSession> {
+    return this.enqueue(`${bookId}/${sessionId}`, () => {
+      const session = this.requireSession(bookId, sessionId)
+      const next: TranscriptDiagnostics = { ...EMPTY_DIAGNOSTICS, ...(session.diagnostics || {}) }
+      let changed = false
+      for (const field of DIAGNOSTIC_FIELDS) {
+        const value = delta?.[field]
+        if (typeof value === 'number' && Number.isFinite(value) && value !== 0) {
+          next[field] += value
+          changed = true
+        }
+      }
+      if (!changed) return session
+      next.updatedAt = new Date().toISOString()
+      session.diagnostics = next
+      session.revision += 1
+      this.writeSession(bookId, session)
+      return session
+    })
   }
 
   /** 关闭/重新打开结果区：只写 dismissedAt，结果内容不动 */

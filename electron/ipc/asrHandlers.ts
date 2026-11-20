@@ -31,19 +31,42 @@ export function registerAsrHandlers(logService: LogService, manager: AsrEngineMa
 
   ipcMain.handle(
     'asr:transcribe',
-    async (_event, audio: unknown, format: string, engineId?: string) => {
+    async (
+      _event,
+      audio: unknown,
+      format: string,
+      engineId?: string,
+      meta?: { bookId?: string; sessionId?: string; segmentId?: string; attempt?: number }
+    ) => {
       const buffer = toBuffer(audio)
+      const startedAt = Date.now()
       const result = await manager.transcribe(
         buffer,
         { format: (format as AsrAudioFormat) || 'webm' },
         engineId
       )
-      if (!result.success) {
-        logService.warn('ASR', `转写失败: ${result.error || '未知错误'}`, undefined, {
-          engineId: engineId || manager.getActiveEngineId(),
-          bytes: buffer.byteLength,
-          format
-        })
+      // 段级日志：只记 id/字节/耗时/结果，不记正文（转写正文属敏感内容）
+      const detail = {
+        engineId: engineId || manager.getActiveEngineId(),
+        bytes: buffer.byteLength,
+        format,
+        ...(meta?.bookId ? { bookId: meta.bookId } : {}),
+        ...(meta?.sessionId ? { sessionId: meta.sessionId } : {}),
+        ...(meta?.segmentId ? { segmentId: meta.segmentId } : {}),
+        ...(meta?.attempt ? { attempt: meta.attempt } : {}),
+        durationMs: Date.now() - startedAt,
+        result: result.success
+          ? (result.text || '').trim()
+            ? 'ok'
+            : 'empty_text'
+          : 'failed',
+        chars: result.success ? (result.text || '').length : 0,
+        ...(result.traceId ? { traceId: result.traceId } : {})
+      }
+      if (result.success) {
+        logService.info('ASR', `转写段完成（${detail.result}）`, detail)
+      } else {
+        logService.warn('ASR', `转写失败: ${result.error || '未知错误'}`, undefined, detail)
       }
       return result
     }

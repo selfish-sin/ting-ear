@@ -320,6 +320,27 @@ async function main(): Promise<void> {
     )
   })
 
+  await check('诊断计数只做增量累加，不覆盖历史', async () => {
+    const target = service.createSession('book-11', '0:0:5', 'siliconflow')
+    await service.updateDiagnostics('book-11', target.id, {
+      detectedSpeechStarts: 3,
+      keptSegments: 2
+    })
+    const second = await service.updateDiagnostics('book-11', target.id, {
+      keptSegments: 1,
+      uploadFailures: 1,
+      voicedMsTotal: 5000
+    })
+    const stats = second.diagnostics
+    return (
+      stats?.detectedSpeechStarts === 3 &&
+      stats?.keptSegments === 3 &&
+      stats?.uploadFailures === 1 &&
+      stats?.voicedMsTotal === 5000 &&
+      Boolean(stats?.updatedAt)
+    )
+  })
+
   await check('audio retention keeps only newest N sessions and preserves text', () => {
     const older = service.createSession('book-4', '0:0:5', 'siliconflow', { startTime: 2_000_000_001_000 })
     const newer = service.createSession('book-4', '0:0:5', 'siliconflow', { startTime: 2_000_000_002_000 })

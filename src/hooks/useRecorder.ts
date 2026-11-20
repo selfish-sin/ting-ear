@@ -24,11 +24,15 @@ export interface RecordedSegment {
   durationMs: number
   /** 有声时长低于"正常语音"下限（如"嗯/对"）：保留上传但需要标记，不能静默丢 */
   shortSpeech?: boolean
+  /** VAD 判定的有声时长（诊断用） */
+  voicedMs?: number
 }
 
 export interface UseRecorderOptions {
   onSegment: (segment: RecordedSegment) => void
   onError?: (error: RecorderError) => void
+  /** 诊断计数（不改采集行为）：语音起点、短促声被当作噪声丢弃 */
+  onDiagnostic?: (event: { type: 'speech-start' | 'short-dropped'; voicedMs?: number }) => void
   silenceMs?: number
   /** 正常语音时长下限：低于它只是打 shortSpeech 标记，不再丢弃 */
   minSpeechMs?: number
@@ -94,8 +98,10 @@ function classifyError(error: unknown): RecorderError {
 export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
   const onSegmentRef = useRef(options.onSegment)
   const onErrorRef = useRef(options.onError)
+  const onDiagnosticRef = useRef(options.onDiagnostic)
   onSegmentRef.current = options.onSegment
   onErrorRef.current = options.onError
+  onDiagnosticRef.current = options.onDiagnostic
 
   const [isRecording, setIsRecording] = useState(false)
   const [isStarting, setIsStarting] = useState(false)
@@ -205,8 +211,12 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
           startTime: Math.max(0, Math.round(state.startAt - sessionStartRef.current)),
           endTime: Math.max(0, Math.round(endAt - sessionStartRef.current)),
           durationMs,
+          voicedMs: Math.round(state.voicedMs),
           ...(state.voicedMs < speechFloor ? { shortSpeech: true } : {})
         })
+      } else if (blob.size > 0) {
+        // 诊断计数：被当噪声丢弃的短促声，必须在界面上可解释
+        onDiagnosticRef.current?.({ type: 'short-dropped', voicedMs: Math.round(state.voicedMs) })
       }
       settleSegment()
       if (stoppingRef.current) return
@@ -267,7 +277,10 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     const events = segmenterRef.current.feed(rms, now)
     for (const event of events) {
       if (event.type === 'speech-start') {
-        if (!recorderRef.current) startSegment(now)
+        if (!recorderRef.current) {
+          onDiagnosticRef.current?.({ type: 'speech-start' })
+          startSegment(now)
+        }
       } else {
         restartAfterStopRef.current =
           event.reason === 'max-duration' && Boolean(recorderRef.current)

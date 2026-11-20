@@ -324,6 +324,37 @@ export function AiReaderContent({
     }
   }, [])
 
+  /** 诊断计数（只加数字）：语音起点/保留段/丢弃短声/上传尝试与失败 */
+  const diagnosticsRef = useRef<Record<string, number>>({})
+  const bumpDiagnostics = useCallback((delta: Record<string, number>) => {
+    for (const [key, value] of Object.entries(delta)) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue
+      diagnosticsRef.current[key] = (diagnosticsRef.current[key] || 0) + value
+    }
+  }, [])
+  const flushDiagnostics = useCallback(
+    async (target: { bookId: string; sessionId: string }) => {
+      const delta = diagnosticsRef.current
+      if (Object.keys(delta).length === 0) return
+      diagnosticsRef.current = {}
+      try {
+        const next = await window.api.transcriptDiagnosticsUpdate(
+          target.bookId,
+          target.sessionId,
+          delta
+        )
+        applySessionSnapshot(next)
+      } catch (error) {
+        // 计数失败不打断录音：累加回内存，下次落盘时一并写入
+        for (const [key, value] of Object.entries(delta)) {
+          diagnosticsRef.current[key] = (diagnosticsRef.current[key] || 0) + value
+        }
+        console.warn('[Transcript] 诊断计数写入失败，已留待下次重试', error)
+      }
+    },
+    [applySessionSnapshot]
+  )
+
   useEffect(() => {
     if (!memoryEnabled && rightPanelTab === 'memory') setRightPanelTab('transcript')
   }, [memoryEnabled, rightPanelTab])
@@ -624,6 +655,7 @@ export function AiReaderContent({
         startTime: number
         endTime: number
         shortSpeech?: boolean
+        voicedMs?: number
       },
       bookId: string,
       sessionId: string,
@@ -659,6 +691,11 @@ export function AiReaderContent({
         }
         const next = await window.api.transcriptAppendSegment(bookId, sessionId, draft)
         applyIfCurrent(next)
+        bumpDiagnostics({
+          keptSegments: 1,
+          voicedMsTotal: recorded.voicedMs || 0,
+          audioBytesTotal: recorded.blob.size
+        })
       } catch (error) {
         showToastRef.current?.(
           'error',
@@ -669,18 +706,26 @@ export function AiReaderContent({
       const queue = asrQueueRef.current
       if (!queue) return
       await queue.enqueue(recorded.id, async (attempt) => {
-        let result = await window.api.asrTranscribe(audio, 'webm', engineId)
+        bumpDiagnostics({ uploadAttempts: 1 })
+        const meta = { bookId, sessionId, segmentId: recorded.id, attempt }
+        let result = await window.api.asrTranscribe(audio, 'webm', engineId, meta)
         // 只有格式类拒绝才值得转 16k 单声道 wav 重传；限流/超时转码是白费 CPU
         if (!result.success && attempt === 1 && needsWavFallback(result.error)) {
           try {
             const wav = await blobToWav16k(recorded.blob)
-            const fallback = await window.api.asrTranscribe(wav, 'wav', engineId)
+            const fallback = await window.api.asrTranscribe(wav, 'wav', engineId, meta)
             result = fallback.success
               ? fallback
               : { ...fallback, error: fallback.error || result.error }
           } catch (convertError) {
             console.warn('[Transcript] webm→wav 兜底失败', convertError)
           }
+        }
+        if (!result.success) {
+          // 最后一次仍失败才算失败，前面算重试
+          bumpDiagnostics(attempt >= 2 ? { uploadFailures: 1 } : { retriedUploads: 1 })
+        } else if (!(result.text || '').trim()) {
+          bumpDiagnostics({ emptyTextSegments: 1 })
         }
         const patch: Partial<TranscriptSegment> = result.success
           ? { rawText: result.text || '', status: 'transcribed', error: undefined }
@@ -701,8 +746,10 @@ export function AiReaderContent({
         }
         return { success: result.success, error: result.error }
       })
+      // 队列空了就落盘一次计数（长录音中途也能看到诊断，不必等停录）
+      if (queue.pending === 0) void flushDiagnostics({ bookId, sessionId })
     },
-    []
+    [bumpDiagnostics, flushDiagnostics]
   )
 
   const recorder = useRecorder({
@@ -722,7 +769,11 @@ export function AiReaderContent({
         task.settled = true
       })
     },
-    onError: (error) => showToast?.('error', error.message)
+    onError: (error) => showToast?.('error', error.message),
+    onDiagnostic: (event) => {
+      if (event.type === 'speech-start') bumpDiagnostics({ detectedSpeechStarts: 1 })
+      else bumpDiagnostics({ droppedShortSegments: 1, voicedMsTotal: event.voicedMs || 0 })
+    }
   })
 
   /** 等该会话的全部段转写（含停录尾段）落地；尾段可能在 stop 返回后才登记，故循环等待 */
@@ -783,6 +834,7 @@ export function AiReaderContent({
         if (recorder.isRecording) await recorder.stop()
         setWrapUpPhase('waiting_transcript')
         await settleTranscriptTasks(session.bookId, session.id)
+        await flushDiagnostics({ bookId: session.bookId, sessionId: session.id })
         try {
           const next = await window.api.transcriptUpdateSession(session.bookId, session.id, {
             endTime: Date.now(),
@@ -805,7 +857,7 @@ export function AiReaderContent({
         if (sessionRef.current?.id === session.id) sessionRef.current = null
       }
     },
-    [loadSessionSummaries, recorder, settleTranscriptTasks, showToast]
+    [flushDiagnostics, loadSessionSummaries, recorder, settleTranscriptTasks, showToast]
   )
 
   finalizeRecordingRef.current = finalizeRecording
@@ -2522,6 +2574,7 @@ export function AiReaderContent({
                   analysisBusy={analysisBusy}
                   analysisError={analysisError}
                   memoryEnabled={memoryEnabled}
+                  diagnostics={displaySession?.diagnostics}
                   wrapUpPhase={wrapUpPhase}
                   sessions={sessionSummaries}
                   viewingHistory={Boolean(viewSession)}

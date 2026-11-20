@@ -90,8 +90,12 @@ const api = {
   asrGetEngines: () => ipcRenderer.invoke('asr:getEngines'),
   asrGetActiveEngine: () => ipcRenderer.invoke('asr:getActiveEngine'),
   asrSetActiveEngine: (engineId: string) => ipcRenderer.invoke('asr:setActiveEngine', engineId),
-  asrTranscribe: (audio: ArrayBuffer, format: string, engineId?: string) =>
-    ipcRenderer.invoke('asr:transcribe', audio, format, engineId),
+  asrTranscribe: (
+    audio: ArrayBuffer,
+    format: string,
+    engineId?: string,
+    meta?: { bookId?: string; sessionId?: string; segmentId?: string; attempt?: number }
+  ) => ipcRenderer.invoke('asr:transcribe', audio, format, engineId, meta),
   asrTestEngine: (engineId?: string) => ipcRenderer.invoke('asr:testEngine', engineId),
   asrAddEngine: (config: unknown) => ipcRenderer.invoke('asr:addEngine', config),
   asrUpdateEngine: (config: unknown) => ipcRenderer.invoke('asr:updateEngine', config),
@@ -159,6 +163,8 @@ const api = {
     ipcRenderer.invoke('transcript:cancelAnalysis', bookId, sessionId),
   transcriptBuildFindingBookmark: (bookId: string, sessionId: string, findingId: string) =>
     ipcRenderer.invoke('transcript:buildFindingBookmark', bookId, sessionId, findingId),
+  transcriptDiagnosticsUpdate: (bookId: string, sessionId: string, delta: unknown) =>
+    ipcRenderer.invoke('transcript:diagnostics:update', bookId, sessionId, delta),
   transcriptAnalysisDismiss: (bookId: string, sessionId: string, dismissed: boolean) =>
     ipcRenderer.invoke('transcript:analysis:dismiss', bookId, sessionId, dismissed),
   transcriptFindingDelete: (bookId: string, sessionId: string, findingId: string) =>

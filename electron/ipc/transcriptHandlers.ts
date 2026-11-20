@@ -10,6 +10,7 @@ import type {
   AppSettings,
   AsrAudioFormat,
   Bookmark,
+  TranscriptDiagnostics,
   TranscriptSegment,
   TranscriptSession
 } from '../../src/global'
@@ -188,6 +189,19 @@ export function registerTranscriptHandlers(
     'transcript:cancelAnalysis',
     async (_event, bookId: string, sessionId: string) => {
       analysis?.cancel(bookId, sessionId)
+    }
+  )
+
+  ipcMain.handle(
+    'transcript:diagnostics:update',
+    async (
+      _event,
+      bookId: string,
+      sessionId: string,
+      delta: Partial<TranscriptDiagnostics>
+    ) => {
+      if (!delta || typeof delta !== 'object') throw new Error('诊断增量必须是对象')
+      return service.updateDiagnostics(bookId, sessionId, delta)
     }
   )
 

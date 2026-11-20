@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Loader2, Mic, MicOff, Pencil, RotateCcw, Sparkles, X } from 'lucide-react'
 import type {
+  TranscriptDiagnostics,
   TranscriptMemoryResult,
   TranscriptSession,
   TranscriptSessionSummary
@@ -30,6 +31,8 @@ interface Props {
   onRunAnalysis?: (options?: { skipMemory?: boolean }) => void
   /** 伴读记忆开关：关闭时不展示记忆相关选项 */
   memoryEnabled?: boolean
+  /** 录音诊断计数（只读展示，用于排查漏句） */
+  diagnostics?: TranscriptDiagnostics
   /** 关闭/重开结果区（落盘 dismissedAt） */
   onDismissAnalysis?: (dismissed: boolean) => void
   /** 删除单条整理结果（写墓碑，重新整理不复活） */
@@ -148,6 +151,7 @@ export default function TranscriptPanel({
   activeSentenceIndex,
   onRunAnalysis,
   memoryEnabled = false,
+  diagnostics,
   onDismissAnalysis,
   onDeleteFinding,
   onClearAnalysis,
@@ -209,6 +213,7 @@ export default function TranscriptPanel({
   }
 
   const transcribing = session?.segments.filter((item) => item.status === 'transcribing').length ?? 0
+  const failedSegments = session?.segments.filter((item) => item.status === 'failed').length ?? 0
   const wrappingUp = wrapUpPhase !== 'idle'
   const wrapUpLabel =
     wrapUpPhase === 'stopping'
@@ -714,6 +719,27 @@ export default function TranscriptPanel({
             <Loader2 className="h-3 w-3 animate-spin" />
             正在转写 {transcribing} 段…
           </div>
+        )}
+        {failedSegments > 0 && (
+          <div className="mb-1.5 text-[10px] text-red-500">
+            转写失败 {failedSegments} 段，可在对应段点「重转」重试
+          </div>
+        )}
+        {diagnostics && (diagnostics.keptSegments > 0 || diagnostics.droppedShortSegments > 0) && (
+          <details className="mb-1.5 rounded-lg border border-line/60 bg-surface-muted/40 px-2 py-1.5 text-[10px] leading-relaxed text-fg-subtle">
+            <summary className="cursor-pointer">录音诊断（本场）</summary>
+            <div className="mt-1 grid grid-cols-2 gap-x-2">
+              <span>语音起点 {diagnostics.detectedSpeechStarts}</span>
+              <span>已保留段 {diagnostics.keptSegments}</span>
+              <span>过短丢弃 {diagnostics.droppedShortSegments}</span>
+              <span>有声约 {Math.round(diagnostics.voicedMsTotal / 1000)} 秒</span>
+              <span>上传尝试 {diagnostics.uploadAttempts}</span>
+              <span>重试段 {diagnostics.retriedUploads}</span>
+              <span>最终失败 {diagnostics.uploadFailures}</span>
+              <span>空文本 {diagnostics.emptyTextSegments}</span>
+            </div>
+            <p className="mt-1">只记数字，不记正文与音频；用于排查漏句与丢段。</p>
+          </details>
         )}
         {analysisError && (
           <div className="mb-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1.5 text-[10px] text-red-600 dark:text-red-400">
