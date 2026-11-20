@@ -196,7 +196,11 @@ export function useShelfBookOps({
       })
 
       if (result?.success) {
-        showToast('success', `《${fullBook.title}》音频导出完成`)
+        if (result.failed) {
+          showToast('warning', `《${fullBook.title}》音频已导出，但 ${result.failed} 句合成失败`)
+        } else {
+          showToast('success', `《${fullBook.title}》音频导出完成`)
+        }
       } else if (result?.error !== '取消导出') {
         showToast('error', result?.error || '导出失败')
       }

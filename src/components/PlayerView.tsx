@@ -459,7 +459,11 @@ export default function PlayerView({
     setExporting(false)
     setExportProgress(null)
     if (result?.success) {
-      showToast('success', '音频导出完成')
+      if (result.failed) {
+        showToast('warning', `音频已导出，但 ${result.failed} 句合成失败（详见日志）`)
+      } else {
+        showToast('success', '音频导出完成')
+      }
     } else if (result?.error !== '取消导出') {
       showToast('error', result?.error || '导出失败')
     }

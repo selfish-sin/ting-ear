@@ -27,6 +27,7 @@ import { IngestService } from '../services/ai/ingest-service'
 import { IngestScheduler } from '../services/ai/ingest-scheduler'
 import { LibraryStorage } from '../services/library-storage'
 import { atomicWriteFile } from '../utils/atomicWrite'
+import { audioResultToBuffer } from '../utils/tts-audio-buffer'
 import { buildNotesMarkdown } from '../utils/notesMarkdown'
 import { isBookId, isSettingsPartial } from '../utils/ipcValidate'
 import { registerProofreadHandlers } from './proofreadHandlers'
@@ -907,6 +908,9 @@ export function registerFileHandlers(
       const outputPath = saveResult.filePath
       const chunks: Buffer[] = []
       let completed = 0
+      let synthesized = 0
+      let failed = 0
+      let skipped = 0
 
       logService.info('Export', `开始导出音频: ${defaultName} (${total} 句, 引擎=${engineId})`)
 
@@ -914,16 +918,20 @@ export function registerFileHandlers(
         for (let i = startIndex; i < endIndex; i++) {
           const text = sentences[i]
           if (!text || !text.trim()) {
+            skipped++
             completed++
             event.sender.send('export:progress', { current: completed, total })
             continue
           }
 
           const result = await engineManager.synthesize(text, voiceId, speed, 1.0, engineId)
-          if (result.success && result.audio) {
-            chunks.push(Buffer.from(result.audio, 'base64'))
+          const bytes = result.success ? audioResultToBuffer(result) : null
+          if (bytes) {
+            chunks.push(bytes)
+            synthesized++
           } else {
-            logService.warn('Export', `第 ${i} 句合成失败: ${result.error || '未知'}`)
+            failed++
+            logService.warn('Export', `第 ${i} 句合成失败: ${result.error || '引擎未返回音频'}`)
           }
 
           completed++
@@ -931,20 +939,28 @@ export function registerFileHandlers(
         }
 
         if (chunks.length === 0) {
-          return { success: false, error: `所有句子合成均失败，请检查引擎「${engineId}」是否可用` }
+          return {
+            success: false,
+            error: `所有句子合成均失败，请检查引擎「${engineId}」是否可用`,
+            synthesized,
+            failed,
+            skipped
+          }
         }
 
-        // Buffer.concat — 同格式音频可直接拼接（Edge/多数 HTTP 为 CBR MP3）
-        writeFileSync(outputPath, Buffer.concat(chunks))
+        // Buffer.concat — 同格式音频可直接拼接（Edge/多数 HTTP 为 CBR MP3）；只拼一次
+        const payload = Buffer.concat(chunks)
+        writeFileSync(outputPath, payload)
         logService.info(
           'Export',
-          `导出完成: ${outputPath} (${chunks.length} 片段, ${(Buffer.concat(chunks).length / 1024).toFixed(0)} KB)`
+          `导出完成: ${outputPath} (${synthesized} 片段, ${(payload.length / 1024).toFixed(0)} KB, 失败 ${failed})`
         )
         event.sender.send('export:complete', {
           filePath: outputPath,
-          size: Buffer.concat(chunks).length
+          size: payload.length
         })
-        return { success: true, filePath: outputPath }
+        // 部分失败也要如实回传，界面不能一律提示「导出完成」
+        return { success: true, filePath: outputPath, synthesized, failed, skipped }
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error)
         logService.error('Export', `导出失败: ${msg}`)

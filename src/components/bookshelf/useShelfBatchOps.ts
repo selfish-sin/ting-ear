@@ -172,6 +172,8 @@ export function useShelfBatchOps({
       return
     }
     let done = 0
+    /** 有句子合成失败的书数（导出成功但不完整） */
+    let partial = 0
     for (const book of candidates) {
       // stub: 按需加载完整数据
       let fullBook = book.sentences.length > 0 ? book : null
@@ -190,11 +192,16 @@ export function useShelfBatchOps({
         defaultName: fullBook.title,
         engineId: settings?.ttsEngine && settings.ttsEngine !== 'system' ? settings.ttsEngine : 'edge'
       })
-      if (result?.success) done++
+      if (result?.success) {
+        done++
+        if (result.failed) partial += 1
+      }
     }
     exitSelection()
-    if (done > 0) showToast('success', `已导出 ${done}/${candidates.length} 本书的音频`)
-    else showToast('warning', '所有导出均被取消或失败')
+    if (done > 0) {
+      const tail = partial > 0 ? `（其中 ${partial} 本有句子合成失败）` : ''
+      showToast(partial > 0 ? 'warning' : 'success', `已导出 ${done}/${candidates.length} 本书的音频${tail}`)
+    } else showToast('warning', '所有导出均被取消或失败')
   }, [selectedIds, books, showToast, exitSelection])
 
   return {

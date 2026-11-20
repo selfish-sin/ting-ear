@@ -1099,7 +1099,17 @@ export interface Api {
     endIndex: number
     defaultName: string
     engineId?: string
-  }) => Promise<{ success: boolean; filePath?: string; error?: string }>
+  }) => Promise<{
+    success: boolean
+    filePath?: string
+    error?: string
+    /** 成功合成的句子数 */
+    synthesized?: number
+    /** 合成失败被跳过的句子数（>0 时界面要提示「部分失败」） */
+    failed?: number
+    /** 空句子跳过数 */
+    skipped?: number
+  }>
   onExportProgress: (callback: (data: { current: number; total: number }) => void) => () => void
   onExportComplete: (callback: (data: { filePath: string; size: number }) => void) => () => void
   onExportError: (callback: (data: { message: string }) => void) => () => void
