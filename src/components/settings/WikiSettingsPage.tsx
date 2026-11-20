@@ -3,7 +3,7 @@ import { FolderOpen, Loader2, RefreshCw } from 'lucide-react'
 import type { WikiOpError, WikiProjectOption, WikiSyncSnapshot, WikiTestResult, WikiSettings } from '../../global'
 import { useBookStore } from '../../stores/bookStore'
 import { useSettingsStore } from '../../stores/settingsStore'
-import { normalizeWikiSettings } from '../../wikiSettings'
+import { normalizeWikiSettings, validateWikiApiBase } from '../../wikiSettings'
 import WikiExportDialog from '../bookshelf/WikiExportDialog'
 import {
   SettingsPageHeader,
@@ -72,6 +72,12 @@ export default function WikiSettingsPage({ showToast }: Props) {
 
   const handleSave = useCallback(() => {
     const normalized = normalizeWikiSettings(draft)
+    // 与请求前校验同一份逻辑：非 loopback 地址不允许落盘
+    const apiCheck = validateWikiApiBase(normalized.apiBase)
+    if (!apiCheck.ok) {
+      showToast('error', apiCheck.error)
+      return
+    }
     setSettings({ wiki: normalized })
     setDraft(normalized)
     setDirty(false)
@@ -166,7 +172,7 @@ export default function WikiSettingsPage({ showToast }: Props) {
   }, [saved.projectRoot, showToast])
 
   const syncBooks = sync?.books ?? []
-  const projectSwitched = Boolean(sync?.projectRoot && saved.projectRoot && sync.projectRoot !== saved.projectRoot)
+  const normalizeRoot = (value: string) => value.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
   return (
     <div>
@@ -243,8 +249,10 @@ export default function WikiSettingsPage({ showToast }: Props) {
             type="number"
             min={0}
             step={1000}
-            value={draft.chapterChunkChars ?? 12000}
-            onChange={(e) => update({ chapterChunkChars: Number(e.target.value) })}
+            value={draft.chapterChunkChars ?? ''}
+            onChange={(e) =>
+              update({ chapterChunkChars: e.target.value === '' ? undefined : Number(e.target.value) })
+            }
             className={`${settingsInputClass} w-32`}
           />
         </SettingsRow>
@@ -309,7 +317,6 @@ export default function WikiSettingsPage({ showToast }: Props) {
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="text-[11px] text-fg-subtle">
             {saved.projectRoot ? `项目：${saved.projectRoot}` : '尚未配置项目目录'}
-            {projectSwitched ? ' · 账本项目与当前设置不一致，请重新导出' : ''}
             {sync?.warning ? ` · ${sync.warning}` : ''}
             {syncError ? ` · ${syncError}` : ''}
           </div>
@@ -336,8 +343,15 @@ export default function WikiSettingsPage({ showToast }: Props) {
           ) : (
             books.map((book) => {
               const record = syncBooks.find((item) => item.bookId === book.id)
-              const chapterCount = record ? Object.keys(record.chapters).length : 0
-              const switched = Boolean(record && record.projectRoot && record.projectRoot !== saved.projectRoot)
+              const chapterCount = record
+                ? Object.values(record.chapters).filter((chapter) => chapter.status === 'exported').length
+                : 0
+              const switched = Boolean(
+                record &&
+                  record.projectRoot &&
+                  saved.projectRoot &&
+                  normalizeRoot(record.projectRoot) !== normalizeRoot(saved.projectRoot)
+              )
               return (
                 <div key={book.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                   <div className="min-w-0">

@@ -5,10 +5,12 @@ import type {
   WikiSettings,
   WikiTestResult
 } from '../../../src/global'
-import { normalizeWikiSettings } from '../../../src/wikiSettings'
+import { normalizeWikiSettings, validateWikiApiBase } from '../../../src/wikiSettings'
 
 const TIMEOUT_MS = 5000
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
+
+/** 保留旧导出名，设置页与请求前共用同一份 loopback 判定 */
+export const validateApiBase = validateWikiApiBase
 
 interface WikiProjectInfo {
   id: string
@@ -32,33 +34,6 @@ interface HealthBody {
 type RequestResult =
   | { ok: true; status: number; body: unknown }
   | { ok: false; error: WikiOpError }
-
-/** 只允许本机 http，防止 token 被发往外部地址 */
-export function validateApiBase(raw: string): { ok: true; base: string } | WikiOpError {
-  let url: URL
-  try {
-    url = new URL(String(raw || '').trim())
-  } catch {
-    return {
-      ok: false,
-      code: 'badBaseUrl',
-      error: 'API 地址不是合法 URL',
-      hint: '示例：http://127.0.0.1:19828'
-    }
-  }
-  if (url.protocol !== 'http:') {
-    return { ok: false, code: 'badBaseUrl', error: '只允许 http:// 本机地址', hint: '不要填 https 或外网地址' }
-  }
-  if (!LOOPBACK_HOSTS.has(url.hostname.toLowerCase())) {
-    return {
-      ok: false,
-      code: 'badBaseUrl',
-      error: `只允许本机地址（127.0.0.1 / localhost），当前为 ${url.hostname}`,
-      hint: 'LLM Wiki 的 API 只在本机监听'
-    }
-  }
-  return { ok: true, base: url.origin + url.pathname.replace(/\/+$/, '') }
-}
 
 function normalizePath(value: string): string {
   return resolve(value).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
