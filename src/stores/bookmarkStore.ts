@@ -21,6 +21,14 @@ interface BookmarkState {
   clearAll: () => Promise<void>
 }
 
+/**
+ * 记录类型判定：旧记录没有 `kind` 字段，一律按整句书签处理。
+ * 书签的句级去重与切换只能看这一类记录，否则同一句的片段笔记会被当成书签删掉。
+ */
+export function isBookmarkEntry(bookmark: Bookmark): boolean {
+  return (bookmark.kind ?? 'bookmark') === 'bookmark'
+}
+
 export const useBookmarkStore = create<BookmarkState>((set, get) => ({
   bookmarks: [],
 
@@ -34,14 +42,16 @@ export const useBookmarkStore = create<BookmarkState>((set, get) => ({
   },
 
   addBookmark: async (bookmark) => {
-    // Check if already bookmarked
+    // Check if already bookmarked（只看书签，同句的笔记不参与去重）
     const exists = get().bookmarks.find(
-      (b) => b.bookId === bookmark.bookId && b.sentenceIndex === bookmark.sentenceIndex
+      (b) =>
+        isBookmarkEntry(b) && b.bookId === bookmark.bookId && b.sentenceIndex === bookmark.sentenceIndex
     )
     if (exists) return null
 
     const newBookmark: Bookmark = {
       ...bookmark,
+      kind: 'bookmark',
       id: uuidv4(),
       createdAt: new Date().toISOString()
     }
@@ -108,8 +118,10 @@ export const useBookmarkStore = create<BookmarkState>((set, get) => ({
   },
 
   toggleBookmark: async (bookmark) => {
+    // 只切换书签；同一句上的片段笔记必须保持原样
     const exists = get().bookmarks.find(
-      (b) => b.bookId === bookmark.bookId && b.sentenceIndex === bookmark.sentenceIndex
+      (b) =>
+        isBookmarkEntry(b) && b.bookId === bookmark.bookId && b.sentenceIndex === bookmark.sentenceIndex
     )
     if (exists) {
       await get().deleteBookmark(exists.id)
