@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Pencil, Trash2, ArrowUp, ArrowDown, Check, AlertTriangle, RotateCcw, ClipboardPaste, Copy } from 'lucide-react'
 import { useSettingsStore } from '../stores/settingsStore'
 import { DEFAULT_CLEAN_RULES, type CleanRule } from '../cleanRules'
+import { clearCleanRulesDraft, stashCleanRulesDraft, takeCleanRulesDraft } from '../cleanDraft'
 import { CLEAN_RULE_IMPORT_PROMPT } from '../cleanRulePrompt'
 import { SettingsSwitch } from './settings/primitives'
 
@@ -180,21 +181,36 @@ const SAMPLE = '第 1 页\n今天天气不错,适合看书.欢迎阅读(中文)�
 export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) {
   const { settings, setSettings } = useSettingsStore()
   const savedRules = settings.cleanRules && settings.cleanRules.length > 0 ? settings.cleanRules : DEFAULT_CLEAN_RULES
-  const initial = savedRules
-  const [rules, setRules] = useState<CleanRule[]>([...initial])
-  const [editingId, setEditingId] = useState<string | null>(null)
+  const savedSnapshot = JSON.stringify(savedRules)
+  // 切页卸载前存的草稿（模块级单例），快照一致才复用
+  const restored = takeCleanRulesDraft(savedSnapshot)
+  const initial = restored ? restored.rules : savedRules
+  const [rules, setRules] = useState<CleanRule[]>(restored ? restored.rules.map((r) => ({ ...r })) : [...initial])
+  const [editingId, setEditingId] = useState<string | null>(restored?.editingId ?? null)
   const [importText, setImportText] = useState('')
   const [showImport, setShowImport] = useState(false)
   const [testText, setTestText] = useState(SAMPLE)
+
+  // 卸载（切页/关设置）时保住未保存修改，回来还能接着改
+  const latestRef = useRef({ rules, editingId, savedSnapshot })
+  latestRef.current = { rules, editingId, savedSnapshot }
+  useEffect(
+    () => () => {
+      const { rules: r, editingId: e, savedSnapshot: s } = latestRef.current
+      if (JSON.stringify(r) === s) clearCleanRulesDraft()
+      else stashCleanRulesDraft({ rules: r, editingId: e, savedSnapshot: s })
+    },
+    []
+  )
 
   // 本地规则与已保存内容是否一致（保存/取消/恢复默认都会回到一致；卸载时复位为 false）
   const dirty = useMemo(
     () => JSON.stringify(rules) !== JSON.stringify(savedRules),
     [rules, savedRules]
   )
+  // 不在卸载时复位：草稿还在，父级导航上的「未保存」标记也要一直在
   useEffect(() => {
     onDirtyChange?.(dirty)
-    return () => onDirtyChange?.(false)
   }, [dirty, onDirtyChange])
 
   const updateRule = (id: string, patch: Partial<CleanRule>) => {
@@ -218,12 +234,14 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
       return
     }
     setEditingId(null)
+    clearCleanRulesDraft()
     showToast('success', '清洗规则已保存')
   }
 
   const handleCancel = () => {
     setRules([...(settings.cleanRules && settings.cleanRules.length > 0 ? settings.cleanRules : DEFAULT_CLEAN_RULES)])
     setEditingId(null)
+    clearCleanRulesDraft()
   }
 
   const handleReset = async () => {
@@ -236,6 +254,7 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
     }
     setRules([...DEFAULT_CLEAN_RULES])
     setEditingId(null)
+    clearCleanRulesDraft()
     showToast('success', '已恢复默认清洗规则')
   }
 
@@ -594,26 +613,36 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
         })}
       </div>
 
-      {/* 操作栏 */}
-      <div className="flex items-center justify-between pt-1">
-        <button
-          onClick={handleReset}
-          className="flex items-center gap-1 px-2.5 py-1.5 text-xs text-fg-muted hover:text-fg dark:hover:text-fg-subtle rounded-lg hover:bg-surface-muted dark:hover:bg-surface-raised"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          恢复默认
-        </button>
+      {/* 操作栏：常驻底部，任何时候都能看到「有没有未保存」并直接保存/放弃 */}
+      <div className="sticky bottom-0 z-10 -mx-1 mt-1 flex items-center justify-between gap-2 border-t border-line bg-surface/95 px-1 py-2 backdrop-blur">
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            onClick={handleReset}
+            className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-fg-muted hover:bg-surface-muted hover:text-fg dark:hover:bg-surface-raised dark:hover:text-fg-subtle"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            恢复默认
+          </button>
+          <span
+            className={`truncate text-xs ${dirty ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-fg-subtle'}`}
+          >
+            {dirty ? (hasError ? '未保存 · 有非法规则' : '未保存') : '已保存'}
+          </span>
+        </div>
         <div className="flex gap-2">
           <button
             onClick={handleCancel}
-            className="px-3 py-1.5 text-xs text-fg-muted hover:underline"
+            disabled={!dirty}
+            title={dirty ? '放弃未保存的修改' : '没有未保存的修改'}
+            className="px-3 py-1.5 text-xs text-fg-muted hover:underline disabled:opacity-40 disabled:hover:no-underline"
           >
-            取消
+            放弃
           </button>
           <button
             onClick={handleSave}
-            disabled={hasError}
-            className="px-4 py-1.5 text-sm bg-primary text-white rounded-lg hover:bg-primary/90 disabled:opacity-50"
+            disabled={hasError || !dirty}
+            title={hasError ? '存在非法正则规则，先修好再保存' : dirty ? '保存这些规则' : '没有需要保存的修改'}
+            className="rounded-lg bg-primary px-4 py-1.5 text-sm text-white hover:bg-primary/90 disabled:opacity-50"
           >
             保存
           </button>

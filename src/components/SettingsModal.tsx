@@ -11,6 +11,7 @@ import KbSettingsPage from './settings/KbSettingsPage'
 import WikiSettingsPage from './settings/WikiSettingsPage'
 import SystemSettingsPage from './settings/SystemSettingsPage'
 import CleanRulesSettings from './CleanRulesSettings'
+import { clearCleanRulesDraft } from '../cleanDraft'
 import { SettingsPageHeader } from './settings/primitives'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 
@@ -116,7 +117,13 @@ export default function SettingsModal({ onClose, showToast, initialPage }: Setti
                       }`}
                     >
                       <item.icon className="h-4 w-4 shrink-0" />
-                      {item.label}
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      {item.id === 'clean' && cleanDirty && (
+                        <span
+                          className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+                          title="清洗规则有未保存的修改"
+                        />
+                      )}
                     </button>
                   ))}
                 </div>
@@ -193,10 +200,14 @@ export default function SettingsModal({ onClose, showToast, initialPage }: Setti
       <ConfirmDialog
         open={confirmClose}
         title="放弃未保存的规则？"
-        description="清洗规则有未保存的修改，关闭设置将丢失这些修改。"
+        description="清洗规则有未保存的修改。切页会保留草稿，只有选择放弃才会丢弃这些修改。"
         confirmLabel="放弃并关闭"
         danger
-        onConfirm={onClose}
+        onConfirm={() => {
+          clearCleanRulesDraft()
+          setCleanDirty(false)
+          onClose()
+        }}
         onCancel={() => setConfirmClose(false)}
       />
     </div>
