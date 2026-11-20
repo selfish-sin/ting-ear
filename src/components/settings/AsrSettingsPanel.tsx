@@ -15,7 +15,8 @@ const TYPE_OPTIONS: Array<{ value: AsrEngineConfig['type']; label: string; disab
   { value: 'siliconflow', label: '硅基流动・星辰' },
   { value: 'openai', label: 'OpenAI 兼容' },
   { value: 'http', label: '通用 HTTP' },
-  { value: 'local', label: '本地（首版未实现）', disabled: true }
+  { value: 'local_sherpa', label: '本地・FireRedASR2（sherpa-onnx）' },
+  { value: 'local', label: '本地（旧占位，勿用）', disabled: true }
 ]
 
 function hostHint(url?: string): string {
@@ -39,7 +40,8 @@ function maskKey(key?: string): string {
 function typeLabel(type: AsrEngineConfig['type']): string {
   if (type === 'siliconflow') return '星辰'
   if (type === 'openai') return 'OpenAI 兼容'
-  if (type === 'local') return '本地'
+  if (type === 'local_sherpa') return '本地 sherpa-onnx'
+  if (type === 'local') return '本地（旧占位）'
   return 'HTTP'
 }
 
@@ -122,12 +124,18 @@ export default function AsrSettingsPanel({ showToast }: Props) {
       showToast('warning', '引擎名称不能为空')
       return
     }
-    if (form.type !== 'local' && !apiUrl) {
+    const local = form.type === 'local_sherpa'
+    const modelDir = (form.localModelDir || '').trim()
+    if (local && !modelDir) {
+      showToast('warning', '本地引擎需要填写模型目录（含 encoder.int8.onnx/decoder.int8.onnx/tokens.txt）')
+      return
+    }
+    if (!local && form.type !== 'local' && !apiUrl) {
       showToast('warning', 'API 地址不能为空')
       return
     }
     if (form.type === 'local') {
-      showToast('warning', '本地转写引擎首版未实现，请选择云端引擎')
+      showToast('warning', '本地（旧占位）不可用，请选「本地・FireRedASR2」')
       return
     }
     const payload: AsrEngineConfig = {
@@ -135,12 +143,19 @@ export default function AsrSettingsPanel({ showToast }: Props) {
       name,
       type: form.type || 'openai',
       enabled: true,
-      apiUrl,
-      apiKey: form.apiKey?.trim() || undefined,
+      apiUrl: local ? undefined : apiUrl,
+      apiKey: local ? undefined : form.apiKey?.trim() || undefined,
       model: form.model?.trim() || undefined,
       fileField: form.fileField?.trim() || undefined,
       modelField: form.modelField?.trim() || undefined,
       responseTextField: form.responseTextField?.trim() || undefined,
+      ...(local
+        ? {
+            localModelDir: modelDir,
+            localPython: (form.localPython || '').trim() || 'python',
+            localThreads: Number(form.localThreads) > 0 ? Number(form.localThreads) : 4
+          }
+        : {}),
       sortOrder: form.sortOrder
     }
     const result = adding
@@ -354,45 +369,89 @@ export default function AsrSettingsPanel({ showToast }: Props) {
                 ))}
               </select>
             </label>
-            <label className="text-[11px] text-fg-subtle sm:col-span-2">
-              API 地址
-              <input
-                value={form.apiUrl || ''}
-                onChange={(event) => setForm((prev) => ({ ...prev, apiUrl: event.target.value }))}
-                onBlur={async () => {
-                  const apiUrl = (form.apiUrl || '').trim()
-                  if (!apiUrl || !adding) return
-                  const probe = await window.api?.asrProbeEngineUrl(apiUrl)
-                  if (!probe) return
-                  setForm((prev) => ({
-                    ...prev,
-                    type: prev.type && prev.type !== 'http' ? prev.type : probe.suggestedType,
-                    name: prev.name?.trim() ? prev.name : probe.suggestedName
-                  }))
-                }}
-                className={`${settingsInputClass} mt-1`}
-                placeholder="https://api.siliconflow.cn/v1/audio/transcriptions"
-              />
-            </label>
-            <label className="text-[11px] text-fg-subtle">
-              API Key
-              <input
-                value={form.apiKey || ''}
-                onChange={(event) => setForm((prev) => ({ ...prev, apiKey: event.target.value }))}
-                className={`${settingsInputClass} mt-1`}
-                placeholder="sk-..."
-                type="password"
-              />
-            </label>
-            <label className="text-[11px] text-fg-subtle">
-              模型
-              <input
-                value={form.model || ''}
-                onChange={(event) => setForm((prev) => ({ ...prev, model: event.target.value }))}
-                className={`${settingsInputClass} mt-1`}
-                placeholder="TeleAI/TeleSpeechASR"
-              />
-            </label>
+            {form.type !== 'local_sherpa' && (
+              <>
+                <label className="text-[11px] text-fg-subtle sm:col-span-2">
+                  API 地址
+                  <input
+                    value={form.apiUrl || ''}
+                    onChange={(event) => setForm((prev) => ({ ...prev, apiUrl: event.target.value }))}
+                    onBlur={async () => {
+                      const apiUrl = (form.apiUrl || '').trim()
+                      if (!apiUrl || !adding) return
+                      const probe = await window.api?.asrProbeEngineUrl(apiUrl)
+                      if (!probe) return
+                      setForm((prev) => ({
+                        ...prev,
+                        type: prev.type && prev.type !== 'http' ? prev.type : probe.suggestedType,
+                        name: prev.name?.trim() ? prev.name : probe.suggestedName
+                      }))
+                    }}
+                    className={`${settingsInputClass} mt-1`}
+                    placeholder="https://api.siliconflow.cn/v1/audio/transcriptions"
+                  />
+                </label>
+                <label className="text-[11px] text-fg-subtle">
+                  API Key
+                  <input
+                    value={form.apiKey || ''}
+                    onChange={(event) => setForm((prev) => ({ ...prev, apiKey: event.target.value }))}
+                    className={`${settingsInputClass} mt-1`}
+                    placeholder="sk-..."
+                    type="password"
+                  />
+                </label>
+              </>
+            )}
+            {form.type === 'local_sherpa' ? (
+              <>
+                <label className="text-[11px] text-fg-subtle sm:col-span-2">
+                  模型目录（含 encoder.int8.onnx / decoder.int8.onnx / tokens.txt）
+                  <input
+                    value={form.localModelDir || ''}
+                    onChange={(event) =>
+                      setForm((prev) => ({ ...prev, localModelDir: event.target.value }))
+                    }
+                    className={`${settingsInputClass} mt-1`}
+                    placeholder="D:\models\sherpa-onnx-fire-red-asr2-zh_en-int8"
+                  />
+                </label>
+                <label className="text-[11px] text-fg-subtle">
+                  Python 解释器（需能 import sherpa_onnx）
+                  <input
+                    value={form.localPython || ''}
+                    onChange={(event) =>
+                      setForm((prev) => ({ ...prev, localPython: event.target.value }))
+                    }
+                    className={`${settingsInputClass} mt-1`}
+                    placeholder="python"
+                  />
+                </label>
+                <label className="text-[11px] text-fg-subtle">
+                  解码线程数
+                  <input
+                    type="number"
+                    min={1}
+                    max={16}
+                    value={form.localThreads ?? 4}
+                    onChange={(event) =>
+                      setForm((prev) => ({ ...prev, localThreads: Number(event.target.value) }))
+                    }
+                    className={`${settingsInputClass} mt-1`}
+                  />
+                </label>
+              </>
+            ) : (
+              <label className="text-[11px] text-fg-subtle">
+                模型
+                <input
+                  value={form.model || ''}
+                  onChange={(event) => setForm((prev) => ({ ...prev, model: event.target.value }))}
+                  className={`${settingsInputClass} mt-1`}
+                  placeholder="TeleAI/TeleSpeechASR"
+                />
+              </label>
+            )}
             {form.type === 'http' && (
               <>
                 <label className="text-[11px] text-fg-subtle">

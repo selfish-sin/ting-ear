@@ -51,7 +51,7 @@ export interface AsrCapabilities {
 export interface AsrEngineConfig {
   id: string
   name: string
-  type: 'siliconflow' | 'openai' | 'http' | 'local'
+  type: 'siliconflow' | 'openai' | 'http' | 'local' | 'local_sherpa'
   enabled: boolean
   apiUrl?: string
   apiKey?: string
@@ -65,6 +65,12 @@ export interface AsrEngineConfig {
   sortOrder?: number
   localCommand?: string
   localWorkDir?: string
+  /** local_sherpa：FireRedASR2 int8 模型目录（含 encoder/decoder/tokens） */
+  localModelDir?: string
+  /** local_sherpa：Python 解释器（需能 import sherpa_onnx） */
+  localPython?: string
+  /** local_sherpa：解码线程数 */
+  localThreads?: number
 }
 
 export interface AsrResult {

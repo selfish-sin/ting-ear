@@ -39,13 +39,24 @@
 - 真机录音：pre-roll 前后对照、短语音保留、429 冷却、诊断计数真实性均未实测。
 - 「停录后 `callText` 为 0」由代码路径保证（停录不再调用 `transcriptRunAnalysis`），未做运行时调用计数断言。
 
+## 采集与本地引擎（2026-11-20 追加）
+
+| 片 | commit | 内容 |
+|---|---|---|
+| PCM | `4d7c1a8` | 录音改为 PCM 连续采集（getUserMedia → ScriptProcessor → 16k 单声道 WAV）：起录前回捞 400ms 环形缓冲补首音节、20s 强制切段直接切缓冲（无重启缝隙）、段尾只留 250ms 静音；`PcmRingBuffer`/`downsampleTo16k`/`encodeWav16k` 纯函数 + 单测；Electron 交互用例改为 PCM 帧驱动 |
+| 本地 ASR | 见最新提交 | 新增内置引擎「本地・FireRedASR2（sherpa-onnx）」：常驻 Python 边车（模型只加载一次）、stdin/stdout 行协议、请求串行、180s 超时自动重启；只收 16k wav；设置页可填模型目录/解释器/线程；本地引擎不需要 API Key，云端仍校验 |
+
+实测（`npx tsx scripts/local-asr-check.ts <wav>`，本机 FireRed int8 + 4 线程）：
+- 10s 音频：冷启动 9.7–16.1s（含加载 1.2GB 模型），复用进程 6.5–6.7s，两次结果一致；
+- 结论：可用但只适合后台逐段跑（≈0.65x 实时），不适合"说完立刻出字"。想更快只能换更小模型或多线程压满。
+
 ## 未完成 / 已知缺口
 
 1. **记忆材料不会随重新生成重发**：`AskContextSummary` 只存 `[K]`→claimId 映射，正文不在消息里；点「重新生成」时只重建口述材料（录音仍在当前会话时），记忆材料需重新点「问这条/问这些」。界面上编号仍可点，但模型这轮看不到记忆正文。
-2. **pre-roll 未做**：首音节丢失仍在（`useRecorder` 阈值触发才起录，阈值前无缓冲）。无缝分片需改 PCM + 自编码 WAV，属独立切片。
-3. **本地 ASR 未接**：本机已有 `D:\projects\youtube_tool_v2\models` 的 FireRed sherpa-onnx int8 / silero VAD / whisper base+medium；接 Electron 需 `sherpa-onnx-node` + `asarUnpack` + 新 `IASRAdapter`（现有 `local` 是占位），按交接文档属「本轮明确不做」。
-4. **LLM Wiki 只留了接入位**：`memoryContext.scope` 有 `'wiki'`、`[K]` 回跳对 wiki 给出「未接入」提示，实际检索未实现。
-5. **边界重叠 / 全程音频**：D6 裁决暂不做。
+2. **LLM Wiki 只留了接入位**：`memoryContext.scope` 有 `'wiki'`、`[K]` 回跳对 wiki 给出「未接入」提示，实际检索未实现。
+3. **本地引擎依赖外部 Python**：需要能 `import sherpa_onnx` 的解释器（本机 `D:\path\python.exe` 可用）；未做打包依赖，换机需自备环境。历史 webm 段不能送本地引擎（只收 wav）。
+4. **边界重叠 / 全程音频**：D6 裁决暂不做。
+5. **真机与真实窗口验收仍未做**：PCM 采集的 pre-roll、WAV 上传、本地引擎在真实录音下的表现都只有单测与脚本级证据。
 
 ## 已完成（在上一版「未完成」清单里）
 

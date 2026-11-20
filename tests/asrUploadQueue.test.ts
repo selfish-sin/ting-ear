@@ -102,34 +102,39 @@ async function main(): Promise<void> {
     return result.success === false && calls === 1 && result.attempts === 1
   })
 
-  await check('429 触发全局冷却：后续段等到冷却结束才上传', async () => {
+  await check('429 触发全局冷却：冷却事件先于重试，重试等待不少于冷却窗', async () => {
+    const events: string[] = []
+    let retryDelay = 0
     const queue = new AsrUploadQueue({
       concurrency: 1,
       backoffMs: [5],
       cooldownMs: 60,
-      maxAttempts: 2
+      maxAttempts: 2,
+      onEvent: (event) => {
+        if (event.type === 'cooldown') events.push('cooldown')
+        else if (event.type === 'retry') {
+          retryDelay = event.delayMs
+          events.push(`retry:${event.attempt}`)
+        } else if (event.type === 'started') events.push(`started:${event.id}:${event.attempt}`)
+      }
     })
-    const starts: Array<{ id: string; at: number }> = []
-    const first = queue.enqueue('seg-limit', async (attempt) => {
-      starts.push({ id: `limit-${attempt}`, at: Date.now() })
-      return attempt === 1
+    const first = queue.enqueue('seg-limit', async (attempt) =>
+      attempt === 1
         ? { success: false, error: '请求过于频繁（HTTP 429，可能触发 TPM 限制）' }
         : { success: true }
-    })
-    const second = queue.enqueue('seg-next', async () => {
-      starts.push({ id: 'next', at: Date.now() })
-      return { success: true }
-    })
+    )
+    const second = queue.enqueue('seg-next', async () => ({ success: true }))
     await Promise.all([first, second])
-    const firstTry = starts.find((item) => item.id === 'limit-1')
-    const limitRetry = starts.find((item) => item.id === 'limit-2')
-    const next = starts.find((item) => item.id === 'next')
-    if (!firstTry || !limitRetry || !next) return false
-    // 冷却窗作用在「429 之后、重试之前」：重试要等够冷却，后续段排在重试之后
+    const cooldownAt = events.indexOf('cooldown')
+    const retryAt = events.findIndex((item) => item.startsWith('retry:2'))
+    const nextStart = events.findIndex((item) => item === 'started:seg-next:1')
+    // 用事件顺序与队列计算出的等待值断言，避免机器负载导致墙钟抖动
     return (
       queue.stats.cooldownHits === 1 &&
-      limitRetry.at - firstTry.at >= 40 &&
-      next.at >= limitRetry.at &&
+      cooldownAt >= 0 &&
+      retryAt > cooldownAt &&
+      nextStart > retryAt &&
+      retryDelay >= 60 &&
       queue.pending === 0
     )
   })

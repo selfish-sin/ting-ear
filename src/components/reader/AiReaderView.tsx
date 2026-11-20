@@ -1049,8 +1049,17 @@ export function AiReaderContent({
         const engines = await window.api.asrGetEngines()
         const activeId = await window.api.asrGetActiveEngine()
         const engine = engines?.find((item) => item.id === activeId)
-        if (!engine?.apiKey?.trim()) {
-          showToast?.('warning', '请先在「设置 → 模型 → 语音识别」填写 API Key')
+        // 本地引擎不需要 Key；云端仍要求 Key，两者都在设置页修
+        const ready = Boolean(
+          engine && (engine.type === 'local_sherpa' || engine.apiKey?.trim())
+        )
+        if (!ready) {
+          showToast?.(
+            'warning',
+            engine?.type === 'local_sherpa'
+              ? '本地转写引擎缺少模型目录，请到「设置 → 模型 → 语音识别」检查'
+              : '请先在「设置 → 模型 → 语音识别」填写 API Key'
+          )
           return
         }
         const bookChapters = currentBook.chapters
@@ -2690,7 +2699,9 @@ export function AiReaderContent({
                   deviceLabel={recorder.deviceLabel}
                   recordingError={recorder.error}
                   engineName={asrEngine?.name}
-                  engineReady={Boolean(asrEngine?.apiKey?.trim())}
+                  engineReady={Boolean(
+                    asrEngine && (asrEngine.type === 'local_sherpa' || asrEngine.apiKey?.trim())
+                  )}
                   onToggle={() => void handleToggleRecording()}
                   onJumpToSentence={handleJumpToSentence}
                   activeSentenceIndex={activeTranscriptSentence}

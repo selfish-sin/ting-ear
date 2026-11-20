@@ -3,7 +3,7 @@
  * 镜像 TTS `ITTSAdapter`：可插拔引擎 + capabilities 驱动 UI。
  */
 
-export type AsrEngineType = 'siliconflow' | 'openai' | 'http' | 'local'
+export type AsrEngineType = 'siliconflow' | 'openai' | 'http' | 'local' | 'local_sherpa'
 
 export interface AsrCapabilities {
   /** batch = 整段上传；streaming = 预留流式会话 */
@@ -38,6 +38,12 @@ export interface AsrEngineConfig {
   /** local 预留 */
   localCommand?: string
   localWorkDir?: string
+  /** local_sherpa：FireRedASR2 int8 模型目录（含 encoder/decoder/tokens） */
+  localModelDir?: string
+  /** local_sherpa：Python 解释器（需能 import sherpa_onnx），缺省用 PATH 里的 python */
+  localPython?: string
+  /** local_sherpa：解码线程数 */
+  localThreads?: number
 }
 
 export type AsrAudioFormat = 'webm' | 'wav' | 'mp3' | 'm4a' | 'ogg'

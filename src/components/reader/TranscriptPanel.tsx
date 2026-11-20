@@ -411,7 +411,7 @@ export default function TranscriptPanel({
         )}
         {!engineReady && (
           <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-600 dark:text-amber-400">
-            当前转写引擎未配置 API Key。请到「设置 → 模型 → 语音识别」填写后再录音。
+            当前转写引擎未配置：云端引擎需填 API Key，本地引擎需填模型目录（设置 → 模型 → 语音识别）。
           </div>
         )}
         {recordingError && (

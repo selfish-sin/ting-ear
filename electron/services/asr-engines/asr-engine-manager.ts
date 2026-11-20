@@ -11,10 +11,28 @@ import type {
 } from './adapter'
 import { DEFAULT_ASR_CAPABILITIES } from './adapter'
 import { HttpAsrAdapter } from './http-adapter'
+import { LocalSherpaAsrAdapter, detectLocalSherpaModelDir } from './local-sherpa-adapter'
 import { OpenAICompatibleAsrAdapter } from './openai-compatible-adapter'
 
 const CONFIG_FILE = 'asr-engines.json'
 const BUILTIN_ID = 'siliconflow'
+const LOCAL_SHERPA_ID = 'local-sherpa'
+
+/** 本地引擎内置项：模型目录能自动探测就填上，探测不到留空由用户在设置里填 */
+function localSherpaDefault(): AsrEngineConfig {
+  return {
+    id: LOCAL_SHERPA_ID,
+    name: '本地・FireRedASR2（sherpa-onnx）',
+    type: 'local_sherpa',
+    enabled: true,
+    model: 'fire-red-asr2-zh_en-int8',
+    localModelDir: detectLocalSherpaModelDir(),
+    localPython: 'python',
+    localThreads: 4,
+    sortOrder: 1,
+    capabilities: { ...DEFAULT_ASR_CAPABILITIES, languages: ['zh', 'en'], maxAudioSeconds: 60 }
+  }
+}
 
 const BUILTIN_SILICONFLOW: AsrEngineConfig = {
   id: BUILTIN_ID,
@@ -56,7 +74,7 @@ export class AsrEngineManager {
     try {
       const path = this.getConfigPath()
       if (!existsSync(path)) {
-        this.config = [cloneConfig(BUILTIN_SILICONFLOW)]
+        this.config = [cloneConfig(BUILTIN_SILICONFLOW), localSherpaDefault()]
         return
       }
       const parsed: unknown = JSON.parse(readFileSync(path, 'utf-8'))
@@ -69,7 +87,7 @@ export class AsrEngineManager {
       }
     } catch (error) {
       console.error('[AsrEngineManager] 读取 asr-engines.json 失败，使用默认配置', error)
-      this.config = [cloneConfig(BUILTIN_SILICONFLOW)]
+      this.config = [cloneConfig(BUILTIN_SILICONFLOW), localSherpaDefault()]
     }
   }
 
@@ -99,6 +117,10 @@ export class AsrEngineManager {
       this.adapters.set(cfg.id, new OpenAICompatibleAsrAdapter(cfg))
       return
     }
+    if (cfg.type === 'local_sherpa') {
+      this.adapters.set(cfg.id, new LocalSherpaAsrAdapter(cfg))
+      return
+    }
     if (cfg.type === 'http') {
       this.adapters.set(cfg.id, new HttpAsrAdapter(cfg))
     }
@@ -118,7 +140,7 @@ export class AsrEngineManager {
     const cfg = this.config.find((item) => item.id === engineId)
     if (!cfg) return { success: false, error: `未知的转写引擎：${engineId}` }
     if (cfg.type === 'local') {
-      return { success: false, error: '本地转写引擎首版未实现，请选择云端引擎' }
+      return { success: false, error: '这个本地引擎是旧占位项，请改用「本地・FireRedASR2」' }
     }
     if (!this.adapters.has(engineId)) {
       return { success: false, error: `引擎未注册：${engineId}` }
@@ -199,6 +221,7 @@ export class AsrEngineManager {
 
   deleteCustomEngine(engineId: string): void {
     if (engineId === BUILTIN_ID) throw new Error('内置引擎不可删除')
+    if (engineId === LOCAL_SHERPA_ID) throw new Error('本地引擎为内置项，不可删除（可改模型目录）')
     this.config = this.config.filter((item) => item.id !== engineId)
     this.adapters.delete(engineId)
     if (this.activeEngineId === engineId) this.activeEngineId = BUILTIN_ID
@@ -287,10 +310,19 @@ function mergeBuiltin(stored: AsrEngineConfig[]): AsrEngineConfig[] {
     enabled: builtinStored?.enabled ?? true,
     apiUrl: builtinStored?.apiUrl || BUILTIN_SILICONFLOW.apiUrl
   }
+  const localStored = stored.find((item) => item.id === LOCAL_SHERPA_ID)
+  const local: AsrEngineConfig = {
+    ...localSherpaDefault(),
+    ...(localStored ? cloneConfig(localStored) : {}),
+    id: LOCAL_SHERPA_ID,
+    type: 'local_sherpa',
+    name: localStored?.name || localSherpaDefault().name
+  }
+  if (!local.localModelDir) local.localModelDir = detectLocalSherpaModelDir()
   const custom = stored
-    .filter((item) => item.id !== BUILTIN_ID)
+    .filter((item) => item.id !== BUILTIN_ID && item.id !== LOCAL_SHERPA_ID)
     .map((item) => ({ ...cloneConfig(item), type: normalizeType(item.type) }))
-  return [builtin, ...custom]
+  return [builtin, local, ...custom]
 }
 
 function cloneConfig(config: AsrEngineConfig): AsrEngineConfig {
@@ -302,7 +334,11 @@ function cloneConfig(config: AsrEngineConfig): AsrEngineConfig {
 }
 
 function normalizeType(value: unknown): AsrEngineConfig['type'] {
-  return value === 'openai' || value === 'http' || value === 'local' || value === 'siliconflow'
+  return value === 'openai' ||
+    value === 'http' ||
+    value === 'local' ||
+    value === 'local_sherpa' ||
+    value === 'siliconflow'
     ? value
     : 'http'
 }
@@ -313,6 +349,10 @@ function validateConfig(config: AsrEngineConfig): void {
     throw new Error('引擎 id 只能包含字母、数字、点、下划线、短横线')
   }
   if (!config.name?.trim()) throw new Error('引擎名称不能为空')
+  if (config.type === 'local_sherpa') {
+    if (!config.localModelDir?.trim()) throw new Error('本地引擎需要填写模型目录')
+    return
+  }
   if (config.type !== 'local' && !config.apiUrl?.trim()) throw new Error('API 地址不能为空')
 }
 
