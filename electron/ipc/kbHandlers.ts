@@ -3,6 +3,7 @@ import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import { getDataDir, getIngestScheduler, getBookTaskService } from './fileHandlers'
 import { mergeAiSettings } from '../services/ai/ai-config'
+import { describeEmbeddingReadiness } from '../../src/aiSettings'
 import { localIngestRunning } from './aiHandlers'
 import { ingestBookLocal } from '../services/ai/local-ingest'
 import type { BookData } from '../../src/global'
@@ -124,9 +125,10 @@ export function registerKbHandlers(settingsService: SettingsService, logService:
 
     const aiSettings = mergeAiSettings(settingsService.get().ai)
     const embedding = aiSettings.embedding
-    // 与 ai:vec:ingest（aiHandlers.ts）同口径：只要求 baseUrl+model；apiKey 对本地 Ollama 等可选
-    if (!embedding?.baseUrl || !embedding?.model) {
-      return { success: false, error: '嵌入模型未配置，请先在 AI 设置中配置 Embedding' }
+    // 就绪判定与 AI 助手按钮、ai:vec:ingest 共用一份（本地 GGUF 只要模型文件路径）
+    const readiness = describeEmbeddingReadiness(embedding)
+    if (!readiness.ready) {
+      return { success: false, error: readiness.reason }
     }
 
     const results: Array<{ bookId: string; title: string; ok: boolean; error?: string }> = []

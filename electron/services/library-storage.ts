@@ -26,6 +26,7 @@ import {
   normalizeBookCollection,
   normalizeBookData
 } from '../../src/utils/bookData'
+import { bookContentFingerprint } from '../../src/utils/contentHash'
 
 export interface BookProgressRecord {
   currentSentenceIndex: number
@@ -115,16 +116,8 @@ function readJson<T>(filePath: string, fallback: T): T {
   }
 }
 
-/** 内容指纹：进度字段不参与，避免进度更新触发整书重写 */
-export function bookContentFingerprint(book: BookData): string {
-  if (book.structureMeta?.contentHash) {
-    return `${book.structureMeta.contentHash}|${book.title}|${book.chapters?.length || 0}|${book.sentences?.length || 0}`
-  }
-  const n = book.sentences?.length || 0
-  const head = n > 0 ? book.sentences[0]?.slice(0, 32) || '' : ''
-  const tail = n > 1 ? book.sentences[n - 1]?.slice(0, 32) || '' : ''
-  return `${n}|${book.title}|${book.chapters?.length || 0}|${head}|${tail}|${book.editHistory?.length || 0}`
-}
+/** 内容指纹：进度字段不参与，避免进度更新触发整书重写（实现见 src/utils/contentHash.ts，渲染层同用） */
+export { bookContentFingerprint }
 
 function persistenceFingerprint(book: BookData): string {
   return createHash('sha256').update(JSON.stringify(stripProgress(book))).digest('hex')

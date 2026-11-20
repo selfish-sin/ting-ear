@@ -24,6 +24,7 @@ import {
   isOutlineBatchRunning
 } from '../services/ai/outline-batch'
 import { LibraryStorage } from '../services/library-storage'
+import { describeEmbeddingReadiness } from '../../src/aiSettings'
 import { ingestBookLocal } from '../services/ai/local-ingest'
 import { hasVectors, deleteVectors, searchBookVectors, readVectorMeta, VectorCompatError } from '../services/ai/vector-store'
 import { callEmbedding } from '../services/ai/embedding-caller'
@@ -105,6 +106,27 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     () => mergeAiSettings(settingsService.get().ai).mcp?.servers || []
   )
 
+  /**
+   * 正文改了但本地索引没重建时留可见证据。
+   * 只读一次书架索引 + 向量元信息（都有缓存/小文件），失败不打断检索。
+   */
+  const warnIfVectorStale = async (
+    bookId: string,
+    onRetrievalError?: (message: string) => void
+  ): Promise<void> => {
+    try {
+      const entry = new LibraryStorage(getDataDir).loadBookIndex().find((e) => e.id === bookId)
+      const meta = await readVectorMeta(getDataDir, bookId)
+      if (!entry || !meta.sourceFingerprint) return
+      if (entry.fingerprint === meta.sourceFingerprint) return
+      const message = '本书正文已修改，本地知识库未重建，检索证据可能来自旧正文（可在 AI 助手点知识库按钮重建）'
+      logService.warn('AI', `${message} [bookId=${bookId}]`)
+      onRetrievalError?.(message)
+    } catch {
+      // 索引/元信息读不到不影响检索
+    }
+  }
+
   /** 书内检索（search_book / 章节提问）：只走本地向量（天然按 bookId 过滤），不再混入全局 nmem */
   const combinedRetrieve = async (
     query: string,
@@ -132,13 +154,13 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       return []
     }
     const embedding = mergeAiSettings(settingsService.get().ai).embedding
-    const embedReady = embedding.local
-      ? Boolean(embedding.modelPath?.trim())
-      : Boolean(embedding.baseUrl?.trim() && embedding.model?.trim())
-    if (!embedReady) {
+    // 就绪判定与按钮/建库共用一份（本地模式只要求模型文件路径）
+    if (!describeEmbeddingReadiness(embedding).ready) {
       options.onFusionStats?.(0, 0)
       return []
     }
+    // 正文改过但索引没重建：检索到的是旧正文，必须留可见证据
+    void warnIfVectorStale(bookId, onRetrievalError)
     let vecResults: Array<{ id: string; content: string; source: string; score: number }> = []
     try {
       const { vectors } = await callEmbedding([query], embedding, signal)
@@ -867,16 +889,9 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
     if (localIngestRunning.has(book.id)) return { success: false, error: '该书正在建立知识库' }
 
     const embedding = mergeAiSettings(settingsService.get().ai).embedding
-    const embedReady = embedding.local
-      ? Boolean(embedding.modelPath?.trim())
-      : Boolean(embedding.baseUrl?.trim() && embedding.model?.trim())
-    if (!embedReady) {
-      return {
-        success: false,
-        error: embedding.local
-          ? '未配置本地嵌入模型文件路径，请前往设置 → 嵌入模型'
-          : '未配置嵌入模型，请前往设置 → 嵌入模型'
-      }
+    const readiness = describeEmbeddingReadiness(embedding)
+    if (!readiness.ready) {
+      return { success: false, error: readiness.reason }
     }
 
     localIngestRunning.set(book.id, new AbortController())

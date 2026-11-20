@@ -1,4 +1,5 @@
 import type { BookData, AiEmbeddingSettings } from '../../../src/global'
+import { bookContentFingerprint } from '../../../src/utils/contentHash'
 import { callEmbedding } from './embedding-caller'
 import { saveVectors, encodeVec, type VectorBookData, type VectorChunk } from './vector-store'
 
@@ -16,6 +17,8 @@ export interface IngestProgress {
 
 type ProgressCb = (p: IngestProgress) => void
 
+/** 分块策略版本：改动切块/重叠规则时 +1，旧库可据此提示重建 */
+const CHUNK_VERSION = 1
 /** 分块大小（字符数），按句子边界切 */
 const CHUNK_SIZE = 800
 /** 块间重叠句数：跨块事实不再被拦腰切断（固定字数的边界伤害的解药） */
@@ -164,10 +167,24 @@ export async function ingestBookLocal(
     model: settings.model,
     dimension: firstVec?.length || 0,
     createdAt: new Date().toISOString(),
-    chunks: vectorChunks
+    chunks: vectorChunks,
+    // 覆盖率与正文指纹落盘：重开也能判断「部分完成 / 正文已改」，不靠界面临时态
+    sourceFingerprint: bookContentFingerprint(book),
+    totalChunks: chunks.length,
+    skippedChunks: skipped,
+    chunkVersion: CHUNK_VERSION
   }
 
   await saveVectors(getDataDir, data)
-  emit('done', 1, 1, skipped > 0 ? `完成，但 ${skipped}/${embedTexts.length} 块因嵌入服务错误被跳过` : undefined)
+  // done 事件必须带上 skipped：按钮/横幅据此显示「部分完成」而不是一切正常
+  onProgress?.({
+    bookId: book.id,
+    phase: 'done',
+    current: 1,
+    total: 1,
+    totalChunks,
+    skipped,
+    error: skipped > 0 ? `完成，但 ${skipped}/${embedTexts.length} 块因嵌入服务错误被跳过` : undefined
+  })
   return data
 }

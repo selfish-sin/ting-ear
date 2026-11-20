@@ -1,3 +1,5 @@
+import type { BookData } from '../global'
+
 const SHA256_INITIAL = [
   0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
   0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
@@ -96,4 +98,18 @@ export function hashSentences(sentences: string[]): string {
     // 渲染进程无 node:crypto 时回退
   }
   return sha256(sentences.join('\n')).slice(0, 16)
+}
+
+/**
+ * 书的内容身份（正文 + 结构 + 规模），进度字段不参与。
+ * 渲染层与主进程共用：本地向量库用它判断「正文改了但索引没重建」。
+ */
+export function bookContentFingerprint(book: BookData): string {
+  if (book.structureMeta?.contentHash) {
+    return `${book.structureMeta.contentHash}|${book.title}|${book.chapters?.length || 0}|${book.sentences?.length || 0}`
+  }
+  const n = book.sentences?.length || 0
+  const head = n > 0 ? book.sentences[0]?.slice(0, 32) || '' : ''
+  const tail = n > 1 ? book.sentences[n - 1]?.slice(0, 32) || '' : ''
+  return `${n}|${book.title}|${book.chapters?.length || 0}|${head}|${tail}|${book.editHistory?.length || 0}`
 }

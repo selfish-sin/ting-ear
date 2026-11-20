@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CloudOff, Database, Loader2, RefreshCw, Upload, X } from 'lucide-react'
+import { AlertTriangle, CloudOff, Database, Loader2, RefreshCw, Upload, X } from 'lucide-react'
 import type { AiBookIngestStatus } from '../../global'
 import { useBookStore } from '../../stores/bookStore'
 
@@ -24,6 +24,7 @@ interface VecProgress {
   current: number
   total: number
   totalChunks: number
+  skipped?: number
   error?: string
 }
 
@@ -65,9 +66,12 @@ export default function NmemBanner({
   const [vecExists, setVecExists] = useState(false)
   /** 用户 ✕ 关闭了未同步/失败提示（切书或状态变化时恢复显示） */
   const [dismissed, setDismissed] = useState(false)
+  /** 上次建库只建成一部分：完成后仍要留一条可见提示，不能静默当作全部建立 */
+  const [vecPartial, setVecPartial] = useState<{ skipped: number; missing: number } | null>(null)
 
   useEffect(() => {
     setDismissed(false)
+    setVecPartial(null)
     if (!currentBookId) {
       setVecExists(false)
       return
@@ -94,6 +98,12 @@ export default function NmemBanner({
         // 完成 → 向量库已存在；出错 → 回查真实状态（可能此前已建成）
         if (p.phase === 'done') {
           setVecExists(true)
+          // 部分完成：块被跳过，检索覆盖不到这些内容，必须留提示
+          setVecPartial(
+            p.skipped && p.skipped > 0
+              ? { skipped: p.skipped, missing: p.skipped }
+              : null
+          )
         } else if (currentBookId) {
           window.api
             .aiVecStatus(currentBookId)
@@ -101,6 +111,8 @@ export default function NmemBanner({
             .catch(() => undefined)
         }
       } else {
+        // 新一轮建立开始：上一条「部分完成」提示作废
+        setVecPartial(null)
         // embedding 阶段计算 ETA
         if (p.phase === 'embedding' && p.total > 0) {
           if (!embedStartRef.current) embedStartRef.current = Date.now()
@@ -141,6 +153,30 @@ export default function NmemBanner({
 
   const handleCancel = () => {
     if (currentBookId) void window.api.aiVecCancel(currentBookId)
+  }
+
+  // 部分完成提示：建库结束了但没建全，检索覆盖不到被跳过的块。
+  // 只提醒一次（可 ✕ 关掉），不假装一切正常。
+  if (!vecBuilding && !nmemActive && vecPartial) {
+    return (
+      <div className="border-b border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900/40 dark:bg-amber-950/20">
+        <div className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
+          <span className="min-w-0 flex-1 leading-relaxed">
+            本地知识库只建成一部分：{vecPartial.missing} 块因嵌入服务错误未入库，这些内容检索不到。
+            可点 AI 助手头部的数据库按钮重建。
+          </span>
+          <button
+            type="button"
+            onClick={() => setVecPartial(null)}
+            title="知道了"
+            className="flex-shrink-0 rounded p-0.5 text-amber-700/70 hover:bg-amber-100 hover:text-amber-800 dark:text-amber-400/70 dark:hover:bg-amber-900/40 dark:hover:text-amber-300"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      </div>
+    )
   }
 
   // 进行中优先显示：本地向量化（真实进度）+ nmem 远程索引（不确定进度）组合

@@ -870,6 +870,13 @@ export interface Api {
     dimension?: number
     chunkCount?: number
     createdAt?: string
+    /** 建库时的正文指纹（旧库缺失）；与当前正文不一致 → 索引过期 */
+    sourceFingerprint?: string
+    /** 分块总数（覆盖率分母） */
+    totalChunks?: number
+    /** 嵌入失败被跳过的块数 */
+    skippedChunks?: number
+    chunkVersion?: number
   }>
   aiVecIngest: (book: BookData) => Promise<{ success: boolean; error?: string }>
   aiVecDelete: (bookId: string) => Promise<{ success: boolean }>
@@ -961,6 +968,8 @@ export interface Api {
     current: number
     total: number
     totalChunks: number
+    /** 因嵌入服务失败被跳过的块数；done 时 >0 表示只建成了一部分 */
+    skipped?: number
     error?: string
   }) => void) => () => void
   aiListModels: (config: AiLlmSettings) => Promise<{

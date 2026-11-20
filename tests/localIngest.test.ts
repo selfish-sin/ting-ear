@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import axios from 'axios'
 import { ingestBookLocal } from '../electron/services/ai/local-ingest'
-import { loadVectors } from '../electron/services/ai/vector-store'
+import { loadVectors, readVectorMeta } from '../electron/services/ai/vector-store'
+import { bookContentFingerprint } from '../src/utils/contentHash'
 import type { AiEmbeddingSettings, BookData } from '../src/global'
 
 const settings: AiEmbeddingSettings = {
@@ -84,7 +85,26 @@ async function run(): Promise<void> {
       const reloaded = await loadVectors(getDir, 'ingest-test-book')
       assert.ok(reloaded, 'vectors file should be persisted')
       assert.ok((reloaded?.chunks.length ?? 0) >= 2)
-      console.log(`  ok partial batch failure: ${data.chunks.length} chunks saved, ${skippedEvent?.skipped} skipped`)
+
+      // 覆盖率必须落盘：只看「文件存在」永远发现不了缺口
+      assert.ok((reloaded?.totalChunks ?? 0) > (reloaded?.chunks.length ?? 0))
+      assert.ok((reloaded?.skippedChunks ?? 0) > 0)
+      assert.equal(reloaded?.chunkVersion, 1)
+      assert.equal(reloaded?.sourceFingerprint, bookContentFingerprint(makeBook()))
+
+      // done 事件也要带 skipped，按钮/横幅才能显示「部分完成」
+      const doneEvent = progresses.find((p) => p.phase === 'done')
+      assert.ok(doneEvent, 'should emit done progress event')
+      assert.ok((doneEvent?.skipped ?? 0) > 0)
+
+      // 元信息出口同样带覆盖率与指纹（按钮/对账用）
+      const meta = await readVectorMeta(getDir, 'ingest-test-book')
+      assert.equal(meta.totalChunks, reloaded?.totalChunks)
+      assert.equal(meta.skippedChunks, reloaded?.skippedChunks)
+      assert.equal(meta.sourceFingerprint, reloaded?.sourceFingerprint)
+      console.log(
+        `  ok partial batch failure: ${data.chunks.length}/${reloaded?.totalChunks} chunks saved, ${skippedEvent?.skipped} skipped`
+      )
     } finally {
       ;(axios as unknown as { post: unknown }).post = original
       rmSync(root, { recursive: true, force: true })

@@ -75,6 +75,46 @@ const LEGACY_OUTLINE_SYSTEM_PROMPT = `你是文本结构分析助手。根据一
 - startOffset = 括号中的绝对句号，如 [26] → 26
 - 必须闭合每个字符串/对象和最外层数组 ]，禁止半截 JSON`
 
+export interface EmbeddingReadiness {
+  ready: boolean
+  mode: 'local' | 'remote'
+  /** 缺失项；ready=true 时为空 */
+  missing: Array<'modelPath' | 'baseUrl' | 'model'>
+  /** 给按钮 title / toast 直接用的一句话 */
+  reason: string
+}
+
+/**
+ * 「能不能建库/检索」的唯一判定出口。
+ * 与 `electron/services/ai/embedding-caller.ts` 的 `callEmbedding` 前置条件一一对应：
+ * - 本地模式（GGUF）只需要模型文件路径，**不要求 API 地址与模型名**
+ * - 远程模式需要 API 地址 + 模型名
+ * 按钮、建库 IPC、检索共用这一份，改 callEmbedding 的必需项时这里必须同步。
+ */
+export function describeEmbeddingReadiness(
+  embedding: AiEmbeddingSettings | null | undefined
+): EmbeddingReadiness {
+  const mode: 'local' | 'remote' = embedding?.local ? 'local' : 'remote'
+  const missing: EmbeddingReadiness['missing'] = []
+
+  if (embedding?.local) {
+    if (!embedding.modelPath?.trim()) missing.push('modelPath')
+  } else {
+    if (!embedding?.baseUrl?.trim()) missing.push('baseUrl')
+    if (!embedding?.model?.trim()) missing.push('model')
+  }
+
+  if (missing.length === 0) {
+    return { ready: true, mode, missing, reason: '' }
+  }
+  const reason = missing.includes('modelPath')
+    ? '未配置本地嵌入模型文件路径，请前往设置 → 模型 → 嵌入模型'
+    : missing.includes('baseUrl')
+      ? '未配置嵌入模型 API 地址，请前往设置 → 模型 → 嵌入模型'
+      : '未配置嵌入模型名称，请前往设置 → 模型 → 嵌入模型'
+  return { ready: false, mode, missing, reason }
+}
+
 export const AI_DEFAULTS: AiSettings = {
   nmem: {
     enabled: true,

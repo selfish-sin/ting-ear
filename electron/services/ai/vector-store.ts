@@ -21,6 +21,14 @@ export interface VectorBookData {
   dimension: number
   createdAt: string
   chunks: VectorChunk[]
+  /** 建库时的正文内容指纹（同书架索引 contentFingerprint）：不一致说明正文改了、索引过期 */
+  sourceFingerprint?: string
+  /** 分块总数（覆盖率分母）；旧库缺失 → 覆盖率未知 */
+  totalChunks?: number
+  /** 嵌入失败被跳过的块数；>0 表示部分完成 */
+  skippedChunks?: number
+  /** 分块策略版本；策略变更后可提示重建 */
+  chunkVersion?: number
 }
 
 export interface SearchResult {
@@ -291,6 +299,13 @@ export interface VectorMeta {
   dimension?: number
   chunkCount?: number
   createdAt?: string
+  /** 建库时的正文指纹；旧库缺失 */
+  sourceFingerprint?: string
+  /** 分块总数（覆盖率分母）；旧库缺失 */
+  totalChunks?: number
+  /** 因嵌入失败跳过的块数 */
+  skippedChunks?: number
+  chunkVersion?: number
 }
 
 /** mtime 缓存：避免对账时每书都重读 JSON */
@@ -332,7 +347,11 @@ export async function readVectorMeta(
       model: data.model,
       dimension: data.dimension,
       chunkCount: data.chunks?.length,
-      createdAt: data.createdAt
+      createdAt: data.createdAt,
+      sourceFingerprint: data.sourceFingerprint,
+      totalChunks: data.totalChunks,
+      skippedChunks: data.skippedChunks,
+      chunkVersion: data.chunkVersion
     }
     metaCache.set(bookId, { mtimeMs, meta })
     return meta
