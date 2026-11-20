@@ -6,7 +6,8 @@
 ## 运行开关
 
 - `settings.transcript.memoryEnabled`，**默认 false**。每次停录会多一次 aux 调用，属付费行为。
-- 关闭时：已保存记忆仍可读、可编辑；不再注入、不再整合；`retry` 返回可见失败而不是静默成功。
+- 关闭时隐藏伴读记忆 Tab，保存的文件保留，重新开启后可读写。`retry` 返回可见关闭结果。
+- 设置音频保留策略时先展开最新 `settings.transcript`，保存成功后同步渲染层 settingsStore。
 - 开关读取走 `isMemoryEnabled` 依赖（主进程每次实时读 settings），不要在服务构造时缓存布尔值。
 
 ## 分析入口四态
@@ -22,13 +23,15 @@
 
 - 幂等键 = `sessionId + computeConsolidationFingerprint(session)`；两侧文件各自记 receipt。
 - 只有两侧 receipt 都存在才跳过；单侧缺失会补该侧。
-- `retry` 的 `expectedMemoryInputFingerprint` 与实际不一致时拒绝（防止对旧分析补记忆）。
+- `retry` 必须携带 `expectedMemoryInputFingerprint`，与实际不一致时拒绝。最终文件队列内再次核对 receipt，成功侧保留。
+- 仅有被拒动作的一侧不记完成，返回失败范围。用户可显式补跑。整合使用 aux 引擎并清空备用模型，取消信号透传。
 
 ## 事件与状态
 
 - 记忆结果走**独立事件** `transcript:memoryResult`，不得塞进 `transcript:analysisProgress`，也不改
   `session.analysis.status`——主分析成功与记忆失败必须解耦。
 - 主分析先落盘并 emit done，再整合；整合失败只影响记忆，不回滚小结。
+- 模型异常、校验丢弃和意外存储异常都必须有日志与独立事件，界面给可见反馈。
 
 ## 数据与写入
 
@@ -40,13 +43,17 @@
 - 删书成功后 best-effort 删书级记忆，失败只 warning；全局文件不动。数据目录迁移前用
   `checkMemoryMigrationConflicts` 预检，同名即拒绝迁移，避免覆盖目标已有认知。
 - 书已被删除时，迟到的整合结果直接丢弃（`bookExists` 检查），不要在已删书上重建文件。
+- 存在性检查必须在最终文件队列的 mutation 内执行。删书关联清理失败经 `BookDeleteResult.warning` 传到书架。
+- 删书落盘失败时保留书架条目与活动阅读会话，成功后再更新渲染层状态。
 
 ## 注入约定
 
-- 只取 `active` / `needs_review`；本章 > 未分章 > 文本相关 > 其它；每章 ≤4 条、总 ≤12 条、≤5000 字。
+- 查询只用本轮段分析结果里的评论/提问文本，最多 4000 字。旧段意图不参与当前查询。
+- 只取 `active` / `needs_review`；本章 > 未分章 > 文本相关；每章 ≤4 条、未分章 ≤2 条、总 ≤12 条、≤4000 字。
 - 同话题（同 kind、同章键、文本重合 ≥0.6）合并，正文用首条，其余作「另一次记录」。
 - 失效证据不阻断注入，按条标「证据可能已过期」；`needs_review` 标出。
-- 只有本书没有强相关条目时，才补最多 3 条跨书条目。
+- 只有本书没有强相关条目时，才补最多 3 条文本相关的跨书条目。短条目/无关项不注入。显式回指时可预留两条待核对旧判断。
+- 当前观点附有界的同文件前驱修正说明，退役条目只作背景。分析前按当前正文 hash 标记证据漂移，两侧可独立降级。
 - 注入块必须明确「可能过时、仅作对照、不要当成本轮发言」。
 
 ## 证据与 UI
@@ -54,12 +61,17 @@
 - 发现保留**双出处**：`oralSource`（sessionId + segmentIds + 时间范围）与 `textSource`
   （bookId + contentHash + chapterKey/sentenceIndex/quote）。旧数据缺字段时按 `anchor` 兼容。
 - `textSource.sentenceIndex` 缺失表示只能到章：面板不得假装定位到原句，跳转失败要退到章首并提示。
-- 口述证据打开历史会话只读视图（`openViewSession`），不得覆盖活动录音会话；录音/分析中禁止证据跳转。
+- 口述证据打开独立历史视图（`openViewSession`），保持活动录音会话。跨书先经 App 激活来源书，再消费 `pendingEvidence`。每次聚焦使用递增 requestId。
+- 记忆 `evidence.quote` 属于口述，正文入口只用可核实的来源章。相同正文、重复章名与跨书证据均不能冒充精确句位。
+- 历史回听的导出、深挖、存笔记与失败段重转统一读取 `getDisplayedSession()`。音频按会话/段读取并回收 Blob URL。
+- `useRecorder.stop` 等待最后的 dataavailable/onstop，即使 recorder.state 已为 inactive。卸载前补尾段时长，换书收尾期间保留原会话身份。
 - 面板状态分组：理解缺口（active confusion/question）→ 当前认知 → 待复核 → 已退役（折叠）。
 - 用户编辑后 `userEdited=true` 且文本冻结；后续整合只能改状态/由 CASCADE 标 `needs_review`，不得改写文本。
+- 物理删除使用 ConfirmDialog，写入期间禁重复提交，读取使用请求序号拒绝换书前的迟到响应。面板支持状态筛选、章节缺口和演进链。
 
 ## 测试基线
 
 `tests/memoryStore.test.ts`、`tests/consolidation.test.ts`、`tests/memoryInjection.test.ts`、
-`tests/memoryIpc.test.ts`、`tests/transcriptMemoryIntegration.test.ts`。
-改记忆链路必须跑 `npm test`（当前 110 类全绿）与 `npm run typecheck`。
+`tests/memoryIpc.test.ts`、`tests/transcriptMemoryIntegration.test.ts`、`tests/transcriptView.test.ts`、
+`tests/transcriptUi.test.ts`（独立数据目录中的 Electron/React，模拟麦克风）。
+改记忆链路必须跑 `npm test`（2026-11-20 为 112 文件全绿）与 `npm run typecheck`。
