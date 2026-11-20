@@ -115,11 +115,35 @@ export interface TranscriptSegment {
   anchor?: TranscriptAnchor | 'pending'
 }
 
+/** 发现的口述出处：只允许同会话的评论/提问段 */
+export interface FindingOralSource {
+  sessionId: string
+  segmentIds: string[]
+  /** 原录音时间范围（会话内毫秒时钟） */
+  timeRange: [number, number]
+}
+
+/** 发现的书文出处：句位缺失时降级只到章/书，不误跳旧句 */
+export interface FindingTextSource {
+  bookId: string
+  /** 分析所用正文版本指纹；缺失表示旧数据 */
+  bookContentHash?: string
+  chapterKey?: string
+  chapterTitle?: string
+  /** 经核实的句位；缺失表示只能定位到章 */
+  sentenceIndex?: number
+  quote?: string
+}
+
 export interface TranscriptFinding {
   id: string
   text: string
   anchor?: TranscriptAnchor
   kind: 'confusion' | 'insight' | 'question'
+  /** 口述出处（旧数据可能没有） */
+  oralSource?: FindingOralSource
+  /** 书文出处（旧数据可能没有，按 anchor 兼容） */
+  textSource?: FindingTextSource
   pushedToNote?: boolean
   bookmarkId?: string
 }

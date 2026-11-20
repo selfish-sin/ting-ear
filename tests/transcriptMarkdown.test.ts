@@ -71,6 +71,35 @@ const session = {
           chapterKey: '0:0:4',
           quote: '昔在黄帝，生而神灵',
           content: '昔在黄帝，生而神灵。'
+        },
+        oralSource: {
+          sessionId: 's-1',
+          segmentIds: ['seg-2'],
+          timeRange: [9000, 15000]
+        },
+        textSource: {
+          bookId: 'b1',
+          bookContentHash: 'hash-1',
+          chapterKey: '0:0:4',
+          chapterTitle: '上古天真论',
+          sentenceIndex: 1,
+          quote: '昔在黄帝，生而神灵'
+        }
+      },
+      {
+        id: 'f-2',
+        text: '这一章的问题意识是什么',
+        kind: 'question',
+        oralSource: {
+          sessionId: 's-1',
+          segmentIds: ['seg-2'],
+          timeRange: [9000, 15000]
+        },
+        textSource: {
+          bookId: 'b1',
+          bookContentHash: 'hash-1',
+          chapterKey: '0:0:4',
+          chapterTitle: '上古天真论'
         }
       }
     ],
@@ -102,6 +131,17 @@ assert('includes summary, findings and intent labels', () => {
     markdown.includes('［朗读］') &&
     markdown.includes('［评论］')
   )
+})
+
+assert('exports oral and text sources separately', () => {
+  return (
+    markdown.includes('口述出处：录音 00:09，段 seg-2') &&
+    markdown.includes('书文出处：上古天真论 · 第 2 句')
+  )
+})
+
+assert('degrades to chapter when sentence index is missing', () => {
+  return markdown.includes('书文出处：上古天真论（未定位到具体句）')
 })
 
 assert('groups segments by chapter and uses corrected text', () => {

@@ -33,6 +33,8 @@ interface FindingResult {
   text: string
   kind: 'confusion' | 'insight' | 'question'
   anchorQuote?: string
+  /** 模型给出的口述出处段 id，程序限制为同会话有效评论/提问段 */
+  segmentIds?: string[]
 }
 
 interface Range {
@@ -156,7 +158,12 @@ export class TranscriptAnalysisService {
               .map((item) => ({
                 text: String(item.text).trim(),
                 kind: normalizeKind(item.kind),
-                anchorQuote: typeof item.anchorQuote === 'string' ? item.anchorQuote : undefined
+                anchorQuote: typeof item.anchorQuote === 'string' ? item.anchorQuote : undefined,
+                segmentIds: Array.isArray(item.segmentIds)
+                  ? item.segmentIds
+                      .filter((id: unknown): id is string => typeof id === 'string' && !!id)
+                      .slice(0, 3)
+                  : undefined
               }))
               .filter((item) => item.text)
           : []
@@ -168,7 +175,11 @@ export class TranscriptAnalysisService {
       if (controller.signal.aborted) throw abortError()
 
       const patches = buildSegmentPatches(book, ranges, analyzed, segmentResults)
-      const anchoredFindings = buildFindings(book, ranges, findings)
+      const anchoredFindings = buildFindings(book, ranges, findings, {
+        session: initial,
+        analyzed,
+        results: segmentResults
+      })
       const analysis: TranscriptAnalysis = {
         summary,
         findings: anchoredFindings,
@@ -302,32 +313,62 @@ function buildSegmentMessages(reference: string, segments: TranscriptSegment[]):
   ]
 }
 
+/**
+ * 小结输入：评论/提问优先且覆盖尾部，朗读段用剩余预算从尾部补。
+ * 超预算时明确省略段数，避免长会话尾部的问题被静默丢弃。
+ */
 function buildSummaryMessages(
   session: TranscriptSession,
   analyzed: TranscriptSegment[],
   results: Map<string, SegmentResult>
 ): ChatMessage[] {
-  const lines: string[] = []
-  let used = 0
-  for (const segment of analyzed) {
-    const result = results.get(segment.id)
-    const text = result?.cleanedText || segment.rawText
-    if (!text) continue
-    const line = `[${result?.intent || 'unknown'}] ${text}`
-    if (used + line.length > 14_000) break
-    used += line.length
-    lines.push(line)
+  const rows = analyzed
+    .map((segment) => {
+      const result = results.get(segment.id)
+      const text = (result?.cleanedText || segment.rawText).slice(0, 500)
+      if (!text) return null
+      const intent = result?.intent || 'unknown'
+      return { id: segment.id, intent, line: `[${segment.id}][${intent}] ${text}` }
+    })
+    .filter(
+      (row): row is { id: string; intent: 'reading' | 'comment' | 'question' | 'unknown'; line: string } =>
+        !!row
+    )
+
+  const picked = new Set<string>()
+  let budget = 14_000
+  const pick = (row: { id: string; line: string }) => {
+    if (budget - row.line.length - 1 < 0) return false
+    budget -= row.line.length + 1
+    picked.add(row.id)
+    return true
   }
+  const isVoice = (intent: 'reading' | 'comment' | 'question' | 'unknown') =>
+    intent === 'comment' || intent === 'question'
+  // 评论/提问从尾部往前取（最近的问题优先），输出时仍按会话顺序
+  for (const row of [...rows].reverse()) {
+    if (isVoice(row.intent)) pick(row)
+  }
+  // 朗读段只用剩余预算，同样尾部优先
+  for (const row of [...rows].reverse()) {
+    if (!isVoice(row.intent)) pick(row)
+  }
+  const lines = rows.filter((row) => picked.has(row.id)).map((row) => row.line)
+  const omitted = rows.length - picked.size
+  if (omitted > 0) lines.unshift(`…（因长度限制省略 ${omitted} 段较早内容）…`)
+
   return [
     {
       role: 'system',
       content:
-        '你是朗読伴读助教。基于用户朗读时说的话，写一段 150-300 字的中文小结，指出本次阅读的关注点与理解状态；并从评论/提问中提炼 1-4 条「发现」。\n' +
-        '只输出 JSON：{"summary":"...","findings":[{"text":"发现（必须是用户自己的观点/困惑/问题，不要把原文复述当发现）","kind":"confusion|insight|question","anchorQuote":"对应原文短句，可空"}]}'
+        '你是朗读伴读助教。基于用户朗读时说的话，写一段 150-300 字的中文小结，指出本次阅读的关注点与理解状态；并从评论/提问中提炼 1-4 条「发现」。\n' +
+        '只输出 JSON：{"summary":"...","findings":[{"text":"发现（必须是用户自己的观点/困惑/问题，不要把原文复述当发现）","kind":"confusion|insight|question","anchorQuote":"对应原文短句，可空","segmentIds":["口述出处段id"]}]}\n' +
+        '规则：1) 每条发现必须给 segmentIds，只能从上面标了 id 的 comment/question 段中选 1-3 个；' +
+        '2) anchorQuote 只在能对应原文时给，不得改写原文；3) 长会话优先处理靠后的评论与提问，不要把省略掉的较早内容当成用户没说过。'
     },
     {
       role: 'user',
-      content: `本次会话起始章：${session.startChapterKey}\n转写内容：\n${lines.join('\n')}`
+      content: `本次会话起始章：${session.startChapterKey}\n转写内容（每行 [段id][意图] 文本）：\n${lines.join('\n')}`
     }
   ]
 }
@@ -363,17 +404,90 @@ function buildSegmentPatches(
   return patches
 }
 
+interface OralSource {
+  segmentIds: string[]
+  timeRange: [number, number]
+  chapterIndex?: number
+  chapterKey?: string
+  chapterTitle?: string
+}
+
+/** 口述出处：只接受同会话、已被判为 comment/question 的段 */
+function resolveOralSource(
+  segmentIds: string[] | undefined,
+  analyzed: TranscriptSegment[],
+  results: Map<string, SegmentResult>
+): OralSource | undefined {
+  if (!segmentIds || segmentIds.length === 0) return undefined
+  const byId = new Map(analyzed.map((segment) => [segment.id, segment]))
+  const valid: TranscriptSegment[] = []
+  for (const id of [...new Set(segmentIds)]) {
+    const segment = byId.get(id)
+    if (!segment) continue
+    const intent = results.get(id)?.intent
+    if (intent !== 'comment' && intent !== 'question') continue
+    valid.push(segment)
+  }
+  if (valid.length === 0) return undefined
+  valid.sort((left, right) => left.timeRange[0] - right.timeRange[0])
+  const first = valid[0]
+  const last = valid[valid.length - 1]
+  return {
+    segmentIds: valid.map((segment) => segment.id),
+    timeRange: [first.timeRange[0], last.timeRange[1]],
+    chapterIndex: first.chapterIndex,
+    chapterKey: first.chapterRef,
+    chapterTitle: first.chapterTitle
+  }
+}
+
+/**
+ * 发现双出处（设计 §15）：
+ * - 口述出处始终独立保留；
+ * - 书文出处优先精确句位（先在本轮/录音所在章找），失败降级到章，再降到书；
+ * - 旧发现缺字段时仍按 anchor 兼容。
+ */
 function buildFindings(
   book: BookData,
   ranges: Range[],
-  findings: FindingResult[]
+  findings: FindingResult[],
+  ctx: { session: TranscriptSession; analyzed: TranscriptSegment[]; results: Map<string, SegmentResult> }
 ): TranscriptFinding[] {
-  return findings.map((finding, index) => ({
-    id: `f-${Date.now()}-${index}`,
-    text: finding.text,
-    kind: finding.kind,
-    anchor: resolveAnchor(book, ranges, finding.anchorQuote)
-  }))
+  return findings.map((finding, index) => {
+    const oral = resolveOralSource(finding.segmentIds, ctx.analyzed, ctx.results)
+    const anchor = resolveAnchor(book, ranges, finding.anchorQuote, oral?.chapterIndex)
+    const result: TranscriptFinding = {
+      id: `f-${Date.now()}-${index}`,
+      text: finding.text,
+      kind: finding.kind,
+      anchor
+    }
+    if (oral) {
+      result.oralSource = {
+        sessionId: ctx.session.id,
+        segmentIds: oral.segmentIds,
+        timeRange: oral.timeRange
+      }
+    }
+    if (anchor) {
+      result.textSource = {
+        bookId: ctx.session.bookId,
+        bookContentHash: ctx.session.bookContentHash,
+        chapterKey: anchor.chapterKey,
+        chapterTitle: book.chapters[anchor.chapterIndex]?.title,
+        sentenceIndex: anchor.sentenceIndex,
+        quote: anchor.quote
+      }
+    } else {
+      result.textSource = {
+        bookId: ctx.session.bookId,
+        bookContentHash: ctx.session.bookContentHash,
+        ...(oral?.chapterKey ? { chapterKey: oral.chapterKey } : {}),
+        ...(oral?.chapterTitle ? { chapterTitle: oral.chapterTitle } : {})
+      }
+    }
+    return result
+  })
 }
 
 export function resolveAnchor(

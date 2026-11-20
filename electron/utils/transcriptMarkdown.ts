@@ -43,6 +43,21 @@ export function buildTranscriptMarkdown(
       const kind = KIND_LABEL[finding.kind] || finding.kind
       const quote = finding.anchor?.quote ? `（原文：「${finding.anchor.quote}」）` : ''
       lines.push(`- **${kind}** ${finding.text}${quote}`)
+      if (finding.oralSource) {
+        lines.push(
+          `  - 口述出处：录音 ${formatClock(finding.oralSource.timeRange[0])}，段 ${finding.oralSource.segmentIds.join('、')}`
+        )
+      }
+      const textSource = finding.textSource
+      if (textSource?.sentenceIndex !== undefined) {
+        lines.push(
+          `  - 书文出处：${textSource.chapterTitle || textSource.chapterKey || '本书'} · 第 ${textSource.sentenceIndex + 1} 句`
+        )
+      } else if (textSource) {
+        lines.push(
+          `  - 书文出处：${textSource.chapterTitle || textSource.chapterKey || '本书'}（未定位到具体句）`
+        )
+      }
     }
     lines.push('')
   }
@@ -74,4 +89,10 @@ function formatOffset(ms: number): string {
 function formatDate(date: Date): string {
   const pad = (value: number): string => String(value).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** 会话内录音时钟（毫秒）→ mm:ss */
+function formatClock(value: number): string {
+  const total = Math.max(0, Math.floor(value / 1000))
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
 }

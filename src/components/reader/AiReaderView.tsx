@@ -949,7 +949,7 @@ export function AiReaderContent({
         findingId
       )
       if (!bookmark) {
-        showToast?.('warning', '该发现还没有锚定到原文，暂时不能存为笔记')
+        showToast?.('warning', '该发现暂时无法定位到书中位置，不能存为笔记')
         return
       }
       const result = await useBookmarkStore.getState().addNote(bookmark)
@@ -970,7 +970,17 @@ export function AiReaderContent({
     const session = useTranscriptStore.getState().session
     const finding = session?.analysis?.findings.find((item) => item.id === findingId)
     if (!finding) return
-    const quote = finding.anchor?.quote || finding.anchor?.content
+    const anchorQuote = finding.anchor?.quote || finding.anchor?.content
+    // 没有书文句位时用口述出处原文，保证「只有口述证据也能深挖」
+    const oralQuote =
+      !anchorQuote && finding.oralSource && session
+        ? session.segments
+            .filter((segment) => finding.oralSource?.segmentIds.includes(segment.id))
+            .map((segment) => segment.correctedText || segment.rawText)
+            .filter(Boolean)
+            .join(' ')
+        : ''
+    const quote = anchorQuote || oralQuote
     if (quote) useAiStore.getState().addQuote(quote)
     useAiStore
       .getState()

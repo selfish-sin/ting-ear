@@ -164,16 +164,49 @@ export function registerTranscriptHandlers(
     ): Promise<Bookmark | null> => {
       const session = service.getSession(bookId, sessionId)
       const finding = session?.analysis?.findings.find((item) => item.id === findingId)
-      if (!finding?.anchor) return null
+      if (!finding) return null
+      if (finding.anchor) {
+        return {
+          id: `finding-${findingId}`,
+          bookId,
+          sentenceIndex: finding.anchor.sentenceIndex,
+          chapterIndex: finding.anchor.chapterIndex,
+          chapterKey: finding.anchor.chapterKey,
+          content: finding.anchor.content,
+          quote: finding.anchor.quote,
+          note: finding.text,
+          kind: 'note',
+          createdAt: new Date().toISOString()
+        }
+      }
+      // 书文出处只到章：用该章内已锚定的段做笔记位置，不假装定位到原句
+      const oral = finding.oralSource
+      if (!oral || !session) return null
+      const oralSegments = session.segments.filter((segment) =>
+        oral.segmentIds.includes(segment.id)
+      )
+      const chapterRef = oralSegments.find((segment) => segment.chapterRef)?.chapterRef
+      const fallback = session.segments.find(
+        (segment) =>
+          segment.anchor &&
+          segment.anchor !== 'pending' &&
+          (!chapterRef || segment.chapterRef === chapterRef)
+      )
+      if (!fallback || !fallback.anchor || fallback.anchor === 'pending') return null
+      const oralText = oralSegments
+        .map((segment) => segment.correctedText || segment.rawText)
+        .filter(Boolean)
+        .join(' ')
+        .slice(0, 200)
       return {
         id: `finding-${findingId}`,
         bookId,
-        sentenceIndex: finding.anchor.sentenceIndex,
-        chapterIndex: finding.anchor.chapterIndex,
-        chapterKey: finding.anchor.chapterKey,
-        content: finding.anchor.content,
-        quote: finding.anchor.quote,
-        note: finding.text,
+        sentenceIndex: fallback.anchor.sentenceIndex,
+        chapterIndex: fallback.anchor.chapterIndex,
+        chapterKey: fallback.anchor.chapterKey,
+        content: fallback.anchor.content,
+        quote: oralText || finding.text,
+        note: `${finding.text}（口述出处，未定位到原句）`,
         kind: 'note',
         createdAt: new Date().toISOString()
       }

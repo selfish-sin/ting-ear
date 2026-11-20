@@ -411,15 +411,31 @@ export default function TranscriptPanel({
                             ? '问题'
                             : '洞见'}
                       </span>
-                      {finding.anchor && finding.anchor !== undefined && (
-                        <span className="truncate">已锚定原文</span>
+                      {finding.oralSource && (
+                        <span className="truncate">
+                          口述 {formatMs(finding.oralSource.timeRange[0])}
+                        </span>
                       )}
+                      {finding.textSource?.sentenceIndex !== undefined ? (
+                        <span className="truncate">
+                          书文 第 {finding.textSource.sentenceIndex + 1} 句
+                        </span>
+                      ) : finding.textSource ? (
+                        <span className="truncate">
+                          书文 {finding.textSource.chapterTitle || '未定位到句'}
+                        </span>
+                      ) : finding.anchor ? (
+                        <span className="truncate">已锚定原文</span>
+                      ) : null}
                     </div>
                     <div className="text-[11px] leading-relaxed text-fg">{finding.text}</div>
                     {onPushFinding && (
                       <button
                         type="button"
-                        disabled={!finding.anchor || pushedFindingIds?.has(finding.id)}
+                        disabled={
+                          (!finding.anchor && !finding.oralSource) ||
+                          pushedFindingIds?.has(finding.id)
+                        }
                         onClick={() => onPushFinding(finding.id)}
                         className="mt-1 text-[10px] text-primary hover:underline disabled:text-fg-subtle disabled:no-underline"
                       >
