@@ -1,156 +1,127 @@
-# 转写台・伴读记忆系统
+# PRD：转写台伴读记忆系统（v3，2026-11-20 终审合入）
 
-## Goal
-
-给朗读伴读转写台补上**跨会话记忆**：把用户每次朗读时的评论、疑问、理解结论提炼成可演进的主张（claim），存成书级 + 全局两层；下次停录分析时自动带上相关旧记忆，让 Agent 记得「上次你在这里卡住过」；记忆本身可被后续会话修正、撤回、解决，而不是只追加。**目的：让伴读有连续的认知轨迹，不是每次从零开始。**
+> 2026-11-20 Build 前补充独立评审结论。实施以 [设计](design.md) 和 [执行计划](implement.md) 为准。
 
 ## 背景与定位
 
-现状（2026-11-20 核查）：转写台每个会话独立存 `transcripts/<bookId>/<sessionId>.json`，分析产物只有 `summary` + `findings`（`src/global.d.ts:127-153`），`TranscriptSession` 无任何指向其他会话的字段；`listSessions` 只有 service 与测试在用，渲染层无消费方。**跨会话记忆为零基础。**
+朗读伴读转写台已能积累"用户 × 书 × 章节 × 原文"的结构化评论资产（sessions/<sessionId>.json，含段、intent、章节锚点、章节视图、分析产物），但每次停录分析都是零上下文——模型不记得你上次说过什么。用户读《纯粹理性批判》时表达过对先验演绎的困惑，三周后读到相关章节，系统应当记得那个困惑、知道它是否已被解答。
 
-三类已有能力必须划清边界，不得重复：
+本系统为转写台建立**带状态机的认知记忆**：把用户认知提炼为原子主张（claim），每次停录分析后由模型对记忆做整合（expound/revise/conclude/resolve/duplicate），让下一次分析能基于既有认知连续推进。
 
-| 系统 | 记什么 | 归属 |
-|---|---|---|
-| nmem | 书说了什么（整本 ingest + 检索） | 书的内容 |
-| atlas | 书里有什么（人物/概念/术语索引） | 书的结构 |
-| **本系统** | **你说了什么、怎么想的、想通没有** | **你 × 书** |
+系统三层边界（与既有系统不重叠）：
 
-## 需求
+- **nmem**（书的内容层）：检索用的原文索引，记"书里写了什么"。nmem 走可逆停用观察，角色变化不影响本系统数据。
+- **atlas**（书的结构层）：实体/共现/指代，记"书里有哪些实体、在哪章出现"。
+- **LLM Wiki**（可读知识层，外部独立应用）：书内容知识页、概念页、作者背景，选型与联动路线见 `.trellis/spec/wiki-layer.md`。本任务不实现 Wiki 集成，只保证 claim id/章节锚点可被外部 Markdown 引用。
+- **本系统**（认知层）：记"用户怎么理解、哪里卡住、立场如何演变"，跨书可追溯；非学科特化。
 
-### FR-1 记忆数据模型（原子主张）
+用户故事：读《纯粹理性批判》先验演绎章时说"我觉得康德这里就是在循环论证"→ 记为 stance 主张，锚定该章。几周后读"客观演绎"节时说"这里他把先验统觉作为前提而非结论，我之前的判断不对"→ 旧主张被 revise（superseded），新主张指向旧主张形成演进链。下次再读此书，小结 Agent 得到旧记忆注入，产出"你之前修正过对先验演绎循环论证的判断"式的连续认知。另一例：某困惑被后续章节解答 → 旧 confusion 被 resolve，演进链完整保留。
 
-记忆单位是**单条原子主张**，不是会话摘要（摘要只能追加、无法精确修正）。字段：
+## 功能性需求
 
-| 字段 | 说明 |
-|---|---|
-| `id` | 稳定 id |
-| `scope` | `book` \| `global` |
-| `bookId` | scope=book 时必填 |
-| `kind` | `understanding` \| `confusion` \| `stance` \| `question` |
-| `text` | 主张本身（一句话，可独立读懂） |
-| `premises` | 依赖的其他 claim id 数组，可为空 |
-| `status` | `active` \| `superseded` \| `retracted` \| `resolved` \| `needs_review` |
-| `predecessorId` | 演进链指针，**写入后不可改** |
-| `origin` | `user_stated` \| `model_inferred`（**强制**，见 FR-8） |
-| `evidence` | `{ sessionId, segmentIds[], chapterKey, quote }[]` |
-| `confidence` | 0-1 |
-| `userEdited` | 用户改过的，整合时禁覆盖 |
-| `createdAt` / `updatedAt` | 时间戳 |
+### FR-1 认知条目模型（claim）
 
-### FR-2 两层归属
+每条 claim 字段：`id` / `bookId`（书级或 null=全局）/ `chapterKey?` / `kind`（understanding | confusion | stance | question）/ `text`（模型 1～200 字，用户编辑 1～500 字）/ `status`（active | superseded | resolved | retracted | needs_review）/ `origin`（user_stated | model_inferred）/ `confidence`（0-1）/ `evidence[]`（`{sessionId, segmentIds[], chapterKey?, chapterTitle?, quote?, quoteSource?, note?}`）/ `premises[]`（依赖的其他 claim id，可为空）/ `predecessor?`（演进指向前一条 claim id）/ `createdAt` / `updatedAt` / `userEdited`。evidence 另由程序填写 `bookId/bookContentHash/possiblyStale`，模型输出不接受这些字段。
 
-- **书级**：这本书的理解轨迹，`transcripts/memory/<bookId>.json`
-- **全局**：关于「我这个读者」的稳定观察（如「对二分法论证敏感」），`memory/global.json`
-- 整合时由模型判定归属；跨书自动升华（多条相似 claim 合并成更高抽象）留二期
+- **origin 程序校验**：`origin=user_stated` 必须带 `evidence.quote`，且 quote 须能在该 evidence 自己的 `segmentIds` 对应的 `intent=comment/question` 段中精确包含匹配（复用 normalizeQuote 思路）。多段必须按 session 原顺序连续相邻后拼接，不允许任意挑段；匹配不上由程序强制降级为 `model_inferred`，不得只靠模型自觉标注。仅命中 correctedText 时记 `quoteSource='corrected'`，UI 不得展示成逐字原话。
+- `confidence` 由程序按独立证据数/证据类型的确定规则推导（具体规则 design 定），模型不得直接填写；重复表述不是独立证据。
+- `premises` 在 EXP/REV 时由模型声明，仅当逻辑上明确依赖才填、宁缺毋滥；执行端校验目标 id 存在且状态合法。
+- **userEdited 是文本冻结，不是整条冻结**：模型不得改写 userEdited 的 `text`；但 REV/CON/RES/DUP 可以改状态或刷新时间，CASCADE 也可以标 `needs_review`。用户编辑模型条目后仍不迁移 origin（user_stated 必须有 session quote）。
 
-### FR-3 停录分析注入旧记忆
+### FR-2 双层记忆
 
-在现有停录分析（`electron/services/transcript-analysis.ts` 的 `buildSummaryMessages`）中注入相关旧记忆（书级 + 全局，按章节/关键词筛，预算封顶）。作用：小结与发现能体现「与上次认知的关系」。
+- **书级**：`memory/<bookId>.json`，该书全部 claim。
+- **全局**：`memory/global.json`，跨书/与具体书无关的用户认知画像。
+- 每条 claim 创建时判定归属：锚定书内容 → 书级；跨书或纯用户倾向 → 全局。归属由整合模型建议、程序校验 bookId 合法性。
+- 书内容 contentHash 变化不删记忆，只标记证据可能漂移；删书成功后 best-effort 删除书级记忆（二次确认），清理失败不回滚书删除、只返回 warning；全局记忆保留。
 
-### FR-4 整合遍（consolidation）
+### FR-3 记忆注入（分析时）
 
-停录分析完成后追加一次 aux 引擎调用，把本次会话的发现与旧记忆比对，产出动作：
+- 停录分析的 summary/发现提示词在**有旧记忆时**注入相关旧 claim（本书优先 + 全局补充，基于本次已完成的段分析结果按章节/相关性筛选，预算封顶，具体条数与字符预算 design 定）。
+- **只注入 active**；`needs_review` 注入时必须带"待复核"标记；superseded/retracted/resolved 不注入（演进链在面板可见）。
+- 无旧记忆时提示词与现状逐字一致；Wiki 注入不在本任务范围。
 
-| 动作 | 语义 | 状态变化 |
-|---|---|---|
-| `EXP` | 新认知 | 新增 `active` |
-| `REV` | 修正（新结论替换旧） | 旧 → `superseded`，新 claim 指 predecessor |
-| `DUP` | 重复陈述 | 不写入，仅刷新 `updatedAt` |
-| `CON` | 撤回（用户说「我说错了」） | 旧 → `retracted` |
-| `RES` | 解决（旧困惑被本次内容解答） | 旧 → `resolved` |
+### FR-4 整合遍（consolidation pass）
 
-**永不物理删除**，只改 status + 保留链。
+停录分析完成后追加一次 aux 引擎调用：把本次会话发现与**本书全量 active/needs_review claim 的紧凑列表**（id+kind+status+日期+text，条数/字符封顶；全局补充按需）比对，产出五动作，单次最多 12 个动作：
+
+- **EXP**（expound 展开）：发现新认知 → 新增 claim。
+- **REV**（revise 修正）：本次认知修正了某条旧 claim → 旧 claim 置 superseded，新 claim 置 active 并记 predecessor。
+- **CON**（conclude 收回）：用户撤回某旧认知 → 旧 claim 置 retracted，不新建。
+- **RES**（resolve 解答）：旧 confusion/question 被解答 → 旧 claim 置 resolved，保存可核实的解答 evidence。REV、CON、RES 均需本轮有效口述段支撑。其他 kind 的 RES 拒绝。
+- **DUP**（duplicate 重复）：与旧 claim 重复 → 仅刷新旧 claim 的 updatedAt（目标存在才执行），不产生新 claim。
+
+**幂等与重试**：书级和全局分别原子记录 `{sessionId, inputFingerprint}`。相同输入只提交未完成侧，两侧均完成时跳过。指纹用保存会话的稳定业务字段计算，排除生成型 finding ID 和记忆文件 revision。「仅重新分析」始终跳过整合，「强制重新整合」提示费用，部分失败可由用户基于已保存的同一结果补未完成侧。
+
+**执行端硬校验**：REV/CON/RES/DUP 目标 id 必须存在且为 active/needs_review，否则丢弃该动作并写 logs.json；target 所在文件决定写入文件，REV 的新旧 claim 必须同 scope，合法的 global CON/DUP 不得按“跨文件”误杀；REV 的 predecessor 必须等于目标 id；同一目标在一次整合中被多个冲突动作命中时按 **REV > CON > RES > DUP** 互斥优先级执行；只能对 active/needs_review 做状态迁移，禁止 superseded/retracted 等无意义二次迁移。userEdited 条目允许状态迁移，但模型不得改其文本。
+**模型整合路径永不物理删除**，只改 status。
 
 ### FR-5 前提级联（CASCADE）
 
-某个 claim 被 `REV`/`CON` 时，反向查找 `premises` 包含它的所有 claim，标 `needs_review`（**不直接删、不直接改内容**），并记录「因哪条 claim 变化而待复核」。用户确认后才改状态。
+REV/CON 使某 claim 被 supersede/retract 时，若其他 active claim 的 premises 包含它 → 这些依赖项标 `needs_review`（提示词引导"认知连续性"而非事实判定）。仅标记，不自动改文本、不级联删除；依赖项即使是 userEdited 也允许标记，因为只改状态不改文本。
 
-### FR-6 记忆面板
+### FR-6 伴读记忆面板
 
-转写台内新增「记忆」入口，两段（本书 / 全局）：
+转写台新增"伴读记忆"面板：
 
-- 列表按 status 分组，`needs_review` 置顶
-- 每条显示 status 徽标 + `origin` 来源 + 证据可跳会话
-- 可展开**演进链**（沿 `predecessorId` 回溯）
-- 可编辑 / 删除 / 手动改 status / 合并重复
-- 破坏性操作走 `ConfirmDialog`
+- 书级视图（当前书）/ 全局视图。
+- 按状态分组：active / needs_review / resolved / superseded / retracted。
+- **理解缺口清单**：active confusion/question + needs_review 按章节聚合，作为"我哪里还没读懂"的地图（不新增数据，只增视图）。
+- 每条 claim：kind 标签、状态徽章、origin 标签（用户原话/模型推断）、置信度、证据（章节锚点 + chapterTitle + 跳原段）、演进链可视化（predecessor 链）。
+- 用户操作：编辑文本 / 删除 / 手动改 status / 合并重复。**用户手动删除属用户主权，允许物理删除**（二次确认），删除中间节点时后继 predecessor 重接到被删节点的前驱；与模型永不物理删区分。
+- userEdited 标记：文本只读，但状态可迁；整合遍模型不得改其文本，仍可 REV/CON/RES/DUP 或 CASCADE 标 needs_review。
 
-### FR-7 全局层
+### FR-7 失败与降级
 
-本期只做「整合时按 scope 分流写入」+ 面板展示与手工维护；跨书自动升华二期。
+- 整合遍失败（aux 不可用/超时/解析失败）：仅跳过本次整合并写 logs.json + Toast，主分析产物照常落盘；记忆结果走独立事件，不改主分析忙碌态/错误态。
+- 存储走原子写（tmp+rename）；读到损坏文件不覆盖原文件，备份为 `.bak` 后用空记忆继续并提示；`schemaVersion > 当前版本` 只读报错，不隔离、不覆盖；全局文件写走串行队列。
+- aux 的 `'auto'` 默认跟随对话引擎，不是自动选最便宜档；设置页显示实际解析到的引擎，并提示每次有效停录额外调用一次。`memoryEnabled` 默认关闭，用户手动开启；整合失败不自动重试。
 
-### FR-8 认知纪律（硬约束）
+### FR-8 认知纪律（提示词契约）
 
-1. **来源分级**：`user_stated` 的内容模型不得改写，只能追加 supersede 新条目；`model_inferred` 在面板可按来源筛选、一键降级或删除
-2. **重复不是证据**：同一句话在多个会话重复出现不提升 confidence，需独立来源（不同章节/不同证据类型）
-3. **观察与解释分开**：原始会话记录不因提炼而被改写或删除
-4. **写入不设确认队列**：整合结果直接生效（用户已选，靠面板事后纠正），但必须带 `origin`，避免模型推断被误当用户观点
+- 观察与推断分离：每条 claim 标 `origin`；user_stated 的证据必须可定位且通过程序校验。
+- 模型不得改写任何既有 claim 的文本，尤其是 origin=user_stated；修正只能通过 REV 把旧条目置 superseded 并新建 claim（predecessor 指向旧条目），不能 EXP 式润色覆盖原文本。
+- 重复不是证据：同一主张重复出现不提升 confidence，需独立来源（不同 session/章节）。
 
-## 例子（用户故事）
+## 不做项（本期明确排除）
 
-用户 11-18 读《XX》第 3 章，说「我觉得作者这里在反对康德」→ 记一条 `stance`（user_stated, active, 锚第 3 章）。
-11-20 读第 7 章，说「等等，他前面其实引用过康德」→ 整合判断：这条与旧 stance 冲突且更新 → 旧标 `superseded`，新条指 predecessor；若旧 stance 被别的 claim 当作 premise → 那些 claim 标 `needs_review`。
-12-01 再读第 3 章，分析前的注入让 Agent 说出「你 11-20 修正过对这段的判断」，用户确认或再改。
-全程在「记忆」面板可看这条链：`11-18 反对康德 → 11-20 修正为引用康德`。
+- LLM Wiki 应用集成、书源导出、Wiki 检索读回（另开任务，见 wiki-layer.md）。
+- 向量数据库 / embedding 索引 / 知识图谱数据库（claim 用 JSON 文件；整合全量紧凑列表）。
+- Agent 自主改写、自我编辑记忆（无人工确认不得改用户文本）。
+- 自动定时整合、跨书自动升华（先做手动触发 + 停录触发，全局层跨书综合留二期）。
+- 学科专用字段或中医等特化提示词。
+- 遗忘/衰减策略（字段预留 status，算法二期）。
+- 分享、多用户。
 
-## 调研依据（设计来源）
+## 验收标准
 
-| 项目 | 借鉴点 |
-|---|---|
-| BELIEFMEM（ACL 2026 Findings） | 对话=信念修正流；`EXP/REV/DUP/CON` 四操作；`predecessor` 指针 + status；原子主张为修订单位；永不删除 |
-| Graphiti | 双时态（valid_at/invalid_at）——记录「当时是真的」与「现在是真的」，本期只借语义，不引入时间双轨 |
-| Isonomia / blueprint | claim 带 premises + 反驳 + standing 标签；前提倒了结论跟着倒 |
-| chum-mem | belief gate（模型散文不算持久记忆）+ authority_class（来源权威分级） |
-| know-thyself | 重复不是证据；观察与解释分开；`valid_at` 衰减 |
-| Hexis | `CONTESTED_BECAUSE` 边（记录「当时被哪个信念压制」）——二期考虑 |
-| Mem0 v3（2026-04 删图数据库） | **反面证据**：不引入图数据库。几百条记忆做图遍历收益趋近零，且与 JSON 原子写落盘范式冲突 |
-
-## Acceptance Criteria
-
-- [ ] **AC-1 模型**：claim 具备 FR-1 全部字段；`premises` / `predecessorId` / `origin` 落盘可读；schema 版本化
-- [ ] **AC-2 落盘**：书级 `transcripts/memory/<bookId>.json`、全局 `memory/global.json`；原子写 + `.bak`；损坏文件抛错不静默覆盖；bookId 走 `assertSafeBookId`
-- [ ] **AC-3 注入**：停录分析的小结/发现能体现与旧记忆的关系；无旧记忆时行为与现状一致（不新增失败路径）；注入有字符预算上限
-- [ ] **AC-4 整合**：`EXP/REV/DUP/CON/RES` 五动作可验证；`REV` 链正确（旧 superseded、新条指 predecessor）；`DUP` 不产生重复条目
-- [ ] **AC-5 级联**：premise 被 REV/CON 后，依赖它的 claim 变 `needs_review` 并记录来源；不直接删改内容
-- [ ] **AC-6 纪律**：`user_stated` 不被模型改写；`userEdited` 条目整合时跳过；模型推断可按 origin 筛选
-- [ ] **AC-7 面板**：本书/全局两段；needs_review 置顶；演进链可展开；编辑/删除/改状态可用；破坏性操作有确认
-- [ ] **AC-8 错误可见**：整合失败写 logs.json 且状态回落到可用态（记忆保持上一次正确值），禁静默吞错
-- [ ] **AC-9 契约**：IPC 三方一致（preload ↔ global.d.ts ↔ handler）；`npm run typecheck` 绿
-- [ ] **AC-10 门禁**：`npm run typecheck` / `lint` / `test` / `build` 全绿；新增 `tests/memoryStore.test.ts`、`tests/memoryConsolidation.test.ts`
-- [ ] **AC-11 核心路径**：开发版从真实入口走通 录→转→停录分析→整合→面板可见→下次注入 全闭环
-
-## 不做项（本期）
-
-- 不做图数据库（Kuzu/Neo4j）；不做向量检索（记忆量级几百条，全文 + 关键词足够）
-- 不做录音过程中的实时记忆提示（只在停录分析时生效，用户已定）
-- 不做跨书自动升华（多书重复 claim 提炼成全局）——二期
-- 不做前提的图形化依赖树（只做链/列表 + CASCADE 标记）
-- 不做 Letta 式运行时自编辑（我们是批处理，不需要 agent 每轮改自己的记忆）
-- 不做 `CONTESTED_BECAUSE` 反向重审——二期
-- 不做记忆导出/导入（二期，随面板迭代）
-- 不改 nmem / atlas 的既有语义与 IPC
+1. 停录分析后，书级 `memory/<bookId>.json` 出现 claim，字段齐全（含 origin/evidence/premises/status/时间戳与程序填写的 evidence 溯源字段）；user_stated 均通过 quote 程序校验，多段 quote 按 session 顺序连续相邻，未通过者降级 model_inferred。
+2. 读到损坏记忆文件不覆盖原文件，有 .bak，有提示，流程继续；`schemaVersion > 当前版本` 只读报错，不隔离、不覆盖、不写空文件。
+3. 用康德原句做三轮跨章验收。第一轮记录观点，第二轮引用旧判断并生成 REV，第三轮能说明修正关系。无旧记忆时行为与现状一致。A→B→A、finding ID 变化、部分失败与显式跳过均按幂等规则执行。
+4. 整合遍五动作各至少一例可验证：REV 后旧 claim superseded + 新 claim predecessor 正确；CON 后 retracted；RES 后 resolved；DUP 无新条目；目标不存在/状态非法的动作被丢弃并写 logs；同目标冲突按 REV > CON > RES > DUP 执行。
+5. 前提级联：A 被 REV 后，premises=[A] 的 B 标 needs_review（B 为 userEdited 也允许）；整合遍永无物理删除，用户面板删除可物理删，且删除中间节点后后继 predecessor 重接到前驱。
+6. 用户编辑 claim 文本后 userEdited=true 且文本冻结；下一次整合遍模型不得改写其文本，但可以改状态（REV/CON/RES/DUP）或由 CASCADE 标 needs_review。
+7. 伴读记忆面板可按状态过滤、跳证据原段、看演进链；理解缺口清单正确聚合 active confusion/question + needs_review；历史会话查看不覆盖当前录音会话。
+8. 书级、全局分流正确，异步写入按文件串行。`global`/`__global__` 大小写变体均不能作为书 ID。大小写文件别名、健康备份和目录迁移冲突须有用例证明原资料可恢复且目标未被覆盖。
+9. 整合遍失败不影响主分析产物落盘，有日志与 Toast；无旧记忆时分析提示词与现状一致；`memoryEnabled` 默认 false 时第二次 aux 不发生。
+10. `npm run typecheck` + `npm run lint` + `npm test` 全绿；新增测试覆盖 `memoryStore`（原子写/损坏备份/未来版本只读/串行写/删除幂等）与 `consolidation`（五动作/连续段 quote/级联/降级/执行端校验/优先级/userEdited 状态）与 `memoryInjection`（status 过滤/预算/无记忆一致/短 claim 过滤）。
 
 ## 影响范围
 
-- **新增**：`electron/services/memory-store.ts`（存储 + 原子写 + 链查询）、`electron/services/memory-consolidation.ts`（整合遍 + 提示词 + 宽松解析）、`electron/ipc/memoryHandlers.ts`、`src/components/reader/MemoryPanel.tsx`、测试两件
-- **改动**：`src/global.d.ts`（MemoryClaim 等类型 + IPC 契约）、`electron/preload.ts`、`electron/main.ts`（注册 handler 与 service）、`electron/services/transcript-analysis.ts`（注入旧记忆 + 触发整合）、`src/components/reader/TranscriptPanel.tsx`（记忆入口）
-- **不动**：nmem / atlas / 书签 / 现有分析五步 / 听书 / AI 阅读核心路径
-- **等级**：跨主进程服务 + IPC + 渲染层 + 数据模型 → **M2**，需 design.md 切片
+- 新增 `electron/services/ai/memory-store.ts`、`electron/services/ai/consolidation.ts`、`electron/services/ai/memory-injection.ts`、`electron/ipc/transcriptMemoryHandlers.ts`。
+- 修改 `electron/services/transcript-analysis.ts`（小结前注入旧记忆、applyAnalysis 后触发整合与独立 `transcript:memoryResult` 事件）；不在 `transcript-service.ts` 触发整合。
+- 新增 IPC：`transcript:memory:get`、`transcript:memory:update`、`transcript:memory:delete`、`transcript:memory:changeStatus`、`transcript:memory:merge`；preload 与 `global.d.ts` 三方同步。
+- 扩展 `transcriptRunAnalysis` 的可选第三参，支持自动整合、仅重分析、强制整合和基于保存指纹重试未完成侧。重新分析时提供显式选择。
+- 渲染层新增 `src/components/reader/TranscriptMemoryPanel.tsx`；修改 `AiReaderView.tsx`（第三 Tab、active/view session、记忆刷新、跨书跳转）、`TranscriptPanel.tsx`（段锚点/focus）、`transcriptStore.ts`（pendingEvidence）、`App.tsx`（onOpenBookAt）。
+- 修改设置与删书链路：`AsrSettingsPanel.tsx`（展开 `settings.transcript`，默认关闭，显示 aux 实际引擎）、`bookStore.ts` / `useShelfBookOps.ts`（去重 deleteBook）、`fileHandlers.ts`（删书成功后 best-effort 清理记忆）、`settings-service.ts`（`memoryEnabled` 默认值）。
+- Memory 类型统一放 `src/global.d.ts`，主进程反向 import；数据目录新增 `memory/<bookId>.json`、`memory/global.json`。备份策略已定：普通 `.bak` 单份，损坏副本 `corrupt-<epochMs>-<shortUuid>.bak` 每书最多 3 份。
 
 ## 风险与回滚
 
-- **风险**：① 整合多一次 aux 调用（输入 = 本次发现 + 相关旧记忆，按条数封顶）→ 成本可控但需在 design 定预算；② 模型误判 REV 导致错误 supersede → 靠 origin + 面板可改 + 永不删除兜底；③ CASCADE 误伤 → 只标 needs_review 不改内容；④ 记忆膨胀 → 面板可删 + confidence 衰减二期；⑤ 双版本红线 → 只改仓库源码，开发版验证
-- **回滚**：全新增文件 + 少量注入点；记忆文件独立目录，删目录即回到现状；注入点可用开关关闭（建议加 `transcript.memoryEnabled`，默认开，design 定）
-
-## 约束红线
-
-- 双版本：只改仓库源码，绝不改 `win-unpacked`；源码改动默认只开发版生效，日常版需本轮明确要求才 `package:daily`
-- 密钥不入库；不提交 `out/`、`dist/`、日志、缓存、本机数据
-- PUSH-GATE：push/发布须用户本轮明确授权
-- 错误可见，禁 `catch → []` 静默吞错
-- 设计获批前不写代码；等级变动须用户本轮确认
-
-## 下一步
-
-prd 用户确认 → `task.py start` → `design.md`（数据模型定稿 / IPC 契约 / 整合提示词 / 成本预算 / 切片清单）→ 用户确认 → Build 逐切片，每切片独立 commit。
+- 模型幻觉 id/误判 REV → 执行端目标存在性与状态校验 + origin + 面板可改 + 模型侧永不删除兜底。
+- 前提误标导致级联误伤 → needs_review 仅标记不自动改；用户一键恢复 active。
+- 数据文件损坏 → 原子写 + .bak + 损坏隔离；未来版本只读，避免降级覆盖；整合失败降级不阻塞主流程。
+- 删书记忆清理失败 → 不回滚书籍删除，只留 warning 与残留路径；不引入暂存目录和崩溃恢复。
+- 成本超预期 → `memoryEnabled` 默认关闭，开启页显示实际 aux 引擎与额外调用提示。
+- 回滚：删除 `memory/` 目录即回到现状（分析产物不受影响）；功能可由设置开关整体关闭。
+- 与 Wiki 层衔接：claim id 与章节锚点可被外部 Markdown 引用；Wiki 只读快照后续另开任务，不双写。

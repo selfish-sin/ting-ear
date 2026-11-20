@@ -1,0 +1,25 @@
+# 伴读记忆实施计划
+
+2026-11-20。执行依据为 [PRD](prd.md) 与 [设计](design.md)。本文件给出 Build 接手点，以下工作按现有 M2 的 S1–S6 顺序验证和提交。Wiki 应用正在独立配置。
+
+## Build 前检查
+
+- [ ] 用户确认现有 PRD 和设计中的 Build 前修订。默认先做转写台 R1。S1/S2 的本地内核有各自的验收出口，可独立推进。
+- [ ] 核对 `git status`、当前 Trellis 指针及任务状态。评审对象或设计仍有未提交工作时先归入正确的变更，避免混入无关内容。
+- [ ] 确认用开发版和临时数据目录。既有听伴日常版、真实库及 LLM Wiki 安装目录与项目资料遵守 [双版本约束](../../spec/two-editions.md)。
+- [ ] S3 启动前，转写台完成 R1–R3 的真实路径验收，尾段进入已保存会话，口述出处能回到原段。以 [转写台执行计划](../11-18-read-aloud-companion/implement.md) 的 R-AC1–R-AC4 为准。
+
+## 切片与独立验收
+
+| 切片 | 文件与实施范围 | 验收入口与回退 |
+|---|---|---|
+| S1 可靠存储 | `src/global.d.ts`、`electron/services/ai/memory-store.ts`、`electron/utils/atomicWrite.ts`。按设计 §2.3 实现双层文件、路径身份、提交记录、健康恢复与迁移预检原语。 | `npm run test:one -- tests/memoryStore.test.ts`。目标为未来版本、`Global`/历史 ID 别名、健康备份连续两写、A→B→A 的持久化记录、两个部分成功方向、迁移目标原字节、并发清理。回退时保留存储数据。 |
+| S2 领域内核 | `electron/services/ai/consolidation.ts`、`electron/utils/quoteText.ts`、`electron/services/transcript-analysis.ts` 中需复用的 quote 规范化。实现五动作、冲突优先级、目标快照、证据和 CASCADE，以及用户写入领域规则。 | `npm run test:one -- tests/consolidation.test.ts` 及 `npm run test:one -- tests/transcriptAnalysis.test.ts`。覆盖否定和转述、整合期间人工改状态、同范围限制、合并成环返回冲突。回退无需改已有文本。 |
+| S3 真实停录接线 | `electron/services/ai/memory-injection.ts`、`electron/services/transcript-analysis.ts`、`electron/ipc/transcriptHandlers.ts`、`electron/main.ts`、`electron/preload.ts`、`src/global.d.ts`，在设置存储读开关。联调四种参数及独立记忆事件。 | `npm run test:one -- tests/memoryInjection.test.ts`、`npm run test:one -- tests/transcriptMemoryIntegration.test.ts`、`npm run typecheck`。真实 prompt 三轮，分别测跳过、强制、用户重试部分成功、主分析落盘与空记忆一致。回退可先关闭记忆或移除装配。 |
+| S4 只读面板与证据 | `electron/ipc/transcriptMemoryHandlers.ts`、`electron/preload.ts`、`src/global.d.ts`、`src/components/reader/TranscriptMemoryPanel.tsx`、`AiReaderView.tsx`、`TranscriptPanel.tsx`、`src/App.tsx`。复用 R2 活动／查看分离和 R3 双出处。 | `npm run test:one -- tests/memoryIpc.test.ts`、`npm run typecheck`。开发版测书级／全局、跨书跳段、漂移退到章、历史会话没有覆盖活动会话，并从部分失败反馈重试。 |
+| S5 人工写操作 | S4 IPC、preload、共享类型和记忆面板补编辑、改状态、删除、合并。 | 重跑 MemoryStore、consolidation、IPC 和 typecheck。开发版编辑后重开确认持久化，删除测试验证 predecessor 重接，合并环保持原样。关闭写入口即可退回只读。 |
+| S6 生命周期与串联 | `electron/ipc/fileHandlers.ts` 接迁移预检和删书，`src/stores/bookStore.ts`、`src/components/bookshelf/useShelfBookOps.ts` 去双删，`src/components/settings/AsrSettingsPanel.tsx` 接开关与费用说明。 | 跑 `npm run typecheck`、`npm run lint`、`npm test`、`npm run build`。开发版验收三轮和失败场景：坏文件、未来版本、目标迁移冲突、删书后的迟到整合、设置保留。每片独立提交，逆序回退并保留数据备份。 |
+
+## Wiki 并行准备
+
+用户正在 `D:\game11\LLM Wiki` 的应用里配置，实际阅读项目根目录等应用选定后回填 [Wiki 联动方案](../../spec/wiki-companion-integration.md)。配置与手工试用可并行。记忆 Build 握有的外部接口仅是可核查的 claim／章／段标识，按章导出、Wiki 查询、回链与快照留在后续联动范围。
