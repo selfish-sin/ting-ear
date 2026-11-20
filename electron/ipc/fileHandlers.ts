@@ -26,7 +26,7 @@ import { NmemBridge } from '../services/ai/nmem-bridge'
 import { IngestService } from '../services/ai/ingest-service'
 import { IngestScheduler } from '../services/ai/ingest-scheduler'
 import { LibraryStorage } from '../services/library-storage'
-import { deleteVectors } from '../services/ai/vector-store'
+import { deleteVectors, invalidateVectorCache } from '../services/ai/vector-store'
 import { atomicWriteFile } from '../utils/atomicWrite'
 import { audioResultToBuffer } from '../utils/tts-audio-buffer'
 import { buildNotesMarkdown } from '../utils/notesMarkdown'
@@ -1110,6 +1110,10 @@ export function registerFileHandlers(
     try {
       const dir = getDataDir()
       const done = (result: ClearDataResult) => {
+        // 文件清了但内存缓存还在：下一次 flush/读盘会把旧数据写回（已删进度、日志「复活」）
+        if (type === 'books' || type === 'all') libraryStorage.resetCaches()
+        if (type === 'logs' || type === 'all') logService.clearLogs()
+        if (type === 'all') invalidateVectorCache()
         if (result.failed.length > 0) {
           logService.warn('Storage', `清除数据部分失败（${type}）`, undefined, {
             failed: result.failed

@@ -410,6 +410,21 @@ export class LibraryStorage {
     this.progressDirty = false
   }
 
+  /**
+   * 复位内存缓存（数据目录被「删除全部/清除书架」或外部改写后调用）。
+   * 不调用的话：下次 flush 会把已删的进度整表写回 progress.json，清掉的数据「复活」。
+   * revision 自增让在途的旧异步写失败于校验，不会覆盖新内容。
+   */
+  resetCaches(): void {
+    if (this.progressFlushTimer) {
+      clearTimeout(this.progressFlushTimer)
+      this.progressFlushTimer = null
+    }
+    this.progressCache = null
+    this.progressDirty = false
+    this.progressRevision++
+  }
+
   /** 仅更新进度（高频路径，毫秒级）。整表覆盖——调用方须传完整书架进度。 */
   saveBooksProgress(books: BookData[]): void {
     const map: ProgressMap = {}

@@ -108,6 +108,17 @@ test('backup write failure reports an error and keeps the previous book readable
   assert.equal(new LibraryStorage(() => root).loadSingleBook(a.id)?.title, a.title)
 }))
 
+test('resetCaches drops in-memory progress so cleared data cannot resurrect', () => temporaryLibrary((storage, root) => {
+  storage.saveSingleBook(testBook())
+  assert.ok(Object.keys(storage.loadProgressMap()).length > 0)
+  // 外部「删除全部」把 progress.json 清成 {}
+  writeFileSync(join(root, 'progress.json'), '{}')
+  storage.resetCaches()
+  assert.deepEqual(storage.loadProgressMap(), {})
+  storage.flushProgressSync()
+  assert.equal(readFileSync(join(root, 'progress.json'), 'utf8'), '{}')
+}))
+
 test('real store save bridge persists batch chapter titles across restart', async () => {
   const root = mkdtempSync(join(tmpdir(), 'tingear-store-disk-'))
   const originalWindow = globalThis.window
