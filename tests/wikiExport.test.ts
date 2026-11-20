@@ -2,11 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { BookData, Chapter, WikiSyncBookRecord } from '../src/global'
 import {
-  buildChapterMarkdown,
+  bookFolderName,
+  buildBookMarkdown,
   buildWikiExportPreview,
   exportRelPath,
-  splitSentencesByChars,
-  yamlString
+  packChapters,
+  sanitizeSegment,
+  yamlString,
+  type WikiBookChapterEntry
 } from '../electron/services/wiki/wiki-export'
 
 function chapter(title: string, startIndex: number, sentenceCount: number): Chapter {
@@ -23,64 +26,100 @@ function makeBook(chapters: Chapter[], sentences: string[]): BookData {
   } as unknown as BookData
 }
 
-test('导出文件名只含 ASCII 安全 id，chapterKey 保留在 frontmatter', () => {
-  const ch = chapter('第一章', 10, 5)
-  const path = exportRelPath('book-1', ch, 2, 1, 2)
-  assert.equal(path, 'raw/sources/ting-ear/books/book-1/ch-2-10-5-p1.md')
-  const markdown = buildChapterMarkdown({
-    book: makeBook([ch], Array.from({ length: 20 }, (_, i) => `句子${i}`)),
+function entry(book: BookData, index: number): WikiBookChapterEntry {
+  const ch = book.chapters[index]
+  const sentences = book.sentences.slice(ch.startIndex, ch.startIndex + ch.sentenceCount)
+  return {
     chapter: ch,
-    chapterIndex: 2,
-    sentences: ['一', '二'],
+    index,
+    key: `${index}:${ch.startIndex}:${ch.sentenceCount}`,
+    title: ch.title,
+    sentences,
+    chars: sentences.reduce((sum, s) => sum + s.length, 0),
+    contentHash: `hash-${index}`
+  }
+}
+
+test('书源路径使用可读书名，保留书 ID 前八位防同名覆盖', () => {
+  const book = makeBook([chapter('第一章', 10, 5)], [])
+  assert.equal(bookFolderName(book), '测试书-book-1')
+  assert.equal(
+    exportRelPath(book, 2, 2),
+    'raw/sources/ting-ear/books/测试书-book-1/测试书-p2.md'
+  )
+  assert.equal(exportRelPath(book, 1, 1), 'raw/sources/ting-ear/books/测试书-book-1/测试书.md')
+})
+
+test('文件名净化 Windows 非法字符并保留可读性', () => {
+  assert.equal(sanitizeSegment('a/b:c"d', 'book'), 'a-b-c-d')
+  assert.equal(sanitizeSegment('   ', 'book'), 'book')
+  assert.equal(sanitizeSegment('CON', 'book'), 'book')
+  const book = { ...makeBook([], []), title: 'a/b:c"d' }
+  assert.equal(bookFolderName(book), 'a-b-c-d-book-1')
+})
+
+test('整本书源 Markdown 含全书标题、章小节与章清单', () => {
+  const sentences = ['甲', '乙', '丙', '丁']
+  const book = makeBook([chapter('第一章', 0, 2), chapter('第二章', 2, 2)], sentences)
+  const markdown = buildBookMarkdown({
+    book,
+    entries: [entry(book, 0), entry(book, 1)],
     part: 1,
     partCount: 2,
     exportedAt: '2026-11-20T00:00:00.000Z',
-    appVersion: '1.0.0',
-    contentHash: 'abc123'
+    appVersion: '1.0.0'
   })
-  assert.match(markdown, /chapterKey: "2:10:5"/)
-  assert.match(markdown, /part: 1/)
+  assert.match(markdown, /^---\n/)
+  assert.match(markdown, /bookTitle: "测试书"/)
+  assert.match(markdown, /chapterCount: 2/)
   assert.match(markdown, /partCount: 2/)
-  assert.match(markdown, /contentHash: "abc123"/)
-  assert.match(markdown, /# 第一章/)
+  assert.match(markdown, /# 测试书/)
+  assert.match(markdown, /## 第一章\n\n甲\n乙/)
+  assert.match(markdown, /## 第二章\n\n丙\n丁/)
+  assert.match(markdown, /- "0:0:2 \| 第一章"/)
 })
 
 test('YAML 字符串转义反斜杠与双引号', () => {
   assert.equal(yamlString('a"b\\c'), '"a\\"b\\\\c"')
-  const ch = chapter('标题"含引号"', 0, 1)
-  const markdown = buildChapterMarkdown({
-    book: makeBook([ch], ['正文']),
-    chapter: ch,
-    chapterIndex: 0,
-    sentences: ['正文'],
+  const book = makeBook([chapter('标题"含引号"', 0, 1)], ['正文'])
+  const markdown = buildBookMarkdown({
+    book,
+    entries: [entry(book, 0)],
     part: 1,
     partCount: 1,
     exportedAt: '2026-11-20T00:00:00.000Z',
-    appVersion: '1.0.0',
-    contentHash: 'h'
+    appVersion: '1.0.0'
   })
-  assert.match(markdown, /chapterTitle: "标题\\"含引号\\""/)
+  assert.match(markdown, /## 标题"含引号"/)
+  assert.match(markdown, /"0:0:1 \| 标题\\"含引号\\""/)
 })
 
-test('按句边界拆包，不拆开单句；超长单句整句保留', () => {
-  assert.deepEqual(splitSentencesByChars(['aaaa', 'bbbb', 'cc'], 5), [['aaaa'], ['bbbb'], ['cc']])
-  assert.deepEqual(splitSentencesByChars(['aa', 'bb'], 100), [['aa', 'bb']])
-  assert.deepEqual(splitSentencesByChars(['这是一个很长很长的句子'], 5), [['这是一个很长很长的句子']])
-  assert.deepEqual(splitSentencesByChars([], 10), [[]])
+test('按章边界打包：不超上限时不拆，超上限时平均分且不拆章', () => {
+  const book = makeBook(
+    [chapter('一', 0, 1), chapter('二', 1, 1), chapter('三', 2, 1)],
+    ['甲甲甲甲', '乙乙乙乙', '丙丙丙丙']
+  )
+  const entries = [entry(book, 0), entry(book, 1), entry(book, 2)]
+  assert.equal(packChapters(entries, 0).length, 1)
+  assert.equal(packChapters(entries, 100).length, 1)
+  const packs = packChapters(entries, 9)
+  assert.equal(packs.length, 2)
+  assert.equal(packs[0].entries.length, 2)
+  assert.equal(packs[1].entries.length, 1)
+  // 单章超过上限也不拆开
+  assert.equal(packChapters([entries[0]], 2).length, 1)
 })
 
-test('预览计算字符、拆分数与默认勾选，参考文献与空章默认不选', () => {
-  const sentences = ['第一句', '第二句', '第三句', '第四句']
-  const chapters = [chapter('第一章', 0, 3), chapter('参考文献', 3, 1)]
-  const book = makeBook(chapters, sentences)
-  const preview = buildWikiExportPreview(book, undefined, 5, 'D:/wiki')
-  assert.equal(preview.ok, true)
-  assert.equal(preview.chapters.length, 2)
-  assert.equal(preview.chapters[0].chars, 9)
-  assert.equal(preview.chapters[0].parts, 3)
-  assert.equal(preview.chapters[0].defaultSelected, true)
-  assert.equal(preview.chapters[1].excludeReason, 'reference')
-  assert.equal(preview.chapters[1].defaultSelected, false)
+test('预览按整本计算文件数、路径与章状态', () => {
+  const book = makeBook([chapter('第一章', 0, 2), chapter('空章', 2, 0), chapter('**参考文献', 2, 0)], ['甲', '乙'])
+  const empty = buildWikiExportPreview(book, undefined, 0, 'D:/wiki')
+  assert.equal(empty.ok, true)
+  assert.equal(empty.fileParts, 1)
+  assert.deepEqual(empty.filePaths, ['raw/sources/ting-ear/books/测试书-book-1/测试书.md'])
+  assert.equal(empty.destDir, 'raw/sources/ting-ear/books/测试书-book-1')
+  assert.equal(empty.chapters[0].status, 'notExported')
+  assert.equal(empty.chapters[1].excludeReason, 'empty')
+  assert.equal(empty.alreadyExported, 0)
 })
 
 test('账本 hash 相同时标记已导出，不同时标记内容已变', () => {
@@ -99,7 +138,7 @@ test('账本 hash 相同时标记已导出，不同时标记内容已变', () =>
         chapterIndex: 0,
         chapterTitle: '第一章',
         contentHash: initial.chapters[0].contentHash,
-        paths: ['raw/sources/ting-ear/books/book-1/ch-0-0-2.md'],
+        paths: initial.filePaths.slice(),
         status: 'exported',
         exportedAt: '2026-11-20T00:00:00.000Z'
       }
@@ -107,74 +146,83 @@ test('账本 hash 相同时标记已导出，不同时标记内容已变', () =>
   }
   const synced = buildWikiExportPreview(book, record, 0, 'D:/wiki')
   assert.equal(synced.chapters[0].status, 'exported')
-  assert.equal(synced.chapters[0].defaultSelected, false)
   assert.equal(synced.alreadyExported, 1)
 
   const changed = makeBook(chapters, ['甲', '乙丙'])
   const stale = buildWikiExportPreview(changed, record, 0, 'D:/wiki')
   assert.equal(stale.chapters[0].status, 'stale')
-  assert.equal(stale.chapters[0].defaultSelected, true)
   assert.equal(stale.stale, 1)
 })
 
-function exportedRecord(book: BookData, projectRoot: string, paths: string[]): WikiSyncBookRecord {
-  const chapter = book.chapters[0]
-  const preview = buildWikiExportPreview(book, undefined, 0, projectRoot)
-  return {
+test('改书名或作者也会触发 stale', () => {
+  const book = makeBook([chapter('第一章', 0, 2)], ['甲', '乙'])
+  const record: WikiSyncBookRecord = {
     bookId: book.id,
     bookTitle: book.title,
-    projectRoot,
+    projectRoot: 'D:/wiki',
     exportedAt: '2026-11-20T00:00:00.000Z',
     chapters: {
       '0:0:2': {
         chapterKey: '0:0:2',
         chapterIndex: 0,
-        chapterTitle: chapter.title,
-        contentHash: preview.chapters[0].contentHash,
-        paths,
+        chapterTitle: '第一章',
+        contentHash: buildWikiExportPreview(book, undefined, 0, 'D:/wiki').chapters[0].contentHash,
+        paths: ['raw/sources/ting-ear/books/测试书-book-1/测试书.md'],
         status: 'exported',
         exportedAt: '2026-11-20T00:00:00.000Z'
       }
     }
   }
-}
+  const authorChanged = { ...book, author: '新作者' } as BookData
+  assert.equal(buildWikiExportPreview(authorChanged, record, 0, 'D:/wiki').chapters[0].status, 'stale')
+  const titleChanged = { ...book, title: '新书名' } as BookData
+  assert.equal(buildWikiExportPreview(titleChanged, record, 0, 'D:/wiki').chapters[0].status, 'stale')
+})
 
-test('换 Wiki 项目后旧账本不再算已导出（P0）', () => {
+test('换 Wiki 项目后旧账本不再算已导出', () => {
   const book = makeBook([chapter('第一章', 0, 2)], ['甲', '乙'])
-  const record = exportedRecord(book, 'D:/wiki-a', ['raw/sources/ting-ear/books/book-1/ch-0-0-2.md'])
-  const preview = buildWikiExportPreview(book, record, 0, 'D:/wiki-b')
-  assert.equal(preview.chapters[0].status, 'notExported')
-  assert.equal(preview.chapters[0].defaultSelected, true)
-  assert.equal(preview.alreadyExported, 0)
-
-  const sameRoot = buildWikiExportPreview(book, record, 0, 'D:/wiki-a')
-  assert.equal(sameRoot.chapters[0].status, 'exported')
-
-  const failed = {
-    ...record,
-    chapters: { ...record.chapters, '0:0:2': { ...record.chapters['0:0:2'], status: 'error' as const } }
+  const record: WikiSyncBookRecord = {
+    bookId: book.id,
+    bookTitle: book.title,
+    projectRoot: 'D:/wiki-a',
+    exportedAt: '2026-11-20T00:00:00.000Z',
+    chapters: {
+      '0:0:2': {
+        chapterKey: '0:0:2',
+        chapterIndex: 0,
+        chapterTitle: '第一章',
+        contentHash: buildWikiExportPreview(book, undefined, 0, 'D:/wiki-a').chapters[0].contentHash,
+        paths: ['raw/sources/ting-ear/books/测试书-book-1/测试书.md'],
+        status: 'exported',
+        exportedAt: '2026-11-20T00:00:00.000Z'
+      }
+    }
   }
-  assert.equal(buildWikiExportPreview(book, failed, 0, 'D:/wiki-b').chapters[0].status, 'notExported')
-  assert.equal(buildWikiExportPreview(book, failed, 0, 'D:/wiki-a').chapters[0].status, 'error')
+  assert.equal(buildWikiExportPreview(book, record, 0, 'D:/wiki-b').chapters[0].status, 'notExported')
+  assert.equal(buildWikiExportPreview(book, record, 0, 'D:/wiki-a').chapters[0].status, 'exported')
 })
 
-test('只改章节标题也会触发 stale', () => {
-  const sentences = ['甲', '乙']
-  const book = makeBook([chapter('第一章', 0, 2)], sentences)
-  const record = exportedRecord(book, 'D:/wiki', ['raw/sources/ting-ear/books/book-1/ch-0-0-2.md'])
-  const renamed = makeBook([chapter('第一章（修订）', 0, 2)], sentences)
-  const preview = buildWikiExportPreview(renamed, record, 0, 'D:/wiki')
-  assert.equal(preview.chapters[0].status, 'stale')
-  assert.equal(preview.chapters[0].defaultSelected, true)
-})
-
-test('分包集合变化时标记 stale 并列出残留旧分包', () => {
-  const book = makeBook([chapter('第一章', 0, 2)], ['甲甲甲甲', '乙乙乙乙'])
+test('旧版按章文件与新整本路径不一致时标 stale 并保留残留提醒', () => {
+  const book = makeBook([chapter('第一章', 0, 2)], ['甲', '乙'])
   const oldPath = 'raw/sources/ting-ear/books/book-1/ch-0-0-2.md'
-  const record = exportedRecord(book, 'D:/wiki', [oldPath])
-  // 限制 5 字后应拆成 2 个文件，旧单文件成为残留
-  const preview = buildWikiExportPreview(book, record, 5, 'D:/wiki')
+  const record: WikiSyncBookRecord = {
+    bookId: book.id,
+    bookTitle: book.title,
+    projectRoot: 'D:/wiki',
+    exportedAt: '2026-11-20T00:00:00.000Z',
+    chapters: {
+      '0:0:2': {
+        chapterKey: '0:0:2',
+        chapterIndex: 0,
+        chapterTitle: '第一章',
+        contentHash: buildWikiExportPreview(book, undefined, 0, 'D:/wiki').chapters[0].contentHash,
+        paths: [oldPath],
+        status: 'exported',
+        exportedAt: '2026-11-20T00:00:00.000Z'
+      }
+    }
+  }
+  const preview = buildWikiExportPreview(book, record, 0, 'D:/wiki')
   assert.equal(preview.chapters[0].status, 'stale')
-  assert.equal(preview.chapters[0].parts, 2)
-  assert.deepEqual(preview.chapters[0].leftoverPaths, [oldPath])
+  assert.deepEqual(preview.leftoverPaths, [oldPath])
 })

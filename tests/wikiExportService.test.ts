@@ -13,7 +13,11 @@ const BOOK: BookData = {
   title: '测试书',
   author: '作者',
   sentences: ['甲甲甲甲', '乙乙乙乙', '丙丙丙丙'],
-  chapters: [{ title: '第一章', startIndex: 0, sentenceCount: 3 }]
+  chapters: [
+    { title: '第一章', startIndex: 0, sentenceCount: 1 },
+    { title: '第二章', startIndex: 1, sentenceCount: 1 },
+    { title: '第三章', startIndex: 2, sentenceCount: 1 }
+  ]
 } as unknown as BookData
 
 function makeHarness(options?: { onEmit?: (progress: WikiExportProgress) => void }) {
@@ -48,8 +52,8 @@ function makeHarness(options?: { onEmit?: (progress: WikiExportProgress) => void
     setBook: (next: BookData) => {
       book = next
     },
-    setChunkChars: (value: number) => {
-      settings.chapterChunkChars = value
+    setMaxChars: (value: number) => {
+      settings.bookFileMaxChars = value
     },
     cleanup: () => {
       rmSync(dataDir, { recursive: true, force: true })
@@ -60,115 +64,128 @@ function makeHarness(options?: { onEmit?: (progress: WikiExportProgress) => void
 }
 
 function exportedFile(root: string, name: string): string {
-  return join(root, 'raw', 'sources', 'ting-ear', 'books', 'book-1', name)
+  return join(root, 'raw', 'sources', 'ting-ear', 'books', '测试书-book-1', name)
 }
 
-test('换项目后无需 force 即可导出到新项目（P0 回归）', async (t) => {
+test('换项目后无需 force 即可导出整本到新项目（P0 回归）', async (t) => {
   const harness = makeHarness()
   t.after(harness.cleanup)
 
-  const first = await harness.service.exportBook({ bookId: 'book-1', chapterKeys: ['0:0:3'] })
+  const first = await harness.service.exportBook({ bookId: 'book-1' })
   assert.equal(first.ok, true)
-  if (first.ok) assert.equal(first.exported, 1)
-  assert.ok(existsSync(exportedFile(harness.rootA, 'ch-0-0-3.md')))
+  if (first.ok) assert.equal(first.exported, 3)
+  assert.ok(existsSync(exportedFile(harness.rootA, '测试书.md')))
 
   harness.setProjectRoot(harness.rootB)
   const preview = await harness.service.preview('book-1')
   assert.equal(preview.ok, true)
-  if (preview.ok) {
-    assert.equal(preview.chapters[0].status, 'notExported')
-    assert.equal(preview.chapters[0].defaultSelected, true)
-  }
+  if (preview.ok) assert.equal(preview.chapters[0].status, 'notExported')
 
-  const switched = await harness.service.exportBook({ bookId: 'book-1', chapterKeys: ['0:0:3'] })
+  const switched = await harness.service.exportBook({ bookId: 'book-1' })
   assert.equal(switched.ok, true)
   if (switched.ok) {
-    assert.equal(switched.exported, 1)
+    assert.equal(switched.exported, 3)
     assert.equal(switched.skipped, 0)
   }
-  assert.ok(existsSync(exportedFile(harness.rootB, 'ch-0-0-3.md')))
+  assert.ok(existsSync(exportedFile(harness.rootB, '测试书.md')))
 })
 
-test('force 可重写已导出章节，标题变化与分包残留都会触发重导', async (t) => {
+test('未变化时整本跳过；force 与标题变化会重写同一个书源文件', async (t) => {
   const harness = makeHarness()
   t.after(harness.cleanup)
 
-  await harness.service.exportBook({ bookId: 'book-1', chapterKeys: ['0:0:3'] })
-  const skipped = await harness.service.exportBook({ bookId: 'book-1', chapterKeys: ['0:0:3'] })
+  await harness.service.exportBook({ bookId: 'book-1' })
+  const skipped = await harness.service.exportBook({ bookId: 'book-1' })
   assert.equal(skipped.ok, true)
-  if (skipped.ok) assert.equal(skipped.skipped, 1)
+  if (skipped.ok) assert.equal(skipped.skipped, 3)
 
-  const forced = await harness.service.exportBook({ bookId: 'book-1', chapterKeys: ['0:0:3'], force: true })
+  const forced = await harness.service.exportBook({ bookId: 'book-1', force: true })
   assert.equal(forced.ok, true)
-  if (forced.ok) assert.equal(forced.exported, 1)
+  if (forced.ok) assert.equal(forced.exported, 3)
 
-  const renamed = {
+  harness.setBook({
     ...BOOK,
-    chapters: [{ title: '第一章（修订）', startIndex: 0, sentenceCount: 3 }]
-  } as unknown as BookData
-  harness.setBook(renamed)
+    chapters: [
+      { title: '第一章（修订）', startIndex: 0, sentenceCount: 1 },
+      { title: '第二章', startIndex: 1, sentenceCount: 1 },
+      { title: '第三章', startIndex: 2, sentenceCount: 1 }
+    ]
+  } as unknown as BookData)
   const stalePreview = await harness.service.preview('book-1')
   assert.equal(stalePreview.ok, true)
   if (stalePreview.ok) assert.equal(stalePreview.chapters[0].status, 'stale')
 
-  const retitled = await harness.service.exportBook({ bookId: 'book-1', chapterKeys: ['0:0:3'] })
+  const retitled = await harness.service.exportBook({ bookId: 'book-1' })
   assert.equal(retitled.ok, true)
-  if (retitled.ok) assert.equal(retitled.exported, 1)
-  assert.match(readFileSync(exportedFile(harness.rootA, 'ch-0-0-3.md'), 'utf-8'), /^# 第一章（修订）$/m)
-
-  // 改单章上限后拆成 2 个文件，旧单文件应被标记为残留
-  harness.setChunkChars(9)
-  const splitPreview = await harness.service.preview('book-1')
-  assert.equal(splitPreview.ok, true)
-  if (splitPreview.ok) {
-    assert.equal(splitPreview.chapters[0].status, 'stale')
-    assert.deepEqual(splitPreview.chapters[0].leftoverPaths, [
-      'raw/sources/ting-ear/books/book-1/ch-0-0-3.md'
-    ])
-  }
-  const split = await harness.service.exportBook({ bookId: 'book-1', chapterKeys: ['0:0:3'] })
-  assert.equal(split.ok, true)
-  if (split.ok) assert.equal(split.exported, 1)
-  assert.ok(existsSync(exportedFile(harness.rootA, 'ch-0-0-3-p1.md')))
-  assert.ok(existsSync(exportedFile(harness.rootA, 'ch-0-0-3-p2.md')))
+  if (retitled.ok) assert.equal(retitled.exported, 3)
+  const markdown = readFileSync(exportedFile(harness.rootA, '测试书.md'), 'utf-8')
+  assert.match(markdown, /^# 测试书$/m)
+  assert.match(markdown, /^## 第一章（修订）$/m)
 })
 
-test('取消导出后已写章节保留，未写章节状态不变', async (t) => {
+test('超过文件上限时按章边界拆包，旧整本文件保留为残留提醒', async (t) => {
+  const harness = makeHarness()
+  t.after(harness.cleanup)
+
+  await harness.service.exportBook({ bookId: 'book-1' })
+  harness.setMaxChars(9)
+  const preview = await harness.service.preview('book-1')
+  assert.equal(preview.ok, true)
+  if (preview.ok) {
+    assert.equal(preview.chapters[0].status, 'stale')
+    assert.equal(preview.fileParts, 2)
+  }
+
+  const split = await harness.service.exportBook({ bookId: 'book-1' })
+  assert.equal(split.ok, true)
+  if (split.ok) assert.equal(split.exported, 3)
+  assert.ok(existsSync(exportedFile(harness.rootA, '测试书-p1.md')))
+  assert.ok(existsSync(exportedFile(harness.rootA, '测试书-p2.md')))
+
+  const after = await harness.service.preview('book-1')
+  assert.equal(after.ok, true)
+  if (after.ok) {
+    assert.equal(after.chapters[0].status, 'exported')
+    assert.deepEqual(after.leftoverPaths, ['raw/sources/ting-ear/books/测试书-book-1/测试书.md'])
+  }
+})
+
+test('项目目录缺少 raw/ 时拒绝导出，不自动建目录', async (t) => {
+  const harness = makeHarness()
+  const badRoot = mkdtempSync(join(tmpdir(), 'tingear-wiki-bad-'))
+  t.after(() => {
+    harness.cleanup()
+    rmSync(badRoot, { recursive: true, force: true })
+  })
+  harness.setProjectRoot(badRoot)
+
+  const preview = await harness.service.preview('book-1')
+  assert.equal(preview.ok, false)
+  const result = await harness.service.exportBook({ bookId: 'book-1' })
+  assert.equal(result.ok, false)
+  if (!result.ok) assert.equal(result.code, 'pathInvalid')
+  assert.ok(!existsSync(join(badRoot, 'raw')))
+})
+
+test('取消导出后已写出的分包保留，未写出的不再生成', async (t) => {
   let serviceRef: WikiExportService | null = null
   let writes = 0
   const harness = makeHarness({
     onEmit: (progress) => {
       if (progress.phase !== 'writing') return
       writes += 1
-      if (writes === 1) serviceRef?.cancel('book-1')
+      // 模拟真实用户取消：取消请求在写文件后异步到达，必须等主进程让出事件循环才生效
+      if (writes === 1) queueMicrotask(() => serviceRef?.cancel('book-1'))
     }
   })
   t.after(harness.cleanup)
-  harness.setBook({
-    ...BOOK,
-    chapters: [
-      { title: '第一章', startIndex: 0, sentenceCount: 1 },
-      { title: '第二章', startIndex: 1, sentenceCount: 1 },
-      { title: '第三章', startIndex: 2, sentenceCount: 1 }
-    ]
-  } as unknown as BookData)
   serviceRef = harness.service
+  harness.setMaxChars(4)
 
   const result = await harness.service.exportBook({ bookId: 'book-1' })
   assert.equal(result.ok, true)
-  if (result.ok) {
-    assert.equal(result.status, 'cancelled')
-    assert.equal(result.exported, 1)
-    assert.equal(result.failed, 0)
-  }
-  assert.ok(existsSync(exportedFile(harness.rootA, 'ch-0-0-1.md')))
-  assert.ok(!existsSync(exportedFile(harness.rootA, 'ch-1-1-1.md')))
-
-  const preview = await harness.service.preview('book-1')
-  assert.equal(preview.ok, true)
-  if (preview.ok) {
-    assert.equal(preview.chapters[0].status, 'exported')
-    assert.equal(preview.chapters[1].status, 'notExported')
-    assert.equal(preview.chapters[2].status, 'notExported')
-  }
+  if (result.ok) assert.equal(result.status, 'cancelled')
+  assert.ok(existsSync(exportedFile(harness.rootA, '测试书-p1.md')))
+  assert.ok(!existsSync(exportedFile(harness.rootA, '测试书-p2.md')))
+  assert.ok(!existsSync(exportedFile(harness.rootA, '测试书-p3.md')))
 })

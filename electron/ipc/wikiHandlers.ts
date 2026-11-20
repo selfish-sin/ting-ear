@@ -125,7 +125,6 @@ export function registerWikiHandlers(settingsService: SettingsService, logServic
   ipcMain.handle('wiki:exportBook', async (_event, request): Promise<WikiExportResult | WikiOpError> => {
     const result = await exporter.exportBook({
       bookId: String(request?.bookId || ''),
-      chapterKeys: Array.isArray(request?.chapterKeys) ? request.chapterKeys.map(String) : undefined,
       force: Boolean(request?.force)
     })
     if (result.ok) {

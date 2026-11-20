@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import type {
   BookData,
@@ -5,18 +6,18 @@ import type {
   WikiExportProgress,
   WikiExportResult,
   WikiOpError,
-  WikiSettings
+  WikiSettings,
+  WikiSyncChapterRecord
 } from '../../../src/global'
 import { atomicWriteFile } from '../../utils/atomicWrite'
-import { probeWikiHealth } from './wiki-bridge'
+import { probeWikiHealth, validateProjectRoot } from './wiki-bridge'
 import {
-  buildChapterMarkdown,
+  buildBookMarkdown,
+  buildChapterEntry,
   buildWikiExportPreview,
-  chapterChars,
-  displayChapterTitle,
   exportRelPath,
-  getChapterSentences,
-  splitSentencesByChars
+  packChapters,
+  type WikiBookChapterEntry
 } from './wiki-export'
 import type { WikiSyncStore } from './wiki-sync-store'
 
@@ -24,7 +25,6 @@ type WikiLog = (level: 'info' | 'warn' | 'error', message: string, detail?: stri
 
 export interface WikiExportRequest {
   bookId: string
-  chapterKeys?: string[]
   force?: boolean
 }
 
@@ -46,6 +46,17 @@ function notConfigured(): WikiOpError {
   }
 }
 
+/** 项目目录必须先校验，避免错误路径被 atomicWriteFile 自动建目录后误报成功 */
+function projectRootError(projectRoot: string): WikiOpError | null {
+  const result = validateProjectRoot(projectRoot)
+  return 'ok' in result ? result : null
+}
+
+/** 让出一个宏任务，使取消等 IPC 能在分包之间被主进程处理 */
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolveYield) => setImmediate(resolveYield))
+}
+
 export class WikiExportService {
   private running = new Set<string>()
   private cancelled = new Set<string>()
@@ -55,11 +66,25 @@ export class WikiExportService {
   async preview(bookId: string): Promise<WikiExportPreview | WikiOpError> {
     const settings = this.deps.getSettings()
     if (!settings.projectRoot) return notConfigured()
+    const rootError = projectRootError(settings.projectRoot)
+    if (rootError) return rootError
     const book = await this.deps.loadBook(bookId)
     if (!book) return { ok: false, code: 'noBook', error: '未找到这本书或正文尚未加载' }
     const loaded = this.deps.syncStore.load(settings.projectRoot)
     const record = loaded.file.books[bookId]
-    return buildWikiExportPreview(book, record, settings.chapterChunkChars ?? 12000, settings.projectRoot)
+    const preview = buildWikiExportPreview(
+      book,
+      record,
+      settings.bookFileMaxChars ?? 100000,
+      settings.projectRoot
+    )
+    // 用户已在 Wiki 侧删掉的旧文件不再提醒
+    if (preview.leftoverPaths?.length) {
+      const root = resolve(settings.projectRoot)
+      const remaining = preview.leftoverPaths.filter((path) => existsSync(resolve(root, path)))
+      preview.leftoverPaths = remaining.length > 0 ? remaining : undefined
+    }
+    return preview
   }
 
   async exportBook(request: WikiExportRequest): Promise<WikiExportResult | WikiOpError> {
@@ -68,6 +93,8 @@ export class WikiExportService {
       return { ok: false, code: 'disabled', error: 'Wiki 联动尚未开启', hint: '到 设置 → Wiki 开启联动' }
     }
     if (!settings.projectRoot) return notConfigured()
+    const rootError = projectRootError(settings.projectRoot)
+    if (rootError) return rootError
     if (this.running.has(request.bookId)) {
       return { ok: false, code: 'busy', error: '这本书正在导出中，请稍候' }
     }
@@ -80,23 +107,21 @@ export class WikiExportService {
 
     this.running.add(request.bookId)
     this.cancelled.delete(request.bookId)
-    const limit = settings.chapterChunkChars ?? 12000
-    const keys = request.chapterKeys?.length ? new Set(request.chapterKeys) : null
+    const limit = settings.bookFileMaxChars ?? 100000
     const previewData = buildWikiExportPreview(
       book,
       loaded.file.books[book.id],
       limit,
       settings.projectRoot
     )
-    const selection = previewData.chapters
-      .filter((item) => (keys ? keys.has(item.chapterKey) : item.defaultSelected))
-      .map((item) => ({
-        chapter: book.chapters[item.chapterIndex],
-        index: item.chapterIndex,
-        key: item.chapterKey,
-        preview: item
-      }))
-      .filter((item) => Boolean(item.chapter))
+    // 固定导出整本：所有非空章节都进同一个书源，不按勾选裁剪内容
+    const entries: WikiBookChapterEntry[] = []
+    for (const item of previewData.chapters) {
+      if (item.sentenceCount <= 0) continue
+      const chapter = book.chapters[item.chapterIndex]
+      if (!chapter) continue
+      entries.push(buildChapterEntry(book, chapter, item.chapterIndex))
+    }
 
     const result: WikiExportResult = {
       ok: true,
@@ -109,137 +134,154 @@ export class WikiExportService {
       chapters: [],
       wikiRunning: false
     }
-    const root = resolve(settings.projectRoot)
-    const exportRoot = resolve(root, 'raw', 'sources', 'ting-ear')
-    const total = selection.length
-    let done = 0
+    if (entries.length === 0) {
+      this.running.delete(request.bookId)
+      result.wikiRunning = await probeWikiHealth(settings)
+      return result
+    }
 
-    for (const { chapter, index, key, preview } of selection) {
-      const title = displayChapterTitle(chapter, index)
-      if (this.cancelled.has(book.id)) {
-        result.status = 'cancelled'
-        break
-      }
-      if (!request.force && preview.status === 'exported') {
-        result.skipped += 1
-        done += 1
-        result.chapters.push({ chapterKey: key, chapterTitle: title, status: 'skipped' })
+    const skipAll = !request.force && entries.every((entry) => {
+      const item = previewData.chapters[entry.index]
+      return item?.status === 'exported'
+    })
+    if (skipAll) {
+      result.skipped = entries.length
+      entries.forEach((entry, i) => {
+        result.chapters.push({ chapterKey: entry.key, chapterTitle: entry.title, status: 'skipped' })
         this.deps.emit({
           bookId: book.id,
-          done,
-          total,
-          chapterKey: key,
-          chapterTitle: title,
+          done: i + 1,
+          total: entries.length,
+          chapterKey: entry.key,
+          chapterTitle: entry.title,
           phase: 'skipped'
         })
-        continue
+      })
+      this.running.delete(request.bookId)
+      result.wikiRunning = await probeWikiHealth(settings)
+      return result
+    }
+
+    const packs = packChapters(entries, limit)
+    const expectedPaths = packs.map((_, index) => exportRelPath(book, index + 1, packs.length))
+    result.oversized = limit > 0 ? entries.filter((entry) => entry.chars > limit).length : 0
+    const root = resolve(settings.projectRoot)
+    const exportRoot = resolve(root, 'raw', 'sources', 'ting-ear')
+    const writtenPaths: string[] = []
+    let failure: string | undefined
+    let cancelled = false
+    const exportedAt = new Date().toISOString()
+
+    for (let index = 0; index < packs.length; index += 1) {
+      await yieldToEventLoop()
+      if (this.cancelled.has(book.id)) {
+        cancelled = true
+        break
+      }
+      const relPath = expectedPaths[index]
+      const absPath = resolve(root, relPath)
+      if (absPath !== exportRoot && !absPath.startsWith(`${exportRoot}${sep}`)) {
+        failure = '导出路径越界，已阻止写入'
+        break
       }
       try {
-        const sentences = getChapterSentences(book, chapter)
-        if (chapterChars(sentences) === 0) {
-          result.skipped += 1
-          done += 1
-          result.chapters.push({ chapterKey: key, chapterTitle: title, status: 'skipped' })
-          this.deps.emit({
-            bookId: book.id,
-            done,
-            total,
-            chapterKey: key,
-            chapterTitle: title,
-            phase: 'skipped'
-          })
-          continue
-        }
-        const groups = splitSentencesByChars(sentences, limit)
-        if (limit > 0) {
-          for (const sentence of sentences) {
-            if (sentence.length > limit) {
-              result.oversized += 1
-              break
-            }
-          }
-        }
-        const exportedAt = new Date().toISOString()
-        const paths: string[] = []
-        for (let partIndex = 0; partIndex < groups.length; partIndex += 1) {
-          const relPath = exportRelPath(book.id, chapter, index, partIndex + 1, groups.length)
-          const absPath = resolve(root, relPath)
-          if (absPath !== exportRoot && !absPath.startsWith(`${exportRoot}${sep}`)) {
-            throw new Error('导出路径越界，已阻止写入')
-          }
-          const markdown = buildChapterMarkdown({
-            book,
-            chapter,
-            chapterIndex: index,
-            sentences: groups[partIndex],
-            part: partIndex + 1,
-            partCount: groups.length,
-            exportedAt,
-            appVersion: this.deps.appVersion,
-            contentHash: preview.contentHash
-          })
-          atomicWriteFile(absPath, markdown, 'utf-8', { uniqueTmp: true })
-          paths.push(relPath)
-          this.deps.emit({
-            bookId: book.id,
-            done,
-            total,
-            chapterKey: key,
-            chapterTitle: title,
-            phase: 'writing'
-          })
-        }
-        const write = await this.deps.syncStore.update(settings.projectRoot, (file) => {
-          const now = new Date().toISOString()
-          const bookRecord = file.books[book.id] || {
-            bookId: book.id,
-            bookTitle: book.title,
-            projectRoot: settings.projectRoot,
-            exportedAt: now,
-            chapters: {}
-          }
-          bookRecord.bookTitle = book.title
-          bookRecord.projectRoot = settings.projectRoot
-          bookRecord.exportedAt = now
-          bookRecord.chapters[key] = {
-            chapterKey: key,
-            chapterIndex: index,
-            chapterTitle: title,
-            contentHash: preview.contentHash,
-            paths,
-            status: 'exported',
-            exportedAt: now
-          }
-          file.books[book.id] = bookRecord
+        const markdown = buildBookMarkdown({
+          book,
+          entries: packs[index].entries,
+          part: index + 1,
+          partCount: packs.length,
+          exportedAt,
+          appVersion: this.deps.appVersion
         })
-        if (write.readOnly) {
-          throw new Error(write.warning || '同步记录只读')
-        }
-        result.exported += 1
-        done += 1
-        result.chapters.push({ chapterKey: key, chapterTitle: title, status: 'exported' })
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        done += 1
-        result.failed += 1
-        result.chapters.push({ chapterKey: key, chapterTitle: title, status: 'failed', error: message })
-        this.deps.log('error', `导出章节失败：${book.title} / ${title}`, message)
+        atomicWriteFile(absPath, markdown, 'utf-8', { uniqueTmp: true })
+        writtenPaths.push(relPath)
         this.deps.emit({
           bookId: book.id,
-          done,
-          total,
-          chapterKey: key,
-          chapterTitle: title,
-          phase: 'failed'
+          done: index + 1,
+          total: packs.length,
+          chapterKey: packs[index].entries[0]?.key || '',
+          chapterTitle: `第 ${index + 1} 部分`,
+          phase: 'writing'
         })
-        await this.recordFailure(book, index, key, title, preview.contentHash, message)
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error)
+        break
       }
     }
 
+    const complete = !failure && !cancelled
+    const errorMessage = complete
+      ? undefined
+      : failure || (cancelled ? '导出已取消，文件未完整写出' : '导出未完成')
+
+    if (complete || writtenPaths.length > 0) {
+      const write = await this.deps.syncStore.update(settings.projectRoot, (file) => {
+        const now = new Date().toISOString()
+        const existing = file.books[book.id]
+        const bookRecord = existing || {
+          bookId: book.id,
+          bookTitle: book.title,
+          projectRoot: settings.projectRoot,
+          exportedAt: now,
+          chapters: {}
+        }
+        bookRecord.bookTitle = book.title
+        bookRecord.projectRoot = settings.projectRoot
+        bookRecord.exportedAt = now
+        bookRecord.filePaths = expectedPaths
+        const leftover = new Set<string>(
+          (existing?.leftoverPaths || []).filter((path) => existsSync(resolve(root, path)))
+        )
+        for (const record of Object.values(existing?.chapters || {})) {
+          for (const path of record.paths || []) {
+            if (!expectedPaths.includes(path) && existsSync(resolve(root, path))) leftover.add(path)
+          }
+        }
+        for (const path of writtenPaths) leftover.delete(path)
+        bookRecord.leftoverPaths = leftover.size > 0 ? Array.from(leftover).sort() : undefined
+        const nextChapters: Record<string, WikiSyncChapterRecord> = {}
+        for (const entry of entries) {
+          nextChapters[entry.key] = {
+            chapterKey: entry.key,
+            chapterIndex: entry.index,
+            chapterTitle: entry.title,
+            contentHash: entry.contentHash,
+            paths: writtenPaths.slice(),
+            status: complete ? 'exported' : 'error',
+            error: errorMessage,
+            exportedAt: now
+          }
+        }
+        bookRecord.chapters = nextChapters
+        file.books[book.id] = bookRecord
+      })
+      if (write.readOnly) {
+        failure = write.warning || '同步记录只读'
+      }
+    }
+
+    if (complete) {
+      result.exported = entries.length
+      result.chapters = entries.map((entry) => ({
+        chapterKey: entry.key,
+        chapterTitle: entry.title,
+        status: 'exported' as const
+      }))
+    } else if (writtenPaths.length > 0 || failure) {
+      result.failed = entries.length
+      result.chapters = entries.map((entry) => ({
+        chapterKey: entry.key,
+        chapterTitle: entry.title,
+        status: 'failed' as const,
+        error: errorMessage
+      }))
+      this.deps.log('error', `导出书源失败：${book.title}`, errorMessage)
+    }
+    if (cancelled) result.status = 'cancelled'
+    else if (result.failed > 0) result.status = 'partial'
+
     this.running.delete(request.bookId)
     this.cancelled.delete(request.bookId)
-    // 有失败时优先报 partial，避免取消状态把已发生的失败盖掉
-    if (result.failed > 0) result.status = 'partial'
     result.wikiRunning = await probeWikiHealth(settings)
     return result
   }
@@ -247,41 +289,5 @@ export class WikiExportService {
   cancel(bookId: string): void {
     if (!this.running.has(bookId)) return
     this.cancelled.add(bookId)
-  }
-
-  private async recordFailure(
-    book: BookData,
-    index: number,
-    key: string,
-    title: string,
-    contentHash: string,
-    message: string
-  ): Promise<void> {
-    try {
-      const settings = this.deps.getSettings()
-      await this.deps.syncStore.update(settings.projectRoot, (file) => {
-        const now = new Date().toISOString()
-        const bookRecord = file.books[book.id] || {
-          bookId: book.id,
-          bookTitle: book.title,
-          projectRoot: settings.projectRoot,
-          exportedAt: now,
-          chapters: {}
-        }
-        bookRecord.chapters[key] = {
-          chapterKey: key,
-          chapterIndex: index,
-          chapterTitle: title,
-          contentHash,
-          paths: [],
-          status: 'error',
-          error: message,
-          exportedAt: now
-        }
-        file.books[book.id] = bookRecord
-      })
-    } catch {
-      // 记录失败不覆盖原始导出错误
-    }
   }
 }

@@ -106,7 +106,7 @@ function extractProjects(body: unknown): WikiProjectInfo[] {
 }
 
 /** 校验项目目录：必须存在、是目录、带 raw/；wiki/ 缺失只告警 */
-function validateProjectRoot(projectRoot: string): { warnings: string[] } | WikiOpError {
+export function validateProjectRoot(projectRoot: string): { warnings: string[] } | WikiOpError {
   if (!projectRoot || !projectRoot.trim()) {
     return { ok: false, code: 'notConfigured', error: '尚未选择 Wiki 项目目录', hint: '选择一个包含 raw/ 的 LLM Wiki 项目文件夹' }
   }

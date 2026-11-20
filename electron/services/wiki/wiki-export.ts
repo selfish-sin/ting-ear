@@ -13,6 +13,10 @@ import { hashSentences } from '../../../src/utils/contentHash'
 /** 参考文献/索引/附录等默认不导出，用户仍可手动勾选 */
 const REFERENCE_TITLE_RE = /^(参考文献|引用文献|索引|附录|后记|致谢|跋|注释|译名对照)/
 
+/** Windows 文件名单段上限；过长会让 Wiki 侧 slug 难以阅读 */
+const MAX_SEGMENT_CHARS = 60
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+
 /** 项目路径归一口径：绝对路径、统一斜杠、Windows 大小写不敏感 */
 export function normalizeProjectRoot(value: string): string {
   const trimmed = String(value || '').trim()
@@ -20,8 +24,46 @@ export function normalizeProjectRoot(value: string): string {
   return resolve(trimmed).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 }
 
-export function safeBookDirName(bookId: string): string {
-  return /^[A-Za-z0-9._-]+$/.test(bookId) ? bookId : `b-${hashSentences([bookId])}`
+/** 把书名等转成可读、跨平台安全的单段文件名 */
+export function sanitizeSegment(value: string, fallback: string): string {
+  let text = String(value ?? '')
+    .replace(/[\\/:*?"<>|\p{Cc}]/gu, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/-{2,}/g, '-')
+    .trim()
+  text = text.replace(/^[.\s]+|[.\s]+$/g, '')
+  if (text.length > MAX_SEGMENT_CHARS) {
+    text = text.slice(0, MAX_SEGMENT_CHARS).replace(/[.\s]+$/g, '')
+  }
+  return text && !WINDOWS_RESERVED.test(text) ? text : fallback
+}
+
+function shortBookId(bookId: string): string {
+  return sanitizeSegment(bookId, 'book').slice(0, 8).replace(/[.\s]+$/g, '') || 'book'
+}
+
+/** 可读的书目录名：书名 + 书 ID 前 8 位，避免同名书互覆盖 */
+export function bookFolderName(book: Pick<BookData, 'id' | 'title'>): string {
+  return `${sanitizeSegment(book.title, 'book')}-${shortBookId(book.id)}`
+}
+
+export function bookFileBase(book: Pick<BookData, 'id' | 'title'>): string {
+  return sanitizeSegment(book.title, `book-${shortBookId(book.id)}`)
+}
+
+/** 书源目录（posix，相对 projectRoot） */
+export function bookDestDir(book: Pick<BookData, 'id' | 'title'>): string {
+  return `raw/sources/ting-ear/books/${bookFolderName(book)}`
+}
+
+/** 整本书源文件的相对路径（posix，相对 projectRoot） */
+export function exportRelPath(
+  book: Pick<BookData, 'id' | 'title'>,
+  part: number,
+  partCount: number
+): string {
+  const suffix = partCount > 1 ? `-p${part}` : ''
+  return `${bookDestDir(book)}/${bookFileBase(book)}${suffix}.md`
 }
 
 export function displayChapterTitle(chapter: Chapter, index: number): string {
@@ -39,59 +81,98 @@ export function chapterChars(sentences: string[]): number {
   return sentences.reduce((sum, sentence) => sum + sentence.length, 0)
 }
 
-/** 按句边界拆包；单句超限时整句保留，不截断 */
-export function splitSentencesByChars(sentences: string[], maxChars: number): string[][] {
-  if (!Number.isFinite(maxChars) || maxChars <= 0) return [sentences]
-  const groups: string[][] = []
-  let current: string[] = []
-  let length = 0
-  for (const sentence of sentences) {
-    const extra = sentence.length + (current.length > 0 ? 1 : 0)
-    if (current.length > 0 && length + extra > maxChars) {
-      groups.push(current)
-      current = []
-      length = 0
-    }
-    current.push(sentence)
-    length += current.length === 1 ? sentence.length : extra
-  }
-  if (current.length > 0) groups.push(current)
-  return groups.length > 0 ? groups : [[]]
-}
-
-/** 导出文件的相对路径（posix，相对 projectRoot） */
-export function exportRelPath(
-  bookId: string,
-  chapter: Chapter,
-  index: number,
-  part: number,
-  partCount: number
-): string {
-  const base = `ch-${index}-${chapter.startIndex}-${chapter.sentenceCount}`
-  const suffix = partCount > 1 ? `-p${part}` : ''
-  return `raw/sources/ting-ear/books/${safeBookDirName(bookId)}/${base}${suffix}.md`
-}
-
 export function yamlString(value: string): string {
   return `"${String(value ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 }
 
-export interface BuildChapterMarkdownParams {
-  book: BookData
-  chapter: Chapter
-  chapterIndex: number
+/** 章 hash 必须覆盖书名/作者/章标题，否则改元信息不会触发 stale，导出文件里仍是旧信息 */
+export function chapterContentHash(
+  book: Pick<BookData, 'title' | 'author'>,
+  title: string,
   sentences: string[]
+): string {
+  return hashSentences([book.title, book.author || '', title, ...sentences])
+}
+
+export function isReferenceChapter(title: string): boolean {
+  return REFERENCE_TITLE_RE.test((title || '').trim())
+}
+
+export interface WikiBookChapterEntry {
+  chapter: Chapter
+  index: number
+  key: string
+  title: string
+  sentences: string[]
+  chars: number
+  contentHash: string
+}
+
+/** 由书与章构造导出条目（预览与导出共用同一套标题/hash 口径） */
+export function buildChapterEntry(book: BookData, chapter: Chapter, index: number): WikiBookChapterEntry {
+  const sentences = getChapterSentences(book, chapter)
+  const title = displayChapterTitle(chapter, index)
+  return {
+    chapter,
+    index,
+    key: chapterKey(chapter, index),
+    title,
+    sentences,
+    chars: chapterChars(sentences),
+    contentHash: chapterContentHash(book, title, sentences)
+  }
+}
+
+export interface WikiBookPack {
+  entries: WikiBookChapterEntry[]
+  chars: number
+}
+
+/**
+ * 按章边界把整本书打包成尽量少的文件。
+ * maxChars <= 0 时整本一个文件；单个超长章不拆开，允许独占一个文件。
+ */
+export function packChapters(entries: WikiBookChapterEntry[], maxChars: number): WikiBookPack[] {
+  if (entries.length === 0) return []
+  const total = entries.reduce((sum, entry) => sum + entry.chars, 0)
+  if (!Number.isFinite(maxChars) || maxChars <= 0 || total <= maxChars) {
+    return [{ entries, chars: total }]
+  }
+  const partCount = Math.max(1, Math.ceil(total / maxChars))
+  const target = total / partCount
+  const packs: WikiBookPack[] = []
+  let current: WikiBookChapterEntry[] = []
+  let chars = 0
+  for (const entry of entries) {
+    if (
+      current.length > 0 &&
+      (chars + entry.chars > maxChars || (chars >= target && chars + entry.chars > target))
+    ) {
+      packs.push({ entries: current, chars })
+      current = []
+      chars = 0
+    }
+    current.push(entry)
+    chars += entry.chars
+  }
+  if (current.length > 0) packs.push({ entries: current, chars })
+  return packs
+}
+
+export interface BuildBookMarkdownParams {
+  book: BookData
+  entries: WikiBookChapterEntry[]
   part: number
   partCount: number
   exportedAt: string
   appVersion: string
-  /** 整章 hash（各分包共用，便于按章判 stale） */
-  contentHash: string
 }
 
-export function buildChapterMarkdown(params: BuildChapterMarkdownParams): string {
-  const { book, chapter, chapterIndex, sentences, part, partCount, exportedAt, appVersion, contentHash } = params
-  const title = displayChapterTitle(chapter, chapterIndex)
+/** 整本书源 Markdown：一本书一个文件，章标题作为二级小节 */
+export function buildBookMarkdown(params: BuildBookMarkdownParams): string {
+  const { book, entries, part, partCount, exportedAt, appVersion } = params
+  const title = (book.title || '').trim() || book.id
+  const contentHash = hashSentences(entries.flatMap((entry) => [entry.key, entry.title, ...entry.sentences]))
   const frontmatter = [
     '---',
     'schemaVersion: 1',
@@ -100,30 +181,19 @@ export function buildChapterMarkdown(params: BuildChapterMarkdownParams): string
     `bookId: ${yamlString(book.id)}`,
     `bookTitle: ${yamlString(book.title)}`,
     `bookAuthor: ${yamlString(book.author || '')}`,
-    `chapterKey: ${yamlString(chapterKey(chapter, chapterIndex))}`,
-    `chapterIndex: ${chapterIndex}`,
-    `chapterTitle: ${yamlString(title)}`,
-    `sentenceStart: ${chapter.startIndex}`,
-    `sentenceCount: ${chapter.sentenceCount}`,
-    `contentHash: ${yamlString(contentHash)}`,
+    `chapterCount: ${entries.length}`,
     `part: ${part}`,
     `partCount: ${partCount}`,
+    `contentHash: ${yamlString(contentHash)}`,
     `exportedAt: ${yamlString(exportedAt)}`,
     `appVersion: ${yamlString(appVersion)}`,
+    'chapters:',
+    ...entries.map((entry) => `  - ${yamlString(`${entry.key} | ${entry.title}`)}`),
     '---',
     ''
   ].join('\n')
-  const body = sentences.join('\n')
+  const body = entries.map((entry) => `## ${entry.title}\n\n${entry.sentences.join('\n')}`).join('\n\n')
   return `${frontmatter}# ${title}\n\n${body}\n`
-}
-
-export function isReferenceChapter(title: string): boolean {
-  return REFERENCE_TITLE_RE.test((title || '').trim())
-}
-
-/** 章 hash 必须覆盖标题，否则改标题不会触发 stale，导出文件里仍是旧标题 */
-export function chapterContentHash(title: string, sentences: string[]): string {
-  return hashSentences([title, ...sentences])
 }
 
 function sameProject(record: WikiSyncBookRecord | undefined, projectRoot: string): boolean {
@@ -138,52 +208,47 @@ function resolveStatus(
   key: string,
   projectRoot: string,
   expectedPaths: string[]
-): { status: WikiChapterSyncStatus; leftoverPaths: string[] } {
+): WikiChapterSyncStatus {
   const saved = record?.chapters?.[key]
-  if (!saved) return { status: 'notExported', leftoverPaths: [] }
+  if (!saved) return 'notExported'
   // 账本记的是别的项目：旧文件不在当前项目里，视为未导出（重新导出即可，不必 force）
-  if (!sameProject(record, projectRoot)) return { status: 'notExported', leftoverPaths: [] }
-  if (saved.status === 'error') return { status: 'error', leftoverPaths: [] }
-  if (saved.contentHash !== contentHash) return { status: 'stale', leftoverPaths: [] }
-  // hash 相同但分包集合变了（改单章上限 / 句数变化后残留旧分包）：需要重导并提示残留文件
-  const expected = new Set(expectedPaths)
-  const leftoverPaths = (saved.paths || []).filter((path) => !expected.has(path))
+  if (!sameProject(record, projectRoot)) return 'notExported'
+  if (saved.status === 'error') return 'error'
+  if (saved.contentHash !== contentHash) return 'stale'
+  const savedPaths = saved.paths || []
+  if (expectedPaths.length === 0) return savedPaths.length === 0 ? 'exported' : 'stale'
   const pathsMatch =
-    (saved.paths || []).length === expectedPaths.length && expectedPaths.every((path) => saved.paths?.includes(path))
-  return pathsMatch
-    ? { status: 'exported', leftoverPaths: [] }
-    : { status: 'stale', leftoverPaths }
+    savedPaths.length === expectedPaths.length && expectedPaths.every((path) => savedPaths.includes(path))
+  // hash 相同但文件集合变了（改上限/勾选/旧版按章文件）：需要重导并提示残留
+  return pathsMatch ? 'exported' : 'stale'
 }
 
-/** 导出预览：章状态、字符量、默认勾选 */
+/** 导出预览：章状态、字符量、默认勾选与整本书源文件路径 */
 export function buildWikiExportPreview(
   book: BookData,
   syncBook: WikiSyncBookRecord | undefined,
-  chunkChars: number,
+  maxChars: number,
   projectRoot: string
 ): WikiExportPreview {
   const chapters: WikiExportChapterPreview[] = []
+  const entries: WikiBookChapterEntry[] = []
   let totalChars = 0
   let alreadyExported = 0
   let stale = 0
-  const limit = Number.isFinite(chunkChars) && chunkChars > 0 ? chunkChars : 0
+  const limit = Number.isFinite(maxChars) && maxChars > 0 ? maxChars : 0
 
   book.chapters.forEach((chapter, index) => {
     const sentences = getChapterSentences(book, chapter)
     const chars = chapterChars(sentences)
     const key = chapterKey(chapter, index)
     const title = displayChapterTitle(chapter, index)
-    const contentHash = chapterContentHash(title, sentences)
-    const parts = limit > 0 ? splitSentencesByChars(sentences, limit).length : 1
-    const expectedPaths = Array.from({ length: Math.max(1, parts) }, (_, part) =>
-      exportRelPath(book.id, chapter, index, part + 1, parts)
-    )
-    const { status, leftoverPaths } = resolveStatus(contentHash, syncBook, key, projectRoot, expectedPaths)
+    const contentHash = chapterContentHash(book, title, sentences)
     let excludeReason: 'reference' | 'empty' | undefined
     if (sentences.length === 0) excludeReason = 'empty'
     else if (isReferenceChapter(title)) excludeReason = 'reference'
-    if (status === 'exported') alreadyExported += 1
-    if (status === 'stale') stale += 1
+    if (sentences.length > 0) {
+      entries.push({ chapter, index, key, title, sentences, chars, contentHash })
+    }
     totalChars += chars
     chapters.push({
       chapterKey: key,
@@ -191,14 +256,29 @@ export function buildWikiExportPreview(
       chapterTitle: title,
       sentenceCount: sentences.length,
       chars,
-      parts,
-      status,
+      status: 'notExported',
       contentHash,
-      defaultSelected: status !== 'exported' && !excludeReason,
-      excludeReason,
-      leftoverPaths: leftoverPaths.length > 0 ? leftoverPaths : undefined
+      excludeReason
     })
   })
+
+  const packs = packChapters(entries, limit)
+  const filePaths = packs.map((_, index) => exportRelPath(book, index + 1, packs.length))
+  chapters.forEach((item) => {
+    item.status = resolveStatus(item.contentHash, syncBook, item.chapterKey, projectRoot, filePaths)
+    if (item.status === 'exported') alreadyExported += 1
+    if (item.status === 'stale') stale += 1
+  })
+
+  const leftover = new Set<string>()
+  if (sameProject(syncBook, projectRoot)) {
+    for (const path of syncBook?.leftoverPaths || []) leftover.add(path)
+    for (const record of Object.values(syncBook?.chapters || {})) {
+      for (const path of record.paths || []) {
+        if (!filePaths.includes(path)) leftover.add(path)
+      }
+    }
+  }
 
   return {
     ok: true,
@@ -208,6 +288,11 @@ export function buildWikiExportPreview(
     estimatedTokens: Math.ceil(totalChars / 1.5),
     chapters,
     alreadyExported,
-    stale
+    stale,
+    fileParts: packs.length,
+    filePaths,
+    projectRoot,
+    destDir: bookDestDir(book),
+    leftoverPaths: leftover.size > 0 ? Array.from(leftover).sort() : undefined
   }
 }
