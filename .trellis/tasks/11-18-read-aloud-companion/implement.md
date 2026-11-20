@@ -108,6 +108,18 @@
 
 2026-11-20 复审补记：源码目前需要手动点「停录分析」。停录收尾、历史回听、发现出处与听书切换的待修项和串联验收见 [全链路评审与待办](change-backlog.md)。
 
+## 下一轮执行切片（R1–R3）
+
+依次核对 [PRD](prd.md) 的 R-AC1–R-AC4 和 [设计 §15](design.md)。在开发版执行。每片定向验证后独立提交，回滚按 R3 → R2 → R1，并保留已录的会话和音频。
+
+| 切片 | 入口和文件 | 验收与提交点 |
+|---|---|---|
+| R1 停录与会话边界 | `src/hooks/useRecorder.ts`、`src/utils/vad.ts`、`src/components/reader/AiReaderView.tsx`、`src/App.tsx`、窗口关闭链路、`electron/services/transcript-analysis.ts`、`src/components/reader/TranscriptPanel.tsx` | 跑 `npm run test:one -- tests/recorderVad.test.ts` 和 `npm run test:one -- tests/transcriptAnalysis.test.ts`。开发版复现 200ms 发声后静音、慢尾段、跨章、换书、听书、托盘、重分析取消。满足 R-AC1、R-AC2 后提交。 |
+| R2 历史会话与回听 | `src/stores/transcriptStore.ts`、`AiReaderView.tsx`、`TranscriptPanel.tsx`、`electron/ipc/transcriptHandlers.ts`、`electron/services/transcript-service.ts`、`AsrSettingsPanel.tsx` | 跑 `npm run test:one -- tests/transcriptService.test.ts`。验收重开同书、回听、缺音频、失败段重转与返原位，检查音频清理的确认范围。满足 R-AC3 后提交。 |
+| R3 发现双出处 | `electron/services/transcript-analysis.ts`、`src/global.d.ts`、转写台存笔记/深挖入口及 `electron/utils/transcriptMarkdown.ts` | 分别跑 `npm run test:one -- tests/transcriptAnalysis.test.ts` 和 `npm run test:one -- tests/transcriptMarkdown.test.ts`。用不同章相同句、只有口述出处、长会话尾问和正文重排验收 R-AC4 后提交。 |
+
+改 IPC 时跑 `npm run typecheck`。R3 后跑 `npm run typecheck`、`npm run lint`、`npm test`、`npm run build`，用 [全链路评审](change-backlog.md) 的串联用例验收，再接入伴读记忆 S3。Wiki 自身的模型和项目配置可并行，配置结果单独写入 [Wiki 联动方案](../../spec/wiki-companion-integration.md)。
+
 ## 风险停点
 
 - 同根因失败 2 次换策略，禁第 3 次盲重试。
