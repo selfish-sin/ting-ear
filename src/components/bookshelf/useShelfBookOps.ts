@@ -13,7 +13,7 @@ export type ShelfDeleteTarget =
   | null
 
 interface UseShelfBookOpsParams {
-  removeBook: (bookId: string) => void
+  removeBook: (bookId: string) => Promise<boolean>
   renameBook: (bookId: string, title: string) => Promise<boolean>
   loadBooks: () => Promise<void>
   exitSelection: () => void
@@ -88,8 +88,8 @@ export function useShelfBookOps({
             console.warn('kbRemoveBook failed during deleteBook', remoteErr)
           }
         }
-        await window.api?.deleteBook(book.id)
-        removeBook(book.id)
+        const deleted = await removeBook(book.id)
+        if (!deleted) throw new Error('删除书籍失败')
         void useAlbumStore.getState().removeBookRefs(book.id)
         showToast('success', `已删除《${book.title}》${removeRemote ? '（远程源已清理）' : ''}`)
       } catch (error) {
@@ -103,8 +103,8 @@ export function useShelfBookOps({
         if (removeRemote) {
           try { await window.api?.kbRemoveBook(id) } catch { /* 远程失败不阻断本地 */ }
         }
-        await window.api?.deleteBook(id)
-        removeBook(id)
+        const ok = await removeBook(id)
+        if (!ok) continue
         void useAlbumStore.getState().removeBookRefs(id)
         deleted++
       } catch {

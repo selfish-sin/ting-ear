@@ -232,7 +232,7 @@ export default function AsrSettingsPanel({ showToast }: Props) {
         showToast('error', result.error || '保存音频保留策略失败')
         return
       }
-      showToast('success', '音频保留策略已保存')
+      showToast('success', '转写设置已保存')
     } catch (error) {
       showToast('error', `保存失败：${String(error)}`)
     }
@@ -548,6 +548,41 @@ export default function AsrSettingsPanel({ showToast }: Props) {
           只影响音频文件，转写文字与会话记录始终保留。策略在每次停录保存会话时执行。
           已清理音频的失败段无法重转，历史回听也听不到声音。
         </p>
+      </SettingsCard>
+
+      <SettingsCard className="space-y-2">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="text-xs font-medium text-fg">伴读记忆</div>
+            <p className="mt-1 text-[11px] leading-relaxed text-fg-subtle">
+              停录分析后额外调用一次辅助模型，把你的评论与提问提炼成认知记忆，下次阅读时对照。
+              关闭后已保存的记忆仍保留在本地，只是不再新增与注入。
+            </p>
+            <p className="mt-1 text-[10px] leading-relaxed text-fg-subtle/80">
+              每次停录会多一次模型调用，按当前「辅助模型」计费。
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings?.transcript?.memoryEnabled === true}
+            onClick={() =>
+              void saveRetention({
+                memoryEnabled: !(settings?.transcript?.memoryEnabled === true)
+              })
+            }
+            className={`relative mt-0.5 h-5 w-9 flex-shrink-0 rounded-full transition-colors ${
+              settings?.transcript?.memoryEnabled === true ? 'bg-primary/70' : 'bg-line'
+            }`}
+            title="开启/关闭伴读记忆"
+          >
+            <span
+              className={`absolute top-0.5 h-4 w-4 rounded-full bg-surface transition-all ${
+                settings?.transcript?.memoryEnabled === true ? 'left-4' : 'left-0.5'
+              }`}
+            />
+          </button>
+        </div>
       </SettingsCard>
     </div>
   )

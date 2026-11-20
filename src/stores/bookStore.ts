@@ -57,7 +57,8 @@ interface BookState {
   renameChaptersBatch: (bookId: string, titles: Map<number, string>) => Promise<boolean>
   restoreChapterTitle: (bookId: string, chapterIndex: number) => Promise<boolean>
   deleteEditRecord: (bookId: string, recordId: string) => Promise<boolean>
-  removeBook: (bookId: string) => void
+  /** 删除书籍：唯一落盘入口，返回是否成功（避免书架层重复调 IPC） */
+  removeBook: (bookId: string) => Promise<boolean>
   setCurrentBook: (book: BookData | null) => void
   setSentences: (sentences: string[]) => void
   setChapters: (chapters: Chapter[]) => void
@@ -395,12 +396,15 @@ export const useBookStore = create<BookState>((set, get) => ({
     }))
     dirtyBooks.delete(bookId)
     lastUse.delete(bookId)
-    void queueBookWrite(bookId, async () => {
+    return queueBookWrite(bookId, async () => {
       try {
         const result = await window.api?.deleteBook(bookId)
         if (!result?.success) throw new Error(result?.error || '删除书籍失败')
         return true
-      } catch (error) { reportPersistenceError(error); return false }
+      } catch (error) {
+        reportPersistenceError(error)
+        return false
+      }
     })
   },
 

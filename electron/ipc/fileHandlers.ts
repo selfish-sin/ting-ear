@@ -7,6 +7,8 @@ import { prepareMobi } from '../services/parsers/mobiParser'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import type { EngineManager } from '../services/tts-engines/engine-manager'
+import { checkMemoryMigrationConflicts } from '../services/ai/memory-store'
+import type { MemoryStore } from '../services/ai/memory-store'
 import type { BookData, Bookmark, CustomAlbum } from '../../src/global'
 import type { BookPatch } from '../../src/global'
 import { BookTaskService } from '../services/book-task-service'
@@ -219,7 +221,8 @@ const SUPPORTED_EXTENSIONS = ['epub', 'txt', 'pdf', 'docx', 'md', 'html', 'htm',
 export function registerFileHandlers(
   logService: LogService,
   settingsService: SettingsService,
-  engineManager: EngineManager
+  engineManager: EngineManager,
+  memoryStore?: MemoryStore
 ): void {
   const libraryStorage = new LibraryStorage(getDataDir)
   libraryStorageInstance = libraryStorage
@@ -655,6 +658,25 @@ export function registerFileHandlers(
         const filteredBookmarks = bookmarks.filter((b: { bookId: string }) => b.bookId !== bookId)
         await saveJsonFile('bookmarks.json', filteredBookmarks)
       }
+      // 书级记忆 best-effort 清理：失败只告警，不阻塞删书；全局文件不动
+      if (memoryStore) {
+        try {
+          const memoryResult = await memoryStore.deleteBookMemory(bookId)
+          if (memoryResult.ok) {
+            logService.info('TranscriptMemory', `删除书籍后清理书级记忆: ${bookId}`, {
+              removed: memoryResult.removed.length
+            })
+          } else {
+            logService.warn(
+              'TranscriptMemory',
+              `删除书籍后清理书级记忆失败: ${bookId}`,
+              memoryResult.warning
+            )
+          }
+        } catch (error) {
+          logService.warn('TranscriptMemory', `删除书籍后清理书级记忆异常: ${bookId}`, String(error))
+        }
+      }
       logService.info('Storage', `删除书籍: ${bookId}`)
       return { success: true }
     } catch (error) {
@@ -1032,6 +1054,19 @@ export function registerFileHandlers(
       const oldDir = getDataDir()
       if (oldDir === resolved) {
         return { success: true, migrated: false, message: '新旧路径相同，无需迁移' }
+      }
+      // 记忆文件预检：目标已有同名文件时拒绝迁移，避免覆盖目标已有认知
+      const memoryCheck = checkMemoryMigrationConflicts(oldDir, resolved)
+      if (!memoryCheck.safe) {
+        logService.warn('TranscriptMemory', '数据迁移被记忆文件冲突阻止', undefined, {
+          conflicts: memoryCheck.conflicts.slice(0, 5)
+        })
+        return {
+          success: false,
+          error: `目标目录已有同名记忆文件，为避免覆盖已拒绝迁移：${memoryCheck.conflicts
+            .slice(0, 3)
+            .join('、')}`
+        }
       }
       // 递归复制所有文件
       const items = readdirSync(oldDir)

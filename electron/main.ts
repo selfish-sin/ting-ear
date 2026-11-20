@@ -311,8 +311,6 @@ app.whenReady().then(async () => {
   engineManager = new EngineManager()
   asrEngineManager = new AsrEngineManager()
   const transcriptService = new TranscriptService(getDataDir)
-  registerFileHandlers(logService, settingsService, engineManager)
-  const bookTasks = getBookTaskService()
   const activeSettings = settingsService
   const activeLog = logService
   if (!activeSettings || !activeLog) throw new Error('设置/日志服务未初始化')
@@ -322,6 +320,8 @@ app.whenReady().then(async () => {
     else if (level === 'warn') activeLog.warn('Memory', message, detail)
     else activeLog.info('Memory', message)
   })
+  registerFileHandlers(logService, settingsService, engineManager, memoryStore)
+  const bookTasks = getBookTaskService()
   const transcriptAnalysis = new TranscriptAnalysisService({
     transcript: transcriptService,
     memoryStore,
@@ -341,6 +341,7 @@ app.whenReady().then(async () => {
     else activeLog.info('Transcript', message)
     },
     isMemoryEnabled: () => activeSettings.get().transcript?.memoryEnabled === true,
+    bookExists: (bookId) => existsSync(join(getDataDir(), 'library', 'books', `${bookId}.json`)),
     emitMemoryResult: (result) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send('transcript:memoryResult', result)

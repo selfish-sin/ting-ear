@@ -35,6 +35,8 @@ export interface TranscriptAnalysisDeps {
   isMemoryEnabled?: () => boolean
   /** 独立记忆结果事件，不进入主分析状态机 */
   emitMemoryResult?: (result: TranscriptMemoryResult) => void
+  /** 轻量书籍存在性检查（删书后丢弃迟到整合） */
+  bookExists?: (bookId: string) => boolean
 }
 
 export type MemoryConsolidationMode = 'auto' | 'skip' | 'force' | 'retry'
@@ -357,6 +359,17 @@ export class TranscriptAnalysisService {
         status: 'skipped',
         applied: 0,
         dropped: 0
+      }
+    }
+    // 迟到的整合：书已被删除则丢弃，不在已删书上重建记忆文件
+    if (this.deps.bookExists && !this.deps.bookExists(bookId)) {
+      return {
+        sessionId: session.id,
+        inputFingerprint: fingerprint,
+        status: 'failed',
+        applied: 0,
+        dropped: 0,
+        error: '书籍已删除，本次记忆整合已丢弃'
       }
     }
     const errors: string[] = []
