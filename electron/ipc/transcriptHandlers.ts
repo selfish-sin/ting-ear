@@ -108,6 +108,31 @@ export function registerTranscriptHandlers(
   )
 
   ipcMain.handle(
+    'transcript:updateSegmentText',
+    async (
+      _event,
+      bookId: string,
+      sessionId: string,
+      segmentId: string,
+      text: string | null
+    ) => {
+      if (text !== null && typeof text !== 'string') {
+        throw new Error('人工稿必须是字符串或 null')
+      }
+      try {
+        return await service.updateSegmentText(bookId, sessionId, segmentId, text)
+      } catch (error) {
+        logService.warn('Transcript', '保存人工稿失败', errorText(error), {
+          bookId,
+          sessionId,
+          segmentId
+        })
+        throw error
+      }
+    }
+  )
+
+  ipcMain.handle(
     'transcript:saveAudio',
     async (
       _event,

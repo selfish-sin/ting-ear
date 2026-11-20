@@ -125,6 +125,12 @@ const api = {
     segmentId: string,
     patch: unknown
   ) => ipcRenderer.invoke('transcript:updateSegment', bookId, sessionId, segmentId, patch),
+  transcriptUpdateSegmentText: (
+    bookId: string,
+    sessionId: string,
+    segmentId: string,
+    text: string | null
+  ) => ipcRenderer.invoke('transcript:updateSegmentText', bookId, sessionId, segmentId, text),
   transcriptSaveAudio: (
     bookId: string,
     sessionId: string,

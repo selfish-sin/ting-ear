@@ -780,6 +780,10 @@ export function AiReaderContent({
         showToast?.('warning', '请先停止录音再重转')
         return
       }
+      // D8：重转只更新识别稿，人工稿永远保留；先明确告知，避免用户以为改稿会被换掉
+      if (session.segments.find((item) => item.id === segmentId)?.editedText?.trim()) {
+        showToast?.('info', '这段已有人工改稿：重转只更新识别稿，不会覆盖你的修改')
+      }
       try {
         const audio = await window.api.transcriptGetAudio(bookId, session.id, segmentId)
         if (!audio) {
@@ -813,6 +817,45 @@ export function AiReaderContent({
       }
     },
     [analysisBusy, recorder.isRecording, showToast, wrapUpPhase]
+  )
+
+  /**
+   * 人工改稿：只写 editedText/editedAt。路由到发起编辑时的会话，
+   * 历史会话写回 viewSession，活动会话同步 sessionRef，绝不写错会话。
+   */
+  const handleSaveSegmentText = useCallback(
+    async (
+      target: { bookId: string; sessionId: string; segmentId: string },
+      text: string | null
+    ): Promise<boolean> => {
+      if (recorder.isRecording || recorder.isStarting || wrapUpPhase !== 'idle') {
+        showToast?.('warning', '录音或收尾中不能编辑转写，请先停止录音')
+        return false
+      }
+      try {
+        const next = await window.api.transcriptUpdateSegmentText(
+          target.bookId,
+          target.sessionId,
+          target.segmentId,
+          text
+        )
+        const state = useTranscriptStore.getState()
+        if (state.viewSession?.id === next.id) {
+          state.openViewSession(next)
+        } else if (state.session?.id === next.id) {
+          sessionRef.current = next
+          state.setSession(next)
+        }
+        return true
+      } catch (error) {
+        showToast?.(
+          'error',
+          `保存人工改稿失败：${error instanceof Error ? error.message : String(error)}`
+        )
+        return false
+      }
+    },
+    [recorder.isRecording, recorder.isStarting, showToast, wrapUpPhase]
   )
 
   const readerMode = useBookStore((state) => state.readerMode)
@@ -2330,6 +2373,7 @@ export function AiReaderContent({
                   memoryRetryBusy={memoryRetryBusy}
                   focusSegmentId={evidenceFocus?.segmentId}
                   focusRequestId={evidenceFocus?.requestId}
+                  onSaveSegmentText={handleSaveSegmentText}
                   onRefreshSessions={() => {
                     if (currentBook?.id) void loadSessionSummaries(currentBook.id)
                   }}

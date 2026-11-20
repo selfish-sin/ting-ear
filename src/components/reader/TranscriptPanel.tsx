@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Mic, MicOff, Sparkles } from 'lucide-react'
+import { Check, Loader2, Mic, MicOff, Pencil, RotateCcw, Sparkles, X } from 'lucide-react'
 import type {
   TranscriptMemoryResult,
   TranscriptSession,
   TranscriptSessionSummary
 } from '../../global'
 import type { RecorderError } from '../../hooks/useRecorder'
-import { resolveSegmentText } from '../../utils/transcriptText'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { EDITED_TEXT_MAX, resolveSegmentText } from '../../utils/transcriptText'
 
 interface Props {
   session: TranscriptSession | null
@@ -51,6 +52,14 @@ interface Props {
   /** 记忆证据要求一次性聚焦的段 */
   focusSegmentId?: string | null
   focusRequestId?: number
+  /**
+   * 保存人工改稿。target 固定为发起编辑时的会话，切换录音后仍写回原会话；
+   * text=null 表示清除人工稿（恢复识别稿）。
+   */
+  onSaveSegmentText?: (
+    target: { bookId: string; sessionId: string; segmentId: string },
+    text: string | null
+  ) => Promise<boolean>
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -74,6 +83,11 @@ function formatMs(value: number): string {
   const minutes = Math.floor(total / 60)
   const seconds = total % 60
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
+function formatHHmm(value: number): string {
+  const date = new Date(value)
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
 function segmentText(segment: TranscriptSession['segments'][number]): string {
@@ -121,7 +135,8 @@ export default function TranscriptPanel({
   onRetryMemory,
   memoryRetryBusy = false,
   focusSegmentId = null,
-  focusRequestId
+  focusRequestId,
+  onSaveSegmentText
 }: Props) {
   const segmentRefs = useRef(new Map<string, HTMLDivElement>())
   const [highlightId, setHighlightId] = useState<string | null>(null)
@@ -163,6 +178,67 @@ export default function TranscriptPanel({
         : wrapUpPhase === 'analyzing'
           ? '正在分析…'
           : ''
+
+  // === 人工改稿：录音/收尾期间禁止编辑（保守策略），切换录音时确认草稿归属 ===
+  const editingLocked = isRecording || wrappingUp
+  const [edit, setEdit] = useState<{
+    bookId: string
+    sessionId: string
+    segmentId: string
+    original: string
+    draft: string
+  } | null>(null)
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
+  const [restoreTarget, setRestoreTarget] = useState<string | null>(null)
+  const [leaveSwitch, setLeaveSwitch] = useState(false)
+  const editingSessionRef = useRef<string | null>(session?.id ?? null)
+
+  useEffect(() => {
+    const nextId = session?.id ?? null
+    if (editingSessionRef.current === nextId) return
+    editingSessionRef.current = nextId
+    if (edit && edit.sessionId !== nextId) setLeaveSwitch(true)
+  }, [edit, session?.id])
+
+  const beginEdit = (segment: TranscriptSession['segments'][number]) => {
+    if (!session || editingLocked || !onSaveSegmentText) return
+    setEditError(null)
+    setEdit({
+      bookId: session.bookId,
+      sessionId: session.id,
+      segmentId: segment.id,
+      original: resolveSegmentText(segment),
+      draft: segment.editedText ?? ''
+    })
+  }
+
+  /** text 为空 = 清除人工稿；target 缺省用当前编辑态（切换录音后仍写回原会话） */
+  const saveEdit = async (text: string, target = edit): Promise<boolean> => {
+    if (!target || !onSaveSegmentText) return false
+    if (text.length > EDITED_TEXT_MAX) {
+      setEditError(`人工稿最多 ${EDITED_TEXT_MAX} 字，当前 ${text.length} 字`)
+      return false
+    }
+    setSavingEdit(true)
+    setEditError(null)
+    try {
+      const ok = await onSaveSegmentText(
+        { bookId: target.bookId, sessionId: target.sessionId, segmentId: target.segmentId },
+        text.trim() ? text : null
+      )
+      if (!ok) {
+        setEditError('保存失败，内容已保留，请重试')
+        return false
+      }
+      setEdit(null)
+      setLeaveSwitch(false)
+      setRestoreTarget(null)
+      return true
+    } finally {
+      setSavingEdit(false)
+    }
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -299,7 +375,7 @@ export default function TranscriptPanel({
           </div>
         ) : (
           <div className="space-y-1.5">
-            {session.segments.map((segment) => {
+            {session.segments.map((segment, segmentIndex) => {
               const anchored = segment.anchor && segment.anchor !== 'pending' ? segment.anchor : null
               const active = anchored && activeSentenceIndex === anchored.sentenceIndex
               return (
@@ -339,6 +415,19 @@ export default function TranscriptPanel({
                         {INTENT_LABEL[segment.intent] || segment.intent}
                       </span>
                     )}
+                    {segment.editedText?.trim() && (
+                      <span
+                        className="rounded bg-primary/10 px-1 py-px text-primary"
+                        title={
+                          segment.editedAt
+                            ? `人工改稿，最后保存于 ${formatHHmm(segment.editedAt)}`
+                            : '人工改稿'
+                        }
+                      >
+                        人工稿
+                        {segment.editedAt ? ` · 已修改 ${formatHHmm(segment.editedAt)}` : ''}
+                      </span>
+                    )}
                     <span
                       className={
                         segment.status === 'failed'
@@ -353,13 +442,106 @@ export default function TranscriptPanel({
                       {STATUS_LABEL[segment.status] || segment.status}
                     </span>
                   </div>
-                  <div
-                    className={`mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed ${
-                      resolveSegmentText(segment).trim() ? 'text-fg' : 'text-fg-subtle'
-                    }`}
-                  >
-                    {segmentText(segment)}
-                  </div>
+                  {edit?.segmentId === segment.id ? (
+                    <div className="mt-1" onClick={(event) => event.stopPropagation()}>
+                      <textarea
+                        autoFocus
+                        value={edit.draft}
+                        aria-label={`第 ${segmentIndex + 1} 段人工改稿`}
+                        onChange={(event) => {
+                          setEdit({ ...edit, draft: event.target.value })
+                          if (editError) setEditError(null)
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.nativeEvent.isComposing) return
+                          if (event.key === 'Escape') {
+                            event.stopPropagation()
+                            setEdit(null)
+                            setEditError(null)
+                          } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                            event.preventDefault()
+                            void saveEdit(edit.draft)
+                          }
+                        }}
+                        rows={Math.min(10, Math.max(3, edit.draft.split('\n').length + 1))}
+                        className="w-full resize-y rounded border border-primary/40 bg-surface px-2 py-1 text-xs leading-relaxed text-fg outline-none focus:border-primary"
+                      />
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-fg-subtle">
+                        <span className="tabular-nums">
+                          {edit.draft.length}/{EDITED_TEXT_MAX}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={savingEdit}
+                          onClick={() => void saveEdit(edit.draft)}
+                          className="inline-flex items-center gap-1 rounded border border-primary/40 px-1.5 py-0.5 text-primary transition-colors hover:bg-primary/10 disabled:opacity-50"
+                        >
+                          <Check className="h-3 w-3" />
+                          {savingEdit ? '保存中…' : '保存'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingEdit}
+                          onClick={() => {
+                            setEdit(null)
+                            setEditError(null)
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 transition-colors hover:bg-surface disabled:opacity-50"
+                        >
+                          <X className="h-3 w-3" />
+                          取消
+                        </button>
+                        {segment.editedText?.trim() && (
+                          <button
+                            type="button"
+                            disabled={savingEdit}
+                            onClick={() => setRestoreTarget(segment.id)}
+                            className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 transition-colors hover:bg-surface disabled:opacity-50"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            恢复识别稿
+                          </button>
+                        )}
+                        <span className="flex-1" />
+                        <span>Ctrl+Enter 保存 · Esc 取消</span>
+                      </div>
+                      {!edit.draft.trim() && (
+                        <p className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">
+                          留空保存会清除人工稿，显示回退到识别稿（或模型清洗稿）。
+                        </p>
+                      )}
+                      {editError && (
+                        <p className="mt-1 text-[10px] text-red-500">{editError}</p>
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      className={`mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed ${
+                        resolveSegmentText(segment).trim() ? 'text-fg' : 'text-fg-subtle'
+                      }`}
+                    >
+                      {segmentText(segment)}
+                    </div>
+                  )}
+                  {onSaveSegmentText && (
+                    <button
+                      type="button"
+                      disabled={editingLocked || savingEdit || edit?.segmentId === segment.id}
+                      title={
+                        editingLocked
+                          ? '录音或收尾中不能编辑，请先停止录音'
+                          : '用键盘微调这段转写（不会影响识别稿）'
+                      }
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        beginEdit(segment)
+                      }}
+                      className="mr-2 mt-1.5 inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-subtle transition-colors hover:bg-surface disabled:opacity-50"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      编辑
+                    </button>
+                  )}
                   {onPlaySegment && (
                     <button
                       type="button"
@@ -552,6 +734,35 @@ export default function TranscriptPanel({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={leaveSwitch && !!edit}
+        title="有未保存的人工改稿"
+        description="已切换到其它录音。可以把修改保存到原录音，或放弃本次输入。"
+        confirmLabel={savingEdit ? '保存中…' : '保存到原录音'}
+        cancelLabel="放弃修改"
+        onConfirm={() => {
+          if (edit) void saveEdit(edit.draft)
+        }}
+        onCancel={() => {
+          setLeaveSwitch(false)
+          setEdit(null)
+          setEditError(null)
+        }}
+      />
+      <ConfirmDialog
+        open={!!restoreTarget}
+        title="恢复为识别稿"
+        description="将清除这段的人工改稿，显示回退到识别稿（或模型清洗稿）。识别稿、音频与分析结果都不受影响。"
+        confirmLabel="恢复识别稿"
+        danger
+        onConfirm={() => {
+          const target = edit
+          setRestoreTarget(null)
+          if (target) void saveEdit('', target)
+        }}
+        onCancel={() => setRestoreTarget(null)}
+      />
     </div>
   )
 }

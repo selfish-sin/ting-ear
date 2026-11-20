@@ -16,10 +16,37 @@ import type {
   TranscriptSession,
   TranscriptSessionSummary
 } from '../../src/global'
+import { EDITED_TEXT_MAX } from '../../src/utils/transcriptText'
 import { assertSafeBookId } from './library-storage'
 
 const SCHEMA_VERSION = 1
 const AUDIO_EXTENSIONS = new Set(['webm', 'wav', 'mp3', 'm4a', 'ogg'])
+/** 转写流程（ASR 回填/重转）允许写的字段：绝不能借编辑改人工稿或分析结果 */
+const SEGMENT_PATCH_FIELDS = ['rawText', 'status', 'error'] as const
+/** 分析遍回填允许写的字段：人工稿 editedText/editedAt 永远不在其中 */
+const ANALYSIS_PATCH_FIELDS = [
+  'intent',
+  'intentConfidence',
+  'anchor',
+  'correctedText',
+  'status',
+  'error'
+] as const
+
+function pickPatch(
+  patch: Partial<TranscriptSegment> | null | undefined,
+  fields: readonly (keyof TranscriptSegment)[]
+): Partial<TranscriptSegment> {
+  const picked: Partial<TranscriptSegment> = {}
+  if (!patch || typeof patch !== 'object') return picked
+  for (const field of fields) {
+    if (field in patch) {
+      // 显式写 undefined 表示「清空该字段」（如 error: undefined），保留这一语义
+      ;(picked as Record<string, unknown>)[field] = patch[field]
+    }
+  }
+  return picked
+}
 /** 本进程启动时间：只有早于它的 running/transcribing 才视为上次崩溃残留 */
 const PROCESS_STARTED_AT = Date.now()
 
@@ -189,6 +216,7 @@ export class TranscriptService {
     })
   }
 
+  /** 转写流程回填：只接受 rawText/status/error，人工稿与分析字段一律拒写 */
   updateSegment(
     bookId: string,
     sessionId: string,
@@ -199,7 +227,44 @@ export class TranscriptService {
       const session = this.requireSession(bookId, sessionId)
       const index = session.segments.findIndex((item) => item.id === segmentId)
       if (index < 0) throw new Error(`段不存在：${segmentId}`)
-      session.segments[index] = { ...session.segments[index], ...patch, id: segmentId }
+      session.segments[index] = {
+        ...session.segments[index],
+        ...pickPatch(patch, SEGMENT_PATCH_FIELDS),
+        id: segmentId
+      }
+      session.revision += 1
+      this.writeSession(bookId, session)
+      return session
+    })
+  }
+
+  /**
+   * 人工改稿唯一入口：只写 editedText/editedAt，绝不碰 rawText/correctedText/分析结果。
+   * 传 null 或纯空白 = 清除人工稿（回退到识别稿/清洗稿），不是把 rawText 抄进人工稿。
+   */
+  updateSegmentText(
+    bookId: string,
+    sessionId: string,
+    segmentId: string,
+    text: string | null
+  ): Promise<TranscriptSession> {
+    const value = typeof text === 'string' ? text : null
+    if (value !== null && value.length > EDITED_TEXT_MAX) {
+      throw new Error(`人工稿最多 ${EDITED_TEXT_MAX} 字，当前 ${value.length} 字`)
+    }
+    return this.enqueue(`${bookId}/${sessionId}`, () => {
+      const session = this.requireSession(bookId, sessionId)
+      const index = session.segments.findIndex((item) => item.id === segmentId)
+      if (index < 0) throw new Error(`段不存在：${segmentId}`)
+      const next: TranscriptSegment = { ...session.segments[index], id: segmentId }
+      if (value === null || !value.trim()) {
+        delete next.editedText
+        delete next.editedAt
+      } else {
+        next.editedText = value
+        next.editedAt = Date.now()
+      }
+      session.segments[index] = next
       session.revision += 1
       this.writeSession(bookId, session)
       return session
@@ -311,7 +376,7 @@ export class TranscriptService {
         if (index >= 0) {
           session.segments[index] = {
             ...session.segments[index],
-            ...item.patch,
+            ...pickPatch(item.patch, ANALYSIS_PATCH_FIELDS),
             id: item.id
           }
         }

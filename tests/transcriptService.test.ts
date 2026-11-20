@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSyn
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { TranscriptService } from '../electron/services/transcript-service'
+import { EDITED_TEXT_MAX } from '../src/utils/transcriptText'
 import type { TranscriptSegment } from '../src/global'
 
 let passed = 0
@@ -64,13 +65,81 @@ async function main(): Promise<void> {
     return existsSync(`${file}.bak`)
   })
 
-  await check('updateSegment patches fields and keeps id', async () => {
+  await check('updateSegment 只写 rawText/status/error，拒绝人工稿与分析字段', async () => {
     const updated = await service.updateSegment('book-1', session.id, 'seg-1', {
-      correctedText: 'Hello',
-      status: 'corrected'
+      rawText: 'Hello',
+      status: 'transcribed',
+      editedText: '偷写人工稿',
+      correctedText: '偷写清洗稿'
     })
     const target = updated.segments.find((item) => item.id === 'seg-1')
-    return target?.correctedText === 'Hello' && target?.status === 'corrected' && updated.revision === 4
+    return (
+      target?.rawText === 'Hello' &&
+      target?.status === 'transcribed' &&
+      target?.editedText === undefined &&
+      target?.correctedText === undefined &&
+      updated.revision === 4
+    )
+  })
+
+  await check('updateSegmentText 写人工稿但不动识别稿', async () => {
+    const updated = await service.updateSegmentText('book-1', session.id, 'seg-1', '人工改稿内容')
+    const target = updated.segments.find((item) => item.id === 'seg-1')
+    return (
+      target?.editedText === '人工改稿内容' &&
+      typeof target?.editedAt === 'number' &&
+      target?.rawText === 'Hello' &&
+      updated.revision === 5
+    )
+  })
+
+  await check('updateSegmentText 空白/null 清除人工稿', async () => {
+    const blank = await service.updateSegmentText('book-1', session.id, 'seg-1', '   ')
+    const cleared = blank.segments.find((item) => item.id === 'seg-1')
+    const refilled = await service.updateSegmentText('book-1', session.id, 'seg-1', '再改一次')
+    const again = await service.updateSegmentText('book-1', session.id, 'seg-1', null)
+    return (
+      cleared?.editedText === undefined &&
+      cleared?.editedAt === undefined &&
+      refilled.segments.find((item) => item.id === 'seg-1')?.editedText === '再改一次' &&
+      again.segments.find((item) => item.id === 'seg-1')?.editedText === undefined
+    )
+  })
+
+  await check('updateSegmentText 超过上限直接拒绝', async () => {
+    try {
+      await service.updateSegmentText('book-1', session.id, 'seg-1', 'x'.repeat(EDITED_TEXT_MAX + 1))
+      return false
+    } catch {
+      return true
+    }
+  })
+
+  await check('applyAnalysis 回填分析字段但不覆盖人工稿', async () => {
+    const before = await service.updateSegmentText('book-1', session.id, 'seg-1', '我的改稿')
+    await service.applyAnalysis(
+      'book-1',
+      session.id,
+      { summary: 's', findings: [], status: 'done' },
+      [
+        {
+          id: 'seg-1',
+          patch: {
+            correctedText: '模型清洗稿',
+            intent: 'comment',
+            editedText: '模型想覆盖'
+          } as Partial<TranscriptSegment>
+        }
+      ]
+    )
+    const after = before.segments.find((item) => item.id === 'seg-1')
+    const saved = service.getSession('book-1', session.id)?.segments.find((item) => item.id === 'seg-1')
+    return (
+      after?.editedText === '我的改稿' &&
+      saved?.editedText === '我的改稿' &&
+      saved?.correctedText === '模型清洗稿' &&
+      saved?.intent === 'comment'
+    )
   })
 
   await check('unknown segment update throws', async () => {

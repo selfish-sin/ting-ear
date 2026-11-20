@@ -417,11 +417,19 @@ export interface Api {
     sessionId: string,
     segment: TranscriptSegment
   ) => Promise<TranscriptSession>
+  /** 转写流程回填（rawText/status/error）：不能写人工稿 */
   transcriptUpdateSegment: (
     bookId: string,
     sessionId: string,
     segmentId: string,
     patch: Partial<TranscriptSegment>
+  ) => Promise<TranscriptSession>
+  /** 人工改稿唯一入口：只写 editedText/editedAt，传 null 清除人工稿 */
+  transcriptUpdateSegmentText: (
+    bookId: string,
+    sessionId: string,
+    segmentId: string,
+    text: string | null
   ) => Promise<TranscriptSession>
   transcriptSaveAudio: (
     bookId: string,

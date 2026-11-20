@@ -1,5 +1,8 @@
 import type { TranscriptSegment } from '../global'
 
+/** 人工稿单段上限（与记忆 claim 的 500 字是两套限制，不要混用） */
+export const EDITED_TEXT_MAX = 2000
+
 /**
  * 转写文本取值单点（渲染层与主进程共用）。
  *
