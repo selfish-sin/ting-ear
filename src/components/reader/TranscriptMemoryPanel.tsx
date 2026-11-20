@@ -3,7 +3,9 @@ import type { ReactElement } from 'react'
 import type {
   MemoryClaim,
   MemoryClaimKind,
+  MemoryClaimStatus,
   MemoryFile,
+  MemoryMutationResult,
   ToastItem
 } from '../../global'
 
@@ -101,6 +103,11 @@ export function TranscriptMemoryPanel({
   const [error, setError] = useState('')
   const [warning, setWarning] = useState('')
   const [expandedRetired, setExpandedRetired] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editText, setEditText] = useState('')
+  const [statusMenuId, setStatusMenuId] = useState<string | null>(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [mergeSourceId, setMergeSourceId] = useState<string | null>(null)
   const rowRefs = useRef(new Map<string, HTMLDivElement>())
 
   const load = useCallback(async () => {
@@ -144,10 +151,35 @@ export function TranscriptMemoryPanel({
     void load()
   }, [load, refreshToken])
 
+  /** 写操作统一收口：失败可见、成功重拉文件，避免本地状态与磁盘漂移 */
+  const runMutation = useCallback(
+    async (label: string, action: () => Promise<MemoryMutationResult>): Promise<boolean> => {
+      try {
+        const result = await action()
+        if (!result.success) {
+          showToast?.('error', `${label}失败：${result.error}`)
+          return false
+        }
+        if (result.warning) showToast?.('warning', result.warning)
+        else showToast?.('success', `${label}已保存`)
+        await load()
+        return true
+      } catch (cause) {
+        showToast?.(
+          'error',
+          `${label}失败：${cause instanceof Error ? cause.message : String(cause)}`
+        )
+        return false
+      }
+    },
+    [load, showToast]
+  )
+
   useEffect(() => {
     if (!bookId) setScope('global')
   }, [bookId])
 
+  const scopeBookId = scope === 'book' ? bookId : null
   const currentFile = scope === 'book' ? files.book : files.global
   const groups = useMemo(() => groupClaims(currentFile?.claims || []), [currentFile])
   const retiredCount = groups.retired.length
@@ -238,6 +270,134 @@ export function TranscriptMemoryPanel({
         </button>
       )}
       <div className="mt-1 flex flex-wrap gap-1">{renderEvidence(claim)}</div>
+      {editingId === claim.id ? (
+        <div className="mt-1">
+          <textarea
+            value={editText}
+            onChange={(event) => setEditText(event.target.value)}
+            maxLength={500}
+            rows={2}
+            className="w-full resize-none rounded border border-line bg-surface px-1.5 py-1 text-[11px] text-fg outline-none focus:border-primary/50"
+          />
+          <div className="mt-1 flex gap-1 text-[9px]">
+            <button
+              type="button"
+              onClick={() =>
+                void runMutation('编辑', () =>
+                  window.api.transcriptMemoryUpdate(scopeBookId, claim.id, editText)
+                ).then((ok) => {
+                  if (ok) setEditingId(null)
+                })
+              }
+              className="rounded border border-primary/40 px-1.5 py-0.5 text-primary hover:bg-primary/10"
+            >
+              保存
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingId(null)}
+              className="rounded border border-line px-1.5 py-0.5 text-fg-subtle hover:bg-surface-muted"
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-[9px]">
+          <button
+            type="button"
+            onClick={() => {
+              setEditingId(claim.id)
+              setEditText(claim.text)
+              setStatusMenuId(null)
+            }}
+            className="text-fg-subtle hover:text-primary"
+          >
+            编辑
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusMenuId(statusMenuId === claim.id ? null : claim.id)}
+            className="text-fg-subtle hover:text-primary"
+          >
+            状态
+          </button>
+          {confirmDeleteId === claim.id ? (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  void runMutation('删除', () =>
+                    window.api.transcriptMemoryDelete(scopeBookId, claim.id)
+                  ).then(() => setConfirmDeleteId(null))
+                }
+                className="text-red-500 hover:underline"
+              >
+                确认删除
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteId(null)}
+                className="text-fg-subtle hover:text-fg"
+              >
+                取消
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteId(claim.id)}
+              className="text-fg-subtle hover:text-primary"
+            >
+              删除
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setMergeSourceId(mergeSourceId === claim.id ? null : claim.id)}
+            className="text-fg-subtle hover:text-primary"
+          >
+            合并到…
+          </button>
+        </div>
+      )}
+      {statusMenuId === claim.id && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {(['active', 'needs_review', 'resolved', 'retracted', 'superseded'] as MemoryClaimStatus[])
+            .filter((status) => status !== claim.status)
+            .filter(
+              (status) =>
+                status !== 'resolved' || claim.kind === 'confusion' || claim.kind === 'question'
+            )
+            .map((status) => (
+              <button
+                key={status}
+                type="button"
+                onClick={() =>
+                  void runMutation('改状态', () =>
+                    window.api.transcriptMemoryChangeStatus(scopeBookId, claim.id, status)
+                  ).then(() => setStatusMenuId(null))
+                }
+                className="rounded border border-line px-1 py-px text-[9px] text-fg-subtle hover:border-primary/40 hover:text-primary"
+              >
+                改为{STATUS_LABEL[status]}
+              </button>
+            ))}
+        </div>
+      )}
+      {mergeSourceId && mergeSourceId !== claim.id && (
+        <button
+          type="button"
+          onClick={() =>
+            void runMutation('合并', () =>
+              window.api.transcriptMemoryMerge(scopeBookId, claim.id, mergeSourceId)
+            ).then(() => setMergeSourceId(null))
+          }
+          className="mt-1 rounded border border-primary/40 px-1.5 py-0.5 text-[9px] text-primary hover:bg-primary/10"
+        >
+          保留这条，合并「{mergeSourceId.slice(-6)}」
+        </button>
+      )}
     </div>
   )
 
@@ -294,6 +454,14 @@ export function TranscriptMemoryPanel({
         {!loading && warning && (
           <div className="mb-1.5 rounded-lg border border-line/70 bg-surface-muted/40 px-2 py-1.5 text-[9px] text-fg-subtle">
             {warning}
+          </div>
+        )}
+        {mergeSourceId && (
+          <div className="mb-1.5 flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-2 py-1 text-[9px] text-primary">
+            <span>选择要保留的条目，另一条会并入它</span>
+            <button type="button" onClick={() => setMergeSourceId(null)}>
+              取消
+            </button>
           </div>
         )}
         {!loading && !error && empty && (

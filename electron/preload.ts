@@ -163,6 +163,17 @@ const api = {
   },
   transcriptMemoryGet: (bookId: string | null) =>
     ipcRenderer.invoke('transcript:memory:get', bookId),
+  transcriptMemoryUpdate: (bookId: string | null, claimId: string, text: string) =>
+    ipcRenderer.invoke('transcript:memory:update', bookId, claimId, text),
+  transcriptMemoryDelete: (bookId: string | null, claimId: string) =>
+    ipcRenderer.invoke('transcript:memory:delete', bookId, claimId),
+  transcriptMemoryChangeStatus: (
+    bookId: string | null,
+    claimId: string,
+    status: string
+  ) => ipcRenderer.invoke('transcript:memory:changeStatus', bookId, claimId, status),
+  transcriptMemoryMerge: (bookId: string | null, keepId: string, removeId: string) =>
+    ipcRenderer.invoke('transcript:memory:merge', bookId, keepId, removeId),
   onTranscriptMemoryResult: (callback: (result: unknown) => void) => {
     const handler = (_event: unknown, result: unknown): void => callback(result)
     ipcRenderer.on('transcript:memoryResult', handler)

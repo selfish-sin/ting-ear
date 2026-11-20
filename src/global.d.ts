@@ -436,6 +436,25 @@ export interface Api {
   onTranscriptMemoryResult: (callback: (result: TranscriptMemoryResult) => void) => () => void
   /** 读取书级（bookId）或全局（null）记忆文件 */
   transcriptMemoryGet: (bookId: string | null) => Promise<MemoryGetResult>
+  transcriptMemoryUpdate: (
+    bookId: string | null,
+    claimId: string,
+    text: string
+  ) => Promise<MemoryMutationResult>
+  transcriptMemoryDelete: (
+    bookId: string | null,
+    claimId: string
+  ) => Promise<MemoryMutationResult>
+  transcriptMemoryChangeStatus: (
+    bookId: string | null,
+    claimId: string,
+    status: MemoryClaimStatus
+  ) => Promise<MemoryMutationResult>
+  transcriptMemoryMerge: (
+    bookId: string | null,
+    keepId: string,
+    removeId: string
+  ) => Promise<MemoryMutationResult>
   transcriptCancelAnalysis: (bookId: string, sessionId: string) => Promise<void>
   transcriptBuildFindingBookmark: (
     bookId: string,
