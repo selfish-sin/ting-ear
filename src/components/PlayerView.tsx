@@ -561,7 +561,7 @@ export default function PlayerView({
         note: ''
       })
       if (result === 'removed') showToast('info', '书签已取消')
-      else if (result === 'failed') showToast('error', '取消书签失败')
+      else if (result === 'failed') showToast('error', '书签操作失败')
     },
     [currentBook, currentChapter, sentences, toggleBookmark, showToast]
   )

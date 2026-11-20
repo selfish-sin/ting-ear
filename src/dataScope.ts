@@ -5,8 +5,12 @@
 
 export interface DataDirJsonFile {
   name: string
-  /** 清空后写入的形态：数组文件 `[]`，映射/状态文件 `{}` */
-  empty: '[]' | '{}'
+  /**
+   * 清空方式：
+   * - `'[]'`：写入空数组（数组型文件；Windows 文件被占用时删不掉，截断更稳）
+   * - `'delete'`：直接删除（映射/状态型文件，缺文件即空状态，避免空 `{}` 触发「账本缺少版本号」告警）
+   */
+  empty: '[]' | 'delete'
 }
 
 /** 数据目录顶层的 JSON 文件 */
@@ -17,10 +21,10 @@ export const DATA_DIR_JSON_FILES: readonly DataDirJsonFile[] = [
   { name: 'logs.json', empty: '[]' },
   { name: 'bookmarks.json', empty: '[]' },
   { name: 'albums.json', empty: '[]' },
-  { name: 'ai-history.json', empty: '{}' },
-  { name: 'ingest-status.json', empty: '{}' },
-  { name: 'kb-dashboard-cache.json', empty: '{}' },
-  { name: 'wiki-sync.json', empty: '{}' }
+  { name: 'ai-history.json', empty: 'delete' },
+  { name: 'ingest-status.json', empty: 'delete' },
+  { name: 'kb-dashboard-cache.json', empty: 'delete' },
+  { name: 'wiki-sync.json', empty: 'delete' }
 ]
 
 /**

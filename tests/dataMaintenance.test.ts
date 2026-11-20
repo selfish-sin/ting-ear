@@ -63,6 +63,11 @@ async function run(): Promise<void> {
     }
     for (const entry of DATA_DIR_JSON_FILES) {
       const path = join(dir, entry.name)
+      if (entry.empty === 'delete') {
+        // 映射/状态型文件直接删除：缺文件即空状态
+        assert.equal(existsSync(path), false, `${entry.name} 应被删除`)
+        continue
+      }
       assert.equal(existsSync(path), true, `${entry.name} 应保留为空文件`)
       assert.equal(readFileSync(path, 'utf-8'), entry.empty)
     }

@@ -17,6 +17,15 @@ import {
 function emptyJsonFile(dataDir: string, entry: DataDirJsonFile, result: ClearDataResult): void {
   const filePath = join(dataDir, entry.name)
   if (!existsSync(filePath)) return
+  if (entry.empty === 'delete') {
+    try {
+      rmSync(filePath, { force: true })
+      result.removed.push(entry.name)
+    } catch (error) {
+      result.failed.push({ path: entry.name, error: String(error) })
+    }
+    return
+  }
   try {
     // 先写空内容：Windows 下文件被占用时删不掉，但通常还能截断
     writeFileSync(filePath, entry.empty, 'utf-8')

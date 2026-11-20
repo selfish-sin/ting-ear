@@ -109,6 +109,12 @@ export function migrateDataDir(sourceDir: string, targetDir: string): MigrationR
     return { success: false, migrated: false, conflicts: plan.conflicts, error: plan.error }
   }
 
+  // 首次安装还没建数据目录：目标建好即算完成，不必报错
+  if (!existsSync(source)) {
+    mkdirSync(target, { recursive: true })
+    return { success: true, migrated: false, moved: 0 }
+  }
+
   const items = readdirSync(source)
   if (items.length === 0) {
     mkdirSync(target, { recursive: true })
