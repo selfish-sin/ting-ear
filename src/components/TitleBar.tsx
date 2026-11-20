@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Minus, Square, X, Copy, Maximize2, Minimize2, Keyboard } from 'lucide-react'
 import { useSettingsStore } from '../stores/settingsStore'
+import { useTranscriptStore } from '../stores/transcriptStore'
 
 interface TitleBarProps {
   /** 沉浸阅读时：极简透明，仅保留窗控 */
@@ -18,6 +19,8 @@ interface TitleBarProps {
 export default function TitleBar({ immersive = false, onToggleImmersive, onShowShortcuts }: TitleBarProps) {
   const [isMaximized, setMaximized] = useState(false)
   const settings = useSettingsStore((s) => s.settings)
+  /** 麦克风采集状态：常驻在标题栏，面板收起/沉浸阅读时也能看见 */
+  const recording = useTranscriptStore((s) => s.recording)
 
   useEffect(() => {
     window.api?.windowSetAlwaysOnTop(settings.windowAlwaysOnTop)
@@ -45,7 +48,17 @@ export default function TitleBar({ immersive = false, onToggleImmersive, onShowS
 
   if (immersive) {
     return (
-      <div className="titlebar-drag absolute top-0 left-0 right-0 z-modal flex h-7 select-none items-center justify-end bg-transparent">
+      <div className="titlebar-drag absolute top-0 left-0 right-0 z-modal flex h-7 select-none items-center bg-transparent">
+        {recording && (
+          <span
+            className="titlebar-no-drag ml-2 flex items-center gap-1 text-[11px] text-red-500"
+            title="正在录音（麦克风已开启）"
+            role="status"
+          >
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" aria-hidden />
+            录音中
+          </span>
+        )}
         <div className="titlebar-no-drag ml-auto flex h-full items-stretch opacity-60 transition-opacity hover:opacity-100">
           {onToggleImmersive && (
             <button type="button" onClick={onToggleImmersive} className={btn} title="退出沉浸">
@@ -77,7 +90,18 @@ export default function TitleBar({ immersive = false, onToggleImmersive, onShowS
 
   return (
     <div className="panel-chrome titlebar-drag flex h-8 select-none items-stretch border-b border-line/5 bg-surface/55">
-      <div className="min-w-0 flex-1" />
+      <div className="flex min-w-0 flex-1 items-center pl-3">
+        {recording && (
+          <span
+            className="flex items-center gap-1 text-[11px] text-red-500"
+            title="正在录音（麦克风已开启）"
+            role="status"
+          >
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" aria-hidden />
+            录音中
+          </span>
+        )}
+      </div>
       <div className="titlebar-no-drag flex h-full flex-shrink-0 items-stretch">
         {onShowShortcuts && (
           <button type="button" onClick={onShowShortcuts} className={btn} title="键盘快捷键（?）">

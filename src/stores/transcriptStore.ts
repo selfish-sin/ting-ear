@@ -15,6 +15,9 @@ interface TranscriptState {
   viewSession: TranscriptSession | null
   /** 全局快捷键 toggle 请求计数（App 统一收键，阅读页消费） */
   toggleRequestId: number
+  /** 麦克风是否正在采集（标题栏显示常驻「录音中」，不依赖面板是否展开） */
+  recording: boolean
+  setRecording: (recording: boolean) => void
   /** 记忆证据要求一次性聚焦的段（打开历史会话后滚动到该段） */
   evidenceFocus: { sessionId: string; segmentId: string; requestId: number } | null
   pendingEvidence: { bookId: string; sessionId: string; segmentId: string } | null
@@ -42,6 +45,8 @@ export const useTranscriptStore = create<TranscriptState>((set, get) => ({
   viewSessionId: null,
   viewSession: null,
   toggleRequestId: 0,
+  recording: false,
+  setRecording: (recording) => set({ recording }),
   evidenceFocus: null,
   pendingEvidence: null,
   requestPendingEvidence: (pendingEvidence) => set({ pendingEvidence }),
@@ -88,6 +93,7 @@ export const useTranscriptStore = create<TranscriptState>((set, get) => ({
       sessions: [],
       viewSessionId: null,
       viewSession: null,
+      recording: false,
       evidenceFocus: null,
       pendingEvidence: null
     })

@@ -41,6 +41,7 @@ import { entitiesForChapter, expandSearchTerms } from '../../utils/atlasView'
 import { useRecorder } from '../../hooks/useRecorder'
 import { ChapterNavLog } from '../../utils/chapterNavLog'
 import { blobToWav16k } from '../../utils/audioConvert'
+import { decideRecordingShortcut } from '../../utils/recordingGuard'
 import TranscriptPanel from './TranscriptPanel'
 import { TranscriptMemoryPanel } from './TranscriptMemoryPanel'
 import type {
@@ -1135,14 +1136,32 @@ export function AiReaderContent({
     })
   }, [recorder.isRecording, currentSentenceIndex, currentBook])
 
-  // 全局快捷键由 App 统一收键，阅读页消费 toggle 请求
+  // 全局快捷键由 App 统一收键，阅读页消费 toggle 请求。
+  // 本组件离开阅读页只是隐藏不卸载，所以必须在这里挡：只有「AI 阅读 + 窗口可见 + 前台」才开麦，
+  // 否则在书架/听书/后台按快捷键会静默打开麦克风。停录不受限制。
   const toggleRequestId = useTranscriptStore((state) => state.toggleRequestId)
   const handledToggleRef = useRef(0)
   useEffect(() => {
     if (toggleRequestId === handledToggleRef.current) return
     handledToggleRef.current = toggleRequestId
+    const decision = decideRecordingShortcut({
+      isRecording: recorder.isRecording,
+      readerMode,
+      visible: typeof document === 'undefined' || document.visibilityState === 'visible',
+      focused: typeof document === 'undefined' || document.hasFocus()
+    })
+    if (!decision.allow) {
+      if (decision.reason) showToast?.('warning', decision.reason)
+      return
+    }
     void handleToggleRecording()
-  }, [toggleRequestId, handleToggleRecording])
+  }, [toggleRequestId, handleToggleRecording, readerMode, recorder.isRecording, showToast])
+
+  // 录音状态镜像到全局 store：标题栏常驻「录音中」，不依赖 AI 面板是否展开
+  const setRecordingFlag = useTranscriptStore((state) => state.setRecording)
+  useEffect(() => {
+    setRecordingFlag(recorder.isRecording)
+  }, [recorder.isRecording, setRecordingFlag])
 
   const handleJumpToSentence = useCallback(
     (sentenceIndex: number) => {
