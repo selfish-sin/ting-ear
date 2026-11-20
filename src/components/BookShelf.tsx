@@ -38,7 +38,6 @@ import { type ContextMenuGroup } from './ui/ContextMenu'
 import { EmptyState } from './ui/EmptyState'
 import { AppSelect } from './ui/AppSelect'
 import { SegmentedControl } from './ui/SegmentedControl'
-import AnchoredDropdown, { type DropdownAnchor } from './ui/AnchoredDropdown'
 
 interface BookShelfProps {
   /** 导入单文件；成功返回书籍，失败返回 null */
@@ -137,9 +136,6 @@ export default function BookShelf({
   const [sortBy, setSortBy] = useState<SortBy | 'custom'>('recent')
   const [viewMode, setViewMode] = useState<ViewMode>('grid')
   /** 工具条「导入 / 建专辑」下拉菜单 */
-  const [toolbarMenuOpen, setToolbarMenuOpen] = useState(false)
-  const [toolbarMenuAnchor, setToolbarMenuAnchor] = useState<DropdownAnchor | null>(null)
-  const toolbarMenuBtnRef = useRef<HTMLButtonElement>(null)
   const [shelfScale, setShelfScale] = useState<number>(() => {
     try {
       const raw = localStorage.getItem(SHELF_SCALE_KEY)
@@ -392,16 +388,6 @@ export default function BookShelf({
     },
     [toggleFavoriteInStore]
   )
-
-  /** 工具条菜单：打开时用按钮 rect 锚定面板 */
-  const toggleToolbarMenu = useCallback(() => {
-    const el = toolbarMenuBtnRef.current
-    if (el && !toolbarMenuOpen) {
-      const rect = el.getBoundingClientRect()
-      setToolbarMenuAnchor({ top: rect.bottom, left: rect.left, width: rect.width })
-    }
-    setToolbarMenuOpen((prev) => !prev)
-  }, [toolbarMenuOpen])
 
   // 以下卡片回调必须 useCallback 稳定引用：否则书架每次重渲染（播放进度 1.2s 一跳）
   // 都会让所有可见卡片 props 全变，卡片 memo 完全失效。
@@ -716,8 +702,14 @@ export default function BookShelf({
             </div>
           )
         })}
-        <button type="button" onClick={handleCreateAlbum} className="icon-btn-sm" title="新建专辑">
-          <Plus className="w-4 h-4" />
+        <button
+          type="button"
+          onClick={handleCreateAlbum}
+          className="icon-btn-sm"
+          title="新建专辑"
+          aria-label="新建专辑"
+        >
+          <FolderPlus className="w-4 h-4" />
         </button>
       </div>
 
@@ -745,6 +737,17 @@ export default function BookShelf({
               <span className="text-[10px] text-amber-500/80">常驻</span>
             )}
           </span>
+          {!isFavoritesAlbum(activeAlbum) && (
+            <button
+              type="button"
+              onClick={() => setIsAddContentOpen(true)}
+              className="ml-1 flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg dark:hover:bg-surface/10"
+              title="把已有书籍加入这个专辑"
+            >
+              <Plus className="h-3 w-3" />
+              添加内容
+            </button>
+          )}
         </div>
       )}
 
@@ -818,61 +821,25 @@ export default function BookShelf({
           />
         </button>
 
-        {/* 导入 / 建专辑：一个 icon-btn 收进下拉菜单 */}
+        {/* 导入与建专辑分成两个明确入口：文字按钮管导入，文件夹加号管建专辑 */}
         <button
-          ref={toolbarMenuBtnRef}
           type="button"
-          onClick={toggleToolbarMenu}
-          aria-haspopup="menu"
-          aria-expanded={toolbarMenuOpen}
-          className="icon-btn-sm"
-          title="导入 / 新建专辑"
+          onClick={() => void handleSelectFile()}
+          className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg dark:hover:bg-surface/10 dark:hover:text-fg-subtle"
+          title="导入书籍（支持 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI）"
         >
-          <Plus className="w-4 h-4" />
+          <Upload className="h-3.5 w-3.5" />
+          导入书籍
         </button>
-        <AnchoredDropdown
-          open={toolbarMenuOpen}
-          anchor={toolbarMenuAnchor}
-          onClose={() => setToolbarMenuOpen(false)}
-          align="right"
-          minWidth={168}
+        <button
+          type="button"
+          onClick={handleCreateAlbum}
+          className="icon-btn-sm"
+          title="新建专辑"
+          aria-label="新建专辑"
         >
-          <button
-            type="button"
-            onClick={() => {
-              setToolbarMenuOpen(false)
-              void handleSelectFile()
-            }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg transition-colors hover:bg-surface-muted dark:hover:bg-surface/5"
-          >
-            <Upload className="w-4 h-4" />
-            <span>导入书籍</span>
-          </button>
-          {activeAlbum && (
-            <button
-              type="button"
-              onClick={() => {
-                setToolbarMenuOpen(false)
-                setIsAddContentOpen(true)
-              }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg transition-colors hover:bg-surface-muted dark:hover:bg-surface/5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>添加内容</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setToolbarMenuOpen(false)
-              handleCreateAlbum()
-            }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg transition-colors hover:bg-surface-muted dark:hover:bg-surface/5"
-          >
-            <FolderPlus className="w-4 h-4" />
-            <span>新建专辑</span>
-          </button>
-        </AnchoredDropdown>
+          <FolderPlus className="h-4 w-4" />
+        </button>
 
         <span className="ml-auto border-l border-line pl-3 text-xs text-fg-subtle whitespace-nowrap">
           共 {displayBooks.length} 本
