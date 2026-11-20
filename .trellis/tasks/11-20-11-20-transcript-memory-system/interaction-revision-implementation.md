@@ -41,9 +41,14 @@
 
 ## 未完成 / 已知缺口
 
-1. **提问范围信息未落进对话历史**（D4 只完成「写本书当前对话」）。重开对话看不到「这条回答基于哪场录音」；`sendMessage` 交接的上下文只在本次发送生效，重新生成/编辑重发不带。
-2. **回答内联 [T]/[K] 不可点击**：目前只在发送确认框展示范围；回跳依赖后续把 `transcriptContext` 的 `segmentId` 映射持久化到消息。
-3. **单条记忆「问这条」未做**：只做面板范围级（本书/全局）。
-4. **pre-roll 未做**：首音节丢失仍在（`useRecorder` 阈值触发才起录，阈值前无缓冲）。无缝分片需改 PCM + 自编码 WAV，属独立切片。
-5. **本地 ASR 未接**：本机已有 `D:\projects\youtube_tool_v2\models` 的 FireRed sherpa-onnx int8 / silero VAD / whisper base+medium；接 Electron 需 `sherpa-onnx-node` + `asarUnpack` + 新 `IASRAdapter`（现有 `local` 是占位），按交接文档属「本轮明确不做」。
-6. **`pre-roll`/边界重叠/全程音频**：D6 裁决暂不做。
+1. **记忆材料不会随重新生成重发**：`AskContextSummary` 只存 `[K]`→claimId 映射，正文不在消息里；点「重新生成」时只重建口述材料（录音仍在当前会话时），记忆材料需重新点「问这条/问这些」。界面上编号仍可点，但模型这轮看不到记忆正文。
+2. **pre-roll 未做**：首音节丢失仍在（`useRecorder` 阈值触发才起录，阈值前无缓冲）。无缝分片需改 PCM + 自编码 WAV，属独立切片。
+3. **本地 ASR 未接**：本机已有 `D:\projects\youtube_tool_v2\models` 的 FireRed sherpa-onnx int8 / silero VAD / whisper base+medium；接 Electron 需 `sherpa-onnx-node` + `asarUnpack` + 新 `IASRAdapter`（现有 `local` 是占位），按交接文档属「本轮明确不做」。
+4. **LLM Wiki 只留了接入位**：`memoryContext.scope` 有 `'wiki'`、`[K]` 回跳对 wiki 给出「未接入」提示，实际检索未实现。
+5. **边界重叠 / 全程音频**：D6 裁决暂不做。
+
+## 已完成（在上一版「未完成」清单里）
+
+- 提问范围落盘：`AskContextSummary` 随用户消息进 `ai-history`，重开后仍显示「依据：本次口述 N 段 / 记忆 M 条」，助手消息通过同轮用户消息继承范围（主进程保存时不带，渲染层按轮归属补齐）。
+- 回答内联 `[T1]`/`[K1]` 可点击：`[T]` 复用 `pendingEvidence` 跨书回听链路（含「原段已删除」提示），`[K]` 打开记忆面板并滚到该条；编号超出范围保持纯文本。
+- 单条记忆「问这条」：面板每条记忆都带入口，组装时用 `claimIds` 只带这一条。
