@@ -49,6 +49,8 @@ interface Props {
   onOpenTextEvidence?: (evidence: TextEvidence) => void
   /** 口述证据：打开对应历史会话并聚焦段 */
   onOpenOralEvidence?: (evidence: OralEvidence) => void
+  /** 带上当前范围的记忆去对话里提问（book=本书，global=不分书的全局记忆） */
+  onAskMemory?: (scope: 'book' | 'global') => void
 }
 
 interface LoadedFiles {
@@ -96,7 +98,8 @@ export function TranscriptMemoryPanel({
   refreshToken = 0,
   showToast,
   onOpenTextEvidence,
-  onOpenOralEvidence
+  onOpenOralEvidence,
+  onAskMemory
 }: Props): ReactElement {
   const [scope, setScope] = useState<'book' | 'global'>(bookId ? 'book' : 'global')
   const [files, setFiles] = useState<LoadedFiles>({ book: null, global: null })
@@ -481,15 +484,26 @@ export function TranscriptMemoryPanel({
         <button
           type="button"
           onClick={() => setScope('global')}
+          title="不分书的通用认知（memory/global.json），不等于所有书记忆的聚合；跨书知识由 LLM Wiki 负责"
           className={`rounded px-2 py-0.5 text-[10px] transition-colors ${
             scope === 'global' ? 'bg-surface-muted text-fg' : 'text-fg-subtle hover:text-fg'
           }`}
         >
-          跨书
+          全局（不分书）
         </button>
         <span className="ml-auto text-[9px] text-fg-subtle">
           {currentFile ? `${currentFile.claims.length} 条 · r${currentFile.revision}` : ''}
         </span>
+        {onAskMemory && (
+          <button
+            type="button"
+            onClick={() => onAskMemory(scope)}
+            className="rounded border border-line px-1.5 py-0.5 text-[9px] text-primary hover:bg-surface-muted"
+            title="带上这一范围的记忆去对话里提问"
+          >
+            问这些
+          </button>
+        )}
         <button
           type="button"
           onClick={() => void load()}

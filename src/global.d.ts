@@ -1734,6 +1734,43 @@ export interface AiChatEntityCard {
   definition: string
 }
 
+/** 提问材料：本次口述的一段（编号 [T1]…） */
+export interface AiChatTranscriptSegment {
+  id: string
+  /** 会话内毫秒时钟 */
+  startTime: number
+  endTime: number
+  intent?: TranscriptSegment['intent']
+  text: string
+  /** true = 人工改稿（回答里不能当成 ASR 原话） */
+  edited?: boolean
+}
+
+export interface AiChatTranscriptContext {
+  sessionId: string
+  sessionStartTime: number
+  segments: AiChatTranscriptSegment[]
+  omitted?: { segments: number; chars: number }
+}
+
+/** 提问材料：一条认知记忆（编号 [K1]…） */
+export interface AiChatMemoryClaimRef {
+  id: string
+  bookId: string | null
+  kind: string
+  status: string
+  text: string
+  chapterKey?: string
+  evidence?: Array<{ sessionId: string; segmentIds: string[]; quote?: string }>
+}
+
+export interface AiChatMemoryContext {
+  /** book=本书记忆；global=不分书的全局记忆（memory/global.json）；wiki 预留给 LLM Wiki 只读检索 */
+  scope: 'book' | 'global' | 'wiki'
+  claims: AiChatMemoryClaimRef[]
+  omitted?: number
+}
+
 export interface AiChatPayload {
   bookId: string
   bookTitle: string
@@ -1753,6 +1790,13 @@ export interface AiChatPayload {
    * 全库会话不传（笔记没有跨书归属信息）。
    */
   notes?: AiChatNoteRef[]
+  /**
+   * 本次口述材料（转写台「问这次口述」）：自带 12000 字符封顶，不参与 60000 丢弃链。
+   * 引用编号独立命名空间 [T1]…，与 [N]/[W]/[M] 不混号。
+   */
+  transcriptContext?: AiChatTranscriptContext
+  /** 本书记忆/全局记忆材料：自带 4000 字符封顶，引用编号 [K1]… */
+  memoryContext?: AiChatMemoryContext
   /**
    * 本章实体卡（来自书籍索引）：帮助模型理解称谓与指代。
    * 自带 2000 字符封顶；只作背景，不参与 [N]/[W]/[M] 引用编号。

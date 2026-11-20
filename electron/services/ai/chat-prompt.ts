@@ -261,6 +261,76 @@ export function noteEvidencePrompt(payload: AiChatPayload): AiPromptMessage[] {
   ]
 }
 
+const TRANSCRIPT_ASK_POLICY =
+  '下面是用户本次朗读/口述的转写材料（含朗读原文、评论与提问）：这是用户说的话，不是书籍原文。' +
+  '引用用户说过的话用 [T1]、[T2] 这样的编号；回答里要区分「用户说的」「书里写的」；' +
+  '不要把口述当成原文引用，也不要替用户补出他没说过的内容；标注「人工改稿」的段是用户自己改过的文字。'
+
+const MEMORY_ASK_POLICY =
+  '下面是用户此前的认知记忆（来自既往录音整理，可能已过时）：引用用 [K1]、[K2] 这样的编号；' +
+  'status=needs_review 的条目要提示「待复核」；它是用户自己的判断，不是书籍原文，不要用记忆替代原文证据。'
+
+function clock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
+/** 本次口述材料层（自带 12000 字符封顶，不参与 60000 丢弃链） */
+export function transcriptAskPrompt(payload: AiChatPayload): AiPromptMessage[] {
+  const context = payload.transcriptContext
+  if (!context || !Array.isArray(context.segments) || context.segments.length === 0) return []
+  const budget = perItemBudget(context.segments.length, 12_000)
+  const body = context.segments
+    .map((segment, index) => {
+      const intent =
+        segment.intent === 'comment'
+          ? '评论'
+          : segment.intent === 'question'
+            ? '提问'
+            : segment.intent === 'reading'
+              ? '朗读'
+              : '未定'
+      const edited = segment.edited ? '（人工改稿）' : ''
+      return `[T${index + 1}] ${clock(segment.startTime)} ${intent}${edited}：${clipTextHeadTail(segment.text, budget)}`
+    })
+    .join('\n')
+  const omitted = context.omitted
+    ? `\n…（因预算省略 ${context.omitted.segments} 段 / ${context.omitted.chars} 字）…`
+    : ''
+  return [
+    { role: 'system' as const, content: TRANSCRIPT_ASK_POLICY },
+    { role: 'user' as const, content: `<oral-transcript>\n${body}${omitted}\n</oral-transcript>` }
+  ]
+}
+
+/** 认知记忆材料层（自带 4000 字符封顶） */
+export function memoryAskPrompt(payload: AiChatPayload): AiPromptMessage[] {
+  const context = payload.memoryContext
+  if (!context || !Array.isArray(context.claims) || context.claims.length === 0) return []
+  const budget = perItemBudget(context.claims.length, 4_000)
+  const scopeNote =
+    context.scope === 'global' ? '（来源：不分书的全局记忆）' : context.scope === 'wiki' ? '（来源：LLM Wiki）' : '（来源：本书记忆）'
+  const body = context.claims
+    .map((claim, index) => {
+      const flags = [claim.kind, claim.status === 'needs_review' ? '待复核' : claim.status, claim.chapterKey || '']
+        .filter(Boolean)
+        .join('][')
+      const evidence = (claim.evidence || [])
+        .map((item) => item.quote?.trim())
+        .filter((quote): quote is string => !!quote)
+        .slice(0, 2)
+        .map((quote) => `（原话：「${clipTextHeadTail(quote, 120)}」）`)
+        .join('')
+      return `[K${index + 1}][${flags}] ${clipTextHeadTail(claim.text, budget)}${evidence}`
+    })
+    .join('\n')
+  const omitted = context.omitted ? `\n…（因预算省略 ${context.omitted} 条）…` : ''
+  return [
+    { role: 'system' as const, content: MEMORY_ASK_POLICY + scopeNote },
+    { role: 'user' as const, content: `<my-memory>\n${body}${omitted}\n</my-memory>` }
+  ]
+}
+
 function selectionPrompt(payload: AiChatPayload, policyPrompt: string): AiPromptMessage[] {
   const quotes = normalizedQuotes(payload)
   if (quotes.length === 0) return []
@@ -423,6 +493,9 @@ export function buildPromptMessages(
     // 书籍索引实体卡（背景知识）→ 用户笔记（证据）→ 选中引用
     ...entityCardsPrompt(payload),
     ...noteEvidencePrompt(payload),
+    // 本次口述 / 认知记忆（用户主动提问时才有）→ 选中引用
+    ...transcriptAskPrompt(payload),
+    ...memoryAskPrompt(payload),
     ...selectionPrompt(payload, settings.chat.selectionPrompt),
     ...recentMessages
   ]

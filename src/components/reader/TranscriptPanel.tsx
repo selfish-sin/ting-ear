@@ -41,6 +41,8 @@ interface Props {
   onClearAnalysis?: () => void
   /** 清除删除墓碑（重新整理后才会重新出现） */
   onRestoreRemovedFindings?: () => void
+  /** 带着这次口述去对话里提问 */
+  onAskTranscript?: () => void
   onForceMemory?: () => void
   onCancelAnalysis?: () => void
   onPushFinding?: (findingId: string) => void
@@ -156,6 +158,7 @@ export default function TranscriptPanel({
   onDeleteFinding,
   onClearAnalysis,
   onRestoreRemovedFindings,
+  onAskTranscript,
   onForceMemory,
   onCancelAnalysis,
   onPushFinding,
@@ -806,6 +809,16 @@ export default function TranscriptPanel({
             className="mt-1.5 w-full rounded-xl border border-line px-3 py-1.5 text-[11px] text-fg-muted transition-colors hover:bg-surface-muted disabled:opacity-50"
           >
             {exporting ? '导出中…' : '导出 Markdown'}
+          </button>
+        )}
+        {session && !isRecording && onAskTranscript && (
+          <button
+            type="button"
+            onClick={onAskTranscript}
+            disabled={session.segments.length === 0}
+            className="mt-1.5 w-full rounded-xl border border-line px-3 py-1.5 text-[11px] text-primary transition-colors hover:bg-surface-muted disabled:opacity-50"
+          >
+            问这次口述…
           </button>
         )}
         {session && hasResult && (

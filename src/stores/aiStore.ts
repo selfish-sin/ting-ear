@@ -6,8 +6,10 @@ import type {
   AiChatDoneEvent,
   AiChatErrorEvent,
   AiChatEntityCard,
+  AiChatMemoryContext,
   AiChatMessage,
   AiChatNoteRef,
+  AiChatTranscriptContext,
   AiChatSourcesEvent,
   AiChatSuggestionsEvent,
   AiConvScope,
@@ -111,7 +113,23 @@ interface AiState {
   refreshNmemStatus: (force?: boolean) => Promise<void>
   refreshBookIngestStatus: () => Promise<void>
   syncCurrentBookToNmem: () => Promise<boolean>
-  sendMessage: (text: string, options?: { forceTools?: boolean; forceToolName?: string }) => Promise<boolean>
+  sendMessage: (
+    text: string,
+    options?: {
+      forceTools?: boolean
+      forceToolName?: string
+      transcriptContext?: AiChatTranscriptContext
+      memoryContext?: AiChatMemoryContext
+    }
+  ) => Promise<boolean>
+  /** 提问材料交接（转写台/记忆面板设置）：下一条消息带上后清空 */
+  pendingAskContext: {
+    transcriptContext?: AiChatTranscriptContext
+    memoryContext?: AiChatMemoryContext
+  } | null
+  setPendingAskContext: (
+    context: { transcriptContext?: AiChatTranscriptContext; memoryContext?: AiChatMemoryContext } | null
+  ) => void
   cancelStream: () => Promise<void>
   clearHistory: () => Promise<void>
   loadConversations: () => Promise<void>
@@ -351,7 +369,12 @@ export const useAiStore = create<AiState>((set, get) => {
   const startGeneration = async (
     promptMessages: AiHistoryMessage[],
     assistantPlaceholder: AiChatMessage,
-    options?: { forceTools?: boolean; forceToolName?: string },
+    options?: {
+      forceTools?: boolean
+      forceToolName?: string
+      transcriptContext?: AiChatTranscriptContext
+      memoryContext?: AiChatMemoryContext
+    },
     /** 原位覆写 index 处的助手消息（重新生成用，不追加新消息） */
     inPlaceIndex?: number
   ): Promise<boolean> => {
@@ -466,6 +489,9 @@ export const useAiStore = create<AiState>((set, get) => {
         quotes,
         notes: noteRefs.length > 0 ? noteRefs : undefined,
         entityCards: entityCards.length > 0 ? entityCards : undefined,
+        // 用户主动提问时带的口述/记忆材料（编号 [T]/[K]，与书文引用分命名空间）
+        ...(options?.transcriptContext ? { transcriptContext: options.transcriptContext } : {}),
+        ...(options?.memoryContext ? { memoryContext: options.memoryContext } : {}),
         scope,
         // 全库会话：把会话级指定书带给主进程，检索只在这几本里找（空=全库）
         bookIds: isGlobalScope ? activeConv?.focusedBookIds : undefined,
@@ -523,7 +549,10 @@ export const useAiStore = create<AiState>((set, get) => {
     pendingChatFocusRequestId: null,
     pendingDraft: null,
     pendingDraftRevision: 0,
-    pendingGlobalFocusBooks: null,    conversations: [],
+    pendingGlobalFocusBooks: null,
+    pendingAskContext: null,
+    setPendingAskContext: (context) => set({ pendingAskContext: context }),
+    conversations: [],
     activeConvId: null,
     currentChapterKey: null,
     forceCallMode: [],
@@ -921,8 +950,20 @@ export const useAiStore = create<AiState>((set, get) => {
         activeConvId
       }))
 
+      // 提问材料（转写台/记忆面板交接）只在这一次发送生效，发完即清
+      const pendingAsk = get().pendingAskContext
+      const mergedOptions = {
+        ...options,
+        ...(options?.transcriptContext || pendingAsk?.transcriptContext
+          ? { transcriptContext: options?.transcriptContext ?? pendingAsk?.transcriptContext }
+          : {}),
+        ...(options?.memoryContext || pendingAsk?.memoryContext
+          ? { memoryContext: options?.memoryContext ?? pendingAsk?.memoryContext }
+          : {})
+      }
+      if (pendingAsk) set({ pendingAskContext: null })
       // 强制调用模式由 startGeneration 统一读取（编辑重发/重新生成/重试也生效）
-      return startGeneration(promptMessages, assistantMessage, options)
+      return startGeneration(promptMessages, assistantMessage, mergedOptions)
     },
 
     cancelStream: async () => {

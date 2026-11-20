@@ -34,6 +34,7 @@ import { useTranscriptStore } from '../../stores/transcriptStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { resolveTranscriptChapter } from '../../utils/transcriptEvidence'
 import { resolveSegmentText } from '../../utils/transcriptText'
+import { buildMemoryAskContext, buildTranscriptAskContext } from '../../utils/transcriptAskContext'
 import { AsrUploadQueue } from '../../utils/asrUploadQueue'
 import { entitiesForChapter, expandSearchTerms } from '../../utils/atlasView'
 import { useRecorder } from '../../hooks/useRecorder'
@@ -43,6 +44,8 @@ import TranscriptPanel from './TranscriptPanel'
 import { TranscriptMemoryPanel } from './TranscriptMemoryPanel'
 import type {
   AiChapterTitleItem,
+  AiChatMemoryContext,
+  AiChatTranscriptContext,
   AsrEngineConfig,
   Block,
   BookData,
@@ -270,6 +273,11 @@ export function AiReaderContent({
   const [memoryResult, setMemoryResult] = useState<TranscriptMemoryResult | null>(null)
   const [memoryRefreshToken, setMemoryRefreshToken] = useState(0)
   const [forceMemoryConfirm, setForceMemoryConfirm] = useState(false)
+  /** 待确认的提问材料（口述 / 记忆）；确认后才挂到下一次发送 */
+  const [askConfirm, setAskConfirm] = useState<{
+    transcriptContext?: AiChatTranscriptContext
+    memoryContext?: AiChatMemoryContext
+  } | null>(null)
   const memoryEnabled = useSettingsStore((state) => state.settings.transcript?.memoryEnabled === true)
   const [memoryRetryBusy, setMemoryRetryBusy] = useState(false)
   const [activeTranscriptSentence, setActiveTranscriptSentence] = useState<number | null>(null)
@@ -1457,6 +1465,68 @@ export function AiReaderContent({
     )
   }, [mutateAnalysis])
 
+  /** 问这次口述：组装材料 → 确认范围 → 交接给下一次发送 */
+  const handleAskTranscript = useCallback(() => {
+    const session = useTranscriptStore.getState().getDisplayedSession()
+    if (!session) return
+    if (recorder.isRecording || analysisBusy) {
+      showToast?.('warning', '录音或整理中不能提问，请先停录')
+      return
+    }
+    const context = buildTranscriptAskContext(session)
+    if (!context) {
+      showToast?.('warning', '这次录音还没有可用的转写文本')
+      return
+    }
+    setAskConfirm({ transcriptContext: context })
+  }, [analysisBusy, recorder.isRecording, showToast])
+
+  /** 问这些记忆：按面板范围（本书 / 不分书的全局）组装 */
+  const handleAskMemory = useCallback(
+    async (scope: 'book' | 'global') => {
+      const bookId = currentBook?.id
+      if (scope === 'book' && !bookId) {
+        showToast?.('warning', '还没有打开书，只能问全局记忆')
+        return
+      }
+      try {
+        const result = await window.api.transcriptMemoryGet(scope === 'book' ? bookId! : null)
+        if (!result.success) {
+          showToast?.('error', `读取记忆失败：${result.error || '未知错误'}`)
+          return
+        }
+        const context = buildMemoryAskContext(result.file.claims, scope)
+        if (!context) {
+          showToast?.('warning', '这一范围还没有可用记忆')
+          return
+        }
+        setAskConfirm({ memoryContext: context })
+      } catch (error) {
+        showToast?.(
+          'error',
+          `读取记忆失败：${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    },
+    [currentBook?.id, showToast]
+  )
+
+  const askConfirmDescription = askConfirm?.transcriptContext
+    ? `将把这次口述的 ${askConfirm.transcriptContext.segments.length} 段${
+        askConfirm.transcriptContext.omitted
+          ? `（另省略 ${askConfirm.transcriptContext.omitted.segments} 段）`
+          : ''
+      }和你的问题一起发送给当前对话模型；回答里用 [T1]… 标注出处。`
+    : askConfirm?.memoryContext
+      ? `将把${
+          askConfirm.memoryContext.scope === 'book' ? '本书记忆' : '全局（不分书）记忆'
+        }的 ${askConfirm.memoryContext.claims.length} 条${
+          askConfirm.memoryContext.omitted
+            ? `（另省略 ${askConfirm.memoryContext.omitted} 条）`
+            : ''
+        }和你的问题一起发送给当前对话模型；回答里用 [K1]… 标注出处。`
+      : ''
+
   const handleDeepDive = useCallback((findingId: string) => {
     const session = useTranscriptStore.getState().getDisplayedSession()
     const finding = session?.analysis?.findings.find((item) => item.id === findingId)
@@ -2544,6 +2614,7 @@ export function AiReaderContent({
                     showToast={showToast}
                     onOpenTextEvidence={handleOpenTextEvidence}
                     onOpenOralEvidence={(evidence) => void handleOpenOralEvidence(evidence)}
+                    onAskMemory={(scope) => void handleAskMemory(scope)}
                   />
                 ) : (
                 <TranscriptPanel
@@ -2569,6 +2640,7 @@ export function AiReaderContent({
                   onDeleteFinding={handleDeleteFinding}
                   onClearAnalysis={handleClearAnalysis}
                   onRestoreRemovedFindings={handleRestoreRemovedFindings}
+                  onAskTranscript={handleAskTranscript}
                   onExport={() => void handleExport()}
                   exporting={exporting}
                   analysisBusy={analysisBusy}
@@ -2628,6 +2700,26 @@ export function AiReaderContent({
           </button>
         ))}
       </AnchoredDropdown>
+
+      <ConfirmDialog
+        open={askConfirm !== null}
+        title="把这些材料带入提问"
+        description={askConfirmDescription}
+        confirmLabel="去提问"
+        cancelLabel="取消"
+        onConfirm={() => {
+          const context = askConfirm
+          setAskConfirm(null)
+          if (!context) return
+          const aiState = useAiStore.getState()
+          aiState.setPendingAskContext(context)
+          aiState.requestDraft('')
+          setAiPanelMounted(true)
+          setAiPanelOpen(true)
+          setRightPanelTab('chat')
+        }}
+        onCancel={() => setAskConfirm(null)}
+      />
 
       <ConfirmDialog
         open={forceMemoryConfirm}
