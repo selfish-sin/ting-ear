@@ -68,12 +68,12 @@ function Toast({ toast, onRemove }: { toast: ToastItem; onRemove: (id: string) =
 
   return (
     <div
-      className={`pointer-events-auto relative overflow-hidden flex items-center gap-2
+      className={`pointer-events-auto relative overflow-hidden flex items-center
         pl-2.5 pr-2 rounded-2xl
         bg-surface/90
         border border-line/80
         shadow-card backdrop-blur-md
-        ${compact ? 'py-1.5 min-w-[180px] max-w-[320px] gap-2' : 'py-2.5 min-w-[280px] max-w-[400px] gap-3'}
+        ${compact ? 'gap-2 py-1.5 min-w-[180px] max-w-[320px]' : 'gap-3 py-2.5 min-w-[280px] max-w-[400px]'}
         ${isExiting ? 'toast-exit' : 'toast-enter'}`}
     >
       <div
