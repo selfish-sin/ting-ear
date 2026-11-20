@@ -4,7 +4,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档状态 | 需求交接（未实施）。功能源码与测试保持 v1 提交时的版本，以下需求尚待实现 |
+| 文档状态 | 需求交接（已实施，2026-11-20）。完成情况、裁决与剩余缺口见 [实施记录](./interaction-revision-implementation.md) |
 | 代码基线 | `6335c61`（2026-11-20，工作树干净）。文中 `文件:行号` 基于该提交；若行号漂移，以符号名为准 |
 | 测试基线 | `npm test` 112 个测试文件全绿、`npm run typecheck` 通过（见 `.trellis/spec/memory-layer.md`） |
 | 生效范围 | 开发版。日常版目录与红线见 `.trellis/spec/two-editions.md` |
