@@ -8,6 +8,7 @@ import type {
   TranscriptSession
 } from '../../src/global'
 import { chapterKey } from '../../src/utils/bookData'
+import { normalizeQuote, similarity } from '../utils/quoteText'
 import type { TranscriptService } from './transcript-service'
 
 type ChatMessage = { role: 'system' | 'user'; content: string }
@@ -424,27 +425,6 @@ function anchorAt(
     quote: (book.sentences[sentenceIndex] || content).slice(0, 120),
     content
   }
-}
-
-function normalizeQuote(value?: string): string {
-  return (value || '')
-    .toLowerCase()
-    .replace(/[\s，。！？、；：""''（）()《》〈〉【】…—\-.,!?;:'"`~]/g, '')
-}
-
-function similarity(left: string, right: string): number {
-  const a = bigrams(normalizeQuote(left))
-  const b = bigrams(normalizeQuote(right))
-  if (a.size === 0 || b.size === 0) return 0
-  let shared = 0
-  for (const item of a) if (b.has(item)) shared++
-  return (2 * shared) / (a.size + b.size)
-}
-
-function bigrams(text: string): Set<string> {
-  const set = new Set<string>()
-  for (let index = 0; index < text.length - 1; index++) set.add(text.slice(index, index + 2))
-  return set
 }
 
 function normalizeSegmentResult(raw: Record<string, unknown>): SegmentResult {
