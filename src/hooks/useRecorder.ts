@@ -137,7 +137,6 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
   const sampleRateRef = useRef(48_000)
   const sessionStartRef = useRef(0)
   const elapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const stoppingRef = useRef(false)
   const lastLevelRef = useRef(0)
 
   const cleanup = useCallback(() => {
@@ -177,9 +176,12 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     onErrorRef.current?.(next)
   }, [])
 
-  /** 当前段编成 WAV 并上报；keepSamples 之外的部分（静音尾巴）丢掉 */
+  /**
+   * 当前段编成 WAV 并上报；keepSamples 之外的部分（静音尾巴）丢掉。
+   * endTime 按"实际保留下来的音频长度"算，不按 flush 时刻算，否则时间轴会比音频长半秒多。
+   */
   const flushSegment = useCallback(
-    (endAt: number, voicedMs: number, keepSamples?: number) => {
+    (voicedMs: number, keepSamples?: number) => {
       const segment = segmentRef.current
       segmentRef.current = null
       if (!segment) return
@@ -188,7 +190,8 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
       if (raw.length === 0) return
       const keep = Math.max(0, Math.min(raw.length, keepSamples ?? raw.length))
       if (keep === 0) return
-      const pcm16k = downsampleTo16k(raw.subarray(0, keep), sampleRateRef.current)
+      const rate = sampleRateRef.current
+      const pcm16k = downsampleTo16k(raw.subarray(0, keep), rate)
       if (pcm16k.length === 0) return
       const wav = encodeWav16k(pcm16k)
       const blob = new Blob([wav], { type: 'audio/wav' })
@@ -199,14 +202,15 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
         onDiagnosticRef.current?.({ type: 'short-dropped', voicedMs: Math.round(voicedMs) })
         return
       }
+      const keptMs = (keep / rate) * 1000
       onSegmentRef.current({
         id: globalThis.crypto?.randomUUID?.() || `seg-${Date.now()}`,
         blob,
         mimeType: 'audio/wav',
         format: 'wav',
         startTime: Math.max(0, Math.round(segment.startAt - sessionStartRef.current)),
-        endTime: Math.max(0, Math.round(endAt - sessionStartRef.current)),
-        durationMs: Math.round(endAt - segment.startAt),
+        endTime: Math.max(0, Math.round(segment.startAt + keptMs - sessionStartRef.current)),
+        durationMs: Math.round(keptMs),
         voicedMs: Math.round(voicedMs),
         ...(voicedMs < speechFloor ? { shortSpeech: true } : {})
       })
@@ -242,7 +246,6 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
         lastLevelRef.current = rms
         setLevel(rms)
       }
-      const wasSpeaking = segmenterRef.current.isSpeaking
       const events = segmenterRef.current.feed(rms, now)
       let startedThisFrame = false
       for (const event of events) {
@@ -250,15 +253,16 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
           startedThisFrame = true
           onDiagnosticRef.current?.({ type: 'speech-start' })
           beginSegment(now)
-        } else {
-          const segment = segmentRef.current
-          if (!segment) continue
-          // 段尾只留 END_PAD_MS 静音；max-duration 时 lastVoice≈now，等于原样收尾
-          const keepMs = Math.max(0, segment.lastVoiceAt - segment.startAt + END_PAD_MS)
-          const keepSamples = Math.round((keepMs / 1000) * rate)
-          flushSegment(now, event.voicedMs, keepSamples)
-          // 30s 边界继续说话：新段从当前时刻开始，缓冲天然连续，无缝隙
-          if (event.reason === 'max-duration' && segmenterRef.current.isSpeaking) {
+          continue
+        }
+        const segment = segmentRef.current
+        if (!segment) continue
+        if (event.reason === 'max-duration') {
+          // 本帧音频在切点之前：先并入上一段再收尾，否则每次 20s 边界都会丢掉一帧（≈85ms）
+          segment.chunks.push(new Float32Array(frame))
+          flushSegment(event.voicedMs)
+          if (segmenterRef.current.isSpeaking) {
+            // 语音继续：新段从切点开始，缓冲天然连续，不需要回捞
             segmentRef.current = {
               chunks: [],
               startAt: now,
@@ -268,13 +272,14 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
             }
             startedThisFrame = true
           }
+          continue
         }
+        // 静音收尾：段尾只留 END_PAD_MS，后面的静音不进文件
+        const keepMs = Math.max(0, segment.lastVoiceAt - segment.startAt + END_PAD_MS)
+        flushSegment(event.voicedMs, Math.round((keepMs / 1000) * rate))
       }
       const segment = segmentRef.current
-      if (!segment) {
-        if (wasSpeaking && !segmenterRef.current.isSpeaking) return
-        return
-      }
+      if (!segment) return
       if (segmenterRef.current.isSpeaking && rms > segmenterRef.current.currentThreshold) {
         segment.lastVoiceAt = now
       }
@@ -327,7 +332,6 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
         Math.ceil((PRE_ROLL_MS / 1000) * rate) + FRAME_SAMPLES * 2
       )
       sessionStartRef.current = performance.now()
-      stoppingRef.current = false
       segmenterRef.current.reset()
       segmentRef.current = null
       setIsRecording(true)
@@ -351,7 +355,7 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
       // 有声时长从 VAD 判定发声算起（不含 pre-roll），否则纯噪声段会被 pre-roll 撑成"有声"
       const voicedMs = Math.max(0, endAt - segment.voiceStartAt)
       const keepMs = Math.max(0, endAt - segment.startAt)
-      flushSegment(endAt, Math.max(voicedMs, segment.voicedMs), Math.round((keepMs / 1000) * rate))
+      flushSegment(Math.max(voicedMs, segment.voicedMs), Math.round((keepMs / 1000) * rate))
     },
     [flushSegment]
   )
@@ -361,7 +365,6 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     setIsRecording(false)
     if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current)
     elapsedTimerRef.current = null
-    stoppingRef.current = true
     // 用户往往说完就点停：先补录 150ms 尾巴，避免最后一个字被截断
     if (segmentRef.current) {
       await new Promise<void>((resolve) => setTimeout(resolve, STOP_TAIL_PAD_MS))
@@ -377,7 +380,6 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
 
   useEffect(() => {
     return () => {
-      stoppingRef.current = true
       finishCurrent(performance.now())
       cleanup()
     }

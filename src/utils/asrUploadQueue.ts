@@ -62,7 +62,9 @@ export function classifyAsrError(message: string): {
   if (/http\s*5\d\d|服务暂时过载|服务不可用|502|503|504/.test(text)) {
     return { kind: 'server', retryable: true }
   }
-  if (/http\s*40[0134]|api key|权限|未填写|过大|为空|不存在|不支持/.test(text)) {
+  if (
+    /http\s*40[0134]|api key|权限|未填写|过大|为空|不存在|不支持|只接受|本地模型缺失/.test(text)
+  ) {
     return { kind: 'fatal', retryable: false }
   }
   return { kind: 'unknown', retryable: true }

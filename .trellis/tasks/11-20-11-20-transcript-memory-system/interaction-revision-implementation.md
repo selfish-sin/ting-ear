@@ -43,7 +43,7 @@
 
 | 片 | commit | 内容 |
 |---|---|---|
-| PCM | `4d7c1a8` | 录音改为 PCM 连续采集（getUserMedia → ScriptProcessor → 16k 单声道 WAV）：起录前回捞 400ms 环形缓冲补首音节、20s 强制切段直接切缓冲（无重启缝隙）、段尾只留 250ms 静音；`PcmRingBuffer`/`downsampleTo16k`/`encodeWav16k` 纯函数 + 单测；Electron 交互用例改为 PCM 帧驱动 |
+| PCM | `c0de40a` | 录音改为 PCM 连续采集（getUserMedia → ScriptProcessor → 16k 单声道 WAV）：起录前回捞 400ms 环形缓冲补首音节、20s 强制切段直接切缓冲（无重启缝隙）、段尾只留 250ms 静音；`PcmRingBuffer`/`downsampleTo16k`/`encodeWav16k` 纯函数 + 单测；Electron 交互用例改为 PCM 帧驱动 |
 | 本地 ASR | 见最新提交 | 新增内置引擎「本地・FireRedASR2（sherpa-onnx）」：常驻 Python 边车（模型只加载一次）、stdin/stdout 行协议、请求串行、180s 超时自动重启；只收 16k wav；设置页可填模型目录/解释器/线程；本地引擎不需要 API Key，云端仍校验 |
 
 实测（`npx tsx scripts/local-asr-check.ts <wav>`，本机 FireRed int8 + 4 线程）：

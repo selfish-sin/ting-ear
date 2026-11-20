@@ -284,6 +284,8 @@ export class LocalSherpaAsrAdapter implements IASRAdapter {
   readonly engineId: string
   readonly engineName: string
   readonly capabilities
+  /** 本适配器当前使用的边车 key（配置变化时用来回收旧进程） */
+  private sidecarKey = ''
 
   constructor(private readonly config: AsrEngineConfig) {
     this.engineId = config.id
@@ -313,9 +315,14 @@ export class LocalSherpaAsrAdapter implements IASRAdapter {
     const modelDir = resolveModelDir(this.config)
     const threads = Number(this.config.localThreads) > 0 ? Number(this.config.localThreads) : 4
     const key = `${python}|${modelDir}|${threads}`
+    // 改过配置（模型目录/解释器/线程）就收掉旧进程，避免常驻 Python 越攒越多
+    if (this.sidecarKey && this.sidecarKey !== key) {
+      sidecars.get(this.sidecarKey)?.kill()
+      sidecars.delete(this.sidecarKey)
+    }
+    this.sidecarKey = key
     const existing = sidecars.get(key)
     if (existing) return existing
-    // 配置变了就换新进程，旧的不再复用（避免模型/线程参数串味）
     const created = new SherpaSidecar(python, modelDir, threads)
     sidecars.set(key, created)
     return created

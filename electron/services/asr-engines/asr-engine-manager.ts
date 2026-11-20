@@ -165,9 +165,10 @@ export class AsrEngineManager {
       const cfg = this.config.find((item) => item.id === target)
       return {
         success: false,
-        error: cfg?.type === 'local'
-          ? '本地转写引擎首版未实现'
-          : `转写引擎不可用：${target}`
+        error:
+          cfg?.type === 'local'
+            ? '这个本地引擎是旧占位项，请改用「本地・FireRedASR2」'
+            : `转写引擎不可用：${target}`
       }
     }
     try {

@@ -38,7 +38,10 @@ async function main(): Promise<void> {
       classifyAsrError('服务暂时过载（HTTP 503）').kind === 'server' &&
       classifyAsrError('API Key 无效（HTTP 401）').kind === 'fatal' &&
       !classifyAsrError('API Key 无效（HTTP 401）').retryable &&
-      classifyAsrError('接口地址不存在（HTTP 404）').retryable === false
+      classifyAsrError('接口地址不存在（HTTP 404）').retryable === false &&
+      // 本地引擎的配置类错误重试没有意义（每轮都要拉起 1.2GB 模型）
+      classifyAsrError('本地引擎只接受 wav（当前录音已是 16k wav）').retryable === false &&
+      classifyAsrError('本地模型缺失：encoder.int8.onnx').retryable === false
     )
   })
 
