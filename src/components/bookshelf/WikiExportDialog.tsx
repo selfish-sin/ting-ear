@@ -39,39 +39,49 @@ export default function WikiExportDialog({ book, onClose, onExported, showToast 
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [force, setForce] = useState(false)
   const [progress, setProgress] = useState<WikiExportProgress | null>(null)
   const [result, setResult] = useState<WikiExportResult | null>(null)
   const exportingRef = useRef(false)
+  const bookIdRef = useRef(book?.id)
 
   useEffect(() => {
-    if (!book) return
-    let cancelled = false
-    setPreview(null)
-    setError(null)
-    setResult(null)
-    setProgress(null)
-    setLoading(true)
-    void window.api
-      .wikiPreviewExport(book.id)
-      .then((res) => {
-        if (cancelled) return
+    bookIdRef.current = book?.id
+  }, [book?.id])
+
+  const loadPreview = useCallback(
+    async (options?: { keepResult?: boolean }) => {
+      if (!book) return
+      const requestBookId = book.id
+      if (!options?.keepResult) {
+        setPreview(null)
+        setResult(null)
+        setProgress(null)
+        setForce(false)
+      }
+      setError(null)
+      setLoading(true)
+      try {
+        const res = await window.api.wikiPreviewExport(requestBookId)
+        if (bookIdRef.current !== requestBookId) return
         if (isError(res)) {
           setError(res)
           return
         }
         setPreview(res)
         setSelected(new Set(res.chapters.filter((item) => item.defaultSelected).map((item) => item.chapterKey)))
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError({ ok: false, code: 'httpError', error: String(err) })
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [book])
+      } catch (err) {
+        if (bookIdRef.current === requestBookId) setError({ ok: false, code: 'httpError', error: String(err) })
+      } finally {
+        if (bookIdRef.current === requestBookId) setLoading(false)
+      }
+    },
+    [book]
+  )
+
+  useEffect(() => {
+    void loadPreview()
+  }, [loadPreview])
 
   useEffect(() => {
     const off = window.api.onWikiExportProgress((payload) => {
@@ -87,6 +97,10 @@ export default function WikiExportDialog({ book, onClose, onExported, showToast 
   )
   const selectedChars = useMemo(
     () => selectedChapters.reduce((sum, item) => sum + item.chars, 0),
+    [selectedChapters]
+  )
+  const exportedSelected = useMemo(
+    () => selectedChapters.filter((item) => item.status === 'exported').length,
     [selectedChapters]
   )
 
@@ -108,7 +122,8 @@ export default function WikiExportDialog({ book, onClose, onExported, showToast 
     try {
       const res = await window.api.wikiExportBook({
         bookId: book.id,
-        chapterKeys: Array.from(selected)
+        chapterKeys: Array.from(selected),
+        force
       })
       if (isError(res)) {
         showToast('error', res.error)
@@ -128,13 +143,15 @@ export default function WikiExportDialog({ book, onClose, onExported, showToast 
         showToast('info', '已取消导出，已完成章节已保留')
       }
       onExported?.()
+      // 导出后重拉预览，让章节状态从「未导出/内容已变」翻成「已导出」
+      await loadPreview({ keepResult: true })
     } catch (err) {
       showToast('error', `导出失败：${String(err)}`)
     } finally {
       exportingRef.current = false
       setExporting(false)
     }
-  }, [book, preview, selected, showToast, onExported])
+  }, [book, preview, selected, force, showToast, onExported, loadPreview])
 
   const handleCancel = useCallback(async () => {
     if (!book) return
@@ -184,6 +201,19 @@ export default function WikiExportDialog({ book, onClose, onExported, showToast 
                 <span>已导出 {preview.alreadyExported} 章</span>
                 <span>内容已变 {preview.stale} 章</span>
               </div>
+              <label className="mb-2 flex items-start gap-2 text-[11px] text-fg-subtle">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 accent-primary"
+                  checked={force}
+                  disabled={exporting}
+                  onChange={(e) => setForce(e.target.checked)}
+                />
+                <span>
+                  强制重写已导出章节
+                  <span className="ml-1">（不勾选时，正文未变的章节会跳过；换项目不需要勾选）</span>
+                </span>
+              </label>
               <div className="divide-y divide-line overflow-hidden rounded-lg border border-line/80">
                 {preview.chapters.map((chapter) => (
                   <label
@@ -205,6 +235,11 @@ export default function WikiExportDialog({ book, onClose, onExported, showToast 
                         <span>{chapter.parts > 1 ? `拆 ${chapter.parts} 个文件` : '单文件'}</span>
                         {chapter.excludeReason === 'reference' ? <span>默认跳过：参考文献/附录</span> : null}
                         {chapter.excludeReason === 'empty' ? <span>空章</span> : null}
+                        {chapter.leftoverPaths?.length ? (
+                          <span className="text-amber-500">
+                            旧分包残留 {chapter.leftoverPaths.length} 个，需在 Wiki 侧手动清理
+                          </span>
+                        ) : null}
                       </span>
                     </span>
                     <span className={`shrink-0 text-[11px] ${STATUS_CLASS[chapter.status]}`}>
@@ -251,7 +286,9 @@ export default function WikiExportDialog({ book, onClose, onExported, showToast 
                 ? `${progress.phase === 'writing' ? '写入' : progress.phase === 'skipped' ? '跳过' : '失败'}：${progress.chapterTitle}（${progress.done}/${progress.total}）`
                 : '正在导出…'
               : preview
-                ? `已选 ${selectedChapters.length} 章 · ${selectedChars.toLocaleString()} 字符`
+                ? `已选 ${selectedChapters.length} 章 · ${selectedChars.toLocaleString()} 字符${
+                    !force && exportedSelected > 0 ? ` · 其中 ${exportedSelected} 章已导出，将被跳过` : ''
+                  }`
                 : ''}
           </div>
           <div className="flex shrink-0 items-center gap-2">
