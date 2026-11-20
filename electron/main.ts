@@ -41,6 +41,9 @@ import { registerTtsHandlers } from './ipc/ttsHandlers'
 import { registerAsrHandlers } from './ipc/asrHandlers'
 import { registerTranscriptHandlers } from './ipc/transcriptHandlers'
 import { registerTranscriptMemoryHandlers } from './ipc/transcriptMemoryHandlers'
+import { registerMemoryDreamHandlers } from './ipc/memoryDreamHandlers'
+import type { MemoryDreamController } from './ipc/memoryDreamHandlers'
+import { createEmptyDreamStatus } from './services/ai/memory-dream-contract'
 import { AsrEngineManager } from './services/asr-engines/asr-engine-manager'
 import { TranscriptService } from './services/transcript-service'
 import { TranscriptAnalysisService } from './services/transcript-analysis'
@@ -356,6 +359,13 @@ app.whenReady().then(async () => {
     }
   })
   registerTranscriptMemoryHandlers(logService, memoryStore)
+  const memoryDreamController: MemoryDreamController = {
+    getStatus: () =>
+      createEmptyDreamStatus(activeSettings.get().transcript?.memoryEnabled === true),
+    runNow: async () => ({ ok: false, error: '后台记忆整理尚未就绪' }),
+    cancel: async () => ({ ok: true })
+  }
+  registerMemoryDreamHandlers(activeLog, memoryDreamController)
   registerTtsHandlers(logService, engineManager)
   registerAsrHandlers(logService, asrEngineManager)
   registerTranscriptHandlers(

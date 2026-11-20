@@ -344,6 +344,55 @@ export interface TranscriptMemoryResult {
   error?: string
 }
 
+// === 后台记忆整合（Dream） ===
+
+export type DreamTrigger = 'threshold' | 'startup' | 'idle' | 'daily' | 'manual'
+export type DreamPhase = 'light' | 'rem' | 'deep' | 'done' | 'failed' | 'cancelled'
+export type DreamQueueItemStatus = 'pending' | 'running' | 'failed' | 'done'
+
+export interface DreamQueueItem {
+  bookId: string
+  sessionId: string
+  inputFingerprint: string
+  /** 评论/提问有效字数（correctedText 优先） */
+  chars: number
+  /** 评论/提问段数 */
+  segments: number
+  chapterKeys: string[]
+  createdAt: string
+  attempts: number
+  lastError?: string
+  status: DreamQueueItemStatus
+}
+
+export interface DreamRunRecord {
+  runId: string
+  trigger: DreamTrigger
+  phase: DreamPhase
+  startedAt: string
+  finishedAt?: string
+  scanned: number
+  staged: number
+  consolidated: number
+  applied: number
+  skipped: number
+  failed: number
+  modelCalls: number
+  promptChars: number
+  themes?: string[]
+  error?: string
+}
+
+export interface DreamStatus {
+  enabled: boolean
+  running: boolean
+  queueCount: number
+  queueChars: number
+  lastRun: DreamRunRecord | null
+  nextRunAt: string | null
+  lastError: string | null
+}
+
 // === LLM Wiki 联通（连接 + 书源导出） ===
 
 export interface WikiSettings {
@@ -660,6 +709,14 @@ export interface Api {
   ) => Promise<{ status: 'started' | 'failed'; error?: string }>
   /** 独立记忆整合结果事件（不进入主分析状态机） */
   onTranscriptMemoryResult: (callback: (result: TranscriptMemoryResult) => void) => () => void
+  /** 后台记忆整合状态（只读） */
+  memoryDreamStatus: () => Promise<DreamStatus>
+  /** 手动触发一次后台整合 */
+  memoryDreamRun: () => Promise<{ ok: boolean; error?: string }>
+  /** 取消当前后台整合 */
+  memoryDreamCancel: () => Promise<{ ok: boolean }>
+  /** 后台整合状态变化推送 */
+  onMemoryDreamChanged: (callback: (status: DreamStatus) => void) => () => void
   /** 读取书级（bookId）或全局（null）记忆文件 */
   transcriptMemoryGet: (bookId: string | null) => Promise<MemoryGetResult>
   transcriptMemoryUpdate: (
@@ -2450,8 +2507,20 @@ export interface AppSettings {
   transcript?: {
     audioRetention: 'keep' | 'recent' | 'none'
     recentSessions: number
-    /** 伴读记忆（每次停录额外一次 aux 调用）；默认关闭 */
+    /** 伴读记忆（后台整合）；默认关闭 */
     memoryEnabled?: boolean
+    /** 触发一次后台整合所需的累计有效字数 */
+    memoryMinChars?: number
+    /** 单会话进入整合所需的最少评论/提问段数 */
+    memoryMinSegments?: number
+    /** 系统空闲多少分钟后允许补跑 */
+    dreamIdleMinutes?: number
+    /** 每日全库维护时间 HH:mm */
+    dreamDailyAt?: string
+    /** 启动后多少秒允许补跑 */
+    dreamStartupDelaySec?: number
+    /** 单次最多处理的会话数 */
+    dreamMaxSessionsPerRun?: number
   }
   /** LLM Wiki 联动（默认关闭） */
   wiki?: WikiSettings

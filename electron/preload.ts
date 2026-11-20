@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { BookDeleteResult } from '../src/global'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { AtlasProgress, PlayerSnapshot, SubtitleStyle } from '../src/global'
+import { MEMORY_DREAM_CHANNELS } from './services/ai/memory-dream-contract'
 
 // Custom APIs for renderer
 const api = {
@@ -205,6 +206,14 @@ const api = {
     const handler = (_event: unknown, result: unknown): void => callback(result)
     ipcRenderer.on('transcript:memoryResult', handler)
     return () => ipcRenderer.removeListener('transcript:memoryResult', handler)
+  },
+  memoryDreamStatus: () => ipcRenderer.invoke(MEMORY_DREAM_CHANNELS.status),
+  memoryDreamRun: () => ipcRenderer.invoke(MEMORY_DREAM_CHANNELS.run),
+  memoryDreamCancel: () => ipcRenderer.invoke(MEMORY_DREAM_CHANNELS.cancel),
+  onMemoryDreamChanged: (callback: (status: unknown) => void) => {
+    const handler = (_event: unknown, status: unknown): void => callback(status)
+    ipcRenderer.on(MEMORY_DREAM_CHANNELS.changed, handler)
+    return () => ipcRenderer.removeListener(MEMORY_DREAM_CHANNELS.changed, handler)
   },
   onWindowWillHide: (callback: () => void) => {
     const handler = (): void => callback()

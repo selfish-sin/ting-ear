@@ -6,6 +6,7 @@ import { DEFAULT_CLEAN_RULES } from '../../src/cleanRules'
 import { DEFAULT_SHORTCUTS, normalizeShortcuts } from '../../src/shortcuts'
 import { DEFAULT_WIKI_SETTINGS, normalizeWikiSettings } from '../../src/wikiSettings'
 import { mergeAiSettings } from './ai/ai-config'
+import { DEFAULT_DREAM_SETTINGS, normalizeDreamSettings } from './ai/memory-dream-contract'
 import { atomicWriteFile } from '../utils/atomicWrite'
 
 const defaultFloatingBall: FloatingBallSettings = {  enabled: true,
@@ -28,7 +29,8 @@ const defaultFloatingBall: FloatingBallSettings = {  enabled: true,
 const defaultTranscriptSettings: NonNullable<AppSettings['transcript']> = {
   audioRetention: 'keep',
   recentSessions: 10,
-  memoryEnabled: false
+  memoryEnabled: false,
+  ...DEFAULT_DREAM_SETTINGS
 }
 
 const defaultSettings: AppSettings = {
@@ -103,7 +105,8 @@ export class SettingsService {
           shortcuts: normalizeShortcuts(parsed.shortcuts),
           transcript: {
             ...defaultTranscriptSettings,
-            ...(parsed.transcript || {})
+            ...(parsed.transcript || {}),
+            ...normalizeDreamSettings(parsed.transcript)
           },
           wiki: normalizeWikiSettings(parsed.wiki),
           cleanRules:
@@ -145,6 +148,15 @@ export class SettingsService {
         this.settings.cleanRules ??
         DEFAULT_CLEAN_RULES,
       ai: mergeAiSettings(settings.ai ?? this.settings.ai),
+      transcript: {
+        ...defaultTranscriptSettings,
+        ...(this.settings.transcript || {}),
+        ...(settings.transcript || {}),
+        ...normalizeDreamSettings({
+          ...(this.settings.transcript || {}),
+          ...(settings.transcript || {})
+        })
+      },
       wiki: normalizeWikiSettings(settings.wiki ?? this.settings.wiki)
     }
     try {
