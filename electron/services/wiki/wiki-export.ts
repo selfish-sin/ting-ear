@@ -141,9 +141,9 @@ function resolveStatus(
 ): { status: WikiChapterSyncStatus; leftoverPaths: string[] } {
   const saved = record?.chapters?.[key]
   if (!saved) return { status: 'notExported', leftoverPaths: [] }
-  if (saved.status === 'error') return { status: 'error', leftoverPaths: [] }
   // 账本记的是别的项目：旧文件不在当前项目里，视为未导出（重新导出即可，不必 force）
   if (!sameProject(record, projectRoot)) return { status: 'notExported', leftoverPaths: [] }
+  if (saved.status === 'error') return { status: 'error', leftoverPaths: [] }
   if (saved.contentHash !== contentHash) return { status: 'stale', leftoverPaths: [] }
   // hash 相同但分包集合变了（改单章上限 / 句数变化后残留旧分包）：需要重导并提示残留文件
   const expected = new Set(expectedPaths)

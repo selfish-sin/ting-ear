@@ -149,6 +149,13 @@ test('换 Wiki 项目后旧账本不再算已导出（P0）', () => {
 
   const sameRoot = buildWikiExportPreview(book, record, 0, 'D:/wiki-a')
   assert.equal(sameRoot.chapters[0].status, 'exported')
+
+  const failed = {
+    ...record,
+    chapters: { ...record.chapters, '0:0:2': { ...record.chapters['0:0:2'], status: 'error' as const } }
+  }
+  assert.equal(buildWikiExportPreview(book, failed, 0, 'D:/wiki-b').chapters[0].status, 'notExported')
+  assert.equal(buildWikiExportPreview(book, failed, 0, 'D:/wiki-a').chapters[0].status, 'error')
 })
 
 test('只改章节标题也会触发 stale', () => {

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { BookData, WikiSettings } from '../src/global'
+import type { BookData, WikiExportProgress, WikiSettings } from '../src/global'
 import { normalizeWikiSettings } from '../src/wikiSettings'
 import { WikiExportService } from '../electron/services/wiki/wiki-export-service'
 import { WikiSyncStore } from '../electron/services/wiki/wiki-sync-store'
@@ -16,7 +16,7 @@ const BOOK: BookData = {
   chapters: [{ title: '第一章', startIndex: 0, sentenceCount: 3 }]
 } as unknown as BookData
 
-function makeHarness() {
+function makeHarness(options?: { onEmit?: (progress: WikiExportProgress) => void }) {
   const dataDir = mkdtempSync(join(tmpdir(), 'tingear-wiki-svc-data-'))
   const rootA = mkdtempSync(join(tmpdir(), 'tingear-wiki-svc-a-'))
   const rootB = mkdtempSync(join(tmpdir(), 'tingear-wiki-svc-b-'))
@@ -34,7 +34,7 @@ function makeHarness() {
     getSettings: () => settings,
     loadBook: async (bookId) => (bookId === book.id ? book : null),
     syncStore: store,
-    emit: () => undefined,
+    emit: options?.onEmit ?? (() => undefined),
     log: () => undefined,
     appVersion: 'test'
   })
@@ -131,4 +131,44 @@ test('force 可重写已导出章节，标题变化与分包残留都会触发�
   if (split.ok) assert.equal(split.exported, 1)
   assert.ok(existsSync(exportedFile(harness.rootA, 'ch-0-0-3-p1.md')))
   assert.ok(existsSync(exportedFile(harness.rootA, 'ch-0-0-3-p2.md')))
+})
+
+test('取消导出后已写章节保留，未写章节状态不变', async (t) => {
+  let serviceRef: WikiExportService | null = null
+  let writes = 0
+  const harness = makeHarness({
+    onEmit: (progress) => {
+      if (progress.phase !== 'writing') return
+      writes += 1
+      if (writes === 1) serviceRef?.cancel('book-1')
+    }
+  })
+  t.after(harness.cleanup)
+  harness.setBook({
+    ...BOOK,
+    chapters: [
+      { title: '第一章', startIndex: 0, sentenceCount: 1 },
+      { title: '第二章', startIndex: 1, sentenceCount: 1 },
+      { title: '第三章', startIndex: 2, sentenceCount: 1 }
+    ]
+  } as unknown as BookData)
+  serviceRef = harness.service
+
+  const result = await harness.service.exportBook({ bookId: 'book-1' })
+  assert.equal(result.ok, true)
+  if (result.ok) {
+    assert.equal(result.status, 'cancelled')
+    assert.equal(result.exported, 1)
+    assert.equal(result.failed, 0)
+  }
+  assert.ok(existsSync(exportedFile(harness.rootA, 'ch-0-0-1.md')))
+  assert.ok(!existsSync(exportedFile(harness.rootA, 'ch-1-1-1.md')))
+
+  const preview = await harness.service.preview('book-1')
+  assert.equal(preview.ok, true)
+  if (preview.ok) {
+    assert.equal(preview.chapters[0].status, 'exported')
+    assert.equal(preview.chapters[1].status, 'notExported')
+    assert.equal(preview.chapters[2].status, 'notExported')
+  }
 })
