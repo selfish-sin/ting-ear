@@ -119,6 +119,8 @@ export interface TranscriptSegment {
   editedText?: string
   /** 人工稿最后保存时间（epoch ms） */
   editedAt?: number
+  /** 短语音段（如「嗯/对」）：已保留上传，需要显式标记而不是静默丢弃 */
+  shortSpeech?: boolean
   status: TranscriptSegmentStatus
   error?: string
   intent?: 'reading' | 'comment' | 'question' | 'unknown'

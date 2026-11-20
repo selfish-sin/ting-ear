@@ -34,6 +34,7 @@ import { useTranscriptStore } from '../../stores/transcriptStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { resolveTranscriptChapter } from '../../utils/transcriptEvidence'
 import { resolveSegmentText, segmentHasText } from '../../utils/transcriptText'
+import { AsrUploadQueue } from '../../utils/asrUploadQueue'
 import { entitiesForChapter, expandSearchTerms } from '../../utils/atlasView'
 import { useRecorder } from '../../hooks/useRecorder'
 import { ChapterNavLog } from '../../utils/chapterNavLog'
@@ -188,6 +189,11 @@ function ensureChapterBlocks(
 function findChapterBySentence(structure: StructuredChapter[], sentenceIndex: number): number {
   const index = structure.findIndex((chapter) => sentenceIndex >= chapter.sentenceRange[0] && sentenceIndex < chapter.sentenceRange[1])
   return index >= 0 ? index : 0
+}
+
+/** 只有"格式不支持"类拒绝才值得转 wav 重传；限流/超时/鉴权转码只会白花 CPU */
+function needsWavFallback(error: string | undefined): boolean {
+  return /webm|format|格式|不支持|unsupported|请求被拒绝|HTTP 400/i.test(error || '')
 }
 
 export function AiReaderContent({
@@ -558,6 +564,35 @@ export function AiReaderContent({
     }
   }, [showToast])
 
+  const showToastRef = useRef(showToast)
+  showToastRef.current = showToast
+  /**
+   * 上传队列：并发 2（勿把长录音的段同时打满）、段级重试 1 轮、429 全局冷却 8s。
+   * 经验取自 youtube_tool_v2 云端 ASR 分片上传（8 路并发 / 429 冷却 / 退避上限），
+   * 实时逐段上传的数据量更小，取更保守的一组值。
+   */
+  const asrQueueRef = useRef<AsrUploadQueue | null>(null)
+  if (!asrQueueRef.current) {
+    asrQueueRef.current = new AsrUploadQueue({
+      concurrency: 2,
+      maxAttempts: 2,
+      cooldownMs: 8000,
+      onEvent: (event) => {
+        if (event.type === 'failed') {
+          showToastRef.current?.(
+            'error',
+            `转写失败（第 ${event.attempts} 次尝试）：${event.error}`
+          )
+        } else if (event.type === 'cooldown') {
+          showToastRef.current?.(
+            'warning',
+            `识别服务限流，剩余段将在 ${Math.max(1, Math.round((event.until - Date.now()) / 1000))}s 后继续`
+          )
+        }
+      }
+    })
+  }
+
   /**
    * 段处理：bookId/sessionId/engineId 全部来自任务登记时的快照。
    * 迟到结果只更新原会话，当前已换书/换会话时只写盘不碰 UI。
@@ -569,6 +604,7 @@ export function AiReaderContent({
         blob: Blob
         startTime: number
         endTime: number
+        shortSpeech?: boolean
       },
       bookId: string,
       sessionId: string,
@@ -580,8 +616,9 @@ export function AiReaderContent({
         if (currentBookIdRef.current !== bookId) return
         useTranscriptStore.getState().setSession(next)
       }
+      let audio: ArrayBuffer
       try {
-        const audio = await recorded.blob.arrayBuffer()
+        audio = await recorded.blob.arrayBuffer()
         const { audioRef } = await window.api.transcriptSaveAudio(
           bookId,
           sessionId,
@@ -598,18 +635,30 @@ export function AiReaderContent({
           chapterRef: nav?.chapterKey,
           chapterTitle: nav?.title,
           rawText: '',
-          status: 'transcribing'
+          status: 'transcribing',
+          ...(recorded.shortSpeech ? { shortSpeech: true } : {})
         }
-        let next = await window.api.transcriptAppendSegment(bookId, sessionId, draft)
+        const next = await window.api.transcriptAppendSegment(bookId, sessionId, draft)
         applyIfCurrent(next)
-
+      } catch (error) {
+        showToastRef.current?.(
+          'error',
+          `转写段落盘失败：${error instanceof Error ? error.message : String(error)}`
+        )
+        return
+      }
+      const queue = asrQueueRef.current
+      if (!queue) return
+      await queue.enqueue(recorded.id, async (attempt) => {
         let result = await window.api.asrTranscribe(audio, 'webm', engineId)
-        if (!result.success) {
+        // 只有格式类拒绝才值得转 16k 单声道 wav 重传；限流/超时转码是白费 CPU
+        if (!result.success && attempt === 1 && needsWavFallback(result.error)) {
           try {
             const wav = await blobToWav16k(recorded.blob)
             const fallback = await window.api.asrTranscribe(wav, 'wav', engineId)
-            if (fallback.success) result = fallback
-            else result = { ...fallback, error: fallback.error || result.error }
+            result = fallback.success
+              ? fallback
+              : { ...fallback, error: fallback.error || result.error }
           } catch (convertError) {
             console.warn('[Transcript] webm→wav 兜底失败', convertError)
           }
@@ -617,17 +666,24 @@ export function AiReaderContent({
         const patch: Partial<TranscriptSegment> = result.success
           ? { rawText: result.text || '', status: 'transcribed', error: undefined }
           : { status: 'failed', error: result.error || '转写失败' }
-        next = await window.api.transcriptUpdateSegment(bookId, sessionId, recorded.id, patch)
-        applyIfCurrent(next)
-        if (!result.success) showToast?.('error', `转写失败：${result.error || '未知错误'}`)
-      } catch (error) {
-        showToast?.(
-          'error',
-          `转写段处理失败：${error instanceof Error ? error.message : String(error)}`
-        )
-      }
+        try {
+          const next = await window.api.transcriptUpdateSegment(
+            bookId,
+            sessionId,
+            recorded.id,
+            patch
+          )
+          applyIfCurrent(next)
+        } catch (writeError) {
+          return {
+            success: false,
+            error: `写入转写结果失败：${writeError instanceof Error ? writeError.message : String(writeError)}`
+          }
+        }
+        return { success: result.success, error: result.error }
+      })
     },
-    [showToast]
+    []
   )
 
   const recorder = useRecorder({

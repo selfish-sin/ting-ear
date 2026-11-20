@@ -19,7 +19,12 @@ export interface VadConfig {
 export const DEFAULT_VAD_CONFIG: VadConfig = {
   silenceMs: 1000,
   minSpeechMs: 800,
-  maxSegmentMs: 30_000,
+  /**
+   * 单段上限 20s：云端 ASR 分片实证区间是 8–30s（youtube_tool_v2 的
+   * ASR_CHUNK_MIN/MAX 与 silero max_speech 都取 20s），再短会拉低中文准确率与语种判定。
+   * 20s 让文字更早出现，同时把强制切段次数压到 30s 的 2/3。
+   */
+  maxSegmentMs: 20_000,
   minRms: 0.008,
   noiseMultiplier: 2.6
 }

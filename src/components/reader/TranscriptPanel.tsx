@@ -415,6 +415,14 @@ export default function TranscriptPanel({
                         {INTENT_LABEL[segment.intent] || segment.intent}
                       </span>
                     )}
+                    {segment.shortSpeech && (
+                      <span
+                        className="rounded bg-amber-500/10 px-1 py-px text-amber-600 dark:text-amber-400"
+                        title="这段有声时长很短（<800ms），识别结果可能不完整"
+                      >
+                        短语音
+                      </span>
+                    )}
                     {segment.editedText?.trim() && (
                       <span
                         className="rounded bg-primary/10 px-1 py-px text-primary"

@@ -22,15 +22,27 @@ export interface RecordedSegment {
   startTime: number
   endTime: number
   durationMs: number
+  /** 有声时长低于"正常语音"下限（如"嗯/对"）：保留上传但需要标记，不能静默丢 */
+  shortSpeech?: boolean
 }
 
 export interface UseRecorderOptions {
   onSegment: (segment: RecordedSegment) => void
   onError?: (error: RecorderError) => void
   silenceMs?: number
+  /** 正常语音时长下限：低于它只是打 shortSpeech 标记，不再丢弃 */
   minSpeechMs?: number
+  /** 保留下限：低于它的短促噪声仍丢弃（键盘/咳嗽） */
+  minKeepMs?: number
   maxSegmentMs?: number
 }
+
+/** 保留阈值：短于它的段按噪声丢弃；400ms 以上的应答（嗯/对/是的）必须保留并标记 */
+export const MIN_KEEP_VOICED_MS = 400
+/** VAD 采样间隔：从 100ms 降到 50ms，起录判定最多再早 50ms（首音节损失的采样窗口） */
+export const VAD_TICK_MS = 50
+/** 手动停录前补录的尾巴：防止最后一个字被 stop 截断 */
+const STOP_TAIL_PAD_MS = 150
 
 export interface UseRecorderResult {
   isRecording: boolean
@@ -75,7 +87,8 @@ function classifyError(error: unknown): RecorderError {
  * 录音 + 能量 VAD：
  * - 同一路 getUserMedia 流喂 AnalyserNode；
  * - 检测到语音才启动 MediaRecorder，静音 1000ms 结束本段（保证每段是独立完整 webm）；
- * - 最长 30s 强制切段，语音继续时自动接下一段；
+ * - 最长 20s 强制切段，语音继续时自动接下一段；
+ * - 400ms 以上的短语音保留上传并打 shortSpeech 标记，不再静默丢弃；
  * - 停止时释放麦克风轨道与 AudioContext。
  */
 export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
@@ -180,15 +193,19 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
       const durationMs = Math.round(endAt - state.startAt)
       const blob = new Blob(state.chunks, { type: recorder.mimeType || mimeTypeRef.current || 'audio/webm' })
       if (recorderRef.current === recorder) recorderRef.current = null
-      // 按有声时长而非整段时长过滤：短声必须先把录音段关掉，再由这里丢弃
-      if (blob.size > 0 && state.voicedMs >= (options.minSpeechMs ?? DEFAULT_VAD_CONFIG.minSpeechMs)) {
+      // 只有真正的噪声才丢；400ms 以上的短语音保留上传并打标，不再静默消失。
+      // 保留阈值不得高于调用方显式配置的 minSpeechMs（测试/特殊场景可能设得更低）。
+      const speechFloor = options.minSpeechMs ?? DEFAULT_VAD_CONFIG.minSpeechMs
+      const minKeep = Math.min(options.minKeepMs ?? MIN_KEEP_VOICED_MS, speechFloor)
+      if (blob.size > 0 && state.voicedMs >= minKeep) {
         onSegmentRef.current({
           id: globalThis.crypto?.randomUUID?.() || `seg-${Date.now()}`,
           blob,
           mimeType: blob.type || 'audio/webm',
           startTime: Math.max(0, Math.round(state.startAt - sessionStartRef.current)),
           endTime: Math.max(0, Math.round(endAt - sessionStartRef.current)),
-          durationMs
+          durationMs,
+          ...(state.voicedMs < speechFloor ? { shortSpeech: true } : {})
         })
       }
       settleSegment()
@@ -213,7 +230,7 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
         message: `录音启动失败：${startError instanceof Error ? startError.message : String(startError)}`
       })
     }
-  }, [emitError, options.minSpeechMs])
+  }, [emitError, options.minKeepMs, options.minSpeechMs])
 
   const finishSegment = useCallback((endAt: number, voicedMs?: number) => {
     const recorder = recorderRef.current
@@ -299,7 +316,7 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
       segmenterRef.current.reset()
       setIsRecording(true)
       setElapsedMs(0)
-      timerRef.current = setInterval(tick, 100)
+      timerRef.current = setInterval(tick, VAD_TICK_MS)
       elapsedTimerRef.current = setInterval(() => {
         setElapsedMs(Math.max(0, Math.round(performance.now() - sessionStartRef.current)))
       }, 500)
@@ -321,6 +338,15 @@ export function useRecorder(options: UseRecorderOptions): UseRecorderResult {
     stoppingRef.current = true
     restartAfterStopRef.current = false
     const completion = pendingSegmentRef.current
+    // 用户往往说完就点停：先把收尾时刻记进段状态（onstop 若在补录期间先到也不会丢段），
+    // 再补录 150ms 尾巴，避免最后一个字被 stop 截断。
+    const state = chunkStateRef.current
+    if (state && recorderRef.current) {
+      const markNow = performance.now()
+      state.endAt = markNow + STOP_TAIL_PAD_MS
+      state.voicedMs = Math.max(state.voicedMs, segmenterRef.current.currentVoicedMs(markNow))
+      await new Promise<void>((resolve) => setTimeout(resolve, STOP_TAIL_PAD_MS))
+    }
     const now = performance.now()
     finishSegment(now, segmenterRef.current.currentVoicedMs(now))
     if (completion) await completion
