@@ -145,7 +145,11 @@ function itemLine(item: MergedClaim): string {
 export function buildMemoryInjectionSection(input: MemoryInjectionInput): MemoryInjectionResult {
   const chapterKeys = chapterKeysOf(input.session)
   const queryText = queryTextOf(input.session)
-  const bookRanked = selectRanked(input.bookMemory.claims, {
+  // 书级文件理论上只含本书 claim；仍按 bookId 过滤，防脏数据跨书注入
+  const bookClaims = input.bookMemory.claims.filter(
+    (claim) => claim.bookId === null || claim.bookId === input.bookId
+  )
+  const bookRanked = selectRanked(bookClaims, {
     chapterKeys,
     queryText,
     global: false

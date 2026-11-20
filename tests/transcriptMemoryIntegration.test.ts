@@ -300,6 +300,18 @@ async function main(): Promise<void> {
     return session?.analysis?.status === 'done' && prompts.some((text) => text.includes('本次会话起始章'))
   })
 
+  // A→B→A：输入指纹变化后必须重新整合，不能一直吃旧 receipt
+  const roundsBeforeChange = memoryRound
+  await transcript.updateSegment('book-1', sessionB.id, 'seg-2', {
+    rawText: '补充一句：这里其实是前提'
+  })
+  await runAnalysis(sessionB.id)
+  await sleep(200)
+
+  await check('changed input fingerprint re-runs consolidation (A→B→A)', () => {
+    return memoryRound > roundsBeforeChange
+  })
+
   const beforeSkip = await readBookMemory()
   prompts.length = 0
   await runAnalysisWith('book-1', sessionA.id, { memoryConsolidation: 'skip' })
@@ -328,6 +340,21 @@ async function main(): Promise<void> {
 
   await check('retry reports a visible failure when memory is disabled', () => {
     return disabledRetry.status === 'failed' && (disabledRetry.error || '').includes('已关闭')
+  })
+
+  const roundsBeforeDisabledAuto = memoryRound
+  const disabledAuto = await disabled.run('book-1', sessionA.id, {
+    memoryConsolidation: 'auto'
+  })
+  if (disabledAuto.status === 'started') {
+    await waitUntil(
+      () => transcript.getSession('book-1', sessionA.id)?.analysis?.status === 'done'
+    )
+  }
+  await sleep(120)
+
+  await check('memoryEnabled=false never makes the second aux call on auto', () => {
+    return memoryRound === roundsBeforeDisabledAuto
   })
 
   rmSync(root, { recursive: true, force: true })

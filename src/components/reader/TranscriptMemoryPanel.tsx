@@ -176,7 +176,8 @@ export function TranscriptMemoryPanel({
   )
 
   useEffect(() => {
-    if (!bookId) setScope('global')
+    // 换书时回到本书视图；无书（全库页）时只能看跨书
+    setScope(bookId ? 'book' : 'global')
   }, [bookId])
 
   const scopeBookId = scope === 'book' ? bookId : null
@@ -185,8 +186,11 @@ export function TranscriptMemoryPanel({
   const retiredCount = groups.retired.length
 
   const focusClaim = useCallback((claimId: string) => {
-    const node = rowRefs.current.get(claimId)
-    node?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    // 前驱可能在「已退役」折叠区：先展开，等一帧渲染后再滚动
+    setExpandedRetired(true)
+    setTimeout(() => {
+      rowRefs.current.get(claimId)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }, 60)
   }, [])
 
   const renderEvidence = (claim: MemoryClaim): ReactElement[] => {
