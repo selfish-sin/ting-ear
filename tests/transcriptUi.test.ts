@@ -59,7 +59,7 @@ try {
     console.log(`  ${check.passed ? 'ok' : 'FAIL'} ${check.name}${check.detail ? ' ' + check.detail : ''}`)
   }
   assert.equal(result.status, 0, result.error?.message || result.stderr)
-  assert.equal(checks.length, 7)
+  assert.equal(checks.length, 9)
   assert.ok(checks.every((check) => check.passed))
 } finally {
   rmSync(testDir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 })

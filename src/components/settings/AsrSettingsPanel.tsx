@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ClipboardCopy, Pencil, Plus, RefreshCw, Trash2, Zap } from 'lucide-react'
 import type { AppSettings, AsrEngineConfig } from '../../global'
 import type { SettingsToast } from './types'
 import { SettingsCard, settingsBtnClass, settingsInputClass } from './primitives'
+import { useSettingsStore } from '../../stores/settingsStore'
+import { mergeAiSettings, resolveEngine } from '../../aiSettings'
+import { engineDisplayName } from './ai/shared'
 
 interface Props {
   showToast: SettingsToast
@@ -62,6 +65,11 @@ export default function AsrSettingsPanel({ showToast }: Props) {
   const [showDeploy, setShowDeploy] = useState(false)
   const [deployJson, setDeployJson] = useState('')
   const [settings, setSettings] = useState<AppSettings | null>(null)
+  const [savingRetention, setSavingRetention] = useState(false)
+  const retentionSavingRef = useRef(false)
+  const aux = resolveEngine(mergeAiSettings(settings?.ai), 'aux')
+  const auxEngine = settings?.ai?.engines.find((engine) =>
+    engine.baseUrl === aux.baseUrl && engine.model === aux.model)
 
   const loadSettings = useCallback(async () => {
     const current = await window.api?.loadSettings()
@@ -216,25 +224,36 @@ export default function AsrSettingsPanel({ showToast }: Props) {
   }
 
   const saveRetention = async (patch: Partial<NonNullable<AppSettings['transcript']>>) => {
-    if (!settings) return
-    const next: AppSettings = {
-      ...settings,
-      transcript: {
-        audioRetention: settings.transcript?.audioRetention || 'keep',
-        recentSessions: settings.transcript?.recentSessions || 10,
-        ...patch
-      }
-    }
-    setSettings(next)
+    if (!settings || retentionSavingRef.current) return
+    retentionSavingRef.current = true
+    setSavingRetention(true)
     try {
+      const current = await window.api.loadSettings()
+      if (!current) throw new Error('读取当前设置失败，请重试')
+      const next: AppSettings = {
+        ...current,
+        transcript: {
+          audioRetention: 'keep',
+          recentSessions: 10,
+          ...current.transcript,
+          ...patch
+        }
+      }
       const result = await window.api?.saveSettings(next)
       if (result && 'success' in result && !result.success) {
         showToast('error', result.error || '保存音频保留策略失败')
         return
       }
+      setSettings(next)
+      useSettingsStore.setState((state) => ({
+        settings: { ...state.settings, transcript: next.transcript }
+      }))
       showToast('success', '转写设置已保存')
     } catch (error) {
       showToast('error', `保存失败：${String(error)}`)
+    } finally {
+      retentionSavingRef.current = false
+      setSavingRetention(false)
     }
   }
 
@@ -513,6 +532,7 @@ export default function AsrSettingsPanel({ showToast }: Props) {
           <label className="text-[11px] text-fg-subtle">
             策略
             <select
+              disabled={savingRetention}
               value={settings?.transcript?.audioRetention || 'keep'}
               onChange={(event) =>
                 void saveRetention({
@@ -530,6 +550,7 @@ export default function AsrSettingsPanel({ showToast }: Props) {
             <label className="text-[11px] text-fg-subtle">
               保留会话数
               <input
+                disabled={savingRetention}
                 type="number"
                 min={1}
                 max={200}
@@ -560,11 +581,14 @@ export default function AsrSettingsPanel({ showToast }: Props) {
             </p>
             <p className="mt-1 text-[10px] leading-relaxed text-fg-subtle/80">
               每次停录会多一次模型调用，按当前「辅助模型」计费。
+              当前使用 {auxEngine ? engineDisplayName(auxEngine) : aux.model || '未配置模型'}。
+              辅助任务设为 auto 时跟随对话引擎。
             </p>
           </div>
           <button
             type="button"
             role="switch"
+            disabled={savingRetention}
             aria-checked={settings?.transcript?.memoryEnabled === true}
             onClick={() =>
               void saveRetention({

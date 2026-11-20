@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { TranscriptMemoryPanel } from '../../src/components/reader/TranscriptMemoryPanel'
 import { useRecorder } from '../../src/hooks/useRecorder'
 import TranscriptPanel from '../../src/components/reader/TranscriptPanel'
+import AsrSettingsPanel from '../../src/components/settings/AsrSettingsPanel'
+import { defaultSettings, useSettingsStore } from '../../src/stores/settingsStore'
 
 const delay = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
 const results: { name: string; passed: boolean; detail?: string }[] = []
@@ -73,6 +75,31 @@ async function run() {
       recordingError={null} onToggle={() => undefined} onPlaySegment={() => check('history playback button invokes its handler', true)} viewingHistory />)
     await delay()
     click('回听本段')
+
+    let savedSettings = {
+      ...defaultSettings,
+      transcript: { audioRetention: 'keep', recentSessions: 10, memoryEnabled: false }
+    }
+    ;(window as any).api = {
+      asrGetEngines: async () => [],
+      asrGetActiveEngine: async () => '',
+      loadSettings: async () => savedSettings,
+      saveSettings: async (next: any) => {
+        savedSettings = next
+        return { success: true }
+      }
+    }
+    root.render(<AsrSettingsPanel showToast={() => undefined} />)
+    await until(() => !!container.querySelector('[role="switch"]'))
+    ;(container.querySelector('[role="switch"]') as HTMLButtonElement).click()
+    await until(() => savedSettings.transcript.memoryEnabled)
+    check('enabling memory immediately updates the reader’s settings state',
+      useSettingsStore.getState().settings.transcript?.memoryEnabled === true)
+    const retention = container.querySelector('select')!
+    retention.value = 'none'
+    retention.dispatchEvent(new Event('change', { bubbles: true }))
+    await until(() => savedSettings.transcript.audioRetention === 'none')
+    check('changing audio retention preserves the enabled memory setting', savedSettings.transcript.memoryEnabled)
 
     let current: ReturnType<typeof useRecorder>
     const segments: any[] = []
