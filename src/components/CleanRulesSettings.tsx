@@ -7,7 +7,12 @@ import { CLEAN_RULE_IMPORT_PROMPT } from '../cleanRulePrompt'
 import { SettingsSwitch } from './settings/primitives'
 
 interface Props {
-  showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
+  showToast: (
+    type: 'success' | 'error' | 'warning' | 'info',
+    message: string,
+    duration?: number,
+    action?: { label: string; onClick: () => void }
+  ) => void
   /** 本地规则相对已保存内容是否有未保存修改（用于设置弹窗关闭前拦截） */
   onDirtyChange?: (dirty: boolean) => void
 }
@@ -230,7 +235,10 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
     if (!result.success) {
       // 没写进磁盘：回滚内存里的「已保存基线」，草稿与未保存状态都留着
       useSettingsStore.setState((s) => ({ settings: { ...s.settings, cleanRules: previous } }))
-      showToast('error', `清洗规则保存失败：${result.error || '写入失败'}`)
+      showToast('error', `清洗规则保存失败：${result.error || '写入失败'}`, undefined, {
+        label: '重试',
+        onClick: () => void handleSave()
+      })
       return
     }
     setEditingId(null)

@@ -63,19 +63,29 @@ function Toast({ toast, onRemove }: { toast: ToastItem; onRemove: (id: string) =
     setTimeout(() => onRemove(toast.id), 280)
   }, [toast.id, onRemove])
 
+  // 成功/信息提示只是「知道了」，占位要小；错误/警告信息长、需要读完，保留大尺寸
+  const compact = toast.type === 'success' || toast.type === 'info'
+
   return (
     <div
-      className={`pointer-events-auto relative overflow-hidden flex items-center gap-3
-        pl-3 pr-2 py-2.5 rounded-2xl min-w-[280px] max-w-[400px]
+      className={`pointer-events-auto relative overflow-hidden flex items-center gap-2
+        pl-2.5 pr-2 rounded-2xl
         bg-surface/90
         border border-line/80
         shadow-card backdrop-blur-md
+        ${compact ? 'py-1.5 min-w-[180px] max-w-[320px] gap-2' : 'py-2.5 min-w-[280px] max-w-[400px] gap-3'}
         ${isExiting ? 'toast-exit' : 'toast-enter'}`}
     >
-      <div className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${styles.icon}`}>
-        <Icon className="w-4 h-4" strokeWidth={2.2} />
+      <div
+        className={`flex items-center justify-center flex-shrink-0 ${styles.icon} ${
+          compact ? 'h-6 w-6 rounded-lg' : 'h-8 w-8 rounded-xl'
+        }`}
+      >
+        <Icon className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} strokeWidth={2.2} />
       </div>
-      <span className="text-[13px] leading-snug text-fg flex-1 font-medium">
+      <span
+        className={`leading-snug text-fg flex-1 font-medium ${compact ? 'text-xs' : 'text-[13px]'}`}
+      >
         {toast.message}
       </span>
       {toast.action && (

@@ -19,7 +19,12 @@ import { ConfirmDialog } from './ui/ConfirmDialog'
 import type { BookData, Bookmark } from '../global'
 
 interface BookmarksViewProps {
-  showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
+  showToast: (
+    type: 'success' | 'error' | 'warning' | 'info',
+    message: string,
+    duration?: number,
+    action?: { label: string; onClick: () => void }
+  ) => void
   onOpenBookAt: (book: BookData, sentenceIndex: number) => void
 }
 
@@ -150,16 +155,25 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
     setDeleteTarget(bookmark)
   }, [])
 
-  const confirmDelete = useCallback(async () => {
-    if (!deleteTarget) return
-    const target = deleteTarget
-    setDeleteTarget(null)
+  /** 删除失败可直接重试（target 已从对话框状态移走，用参数持有） */
+  const deleteOne = async (target: Bookmark): Promise<void> => {
     try {
       await deleteBookmark(target.id)
       showToast('success', '书签已删除')
     } catch (error) {
-      showToast('error', `删除失败：${(error as Error).message || '写盘失败'}`)
+      showToast('error', `删除失败：${(error as Error).message || '写盘失败'}`, undefined, {
+        label: '重试',
+        onClick: () => void deleteOne(target)
+      })
     }
+  }
+
+  const confirmDelete = useCallback(async () => {
+    if (!deleteTarget) return
+    const target = deleteTarget
+    setDeleteTarget(null)
+    await deleteOne(target)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deleteOne 每次渲染重建，行为等价
   }, [deleteTarget, deleteBookmark, showToast])
 
   const handleExportAllNotes = useCallback(async () => {
@@ -184,17 +198,25 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
     setEditValue(bookmark.note)
   }, [])
 
-  const submitEdit = useCallback(async () => {
-    if (!editingId) return
+  const saveNote = async (id: string, value: string): Promise<void> => {
     try {
-      await updateBookmark(editingId, { note: editValue.trim() })
+      await updateBookmark(id, { note: value.trim() })
       showToast('success', '书签已更新')
       setEditingId(null)
       setEditValue('')
     } catch (error) {
-      // 未落盘：保留输入框与草稿，只提示失败
-      showToast('error', `保存失败：${(error as Error).message || '写盘失败'}`)
+      // 未落盘：保留输入框与草稿，只提示失败，并给一个就地重试
+      showToast('error', `保存失败：${(error as Error).message || '写盘失败'}`, undefined, {
+        label: '重试',
+        onClick: () => void saveNote(id, value)
+      })
     }
+  }
+
+  const submitEdit = useCallback(async () => {
+    if (!editingId) return
+    await saveNote(editingId, editValue)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- saveNote 每次渲染重建，行为等价
   }, [editingId, editValue, updateBookmark, showToast])
 
   // Format relative time

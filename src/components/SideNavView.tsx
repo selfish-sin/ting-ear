@@ -116,9 +116,9 @@ export function SideNavView({
           />
         )}
 
-        {/* 我的：书签、历史 */}
+        {/* 我的：笔记与书签、历史 */}
         {expanded && <GroupTitle text="我的" />}
-        <NavItem id="bookmarks" label="书签" icon={BookmarkIcon} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
+        <NavItem id="bookmarks" label="笔记与书签" icon={BookmarkIcon} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
         <NavItem id="history" label="历史" icon={HistoryIcon} currentView={currentView} expanded={expanded} onViewChange={onViewChange} />
 
         {/* 工具：折叠组——展开态点分组头切换开合；收起态全量平铺保可达性 */}
