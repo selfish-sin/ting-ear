@@ -67,12 +67,16 @@ function emptyRecord(trigger: DreamTrigger, now: Date): DreamRunRecord {
     staged: 0,
     consolidated: 0,
     applied: 0,
+    dropped: 0,
     skipped: 0,
     failed: 0,
     modelCalls: 0,
     promptChars: 0
   }
 }
+
+/** 单会话最多重试次数；达到后保留 failed 但不再自动消耗模型 */
+const MAX_ATTEMPTS = 3
 
 /**
  * 三阶段做梦：Light 暂存（0 模型）→ REM 主题反思（1 次）→ Deep 逐会话落地（≤N 次）。
@@ -154,7 +158,15 @@ export class MemoryDreamRunner {
       // Deep：逐会话复用现有整合，带预算与提升门槛
       record.phase = 'deep'
       const limits = this.deps.getLimits()
-      const targets = pending.slice(0, Math.max(1, limits.maxSessionsPerRun))
+      const targets = pending
+        .filter((item) => {
+          if (item.attempts >= MAX_ATTEMPTS) {
+            record.skipped += 1
+            return false
+          }
+          return true
+        })
+        .slice(0, Math.max(1, limits.maxSessionsPerRun))
       for (const item of targets) {
         if (signal.aborted) return finish('cancelled')
         const session = this.deps.transcript.getSession(item.bookId, item.sessionId)
@@ -178,14 +190,21 @@ export class MemoryDreamRunner {
           })
           record.consolidated += 1
           record.applied += result.applied
-          record.failed += result.dropped
+          record.dropped = (record.dropped || 0) + result.dropped
           record.skipped += result.gated || 0
           const done = result.status === 'done' || result.status === 'skipped'
           await this.deps.queue.updateStatus(item.bookId, item.sessionId, item.inputFingerprint, {
             status: done ? 'done' : 'failed',
             lastError: done ? undefined : result.error || `整合状态：${result.status}`
           })
-          if (!done) record.failed += 1
+          if (!done) {
+            record.failed += 1
+            this.deps.log(
+              'warn',
+              '会话整理未完成，等待下次重试',
+              `${item.bookId}/${item.sessionId}: ${result.error || result.status}`
+            )
+          }
         } catch (error) {
           record.failed += 1
           await this.deps.queue.updateStatus(item.bookId, item.sessionId, item.inputFingerprint, {

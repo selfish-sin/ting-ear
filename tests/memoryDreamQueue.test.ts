@@ -73,7 +73,7 @@ await check('并发入队不丢数据', async () => {
   return loaded.ok && loaded.file.items.length === 7
 })
 
-await check('状态计数只统计 pending/failed', async () => {
+await check('状态计数包含待处理/失败/运行中', async () => {
   await queue.updateStatus('book-1', 'session-1', 'fp-1', { status: 'done' })
   await queue.updateStatus('book-1', 'session-1', 'fp-2', { status: 'failed', attempts: 1, lastError: 'boom' })
   const status = await queue.status(true, false)
@@ -92,6 +92,27 @@ await check('removeBook 清理该书全部条目', async () => {
   const result = await queue.removeBook('book-1')
   const loaded = await queue.load()
   return result.ok && result.removed === 7 && loaded.ok && loaded.file.items.length === 0
+})
+
+await check('recoverInterrupted 把 running 复位为 failed 并计数', async () => {
+  await queue.enqueue({ ...base, sessionId: 'crash', inputFingerprint: 'crash' })
+  await queue.updateStatus('book-1', 'crash', 'crash', { status: 'running', attempts: 1 })
+  const recovered = await queue.recoverInterrupted()
+  const loaded = await queue.load()
+  if (!recovered.ok || !loaded.ok) return false
+  const item = loaded.file.items.find((entry) => entry.sessionId === 'crash')
+  return (
+    recovered.recovered === 1 &&
+    item?.status === 'failed' &&
+    item.attempts === 2 &&
+    item.lastError === '上次整理中断'
+  )
+})
+
+await check('损坏文件隔离后 status 暴露提示', async () => {
+  writeFileSync(filePath, '{ not json', 'utf8')
+  const status = await queue.status(true, false)
+  return status.lastError?.includes('损坏') === true
 })
 
 await check('损坏文件隔离并重建', async () => {

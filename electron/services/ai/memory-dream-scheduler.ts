@@ -51,6 +51,15 @@ export class MemoryDreamScheduler {
 
   start(): void {
     if (this.timer) return
+    void this.deps.queue
+      .recoverInterrupted()
+      .then((result) => {
+        if (!result.ok) this.deps.log('warn', '恢复中断的待整理项失败', result.error)
+        else if (result.recovered > 0) {
+          this.deps.log('info', '已恢复上次中断的待整理项', `count=${result.recovered}`)
+        }
+      })
+      .catch((error) => this.deps.log('error', '恢复中断的待整理项异常', String(error)))
     this.timer = setInterval(() => {
       void this.tick()
     }, TICK_MS)
@@ -76,16 +85,18 @@ export class MemoryDreamScheduler {
       this.deps.log('warn', '读取待整理队列失败，跳过本轮', loaded.error)
       return
     }
-    const pending = loaded.file.items.filter(
+    const retryable = loaded.file.items.filter(
       (item) => item.status === 'pending' || item.status === 'failed'
     )
-    const queueChars = pending.reduce((sum, item) => sum + item.chars, 0)
+    // 阈值只统计从未尝试过的 pending；failed 需等退避/空闲/手动，避免 60s 热循环
+    const fresh = retryable.filter((item) => item.status === 'pending')
+    const queueChars = fresh.reduce((sum, item) => sum + item.chars, 0)
     const dream = await this.deps.dreamStore.load()
     const lastRun = dream.ok ? dream.file.lastRun : undefined
     const lastDailyAt = dream.ok ? dream.file.lastDailyAt : undefined
     const now = this.deps.now ? this.deps.now() : new Date()
 
-    if (pending.length === 0) {
+    if (retryable.length === 0) {
       const dailyDue = atOrAfterDaily(now, config.dreamDailyAt) && lastDailyAt !== localDateKey(now)
       if (!dailyDue) return
       await this.execute('daily')
@@ -97,7 +108,7 @@ export class MemoryDreamScheduler {
       await this.execute('daily')
       return
     }
-    if (queueChars >= config.memoryMinChars || pending.length >= config.memoryMinSegments) {
+    if (fresh.length > 0 && (queueChars >= config.memoryMinChars || fresh.length >= config.memoryMinSegments)) {
       await this.execute('threshold')
       return
     }
@@ -149,23 +160,33 @@ export class MemoryDreamScheduler {
     this.deps.notify?.()
     try {
       const record = await this.deps.runner.run(trigger, this.abort.signal)
+      let maintenanceFailed = 0
       if (trigger === 'daily' && record.phase === 'done') {
         if (this.deps.runMaintenance) {
           const maintenance = await this.deps.runMaintenance()
+          maintenanceFailed = maintenance.failed
           if (maintenance.changed > 0 || maintenance.failed > 0) {
             this.deps.log(
-              'info',
+              maintenance.failed > 0 ? 'warn' : 'info',
               '全库记忆维护完成',
               `标记 ${maintenance.changed} 条，失败 ${maintenance.failed} 个文件`
             )
           }
         }
-        const now = this.deps.now ? this.deps.now() : new Date()
-        const marked = await this.deps.dreamStore.markDaily(localDateKey(now))
-        if (!marked.ok) this.deps.log('warn', '记录每日维护日期失败', marked.error)
+        if (maintenanceFailed === 0) {
+          const now = this.deps.now ? this.deps.now() : new Date()
+          const marked = await this.deps.dreamStore.markDaily(localDateKey(now))
+          if (!marked.ok) this.deps.log('warn', '记录每日维护日期失败', marked.error)
+        }
       }
       if (record.phase === 'failed') {
         this.lastError = record.error || '整理失败'
+        this.backoffUntil = Date.now() + BACKOFF_MS
+      } else if (record.failed > 0 || maintenanceFailed > 0) {
+        this.lastError =
+          maintenanceFailed > 0
+            ? `每日维护有 ${maintenanceFailed} 个文件失败`
+            : `有 ${record.failed} 个会话整理失败，稍后重试`
         this.backoffUntil = Date.now() + BACKOFF_MS
       } else {
         this.lastError = null
@@ -174,7 +195,7 @@ export class MemoryDreamScheduler {
       this.deps.log(
         'info',
         '做梦完成',
-        `trigger=${trigger} phase=${record.phase} applied=${record.applied} failed=${record.failed} calls=${record.modelCalls}`
+        `trigger=${trigger} phase=${record.phase} applied=${record.applied} dropped=${record.dropped || 0} failed=${record.failed} calls=${record.modelCalls}`
       )
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

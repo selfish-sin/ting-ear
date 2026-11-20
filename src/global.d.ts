@@ -377,6 +377,8 @@ export interface DreamRunRecord {
   staged: number
   consolidated: number
   applied: number
+  /** 通过校验但被质量规则丢弃的动作数（不等于会话失败数） */
+  dropped?: number
   skipped: number
   failed: number
   modelCalls: number
@@ -709,8 +711,6 @@ export interface Api {
       expectedMemoryInputFingerprint?: string
     }
   ) => Promise<{ status: 'started' | 'failed'; error?: string }>
-  /** 独立记忆整合结果事件（不进入主分析状态机） */
-  onTranscriptMemoryResult: (callback: (result: TranscriptMemoryResult) => void) => () => void
   /** 后台记忆整合状态（只读） */
   memoryDreamStatus: () => Promise<DreamStatus>
   /** 手动触发一次后台整合 */
@@ -721,27 +721,6 @@ export interface Api {
   memoryDreamSetBusy?: (busy: boolean) => void
   /** 后台整合状态变化推送 */
   onMemoryDreamChanged: (callback: (status: DreamStatus) => void) => () => void
-  /** 读取书级（bookId）或全局（null）记忆文件 */
-  transcriptMemoryGet: (bookId: string | null) => Promise<MemoryGetResult>
-  transcriptMemoryUpdate: (
-    bookId: string | null,
-    claimId: string,
-    text: string
-  ) => Promise<MemoryMutationResult>
-  transcriptMemoryDelete: (
-    bookId: string | null,
-    claimId: string
-  ) => Promise<MemoryMutationResult>
-  transcriptMemoryChangeStatus: (
-    bookId: string | null,
-    claimId: string,
-    status: MemoryClaimStatus
-  ) => Promise<MemoryMutationResult>
-  transcriptMemoryMerge: (
-    bookId: string | null,
-    keepId: string,
-    removeId: string
-  ) => Promise<MemoryMutationResult>
   transcriptCancelAnalysis: (bookId: string, sessionId: string) => Promise<void>
   transcriptBuildFindingBookmark: (
     bookId: string,

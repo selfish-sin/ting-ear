@@ -70,6 +70,7 @@ export default function AsrSettingsPanel({ showToast }: Props) {
   const [savingRetention, setSavingRetention] = useState(false)
   const [dreamStatus, setDreamStatus] = useState<DreamStatus | null>(null)
   const [dreamBusy, setDreamBusy] = useState(false)
+  const [dreamError, setDreamError] = useState<string | null>(null)
   const retentionSavingRef = useRef(false)
   const aux = resolveEngine(mergeAiSettings(settings?.ai), 'aux')
   const auxEngine = settings?.ai?.engines.find((engine) =>
@@ -93,10 +94,15 @@ export default function AsrSettingsPanel({ showToast }: Props) {
   }, [load, loadSettings])
 
   const refreshDream = useCallback(async () => {
-    const status = await window.api?.memoryDreamStatus()
-    if (status) {
-      setDreamStatus(status)
-      setDreamBusy(status.running)
+    try {
+      const status = await window.api?.memoryDreamStatus()
+      if (status) {
+        setDreamStatus(status)
+        setDreamBusy(status.running)
+        setDreamError(null)
+      }
+    } catch (error) {
+      setDreamError(error instanceof Error ? error.message : String(error))
     }
   }, [])
 
@@ -113,9 +119,9 @@ export default function AsrSettingsPanel({ showToast }: Props) {
     try {
       const result = await window.api?.memoryDreamRun()
       if (result && !result.ok) {
-        showToast('warning', result.error || '整理未能启动')
+        showToast('warning', result.error || '整理未能完成')
       } else {
-        showToast('success', '已在后台整理，完成后这里会更新')
+        showToast('success', '整理已结束')
       }
     } catch (error) {
       showToast('error', `整理失败：${String(error)}`)
@@ -738,8 +744,10 @@ export default function AsrSettingsPanel({ showToast }: Props) {
               : ' · 尚未运行'}
           </span>
         </div>
-        {dreamStatus?.lastError && (
-          <p className="text-[10px] text-danger">上次失败：{dreamStatus.lastError}</p>
+        {(dreamStatus?.lastError || dreamError) && (
+          <p className="text-[10px] text-danger">
+            后台整理提示：{dreamError || dreamStatus?.lastError}
+          </p>
         )}
       </SettingsCard>
     </div>

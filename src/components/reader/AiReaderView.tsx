@@ -783,11 +783,15 @@ export function AiReaderContent({
     }
   })
 
-  // 录音/分析期间通知主进程暂停后台做梦，避免抢 CPU 与网络
+  // 录音/分析期间通知主进程暂停后台做梦，避免抢 CPU 与网络；卸载时复位
   useEffect(() => {
-    window.api?.memoryDreamSetBusy?.(
+    const setBusy = (busy: boolean): void => {
+      window.api?.memoryDreamSetBusy?.(busy)
+    }
+    setBusy(
       recorder.isRecording || recorder.isStarting || analysisBusy || wrapUpPhase !== 'idle'
     )
+    return () => setBusy(false)
   }, [analysisBusy, recorder.isRecording, recorder.isStarting, wrapUpPhase])
 
   /** 等该会话的全部段转写（含停录尾段）落地；尾段可能在 stop 返回后才登记，故循环等待 */

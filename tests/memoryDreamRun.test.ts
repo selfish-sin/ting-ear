@@ -134,6 +134,27 @@ async function main(): Promise<void> {
     return loaded.ok && loaded.file.items.every((item) => item.status === 'done')
   })
 
+  await queue.enqueue({
+    bookId: 'book-capped',
+    sessionId: 's-capped',
+    inputFingerprint: 'fp-capped',
+    chars: 2000,
+    segments: 4,
+    chapterKeys: []
+  })
+  await queue.updateStatus('book-capped', 's-capped', 'fp-capped', {
+    status: 'failed',
+    attempts: 3
+  })
+  const cappedRun = await runner.run('manual', new AbortController().signal)
+  await check('attempts 达到上限后不再进入 Deep', async () => {
+    const loaded = await queue.load()
+    const item = loaded.ok
+      ? loaded.file.items.find((entry) => entry.sessionId === 's-capped')
+      : undefined
+    return cappedRun.consolidated === 0 && item?.status === 'failed'
+  })
+
   let triggers: DreamTrigger[] = []
   const fakeRunner = {
     run: async (trigger: DreamTrigger) => {
@@ -172,6 +193,13 @@ async function main(): Promise<void> {
     triggers = []
     await scheduler.tick()
     return triggers.length === 1 && triggers[0] === 'threshold'
+  })
+
+  await check('只有 failed 项时不因阈值重跑', async () => {
+    await queue.updateStatus('book-2', 's-3', 'fp-3', { status: 'failed', attempts: 1 })
+    triggers = []
+    await scheduler.tick()
+    return triggers.length === 0
   })
 
   const disabled = new MemoryDreamScheduler({
@@ -228,13 +256,14 @@ async function main(): Promise<void> {
     { id: 'c-1', text: '重复判断', kind: 'stance', status: 'active', origin: 'user_stated', confidence: 0.8 },
     { id: 'c-2', text: '重复判断 ', kind: 'stance', status: 'active', origin: 'user_stated', confidence: 0.8 },
     { id: 'c-3', text: '低置信旧判断', kind: 'stance', status: 'active', origin: 'model_inferred', confidence: 0.2 },
-    { id: 'c-4', text: '人工修改', kind: 'stance', status: 'active', origin: 'user_stated', confidence: 0.2, userEdited: true }
+    { id: 'c-4', text: '人工修改', kind: 'stance', status: 'active', origin: 'user_stated', confidence: 0.2, userEdited: true },
+    { id: 'c-5', text: '重复判断', kind: 'stance', status: 'active', origin: 'user_stated', confidence: 0.8, createdAt: '2026-01-01T00:00:00.000Z' }
   ].map((claim) => ({
     ...claim,
     bookId: 'book-m',
     premises: [],
     evidence: [],
-    createdAt: nowIso,
+    createdAt: claim.createdAt || nowIso,
     updatedAt: nowIso,
     userEdited: claim.userEdited || false
   }))
@@ -260,11 +289,12 @@ async function main(): Promise<void> {
     if (!after.ok) return false
     const byId = new Map(after.file.claims.map((claim) => [claim.id, claim]))
     return (
-      maintenance.changed === 2 &&
-      byId.get('c-1')?.status === 'active' &&
+      maintenance.changed === 3 &&
+      byId.get('c-1')?.status === 'needs_review' &&
       byId.get('c-2')?.status === 'needs_review' &&
       byId.get('c-3')?.status === 'needs_review' &&
       byId.get('c-4')?.status === 'active' &&
+      byId.get('c-5')?.status === 'active' &&
       byId.get('c-2')?.text === '重复判断' &&
       byId.get('c-4')?.text === '人工修改'
     )

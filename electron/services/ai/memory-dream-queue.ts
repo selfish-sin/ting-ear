@@ -82,6 +82,8 @@ export function buildDreamQueueInput(bookId: string, session: TranscriptSession)
  */
 export class MemoryDreamQueue {
   private chain: Promise<unknown> = Promise.resolve()
+  /** 最近一次损坏隔离提示，持久到下一次成功写入 */
+  private warning: string | null = null
 
   constructor(
     private readonly getDataDir: () => string,
@@ -134,6 +136,7 @@ export class MemoryDreamQueue {
         items,
         updatedAt: now
       })
+      if (write.ok) this.warning = null
       return write.ok ? { ok: true, added: index < 0 } : { ok: false, added: false, error: write.error }
     })
   }
@@ -186,8 +189,7 @@ export class MemoryDreamQueue {
     })
   }
 
-  async setLastRun(record: DreamRunRecord): Promise<{ ok: boolean; error?: string }> {
-    return this.exclusive(async () => {
+  async setLastRun(record: DreamRunRecord): Promise<{ ok: boolean; error?: string }> {    return this.exclusive(async () => {
       const loaded = this.read()
       if (!loaded.ok) return { ok: false, error: loaded.error }
       return this.write({
@@ -195,6 +197,30 @@ export class MemoryDreamQueue {
         lastRun: record,
         updatedAt: new Date().toISOString()
       })
+    })
+  }
+
+  /** 进程重启后把上次中断的 running 项复位为 failed，避免永久不可见 */
+  async recoverInterrupted(): Promise<{ ok: boolean; recovered: number; error?: string }> {
+    return this.exclusive(async () => {
+      const loaded = this.read()
+      if (!loaded.ok) return { ok: false, recovered: 0, error: loaded.error }
+      let recovered = 0
+      const items = loaded.file.items.map((item) => {
+        if (item.status !== 'running') return item
+        recovered += 1
+        return {
+          ...item,
+          status: 'failed' as const,
+          attempts: item.attempts + 1,
+          lastError: '上次整理中断'
+        }
+      })
+      if (recovered === 0) return { ok: true, recovered: 0 }
+      const write = this.write({ ...loaded.file, items, updatedAt: new Date().toISOString() })
+      return write.ok
+        ? { ok: true, recovered }
+        : { ok: false, recovered: 0, error: write.error }
     })
   }
 
@@ -211,7 +237,9 @@ export class MemoryDreamQueue {
         lastError: loaded.error
       }
     }
-    const pending = loaded.file.items.filter((item) => item.status === 'pending' || item.status === 'failed')
+    const pending = loaded.file.items.filter(
+      (item) => item.status === 'pending' || item.status === 'failed' || item.status === 'running'
+    )
     return {
       enabled,
       running,
@@ -219,7 +247,7 @@ export class MemoryDreamQueue {
       queueChars: pending.reduce((sum, item) => sum + item.chars, 0),
       lastRun: loaded.file.lastRun || null,
       nextRunAt: null,
-      lastError
+      lastError: lastError || this.warning
     }
   }
 
@@ -238,15 +266,17 @@ export class MemoryDreamQueue {
         // 隔离失败也不阻断：下一轮写入会覆盖损坏文件
       }
       this.log('warn', '待整理队列损坏，已隔离并重建', `${message} -> ${corruptPath}`)
+      this.warning = `待整理队列损坏，已隔离重建：${message}`
       return {
         ok: true,
         file: emptyFile(),
-        warning: `待整理队列损坏，已隔离重建：${message}`
+        warning: this.warning
       }
     }
     if (!parsed || typeof parsed !== 'object') {
       this.log('warn', '待整理队列结构无效，已重建')
-      return { ok: true, file: emptyFile(), warning: '待整理队列结构无效，已重建' }
+      this.warning = '待整理队列结构无效，已重建'
+      return { ok: true, file: emptyFile(), warning: this.warning }
     }
     const record = parsed as Partial<DreamQueueFile>
     if (record.schemaVersion !== SCHEMA_VERSION) {

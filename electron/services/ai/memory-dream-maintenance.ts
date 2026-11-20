@@ -42,18 +42,27 @@ export async function runDreamMaintenance(
     const result = await deps.memoryStore.mutate(bookId, (file) => {
       const claims = file.claims.map((claim) => ({ ...claim }))
       let touched = 0
-      const seen = new Map<string, MemoryClaim>()
+      const groups = new Map<string, MemoryClaim[]>()
       for (const claim of claims) {
         if (claim.status !== 'active' || claim.userEdited) continue
         const key = `${claim.kind}:${normalize(claim.text)}`
-        const first = seen.get(key)
-        if (first) {
-          claim.status = 'needs_review'
-          claim.updatedAt = now.toISOString()
+        const group = groups.get(key)
+        if (group) group.push(claim)
+        else groups.set(key, [claim])
+      }
+      for (const group of groups.values()) {
+        if (group.length < 2) continue
+        const ordered = [...group].sort((a, b) => {
+          const left = Date.parse(a.createdAt)
+          const right = Date.parse(b.createdAt)
+          if (Number.isFinite(left) && Number.isFinite(right) && left !== right) return left - right
+          return group.indexOf(a) - group.indexOf(b)
+        })
+        for (const duplicate of ordered.slice(1)) {
+          duplicate.status = 'needs_review'
+          duplicate.updatedAt = now.toISOString()
           touched += 1
-          continue
         }
-        seen.set(key, claim)
       }
       for (const claim of claims) {
         if (claim.status !== 'active' || claim.userEdited) continue

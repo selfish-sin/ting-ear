@@ -189,24 +189,6 @@ const api = {
     ipcRenderer.on('transcript:analysisProgress', handler)
     return () => ipcRenderer.removeListener('transcript:analysisProgress', handler)
   },
-  transcriptMemoryGet: (bookId: string | null) =>
-    ipcRenderer.invoke('transcript:memory:get', bookId),
-  transcriptMemoryUpdate: (bookId: string | null, claimId: string, text: string) =>
-    ipcRenderer.invoke('transcript:memory:update', bookId, claimId, text),
-  transcriptMemoryDelete: (bookId: string | null, claimId: string) =>
-    ipcRenderer.invoke('transcript:memory:delete', bookId, claimId),
-  transcriptMemoryChangeStatus: (
-    bookId: string | null,
-    claimId: string,
-    status: string
-  ) => ipcRenderer.invoke('transcript:memory:changeStatus', bookId, claimId, status),
-  transcriptMemoryMerge: (bookId: string | null, keepId: string, removeId: string) =>
-    ipcRenderer.invoke('transcript:memory:merge', bookId, keepId, removeId),
-  onTranscriptMemoryResult: (callback: (result: unknown) => void) => {
-    const handler = (_event: unknown, result: unknown): void => callback(result)
-    ipcRenderer.on('transcript:memoryResult', handler)
-    return () => ipcRenderer.removeListener('transcript:memoryResult', handler)
-  },
   memoryDreamStatus: () => ipcRenderer.invoke(MEMORY_DREAM_CHANNELS.status),
   memoryDreamRun: () => ipcRenderer.invoke(MEMORY_DREAM_CHANNELS.run),
   memoryDreamCancel: () => ipcRenderer.invoke(MEMORY_DREAM_CHANNELS.cancel),

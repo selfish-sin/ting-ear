@@ -40,7 +40,6 @@ import { registerFileHandlers, setCustomDataDir, flushLibraryProgressOnQuit, dra
 import { registerTtsHandlers } from './ipc/ttsHandlers'
 import { registerAsrHandlers } from './ipc/asrHandlers'
 import { registerTranscriptHandlers } from './ipc/transcriptHandlers'
-import { registerTranscriptMemoryHandlers } from './ipc/transcriptMemoryHandlers'
 import { registerMemoryDreamHandlers } from './ipc/memoryDreamHandlers'
 import type { MemoryDreamController } from './ipc/memoryDreamHandlers'
 import { buildDreamQueueInput, MemoryDreamQueue } from './services/ai/memory-dream-queue'
@@ -379,7 +378,6 @@ app.whenReady().then(async () => {
       }
     }
   })
-  registerTranscriptMemoryHandlers(logService, memoryStore)
   const dreamStore = new MemoryDreamStore(getDataDir, (level, message, detail) => {
     if (level === 'error') activeLog.error('MemoryDream', message, detail)
     else if (level === 'warn') activeLog.warn('MemoryDream', message, detail)
@@ -452,6 +450,15 @@ app.whenReady().then(async () => {
     }
   }
   registerMemoryDreamHandlers(activeLog, memoryDreamController)
+  const resetRendererBusy = (): void => {
+    rendererMemoryBusy = false
+  }
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.webContents.on('destroyed', resetRendererBusy)
+  }
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('destroyed', resetRendererBusy)
+  })
   dreamScheduler.start()
   app.on('before-quit', () => dreamScheduler.stop())
   registerTtsHandlers(logService, engineManager)
