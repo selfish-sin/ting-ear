@@ -18,11 +18,11 @@
 |---|---|
 | R1 | 移除转写台记忆 Tab、`TranscriptMemoryPanel`、补记忆/重试按钮、强制整合确认框；阅读页无任何记忆入口 |
 | R2 | 停录分析完成只写入待整理队列（`memory/dream-queue.json`），不调用辅助模型；幂等键 `bookId + sessionId + inputFingerprint` |
-| R3 | 有效评论/提问字数 ≥ `memoryMinChars`（默认 1000）或段数 ≥ `memoryMinSegments`（默认 3）才允许进入 Deep；门槛可配 |
+| R3 | 队列累计有效字数 ≥ `memoryMinChars`（默认 1000）或待整理条数 ≥ `memoryMinSegments`（默认 3）才启动 Deep；门槛可配 |
 | R4 | 调度器：启动后 60s、系统空闲 ≥10 分钟、每日 03:00（可配）检查；同一时刻只允许一个 Dream 运行；支持取消与失败退避 |
 | R5 | Light：确定性扫描队列与近期会话，去重、暂存候选与信号；不写 `memory/*.json` |
 | R6 | REM：一次辅助模型调用生成主题/矛盾/反复出现的反思，写入 `memory/dreams.json` 日记；不写 claim |
-| R7 | Deep：逐会话复用现有整合管线（`runConsolidation` / `applyConsolidationPlan`）落地；单次最多 5 个会话；提升门槛：`user_stated` 直通，`model_inferred` 需 ≥2 条证据或 `confidence ≥ 0.5` |
+| R7 | Deep：逐会话复用现有整合管线（`runConsolidation` / `applyConsolidationPlan`）落地；单次最多 5 个会话；提升门槛：`user_stated` 直通，`model_inferred` 至少 2 条原始证据（不足则过滤并计数） |
 | R8 | 每日全库维护（确定性、无模型）：重复 claim 标记、长期未复核低置信 → `needs_review`；证据漂移沿用分析时的懒标记；永不物理删除、不改 `userEdited` 文本 |
 | R9 | 设置页新增只读状态卡：上次运行时间/触发原因/处理·跳过·失败数/待整理数/下次运行/最后错误 + 「立即整理」；不展示条目列表 |
 | R10 | 数据安全：队列与日记原子写 + `.bak`、损坏隔离；删书同步清理队列；Dream 运行中删书丢弃该书结果；未来 schema 只读 |

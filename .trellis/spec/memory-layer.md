@@ -1,14 +1,30 @@
-# 伴读记忆层（转写台）
+# 伴读记忆层（后台 Dream）
 
-适用范围：`electron/services/ai/memory-*`、`consolidation.ts`、`electron/ipc/transcriptMemoryHandlers.ts`、
-`src/components/reader/TranscriptMemoryPanel.tsx`、`AiReaderView.tsx` 的记忆相关接线。
+适用范围：`electron/services/ai/memory-*`、`consolidation.ts`、`electron/services/transcript-analysis.ts`、
+`electron/main.ts` 的调度接线。转写台不再呈现记忆条目（旧 `TranscriptMemoryPanel` 仅保留给历史 UI 测试）。
 
-## 运行开关
+## 运行开关与触发
 
-- `settings.transcript.memoryEnabled`，**默认 false**。每次停录会多一次 aux 调用，属付费行为。
-- 关闭时隐藏伴读记忆 Tab，保存的文件保留，重新开启后可读写。`retry` 返回可见关闭结果。
+- `settings.transcript.memoryEnabled`，**默认 false**；关闭后停录不入队、调度器不运行。
+- 停录 `auto` 只把会话写入 `memory/pending.json`，**不调用辅助模型**。
+- `MemoryDreamScheduler` 每 60s tick：队列累计字数 ≥ `memoryMinChars`（默认 1000）或条数 ≥ `memoryMinSegments`、
+  启动 60s 后、系统空闲 ≥ `dreamIdleMinutes`、每日 `dreamDailyAt`（默认 03:00）或设置页手动触发。
+- 失败退避 30 分钟；录音/分析进行中不启动；同一时刻只允许一个运行；取消在阶段边界生效。
 - 设置音频保留策略时先展开最新 `settings.transcript`，保存成功后同步渲染层 settingsStore。
-- 开关读取走 `isMemoryEnabled` 依赖（主进程每次实时读 settings），不要在服务构造时缓存布尔值。
+- 开关读取走 `getSettings` / `isMemoryEnabled` 依赖，不要在服务构造时缓存布尔值。
+
+## Dream 三阶段
+
+| 阶段 | 模型调用 | 产物 |
+|---|---|---|
+| Light | 0 | 队列去重暂存（按 inputFingerprint），不写记忆 |
+| REM | 1 | 主题/矛盾/反复项写入 `memory/dreams.json` 的 `themes` |
+| Deep | ≤ `dreamMaxSessionsPerRun` | 逐会话复用整合管线，落地 claim 与 receipt |
+| 每日维护 | 0 | 重复 claim、低置信长期未复核 → `needs_review`；永不物理删、不改 `userEdited` 文本 |
+
+- Deep 提升门槛：`user_stated` 直通；`model_inferred` 至少 2 条原始证据，否则过滤并计入 `gated`。
+- 只有整合返回 `done/skipped` 才把队列项标 `done`；失败保留 `failed + lastError`，下次运行重试。
+- 删书在 mutation 内复查（`bookExists`），迟到结果直接丢弃。
 
 ## 分析入口四态
 
@@ -16,9 +32,9 @@
 
 | 模式 | 主分析 | 记忆整合 | 说明 |
 |---|---|---|---|
-| `auto`（省略默认） | 跑 | 跑（幂等） | 停录自动分析用 |
+| `auto`（省略默认） | 跑 | 只入队 | 停录自动分析用 |
 | `skip` | 跑 | 不跑 | 手动重分析，不重复花 aux |
-| `force` | 跑 | 强制重跑两侧 | 用户显式要求重来 |
+| `force` | 跑 | 立即强制重跑两侧 | 仅保留给显式强制入口 |
 | `retry` | 不跑 | 只补记忆 | 需已完成分析；带指纹校验 |
 
 - 幂等键 = `sessionId + computeConsolidationFingerprint(session)`；两侧文件各自记 receipt。
