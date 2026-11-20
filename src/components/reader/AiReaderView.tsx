@@ -254,15 +254,20 @@ export function AiReaderContent({
   const [pushedFindingIds, setPushedFindingIds] = useState<Set<string>>(new Set())
   const [exporting, setExporting] = useState(false)
   const transcriptSession = useTranscriptStore((state) => state.session)
+  const viewSession = useTranscriptStore((state) => state.viewSession)
+  const viewSessionId = useTranscriptStore((state) => state.viewSessionId)
+  const sessionSummaries = useTranscriptStore((state) => state.sessions)
+  /** 面板展示的会话：回听历史时用只读视图，否则用当前活动会话 */
+  const displaySession = viewSession ?? transcriptSession
   const highlightedReadIndexes = useMemo(() => {
     const indexes = new Set<number>()
-    for (const segment of transcriptSession?.segments || []) {
+    for (const segment of displaySession?.segments || []) {
       if (segment.intent === 'reading' && segment.anchor && segment.anchor !== 'pending') {
         indexes.add(segment.anchor.sentenceIndex)
       }
     }
     return indexes
-  }, [transcriptSession])
+  }, [displaySession])
   const sessionRef = useRef<TranscriptSession | null>(null)
   /** 每个段任务绑定固定会话：迟到 ASR 结果只写原会话，不串到新书 */
   const pendingSegmentsRef = useRef<
@@ -493,6 +498,15 @@ export function AiReaderContent({
     }
   }, [aiPanelOpen, rightPanelTab])
 
+  const loadSessionSummaries = useCallback(async (bookId: string) => {
+    try {
+      const list = await window.api.transcriptListSessions(bookId)
+      useTranscriptStore.getState().setSessions(list)
+    } catch (error) {
+      console.warn('[Transcript] 加载录音列表失败', error)
+    }
+  }, [])
+
   /**
    * 段处理：bookId/sessionId/engineId 全部来自任务登记时的快照。
    * 迟到结果只更新原会话，当前已换书/换会话时只写盘不碰 UI。
@@ -642,6 +656,7 @@ export function AiReaderContent({
             sessionRef.current = next
             useTranscriptStore.getState().setSession(next)
           }
+          void loadSessionSummaries(session.bookId)
         } catch (error) {
           showToast?.(
             'error',
@@ -661,10 +676,81 @@ export function AiReaderContent({
         if (sessionRef.current?.id === session.id) sessionRef.current = null
       }
     },
-    [recorder, settleTranscriptTasks, showToast, startAnalysis]
+    [loadSessionSummaries, recorder, settleTranscriptTasks, showToast, startAnalysis]
   )
 
   finalizeRecordingRef.current = finalizeRecording
+
+  const handleSelectSession = useCallback(
+    async (sessionId: string) => {
+      const bookId = currentBook?.id || useTranscriptStore.getState().session?.bookId
+      if (!bookId) return
+      try {
+        const session = await window.api.transcriptGetSession(bookId, sessionId)
+        if (!session) {
+          showToast?.('error', '该录音不存在或已损坏')
+          return
+        }
+        useTranscriptStore.getState().openViewSession(session)
+      } catch (error) {
+        showToast?.(
+          'error',
+          `打开录音失败：${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    },
+    [currentBook, showToast]
+  )
+
+  // 打开转写侧栏时刷新本书录音列表（历史回听入口）
+  useEffect(() => {
+    if (rightPanelTab !== 'transcript' || !currentBook?.id) return
+    void loadSessionSummaries(currentBook.id)
+  }, [currentBook?.id, loadSessionSummaries, rightPanelTab])
+
+  /** 失败段重转：音频已被清理时明确提示，不静默失败 */
+  const handleRetrySegment = useCallback(
+    async (segmentId: string) => {
+      const session = useTranscriptStore.getState().session
+      const bookId = currentBook?.id || session?.bookId
+      if (!session || !bookId) return
+      if (recorder.isRecording) {
+        showToast?.('warning', '请先停止录音再重转')
+        return
+      }
+      try {
+        const audio = await window.api.transcriptGetAudio(bookId, session.id, segmentId)
+        if (!audio) {
+          showToast?.('warning', '该段音频已清理，无法重转')
+          return
+        }
+        let result = await window.api.asrTranscribe(audio, 'webm', session.engineId)
+        if (!result.success) {
+          try {
+            const wav = await blobToWav16k(new Blob([audio], { type: 'audio/webm' }))
+            const fallback = await window.api.asrTranscribe(wav, 'wav', session.engineId)
+            if (fallback.success) result = fallback
+            else result = { ...fallback, error: fallback.error || result.error }
+          } catch (convertError) {
+            console.warn('[Transcript] 重转 wav 兜底失败', convertError)
+          }
+        }
+        const patch: Partial<TranscriptSegment> = result.success
+          ? { rawText: result.text || '', status: 'transcribed', error: undefined }
+          : { status: 'failed', error: result.error || '重转失败' }
+        const next = await window.api.transcriptUpdateSegment(bookId, session.id, segmentId, patch)
+        if (sessionRef.current?.id === session.id) sessionRef.current = next
+        useTranscriptStore.getState().setSession(next)
+        if (!result.success) showToast?.('error', `重转失败：${result.error || '未知错误'}`)
+      } catch (error) {
+        showToast?.(
+          'error',
+          `重转失败：${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    },
+    [currentBook, recorder.isRecording, showToast]
+  )
 
   const readerMode = useBookStore((state) => state.readerMode)
   // 切听书 / 离开 AI 阅读：先收尾录音，迟到结果只写原会话
@@ -1915,8 +2001,8 @@ export function AiReaderContent({
               {String(Math.floor((recorder.elapsedMs % 60000) / 1000)).padStart(2, '0')}
             </span>
             <span className="min-w-0 flex-1 truncate text-[11px] text-fg-subtle">
-              {transcriptSession?.segments[transcriptSession.segments.length - 1]?.correctedText ||
-                transcriptSession?.segments[transcriptSession.segments.length - 1]?.rawText ||
+              {displaySession?.segments[displaySession.segments.length - 1]?.correctedText ||
+                displaySession?.segments[displaySession.segments.length - 1]?.rawText ||
                 '等待第一句…'}
             </span>
             <button
@@ -1949,7 +2035,7 @@ export function AiReaderContent({
               }
               alternativeContent={
                 <TranscriptPanel
-                  session={transcriptSession}
+                  session={displaySession}
                   isRecording={recorder.isRecording}
                   isStarting={recorder.isStarting}
                   level={recorder.level}
@@ -1971,6 +2057,15 @@ export function AiReaderContent({
                   analysisBusy={analysisBusy}
                   analysisError={analysisError}
                   wrapUpPhase={wrapUpPhase}
+                  sessions={sessionSummaries}
+                  viewingHistory={Boolean(viewSession)}
+                  viewSessionId={viewSessionId}
+                  onSelectSession={(sessionId) => void handleSelectSession(sessionId)}
+                  onCloseHistory={() => useTranscriptStore.getState().closeViewSession()}
+                  onRetrySegment={(segmentId) => void handleRetrySegment(segmentId)}
+                  onRefreshSessions={() => {
+                    if (currentBook?.id) void loadSessionSummaries(currentBook.id)
+                  }}
                 />
               }
             />

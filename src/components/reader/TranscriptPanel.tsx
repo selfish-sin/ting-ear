@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Loader2, Mic, MicOff, Sparkles } from 'lucide-react'
-import type { TranscriptSession } from '../../global'
+import type { TranscriptSession, TranscriptSessionSummary } from '../../global'
 import type { RecorderError } from '../../hooks/useRecorder'
 
 interface Props {
@@ -27,6 +27,15 @@ interface Props {
   analysisError?: string
   /** 停录收尾阶段：界面显示进度并禁用重复操作 */
   wrapUpPhase?: 'idle' | 'stopping' | 'waiting_transcript' | 'analyzing'
+  /** 本书录音历史（回听入口） */
+  sessions?: TranscriptSessionSummary[]
+  viewingHistory?: boolean
+  viewSessionId?: string | null
+  onSelectSession?: (sessionId: string) => void
+  onCloseHistory?: () => void
+  onRefreshSessions?: () => void
+  /** 失败段重转（音频已被清理时不可用） */
+  onRetrySegment?: (segmentId: string) => void
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -82,14 +91,33 @@ export default function TranscriptPanel({
   exporting = false,
   analysisBusy = false,
   wrapUpPhase = 'idle',
-  analysisError
+  analysisError,
+  sessions = [],
+  viewingHistory = false,
+  viewSessionId = null,
+  onSelectSession,
+  onCloseHistory,
+  onRefreshSessions,
+  onRetrySegment
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null)
   const segmentCount = session?.segments.length ?? 0
+  const [historyOpen, setHistoryOpen] = useState(false)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: 'end' })
   }, [segmentCount])
+
+  const formatTime = (value: number): string => {
+    const date = new Date(value)
+    return `${date.getMonth() + 1}月${date.getDate()}日 ${String(date.getHours()).padStart(2, '0')}:${String(
+      date.getMinutes()
+    ).padStart(2, '0')}`
+  }
+  const durationOf = (item: TranscriptSessionSummary): string => {
+    if (!item.endTime) return '—'
+    return formatMs(Math.max(0, item.endTime - item.startTime))
+  }
 
   const transcribing = session?.segments.filter((item) => item.status === 'transcribing').length ?? 0
   const wrappingUp = wrapUpPhase !== 'idle'
@@ -104,12 +132,25 @@ export default function TranscriptPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {viewingHistory && (
+        <div className="flex flex-shrink-0 items-center gap-2 border-b border-line bg-surface-muted/60 px-3 py-1.5 text-[10px] text-fg-subtle">
+          <span className="truncate">正在回听历史录音（只读，不影响当前录音）</span>
+          <span className="flex-1" />
+          <button
+            type="button"
+            onClick={onCloseHistory}
+            className="rounded border border-line px-1.5 py-0.5 text-[10px] text-fg transition-colors hover:bg-surface"
+          >
+            返回实时
+          </button>
+        </div>
+      )}
       <div className="flex-shrink-0 border-b border-line px-3 py-2.5">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onToggle}
-            disabled={isStarting || wrappingUp}
+            disabled={isStarting || wrappingUp || viewingHistory}
             className={`flex h-9 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-medium text-white transition-colors disabled:opacity-60 ${
               isRecording ? 'bg-red-500 hover:bg-red-600' : 'bg-primary hover:bg-primary/90'
             }`}
@@ -164,6 +205,55 @@ export default function TranscriptPanel({
             {recordingError.message}
           </div>
         )}
+        <div className="mt-2 flex items-center gap-2 text-[10px]">
+          <button
+            type="button"
+            onClick={() => {
+              setHistoryOpen((open) => !open)
+              onRefreshSessions?.()
+            }}
+            className="rounded border border-line px-1.5 py-0.5 text-fg-subtle transition-colors hover:bg-surface"
+          >
+            本书录音（{sessions.length}）
+          </button>
+          {viewingHistory && <span className="text-primary">历史回听中</span>}
+        </div>
+        {historyOpen && (
+          <div className="mt-1.5 max-h-40 space-y-1 overflow-y-auto">
+            {sessions.length === 0 ? (
+              <p className="px-1 py-1.5 text-[10px] text-fg-subtle">本书还没有录音</p>
+            ) : (
+              sessions.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectSession?.(item.id)
+                    setHistoryOpen(false)
+                  }}
+                  className={`w-full rounded-lg border px-2 py-1.5 text-left text-[10px] transition-colors ${
+                    viewSessionId === item.id
+                      ? 'border-primary/50 bg-primary/10'
+                      : 'border-line/70 hover:border-primary/40 hover:bg-primary/5'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-fg-subtle">
+                    <span className="tabular-nums">{formatTime(item.startTime)}</span>
+                    <span>{durationOf(item)}</span>
+                    <span>{item.segmentCount} 段</span>
+                    <span className="flex-1" />
+                    {item.summary ? (
+                      <span className="text-emerald-600 dark:text-emerald-400">已分析</span>
+                    ) : (
+                      <span>未分析</span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 truncate text-fg">{item.summary || '（无小结）'}</div>
+                </button>
+              ))
+            )}
+          </div>
+        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
@@ -179,11 +269,19 @@ export default function TranscriptPanel({
               const anchored = segment.anchor && segment.anchor !== 'pending' ? segment.anchor : null
               const active = anchored && activeSentenceIndex === anchored.sentenceIndex
               return (
-                <button
+                <div
                   key={segment.id}
-                  type="button"
+                  role={anchored ? 'button' : undefined}
+                  tabIndex={anchored ? 0 : undefined}
                   onClick={() => {
                     if (anchored) onJumpToSentence?.(anchored.sentenceIndex)
+                  }}
+                  onKeyDown={(event) => {
+                    if (!anchored) return
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      onJumpToSentence?.(anchored.sentenceIndex)
+                    }
                   }}
                   className={`w-full rounded-lg border px-2.5 py-2 text-left transition-colors ${
                     active
@@ -224,7 +322,19 @@ export default function TranscriptPanel({
                   >
                     {segmentText(segment)}
                   </div>
-                </button>
+                  {segment.status === 'failed' && onRetrySegment && !viewingHistory && (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onRetrySegment(segment.id)
+                      }}
+                      className="mt-1.5 rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-subtle transition-colors hover:bg-surface"
+                    >
+                      重转
+                    </button>
+                  )}
+                </div>
               )
             })}
             <div ref={bottomRef} />
@@ -249,7 +359,7 @@ export default function TranscriptPanel({
             <button
               type="button"
               onClick={onRunAnalysis}
-              disabled={!onRunAnalysis || analysisBusy || session.segments.length === 0}
+              disabled={!onRunAnalysis || analysisBusy || viewingHistory || session.segments.length === 0}
               className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
             >
               {analysisBusy ? (

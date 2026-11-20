@@ -1,12 +1,25 @@
 import { create } from 'zustand'
-import type { TranscriptSegment, TranscriptSession } from '../global'
+import type {
+  TranscriptSegment,
+  TranscriptSession,
+  TranscriptSessionSummary
+} from '../global'
 
 interface TranscriptState {
+  /** 当前活动会话：录音/实时写入的唯一目标 */
   session: TranscriptSession | null
+  /** 本书录音历史摘要（回听入口） */
+  sessions: TranscriptSessionSummary[]
+  /** 正在回听的历史会话（只读视图，不影响 session） */
+  viewSessionId: string | null
+  viewSession: TranscriptSession | null
   /** 全局快捷键 toggle 请求计数（App 统一收键，阅读页消费） */
   toggleRequestId: number
   setSession: (session: TranscriptSession | null) => void
   setAnalysis: (session: TranscriptSession) => void
+  setSessions: (sessions: TranscriptSessionSummary[]) => void
+  openViewSession: (session: TranscriptSession) => void
+  closeViewSession: () => void
   upsertSegment: (segment: TranscriptSegment) => void
   patchSegment: (segmentId: string, patch: Partial<TranscriptSegment>) => void
   requestToggle: () => void
@@ -15,9 +28,21 @@ interface TranscriptState {
 
 export const useTranscriptStore = create<TranscriptState>((set) => ({
   session: null,
+  sessions: [],
+  viewSessionId: null,
+  viewSession: null,
   toggleRequestId: 0,
-  setSession: (session) => set({ session }),
+  setSession: (session) =>
+    set((state) => ({
+      session,
+      // 换会话时关闭回听，避免显示已不属于当前书的历史
+      viewSessionId: session ? state.viewSessionId : null,
+      viewSession: session ? state.viewSession : null
+    })),
   setAnalysis: (session) => set({ session }),
+  setSessions: (sessions) => set({ sessions }),
+  openViewSession: (session) => set({ viewSessionId: session.id, viewSession: session }),
+  closeViewSession: () => set({ viewSessionId: null, viewSession: null }),
   upsertSegment: (segment) =>
     set((state) => {
       if (!state.session) return state
@@ -39,5 +64,5 @@ export const useTranscriptStore = create<TranscriptState>((set) => ({
       }
     }),
   requestToggle: () => set((state) => ({ toggleRequestId: state.toggleRequestId + 1 })),
-  reset: () => set({ session: null })
+  reset: () => set({ session: null, sessions: [], viewSessionId: null, viewSession: null })
 }))

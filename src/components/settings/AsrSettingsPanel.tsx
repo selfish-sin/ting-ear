@@ -546,6 +546,7 @@ export default function AsrSettingsPanel({ showToast }: Props) {
         </div>
         <p className="text-[10px] leading-relaxed text-fg-subtle">
           只影响音频文件，转写文字与会话记录始终保留。策略在每次停录保存会话时执行。
+          已清理音频的失败段无法重转，历史回听也听不到声音。
         </p>
       </SettingsCard>
     </div>
