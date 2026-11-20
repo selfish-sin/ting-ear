@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, Loader2, Mic, MicOff, Pencil, RotateCcw, Sparkles, X } from 'lucide-react'
 import type {
   TranscriptDiagnostics,
-  TranscriptMemoryResult,
   TranscriptSession,
   TranscriptSessionSummary
 } from '../../global'
@@ -27,10 +26,8 @@ interface Props {
   onToggle: () => void
   onJumpToSentence?: (sentenceIndex: number) => void
   activeSentenceIndex?: number | null
-  /** 整理：skipMemory=true 表示只整理、不更新伴读记忆 */
-  onRunAnalysis?: (options?: { skipMemory?: boolean }) => void
-  /** 伴读记忆开关：关闭时不展示记忆相关选项 */
-  memoryEnabled?: boolean
+  /** 整理：记忆已在后台完成，这里只触发小结 */
+  onRunAnalysis?: () => void
   /** 录音诊断计数（只读展示，用于排查漏句） */
   diagnostics?: TranscriptDiagnostics
   /** 关闭/重开结果区（落盘 dismissedAt） */
@@ -43,7 +40,6 @@ interface Props {
   onRestoreRemovedFindings?: () => void
   /** 带着这次口述去对话里提问 */
   onAskTranscript?: () => void
-  onForceMemory?: () => void
   onCancelAnalysis?: () => void
   onPushFinding?: (findingId: string) => void
   onDeepDive?: (findingId: string) => void
@@ -65,10 +61,6 @@ interface Props {
   onRetrySegment?: (segmentId: string) => void
   onPlaySegment?: (segmentId: string) => void
   playingSegmentId?: string | null
-  /** 最近一次记忆整合结果 */
-  memoryResult?: TranscriptMemoryResult | null
-  onRetryMemory?: () => void
-  memoryRetryBusy?: boolean
   /** 记忆证据要求一次性聚焦的段 */
   focusSegmentId?: string | null
   focusRequestId?: number
@@ -152,14 +144,12 @@ export default function TranscriptPanel({
   onJumpToSentence,
   activeSentenceIndex,
   onRunAnalysis,
-  memoryEnabled = false,
   diagnostics,
   onDismissAnalysis,
   onDeleteFinding,
   onClearAnalysis,
   onRestoreRemovedFindings,
   onAskTranscript,
-  onForceMemory,
   onCancelAnalysis,
   onPushFinding,
   onDeepDive,
@@ -178,9 +168,6 @@ export default function TranscriptPanel({
   onRetrySegment,
   onPlaySegment,
   playingSegmentId,
-  memoryResult = null,
-  onRetryMemory,
-  memoryRetryBusy = false,
   focusSegmentId = null,
   focusRequestId,
   onSaveSegmentText
@@ -224,7 +211,6 @@ export default function TranscriptPanel({
       : wrapUpPhase === 'waiting_transcript'
         ? `等待转写完成${transcribing > 0 ? `（剩余 ${transcribing} 段）` : ''}…`
         : ''
-  const [skipMemory, setSkipMemory] = useState(false)
   const analysisStatus = session?.analysis?.status
   const analysisLabel =
     analysisStatus === 'done'
@@ -364,7 +350,7 @@ export default function TranscriptPanel({
           <button
             type="button"
             onClick={onToggle}
-            disabled={isStarting || wrappingUp || viewingHistory || analysisBusy || memoryRetryBusy}
+            disabled={isStarting || wrappingUp || viewingHistory || analysisBusy}
             className={`flex h-9 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-medium text-white transition-colors disabled:opacity-60 ${
               isRecording ? 'bg-red-500 hover:bg-red-600' : 'bg-primary hover:bg-primary/90'
             }`}
@@ -689,34 +675,6 @@ export default function TranscriptPanel({
       </div>
 
       <div className="flex-shrink-0 border-t border-line px-3 py-2">
-        {memoryResult && (
-          <div className="mb-1.5 rounded-lg border border-line/70 bg-surface-muted/50 px-2 py-1.5 text-[10px] leading-relaxed text-fg-subtle">
-            <div className="flex items-center gap-1.5">
-              <span className="min-w-0 flex-1 truncate">
-                {memoryResult.status === 'failed'
-                  ? `记忆整合失败：${memoryResult.error || '未知错误'}`
-                  : memoryResult.status === 'partial'
-                    ? `记忆部分更新（${memoryResult.applied} 条）：${memoryResult.error || '部分写入失败'}`
-                    : memoryResult.status === 'skipped'
-                      ? '记忆已是最新，本次未重复整合'
-                      : memoryResult.applied > 0
-                        ? `已更新认知记忆 ${memoryResult.applied} 条`
-                        : '本轮无需更新认知记忆'}
-              </span>
-              {(memoryResult.status === 'failed' || memoryResult.outcomes?.book === 'failed' || memoryResult.outcomes?.global === 'failed') &&
-                onRetryMemory && (
-                  <button
-                    type="button"
-                    onClick={onRetryMemory}
-                    disabled={memoryRetryBusy}
-                    className="rounded border border-line px-1.5 py-0.5 transition-colors hover:bg-surface"
-                  >
-                    {memoryRetryBusy ? '补记忆中…' : '重试'}
-                  </button>
-                )}
-            </div>
-          </div>
-        )}
         {transcribing > 0 && (
           <div className="mb-1.5 flex items-center gap-1.5 text-[10px] text-fg-subtle">
             <Loader2 className="h-3 w-3 animate-spin" />
@@ -753,7 +711,7 @@ export default function TranscriptPanel({
           <div className="flex gap-1.5">
             <button
               type="button"
-              onClick={() => onRunAnalysis?.({ skipMemory })}
+              onClick={() => onRunAnalysis?.()}
               disabled={!onRunAnalysis || analysisBusy || session.segments.length === 0}
               className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:opacity-50"
             >
@@ -774,32 +732,6 @@ export default function TranscriptPanel({
               </button>
             )}
           </div>
-        )}
-        {session && !isRecording && memoryEnabled && !analysisBusy && (
-          <label className="mt-1.5 flex items-start gap-1.5 text-[10px] leading-relaxed text-fg-subtle">
-            <input
-              type="checkbox"
-              checked={skipMemory}
-              onChange={(event) => setSkipMemory(event.target.checked)}
-              className="mt-0.5"
-            />
-            <span>
-              只整理，不更新伴读记忆
-              {skipMemory
-                ? ''
-                : '（默认会同时更新本书记忆，额外 1 次模型调用；跨书知识由 LLM Wiki 负责）'}
-            </span>
-          </label>
-        )}
-        {session && !isRecording && onForceMemory && (
-          <button
-            type="button"
-            onClick={onForceMemory}
-            disabled={analysisBusy || memoryRetryBusy || wrappingUp || session.segments.length === 0}
-            className="mt-1.5 w-full rounded-xl border border-line px-3 py-1.5 text-[11px] text-fg-muted transition-colors hover:bg-surface-muted disabled:opacity-50"
-          >
-            重新整理并强制更新本书记忆…
-          </button>
         )}
         {session && !isRecording && onExport && (
           <button

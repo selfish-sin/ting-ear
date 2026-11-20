@@ -337,7 +337,7 @@ app.whenReady().then(async () => {
     else if (level === 'warn') activeLog.warn('MemoryDream', message, detail)
     else activeLog.info('MemoryDream', message)
   })
-  registerFileHandlers(logService, settingsService, engineManager, memoryStore)
+  registerFileHandlers(logService, settingsService, engineManager, memoryStore, dreamQueue)
   const bookTasks = getBookTaskService()
   const callAuxText = async (
     messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
@@ -406,12 +406,13 @@ app.whenReady().then(async () => {
       else activeLog.info('MemoryDream', message)
     }
   })
+  let rendererMemoryBusy = false
   const dreamScheduler = new MemoryDreamScheduler({
     queue: dreamQueue,
     dreamStore,
     runner: dreamRunner,
     getSettings: () => activeSettings.get(),
-    isBusy: () => transcriptAnalysis.isBusy(),
+    isBusy: () => rendererMemoryBusy || transcriptAnalysis.isBusy(),
     idleSeconds: () => powerMonitor.getSystemIdleTime(),
     uptimeSeconds: () => process.uptime(),
     runMaintenance: () =>
@@ -445,7 +446,10 @@ app.whenReady().then(async () => {
   const memoryDreamController: MemoryDreamController = {
     getStatus: () => dreamScheduler.getStatus(),
     runNow: () => dreamScheduler.runNow(),
-    cancel: async () => dreamScheduler.cancel()
+    cancel: async () => dreamScheduler.cancel(),
+    setBusy: (busy) => {
+      rendererMemoryBusy = busy
+    }
   }
   registerMemoryDreamHandlers(activeLog, memoryDreamController)
   dreamScheduler.start()

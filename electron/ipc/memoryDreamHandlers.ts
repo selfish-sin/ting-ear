@@ -16,6 +16,7 @@ export interface MemoryDreamController {
   getStatus: () => DreamStatus | Promise<DreamStatus>
   runNow: () => Promise<{ ok: boolean; error?: string }>
   cancel: () => Promise<{ ok: boolean }>
+  setBusy: (busy: boolean) => void
 }
 
 export function registerMemoryDreamHandlers(
@@ -42,6 +43,10 @@ export function registerMemoryDreamHandlers(
       logService.error('MemoryDream', '手动触发失败', message)
       return { ok: false, error: message }
     }
+  })
+
+  ipcMain.on(MEMORY_DREAM_CHANNELS.activity, (_event, busy) => {
+    controller.setBusy(busy === true)
   })
 
   ipcMain.handle(MEMORY_DREAM_CHANNELS.cancel, async () => {

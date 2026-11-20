@@ -87,7 +87,18 @@ async function run() {
       saveSettings: async (next: any) => {
         savedSettings = next
         return { success: true }
-      }
+      },
+      memoryDreamStatus: async () => ({
+        enabled: true,
+        running: false,
+        queueCount: 0,
+        queueChars: 0,
+        lastRun: null,
+        nextRunAt: null,
+        lastError: null
+      }),
+      memoryDreamRun: async () => ({ ok: true }),
+      onMemoryDreamChanged: () => () => undefined
     }
     root.render(<AsrSettingsPanel showToast={() => undefined} />)
     await until(() => !!container.querySelector('[role="switch"]'))

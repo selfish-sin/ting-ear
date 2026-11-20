@@ -39,6 +39,7 @@ export const MEMORY_DREAM_CHANNELS = {
   status: 'memory:dream:status',
   run: 'memory:dream:run',
   cancel: 'memory:dream:cancel',
+  activity: 'memory:dream:activity',
   changed: 'memory:dream:changed'
 } as const
 

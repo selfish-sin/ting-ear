@@ -210,6 +210,9 @@ const api = {
   memoryDreamStatus: () => ipcRenderer.invoke(MEMORY_DREAM_CHANNELS.status),
   memoryDreamRun: () => ipcRenderer.invoke(MEMORY_DREAM_CHANNELS.run),
   memoryDreamCancel: () => ipcRenderer.invoke(MEMORY_DREAM_CHANNELS.cancel),
+  memoryDreamSetBusy: (busy: boolean) => {
+    ipcRenderer.send(MEMORY_DREAM_CHANNELS.activity, busy === true)
+  },
   onMemoryDreamChanged: (callback: (status: unknown) => void) => {
     const handler = (_event: unknown, status: unknown): void => callback(status)
     ipcRenderer.on(MEMORY_DREAM_CHANNELS.changed, handler)

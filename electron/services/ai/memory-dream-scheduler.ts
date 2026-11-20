@@ -1,4 +1,4 @@
-﻿import type { DreamRunRecord, DreamStatus, DreamTrigger, AppSettings } from '../../../src/global'
+﻿import type { DreamStatus, DreamTrigger, AppSettings } from '../../../src/global'
 import { normalizeDreamSettings } from './memory-dream-contract'
 import type { MemoryDreamQueue } from './memory-dream-queue'
 import type { MemoryDreamStore } from './memory-dream-store'
@@ -147,9 +147,8 @@ export class MemoryDreamScheduler {
     this.running = true
     this.abort = new AbortController()
     this.deps.notify?.()
-    let record: DreamRunRecord | null = null
     try {
-      record = await this.deps.runner.run(trigger, this.abort.signal)
+      const record = await this.deps.runner.run(trigger, this.abort.signal)
       if (trigger === 'daily' && record.phase === 'done') {
         if (this.deps.runMaintenance) {
           const maintenance = await this.deps.runMaintenance()

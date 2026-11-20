@@ -8,6 +8,7 @@ import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import type { EngineManager } from '../services/tts-engines/engine-manager'
 import type { MemoryStore } from '../services/ai/memory-store'
+import type { MemoryDreamQueue } from '../services/ai/memory-dream-queue'
 import { migrateDataDir } from '../services/data-migration'
 import {
   clearAllData,
@@ -214,7 +215,8 @@ export function registerFileHandlers(
   logService: LogService,
   settingsService: SettingsService,
   engineManager: EngineManager,
-  memoryStore?: MemoryStore
+  memoryStore?: MemoryStore,
+  dreamQueue?: MemoryDreamQueue
 ): void {
   const libraryStorage = new LibraryStorage(getDataDir)
   libraryStorageInstance = libraryStorage
@@ -684,6 +686,25 @@ export function registerFileHandlers(
         } catch (error) {
           cleanupWarnings.push(`书已删除，书级记忆清理失败：${String(error)}`)
           logService.warn('TranscriptMemory', `删除书籍后清理书级记忆异常: ${bookId}`, String(error))
+        }
+      }
+      // 待整理队列 best-effort 清理：删书后不再尝试整合该书
+      if (dreamQueue) {
+        try {
+          const removed = await dreamQueue.removeBook(bookId)
+          if (removed.ok) {
+            if (removed.removed > 0) {
+              logService.info('MemoryDream', `删除书籍后清理待整理队列: ${bookId}`, {
+                removed: removed.removed
+              })
+            }
+          } else {
+            cleanupWarnings.push(`书已删除，待整理队列清理失败：${removed.error || bookId}`)
+            logService.warn('MemoryDream', `删除书籍后清理待整理队列失败: ${bookId}`, removed.error)
+          }
+        } catch (error) {
+          cleanupWarnings.push(`书已删除，待整理队列清理失败：${String(error)}`)
+          logService.warn('MemoryDream', `删除书籍后清理待整理队列异常: ${bookId}`, String(error))
         }
       }
       logService.info('Storage', `删除书籍: ${bookId}`)

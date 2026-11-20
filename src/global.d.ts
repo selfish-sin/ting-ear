@@ -717,6 +717,8 @@ export interface Api {
   memoryDreamRun: () => Promise<{ ok: boolean; error?: string }>
   /** 取消当前后台整合 */
   memoryDreamCancel: () => Promise<{ ok: boolean }>
+  /** 渲染层录音/分析占用状态，后台整理据此避让 */
+  memoryDreamSetBusy?: (busy: boolean) => void
   /** 后台整合状态变化推送 */
   onMemoryDreamChanged: (callback: (status: DreamStatus) => void) => () => void
   /** 读取书级（bookId）或全局（null）记忆文件 */

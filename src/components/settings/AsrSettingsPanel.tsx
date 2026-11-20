@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ClipboardCopy, Pencil, Plus, RefreshCw, Trash2, Zap } from 'lucide-react'
-import type { AppSettings, AsrEngineConfig } from '../../global'
+import type { AppSettings, AsrEngineConfig, DreamStatus } from '../../global'
 import type { SettingsToast } from './types'
 import { SettingsCard, settingsBtnClass, settingsInputClass } from './primitives'
 import { useSettingsStore } from '../../stores/settingsStore'
@@ -68,6 +68,8 @@ export default function AsrSettingsPanel({ showToast }: Props) {
   const [deployJson, setDeployJson] = useState('')
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [savingRetention, setSavingRetention] = useState(false)
+  const [dreamStatus, setDreamStatus] = useState<DreamStatus | null>(null)
+  const [dreamBusy, setDreamBusy] = useState(false)
   const retentionSavingRef = useRef(false)
   const aux = resolveEngine(mergeAiSettings(settings?.ai), 'aux')
   const auxEngine = settings?.ai?.engines.find((engine) =>
@@ -89,6 +91,38 @@ export default function AsrSettingsPanel({ showToast }: Props) {
     void load()
     void loadSettings()
   }, [load, loadSettings])
+
+  const refreshDream = useCallback(async () => {
+    const status = await window.api?.memoryDreamStatus()
+    if (status) {
+      setDreamStatus(status)
+      setDreamBusy(status.running)
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshDream()
+    return window.api?.onMemoryDreamChanged((status) => {
+      setDreamStatus(status)
+      setDreamBusy(status.running)
+    })
+  }, [refreshDream])
+
+  const runDreamNow = useCallback(async () => {
+    setDreamBusy(true)
+    try {
+      const result = await window.api?.memoryDreamRun()
+      if (result && !result.ok) {
+        showToast('warning', result.error || '整理未能启动')
+      } else {
+        showToast('success', '已在后台整理，完成后这里会更新')
+      }
+    } catch (error) {
+      showToast('error', `整理失败：${String(error)}`)
+    } finally {
+      await refreshDream()
+    }
+  }, [refreshDream, showToast])
 
   const adding = editingId === '_add'
   const editing = editingId && editingId !== '_add'
@@ -633,14 +667,13 @@ export default function AsrSettingsPanel({ showToast }: Props) {
       <SettingsCard className="space-y-2">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="text-xs font-medium text-fg">伴读记忆</div>
+            <div className="text-xs font-medium text-fg">伴读记忆（后台整理）</div>
             <p className="mt-1 text-[11px] leading-relaxed text-fg-subtle">
-              停录分析后额外调用一次辅助模型，把你的评论与提问提炼成认知记忆，下次阅读时对照。
-              关闭后已保存的记忆仍保留在本地，只是不再新增与注入。
+              停录后不立即调用模型，只把本次评论与提问放入待整理队列；累计有效字数达标后，
+              在后台静默整合成认知记忆。转写台不再展示记忆条目。
             </p>
             <p className="mt-1 text-[10px] leading-relaxed text-fg-subtle/80">
-              每次停录会多一次模型调用，按当前「辅助模型」计费。
-              当前使用 {auxEngine ? engineDisplayName(auxEngine) : aux.model || '未配置模型'}。
+              当前辅助模型：{auxEngine ? engineDisplayName(auxEngine) : aux.model || '未配置'}。
               辅助任务设为 auto 时跟随对话引擎。
             </p>
           </div>
@@ -666,6 +699,48 @@ export default function AsrSettingsPanel({ showToast }: Props) {
             />
           </button>
         </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-line/70 pt-2">
+          <label className="flex items-center gap-1.5 text-[11px] text-fg-muted">
+            整理阈值
+            <input
+              type="number"
+              min={0}
+              step={100}
+              defaultValue={settings?.transcript?.memoryMinChars ?? 1000}
+              disabled={savingRetention}
+              onBlur={(event) => {
+                const value = Number(event.target.value)
+                const next = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 1000
+                if (next !== (settings?.transcript?.memoryMinChars ?? 1000)) {
+                  void saveRetention({ memoryMinChars: next })
+                } else {
+                  event.target.value = String(next)
+                }
+              }}
+              className="w-20 rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-fg"
+            />
+            字
+          </label>
+          <button
+            type="button"
+            disabled={dreamBusy || settings?.transcript?.memoryEnabled !== true}
+            onClick={() => void runDreamNow()}
+            className={settingsBtnClass}
+          >
+            <RefreshCw size={12} className={dreamBusy ? 'animate-spin' : ''} />
+            {dreamBusy ? '整理中…' : '立即整理'}
+          </button>
+          <span className="text-[10px] text-fg-subtle">
+            待整理 {dreamStatus?.queueCount ?? 0} 条 · {dreamStatus?.queueChars ?? 0} 字
+            {dreamStatus?.lastRun
+              ? ` · 上次 ${new Date(dreamStatus.lastRun.startedAt).toLocaleString()}`
+              : ' · 尚未运行'}
+          </span>
+        </div>
+        {dreamStatus?.lastError && (
+          <p className="text-[10px] text-danger">上次失败：{dreamStatus.lastError}</p>
+        )}
       </SettingsCard>
     </div>
   )
