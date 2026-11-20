@@ -410,7 +410,7 @@ function fullTextPrompt(content: string, policyPrompt: string): AiPromptMessage[
  * 1) chapter-full-text → 2) web-results → 3) reader-context。
  * systemPrompt / 证据 / 选中引用 / 历史始终保留。
  */
-const MAX_PROMPT_CHARS = 60000
+export const MAX_PROMPT_CHARS = 60000
 const FULL_TEXT_TAG = '<chapter-full-text>'
 const WEB_RESULTS_TAG = '<web-results>'
 const READER_CONTEXT_TAG = '<reader-context>'
@@ -421,6 +421,97 @@ function totalChars(messages: AiPromptMessage[]): number {
 
 function dropLayer(messages: AiPromptMessage[], tag: string): AiPromptMessage[] {
   return messages.filter((m) => !m.content.includes(tag))
+}
+
+export interface PromptBudgetReport {
+  /** 被整条省略的消息数（只省略更早的，当前提问永远保留） */
+  droppedMessages: number
+  /** 被头尾截断的消息数 */
+  clippedMessages: number
+}
+
+/**
+ * 硬上限守卫：上面的丢层顺序只处理「可丢弃的大层」，历史 / 证据 / 引用叠起来仍可能超限
+ * （例如 10 条各 1 万字的对话）。这里做最后一刀：
+ * - 系统消息与**最后一条**（当前提问）保留，提问本身超长时头尾截断
+ * - 历史从最近往前装，装不下的整条省略，装不下的「最近一条」头尾截断
+ * - 省略量写进一条 system 说明，不静默缩水
+ */
+export function enforcePromptBudget(
+  messages: AiPromptMessage[],
+  maxChars: number = MAX_PROMPT_CHARS,
+  report?: PromptBudgetReport
+): AiPromptMessage[] {
+  if (messages.length === 0) return messages
+  const total = totalChars(messages)
+  if (total <= maxChars) return messages
+
+  const leadingSystem: AiPromptMessage[] = []
+  let firstBodyIdx = 0
+  while (firstBodyIdx < messages.length && messages[firstBodyIdx].role === 'system') {
+    leadingSystem.push(messages[firstBodyIdx])
+    firstBodyIdx += 1
+  }
+  const body = messages.slice(firstBodyIdx)
+  if (body.length === 0) return messages
+
+  const lastRaw = body[body.length - 1]
+  const middle = body.slice(0, -1)
+  const systemChars = totalChars(leadingSystem)
+  let last = lastRaw
+  let clipped = 0
+  // 当前提问本身就可能超长：先保证它 + system 能装进预算
+  const roomForLast = Math.max(500, maxChars - systemChars - 80)
+  if (last.content.length > roomForLast) {
+    last = { role: last.role, content: clipTextHeadTail(last.content, roomForLast) }
+    clipped += 1
+  }
+
+  // 给「已省略 N 条」说明预留位置，否则说明本身会把总量再顶破
+  const NOTE_RESERVE = 200
+  let available = maxChars - systemChars - last.content.length - NOTE_RESERVE
+  let dropped = 0
+  let index = middle.length - 1
+  const keptRev: AiPromptMessage[] = []
+  while (index >= 0) {
+    const m = middle[index]
+    if (m.content.length <= available) {
+      keptRev.unshift(m)
+      available -= m.content.length
+      index -= 1
+      continue
+    }
+    // 放不下：最近一条做头尾截断保留要点，更早的整条省略
+    if (available >= 240) {
+      keptRev.unshift({ role: m.role, content: clipTextHeadTail(m.content, available - 24) })
+      clipped += 1
+      index -= 1
+    }
+    dropped += index + 1
+    break
+  }
+
+  const out: AiPromptMessage[] = [...leadingSystem]
+  if (dropped > 0 || clipped > 0) {
+    const notes = [
+      dropped > 0 ? `已省略更早的 ${dropped} 条消息` : '',
+      clipped > 0 ? `已压缩 ${clipped} 条过长内容` : ''
+    ].filter(Boolean)
+    out.push({
+      role: 'system',
+      content: `（上下文长度超出预算：${notes.join('，')}；如需更早的内容请重新提问或缩小检索范围）`
+    })
+  }
+  out.push(...keptRev, last)
+
+  if (report) {
+    report.droppedMessages += dropped
+    report.clippedMessages += clipped
+  }
+  console.warn(
+    `[prompt-budget] 硬上限裁剪：省略 ${dropped} 条消息、压缩 ${clipped} 条（${total} → 约 ${totalChars(out)} 字符，上限 ${maxChars}）`
+  )
+  return out
 }
 
 /**
@@ -454,8 +545,15 @@ export function buildPromptMessages(
   payload: AiChatPayload,
   sources: AiSourceRef[] = [],
   webResults: WebSearchResult[] = [],
-  /** out 参数：报告预算守卫是否裁剪 / 丢弃了 web 层，供调用方标记工具痕迹 */
-  budgetInfo?: { webTrimmed?: boolean; webDropped?: boolean }
+  /** out 参数：报告预算守卫裁剪了什么，供调用方标记工具痕迹 / 提示用户 */
+  budgetInfo?: {
+    webTrimmed?: boolean
+    webDropped?: boolean
+    /** 硬上限阶段被整条省略的历史消息数 */
+    historyDropped?: number
+    /** 硬上限阶段被头尾截断的消息数 */
+    historyClipped?: number
+  }
 ): AiPromptMessage[] {
   const recentMessages = payload.messages
     .slice(-settings.chat.maxHistoryMessages)
@@ -571,6 +669,14 @@ export function buildPromptMessages(
   if (dropLabels.length > 0) {
     // 记录被丢层名，不静默丢弃
     console.warn(`[prompt-budget] 丢弃层: ${dropLabels.join(', ')}（总字符 ${totalChars(messages)} > ${MAX_PROMPT_CHARS}）`)
+  }
+
+  // 最后一刀：丢层之后历史/证据/引用叠加仍可能超限，必须压到预算内才算数
+  const report: PromptBudgetReport = { droppedMessages: 0, clippedMessages: 0 }
+  guarded = enforcePromptBudget(guarded, MAX_PROMPT_CHARS, report)
+  if (budgetInfo) {
+    if (report.droppedMessages > 0) budgetInfo.historyDropped = report.droppedMessages
+    if (report.clippedMessages > 0) budgetInfo.historyClipped = report.clippedMessages
   }
   return guarded
 }

@@ -145,6 +145,8 @@ import {
   shouldPrefetchBookRetrieve,
   shouldPrefetchExternalEvidence,
   withForcedToolsEnabled,
+  enforcePromptBudget,
+  MAX_PROMPT_CHARS,
   FORCE_CAP_TO_TOOL,
   PREFETCH_RETRIEVE_BUDGET_MS
 } from './chat-prompt'
@@ -388,7 +390,12 @@ export class AiService {
         )
       : baseToolPool
     const toolNames = agentTools.map((t) => t.function.name)
-    const budgetInfo: { webTrimmed?: boolean; webDropped?: boolean } = {}
+    const budgetInfo: {
+      webTrimmed?: boolean
+      webDropped?: boolean
+      historyDropped?: number
+      historyClipped?: number
+    } = {}
     const baseMessages = buildPromptMessages(
       settings,
       payload,
@@ -411,6 +418,8 @@ export class AiService {
     const working: AiPromptMessage[] = toolHint
       ? [toolHint, ...baseMessages]
       : [...baseMessages]
+    // toolHint 是在预算守卫之后拼进来的，可能再把总量顶破：发出前再压一次
+    working.splice(0, working.length, ...enforcePromptBudget(working, MAX_PROMPT_CHARS))
 
     const maxRounds = Math.min(8, Math.max(1, settings.agent?.maxToolRounds ?? 4))
 
