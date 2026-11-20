@@ -175,12 +175,17 @@ export async function probeWikiHealth(settings: WikiSettings): Promise<boolean> 
   return body.enabled !== false
 }
 
-/** 测试连接：health → 鉴权 → projects → 本地目录校验与项目匹配 */
-export async function testWikiConnection(
-  settings: WikiSettings,
-  override?: Partial<Pick<WikiSettings, 'projectRoot' | 'apiBase' | 'apiToken'>>
-): Promise<WikiTestResult> {
-  const effective = normalizeWikiSettings({ ...settings, ...(override || {}) })
+interface WikiBaseline {
+  base: string
+  token: string
+  health: HealthBody
+  projects: WikiProjectInfo[]
+  authConfigured: boolean
+  allowUnauthenticated: boolean
+}
+
+/** health → 鉴权 → projects，供连接测试与项目列表复用 */
+async function fetchBaseline(effective: WikiSettings): Promise<{ ok: true; data: WikiBaseline } | WikiOpError> {
   const baseCheck = validateApiBase(effective.apiBase)
   if (!baseCheck.ok) return baseCheck
   const base = baseCheck.base
@@ -225,10 +230,6 @@ export async function testWikiConnection(
     }
   }
 
-  const rootCheck = validateProjectRoot(effective.projectRoot)
-  if (!('warnings' in rootCheck)) return rootCheck
-  const warnings = rootCheck.warnings
-
   let projects: WikiProjectInfo[] = []
   if (allowUnauthenticated && !token) {
     const projectsRes = await requestJson(`${base}/api/v1/projects`, { method: 'GET' }, token)
@@ -260,6 +261,37 @@ export async function testWikiConnection(
     }
     projects = extractProjects(projectsRes.body)
   }
+
+  return {
+    ok: true,
+    data: { base, token, health, projects, authConfigured, allowUnauthenticated }
+  }
+}
+
+/** 只读取 Wiki 项目列表，供设置页直接挑选项目根目录 */
+export async function listWikiProjects(
+  settings: WikiSettings,
+  override?: Partial<Pick<WikiSettings, 'projectRoot' | 'apiBase' | 'apiToken'>>
+): Promise<{ ok: true; projects: WikiProjectInfo[] } | WikiOpError> {
+  const effective = normalizeWikiSettings({ ...settings, ...(override || {}) })
+  const baseline = await fetchBaseline(effective)
+  if (!baseline.ok) return baseline
+  return { ok: true, projects: baseline.data.projects }
+}
+
+/** 测试连接：health → 鉴权 → projects → 本地目录校验与项目匹配 */
+export async function testWikiConnection(
+  settings: WikiSettings,
+  override?: Partial<Pick<WikiSettings, 'projectRoot' | 'apiBase' | 'apiToken'>>
+): Promise<WikiTestResult> {
+  const effective = normalizeWikiSettings({ ...settings, ...(override || {}) })
+  const baseline = await fetchBaseline(effective)
+  if (!baseline.ok) return baseline
+  const { health, projects, authConfigured, allowUnauthenticated } = baseline.data
+
+  const rootCheck = validateProjectRoot(effective.projectRoot)
+  if (!('warnings' in rootCheck)) return rootCheck
+  const warnings = rootCheck.warnings
 
   let projectMatch: 'matched' | 'pathNotRegistered' | 'noProjects' = 'noProjects'
   let matchedProjectId: string | undefined

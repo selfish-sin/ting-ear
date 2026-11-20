@@ -280,6 +280,7 @@ const api = {
   // === LLM Wiki 联动 ===
   wikiTest: (override?: unknown) => ipcRenderer.invoke('wiki:test', override),
   wikiSelectProjectRoot: () => ipcRenderer.invoke('wiki:selectProjectRoot'),
+  wikiListProjects: (override?: unknown) => ipcRenderer.invoke('wiki:listProjects', override),
   wikiPreviewExport: (bookId: string) => ipcRenderer.invoke('wiki:previewExport', bookId),
   wikiExportBook: (request: unknown) => ipcRenderer.invoke('wiki:exportBook', request),
   wikiCancelExport: (bookId: string) => ipcRenderer.invoke('wiki:cancelExport', bookId),

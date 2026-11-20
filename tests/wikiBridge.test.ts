@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import type { WikiSettings } from '../src/global'
 import { normalizeWikiSettings } from '../src/wikiSettings'
-import { testWikiConnection, validateApiBase } from '../electron/services/wiki/wiki-bridge'
+import { listWikiProjects, testWikiConnection, validateApiBase } from '../electron/services/wiki/wiki-bridge'
 
 function settings(patch: Partial<WikiSettings> = {}): WikiSettings {
   return {
@@ -108,6 +108,25 @@ test('路径缺少 raw/ 时返回 pathInvalid', async (t) => {
   const result = await testWikiConnection(settings({ projectRoot: root }))
   assert.equal(result.ok, false)
   if (!result.ok) assert.equal(result.code, 'pathInvalid')
+})
+
+test('可在未选目录时直接读取 Wiki 项目列表', async (t) => {
+  const restore = stubFetch((url) => {
+    if (url.endsWith('/health')) {
+      return { status: 200, json: async () => ({ enabled: true, authConfigured: true }) }
+    }
+    return {
+      status: 200,
+      json: async () => ({ projects: [{ id: 'p1', name: '听伴附属', path: 'D:/game11/LLM Wiki/data/1/听伴附属' }] })
+    }
+  })
+  t.after(restore)
+  const result = await listWikiProjects(settings({ projectRoot: '' }))
+  assert.equal(result.ok, true)
+  if (result.ok) {
+    assert.equal(result.projects.length, 1)
+    assert.equal(result.projects[0].name, '听伴附属')
+  }
 })
 
 test('项目路径匹配时返回 matched', async (t) => {

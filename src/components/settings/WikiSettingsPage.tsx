@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { FolderOpen, Loader2, RefreshCw } from 'lucide-react'
-import type { WikiOpError, WikiSyncSnapshot, WikiTestResult, WikiSettings } from '../../global'
+import type { WikiOpError, WikiProjectOption, WikiSyncSnapshot, WikiTestResult, WikiSettings } from '../../global'
 import { useBookStore } from '../../stores/bookStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { normalizeWikiSettings } from '../../wikiSettings'
@@ -37,6 +37,8 @@ export default function WikiSettingsPage({ showToast }: Props) {
   const [sync, setSync] = useState<WikiSyncSnapshot | null>(null)
   const [syncError, setSyncError] = useState<string | null>(null)
   const [exportBook, setExportBook] = useState<{ id: string; title: string } | null>(null)
+  const [projects, setProjects] = useState<WikiProjectOption[] | null>(null)
+  const [loadingProjects, setLoadingProjects] = useState(false)
 
   useEffect(() => {
     if (dirty) return
@@ -98,13 +100,45 @@ export default function WikiSettingsPage({ showToast }: Props) {
   }, [draft, showToast])
 
   const handleSelectRoot = useCallback(async () => {
-    const result = await window.api.wikiSelectProjectRoot()
-    if (!result.success) {
-      if (result.error !== '取消选择') showToast('error', result.error || '选择目录失败')
-      return
+    try {
+      const result = await window.api.wikiSelectProjectRoot()
+      if (!result.success) {
+        if (result.error !== '取消选择') showToast('error', result.error || '选择目录失败')
+        return
+      }
+      if (result.path) update({ projectRoot: result.path })
+    } catch (error) {
+      showToast('error', `打开目录选择器失败：${String(error)}`)
     }
-    if (result.path) update({ projectRoot: result.path })
   }, [showToast, update])
+
+  const handleLoadProjects = useCallback(async () => {
+    setLoadingProjects(true)
+    try {
+      const result = await window.api.wikiListProjects({
+        projectRoot: draft.projectRoot,
+        apiBase: draft.apiBase,
+        apiToken: draft.apiToken
+      })
+      if (result.ok === false) {
+        showToast('warning', result.error)
+        return
+      }
+      setProjects(result.projects)
+      if (result.projects.length === 0) {
+        showToast('info', 'Wiki 里还没有项目，先在 LLM Wiki 新建一个')
+      } else if (result.projects.length === 1 && result.projects[0].path) {
+        update({ projectRoot: result.projects[0].path })
+        showToast('success', `已填入项目：${result.projects[0].name}`)
+      } else {
+        showToast('info', '已读取项目列表，请在下拉框中选择')
+      }
+    } catch (error) {
+      showToast('error', `读取项目失败：${String(error)}`)
+    } finally {
+      setLoadingProjects(false)
+    }
+  }, [draft, showToast, update])
 
   const handleOpenRoot = useCallback(async () => {
     if (!saved.projectRoot) {
@@ -140,7 +174,30 @@ export default function WikiSettingsPage({ showToast }: Props) {
             <button type="button" onClick={() => void handleSelectRoot()} className={settingsFieldBtnClass}>
               <FolderOpen className="h-4 w-4" /> 选择
             </button>
+            <button
+              type="button"
+              onClick={() => void handleLoadProjects()}
+              disabled={loadingProjects}
+              className={`${settingsFieldBtnClass} disabled:opacity-50`}
+            >
+              {loadingProjects ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              从 Wiki 读取
+            </button>
           </div>
+          {projects && projects.length > 0 ? (
+            <select
+              value={draft.projectRoot}
+              onChange={(e) => update({ projectRoot: e.target.value })}
+              className={`${settingsInputClass} mt-2 w-[730px] max-w-full`}
+            >
+              <option value="">选择 Wiki 项目…</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.path}>
+                  {project.name} — {project.path}
+                </option>
+              ))}
+            </select>
+          ) : null}
         </SettingsRow>
         <SettingsRow label="API 地址" description="默认 http://127.0.0.1:19828，仅支持 loopback。">
           <input

@@ -379,6 +379,13 @@ export interface WikiOpError {
   hint?: string
 }
 
+export interface WikiProjectOption {
+  id: string
+  name: string
+  path: string
+  current?: boolean
+}
+
 export type WikiTestResult =
   | {
       ok: true
@@ -828,6 +835,9 @@ export interface Api {
   /** 测试 LLM Wiki 连接；override 为设置页未保存的草稿值 */
   wikiTest: (override?: Partial<Pick<WikiSettings, 'projectRoot' | 'apiBase' | 'apiToken'>>) => Promise<WikiTestResult>
   wikiSelectProjectRoot: () => Promise<{ success: boolean; path?: string; error?: string }>
+  wikiListProjects: (
+    override?: Partial<Pick<WikiSettings, 'projectRoot' | 'apiBase' | 'apiToken'>>
+  ) => Promise<{ ok: true; projects: WikiProjectOption[] } | WikiOpError>
   wikiPreviewExport: (bookId: string) => Promise<WikiExportPreview | WikiOpError>
   wikiExportBook: (request: {
     bookId: string

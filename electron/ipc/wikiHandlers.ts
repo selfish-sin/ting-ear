@@ -8,7 +8,7 @@ import type {
 import { DEFAULT_WIKI_SETTINGS } from '../../src/wikiSettings'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
-import { testWikiConnection } from '../services/wiki/wiki-bridge'
+import { listWikiProjects, testWikiConnection } from '../services/wiki/wiki-bridge'
 import { WikiExportService } from '../services/wiki/wiki-export-service'
 import { WikiSyncStore } from '../services/wiki/wiki-sync-store'
 import { getBookTaskService, getDataDir } from './fileHandlers'
@@ -45,17 +45,32 @@ export function registerWikiHandlers(settingsService: SettingsService, logServic
     return result
   })
 
+  ipcMain.handle('wiki:listProjects', async (_event, override) => {
+    return listWikiProjects(getWikiSettings(), override || undefined)
+  })
+
   ipcMain.handle('wiki:selectProjectRoot', async () => {
-    const win = BrowserWindow.getFocusedWindow()
-    if (!win) return { success: false, error: '无活动窗口' }
-    const result = await dialog.showOpenDialog(win, {
-      title: '选择 LLM Wiki 项目根目录',
-      properties: ['openDirectory']
-    })
-    if (result.canceled || result.filePaths.length === 0) {
-      return { success: false, error: '取消选择' }
+    try {
+      const win =
+        BrowserWindow.getFocusedWindow() ||
+        BrowserWindow.getAllWindows().find((item) => !item.isDestroyed() && item.isVisible()) ||
+        BrowserWindow.getAllWindows()[0]
+      const options: Electron.OpenDialogOptions = {
+        title: '选择 LLM Wiki 项目根目录',
+        buttonLabel: '使用此文件夹',
+        properties: ['openDirectory']
+      }
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+      if (result.canceled || result.filePaths.length === 0) {
+        return { success: false, error: '取消选择' }
+      }
+      logService.info('Wiki', `已选择项目目录：${result.filePaths[0]}`)
+      return { success: true, path: result.filePaths[0] }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      logWiki(logService, 'error', '打开目录选择器失败', message)
+      return { success: false, error: `无法打开目录选择器：${message}` }
     }
-    return { success: true, path: result.filePaths[0] }
   })
 
   ipcMain.handle('wiki:previewExport', async (_event, bookId: string) => {
