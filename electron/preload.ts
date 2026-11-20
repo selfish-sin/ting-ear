@@ -140,8 +140,11 @@ const api = {
     }
     return null
   },
-  transcriptRunAnalysis: (bookId: string, sessionId: string) =>
-    ipcRenderer.invoke('transcript:runAnalysis', bookId, sessionId),
+  transcriptRunAnalysis: (
+    bookId: string,
+    sessionId: string,
+    options?: { consolidate?: boolean; forceMemory?: boolean }
+  ) => ipcRenderer.invoke('transcript:runAnalysis', bookId, sessionId, options),
   transcriptCancelAnalysis: (bookId: string, sessionId: string) =>
     ipcRenderer.invoke('transcript:cancelAnalysis', bookId, sessionId),
   transcriptBuildFindingBookmark: (bookId: string, sessionId: string, findingId: string) =>

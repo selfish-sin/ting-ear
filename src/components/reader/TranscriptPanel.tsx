@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, Mic, MicOff, Sparkles } from 'lucide-react'
-import type { TranscriptSession, TranscriptSessionSummary } from '../../global'
+import type {
+  TranscriptMemoryResult,
+  TranscriptSession,
+  TranscriptSessionSummary
+} from '../../global'
 import type { RecorderError } from '../../hooks/useRecorder'
 
 interface Props {
@@ -36,6 +40,9 @@ interface Props {
   onRefreshSessions?: () => void
   /** 失败段重转（音频已被清理时不可用） */
   onRetrySegment?: (segmentId: string) => void
+  /** 最近一次记忆整合结果 */
+  memoryResult?: TranscriptMemoryResult | null
+  onRetryMemory?: () => void
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -98,7 +105,9 @@ export default function TranscriptPanel({
   onSelectSession,
   onCloseHistory,
   onRefreshSessions,
-  onRetrySegment
+  onRetrySegment,
+  memoryResult = null,
+  onRetryMemory
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null)
   const segmentCount = session?.segments.length ?? 0
@@ -343,6 +352,33 @@ export default function TranscriptPanel({
       </div>
 
       <div className="flex-shrink-0 border-t border-line px-3 py-2">
+        {memoryResult && (
+          <div className="mb-1.5 rounded-lg border border-line/70 bg-surface-muted/50 px-2 py-1.5 text-[10px] leading-relaxed text-fg-subtle">
+            <div className="flex items-center gap-1.5">
+              <span className="min-w-0 flex-1 truncate">
+                {memoryResult.status === 'failed'
+                  ? `记忆整合失败：${memoryResult.error || '未知错误'}`
+                  : memoryResult.status === 'partial'
+                    ? `记忆部分更新（${memoryResult.applied} 条），部分写入失败`
+                    : memoryResult.status === 'skipped'
+                      ? '记忆已是最新，本次未重复整合'
+                      : memoryResult.applied > 0
+                        ? `已更新认知记忆 ${memoryResult.applied} 条`
+                        : '本轮无需更新认知记忆'}
+              </span>
+              {(memoryResult.status === 'failed' || memoryResult.status === 'partial') &&
+                onRetryMemory && (
+                  <button
+                    type="button"
+                    onClick={onRetryMemory}
+                    className="rounded border border-line px-1.5 py-0.5 transition-colors hover:bg-surface"
+                  >
+                    重试
+                  </button>
+                )}
+            </div>
+          </div>
+        )}
         {transcribing > 0 && (
           <div className="mb-1.5 flex items-center gap-1.5 text-[10px] text-fg-subtle">
             <Loader2 className="h-3 w-3 animate-spin" />

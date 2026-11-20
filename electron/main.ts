@@ -43,6 +43,7 @@ import { registerTranscriptHandlers } from './ipc/transcriptHandlers'
 import { AsrEngineManager } from './services/asr-engines/asr-engine-manager'
 import { TranscriptService } from './services/transcript-service'
 import { TranscriptAnalysisService } from './services/transcript-analysis'
+import { MemoryStore } from './services/ai/memory-store'
 import { mergeAiSettings, resolveEngine } from './services/ai/ai-config'
 import { collectStreamText } from './services/ai/llm-caller'
 import { registerWindowHandlers } from './ipc/windowHandlers'
@@ -314,8 +315,15 @@ app.whenReady().then(async () => {
   const activeSettings = settingsService
   const activeLog = logService
   if (!activeSettings || !activeLog) throw new Error('设置/日志服务未初始化')
+  const memoryStore = new MemoryStore(getDataDir, (level, message, context) => {
+    const detail = context ? JSON.stringify(context) : undefined
+    if (level === 'error') activeLog.error('Memory', message, detail)
+    else if (level === 'warn') activeLog.warn('Memory', message, detail)
+    else activeLog.info('Memory', message)
+  })
   const transcriptAnalysis = new TranscriptAnalysisService({
     transcript: transcriptService,
+    memoryStore,
     callText: async (messages, signal) => {
       const config = resolveEngine(mergeAiSettings(activeSettings.get().ai), 'aux')
       return collectStreamText(config, messages, signal, { maxTokens: 2400 })

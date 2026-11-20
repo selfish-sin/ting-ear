@@ -130,22 +130,30 @@ export function registerTranscriptHandlers(
     }
   )
 
-  ipcMain.handle('transcript:runAnalysis', async (_event, bookId: string, sessionId: string) => {
-    if (!analysis) return { status: 'failed', error: '分析服务未初始化' }
-    try {
-      const result = await analysis.run(bookId, sessionId)
-      if (result.status === 'failed') {
-        logService.warn('Transcript', `启动分析失败: ${result.error || '未知错误'}`, undefined, {
-          bookId,
-          sessionId
-        })
+  ipcMain.handle(
+    'transcript:runAnalysis',
+    async (
+      _event,
+      bookId: string,
+      sessionId: string,
+      options?: { consolidate?: boolean; forceMemory?: boolean }
+    ) => {
+      if (!analysis) return { status: 'failed', error: '分析服务未初始化' }
+      try {
+        const result = await analysis.run(bookId, sessionId, options)
+        if (result.status === 'failed') {
+          logService.warn('Transcript', `启动分析失败: ${result.error || '未知错误'}`, undefined, {
+            bookId,
+            sessionId
+          })
+        }
+        return result
+      } catch (error) {
+        logService.error('Transcript', '启动分析失败', errorText(error), { bookId, sessionId })
+        return { status: 'failed', error: errorText(error) }
       }
-      return result
-    } catch (error) {
-      logService.error('Transcript', '启动分析失败', errorText(error), { bookId, sessionId })
-      return { status: 'failed', error: errorText(error) }
     }
-  })
+  )
 
   ipcMain.handle(
     'transcript:cancelAnalysis',

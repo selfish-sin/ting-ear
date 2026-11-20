@@ -1,14 +1,24 @@
 import type {
   BookData,
+  MemoryFile,
   TranscriptAnalysis,
   TranscriptAnalysisProgress,
   TranscriptAnchor,
   TranscriptFinding,
+  TranscriptMemoryResult,
   TranscriptSegment,
   TranscriptSession
 } from '../../src/global'
 import { chapterKey } from '../../src/utils/bookData'
 import { normalizeQuote, similarity } from '../utils/quoteText'
+import {
+  applyConsolidationPlan,
+  computeConsolidationFingerprint,
+  isConsolidationComplete,
+  runConsolidation
+} from './ai/consolidation'
+import type { MemoryStore } from './ai/memory-store'
+import { buildMemoryInjectionSection } from './ai/memory-injection'
 import type { TranscriptService } from './transcript-service'
 
 type ChatMessage = { role: 'system' | 'user'; content: string }
@@ -19,6 +29,15 @@ export interface TranscriptAnalysisDeps {
   loadBook: (bookId: string) => Promise<BookData | null>
   emit: (progress: TranscriptAnalysisProgress) => void
   log: (level: 'info' | 'warn' | 'error', message: string, detail?: string) => void
+  /** 伴读记忆存储；缺省时只做原有分析（旧测试/降级环境） */
+  memoryStore?: MemoryStore
+}
+
+export interface TranscriptAnalysisRunOptions {
+  /** 分析成功后是否执行记忆整合（停录自动分析为 true，手动重分析默认 false） */
+  consolidate?: boolean
+  /** 忽略完成记录强制重跑整合 */
+  forceMemory?: boolean
 }
 
 interface SegmentResult {
@@ -55,7 +74,11 @@ export class TranscriptAnalysisService {
 
   constructor(private readonly deps: TranscriptAnalysisDeps) {}
 
-  async run(bookId: string, sessionId: string): Promise<{ status: 'started' | 'failed'; error?: string }> {
+  async run(
+    bookId: string,
+    sessionId: string,
+    options: TranscriptAnalysisRunOptions = {}
+  ): Promise<{ status: 'started' | 'failed'; error?: string }> {
     const key = `${bookId}/${sessionId}`
     if (this.controllers.has(key)) {
       return { status: 'failed', error: '分析正在进行中' }
@@ -85,7 +108,7 @@ export class TranscriptAnalysisService {
       session: running
     })
 
-    void this.execute(bookId, sessionId, session, analyzed, controller).finally(() => {
+    void this.execute(bookId, sessionId, session, analyzed, controller, options).finally(() => {
       this.controllers.delete(key)
     })
     return { status: 'started' }
@@ -100,7 +123,8 @@ export class TranscriptAnalysisService {
     sessionId: string,
     initial: TranscriptSession,
     analyzed: TranscriptSegment[],
-    controller: AbortController
+    controller: AbortController,
+    options: TranscriptAnalysisRunOptions
   ): Promise<void> {
     const errors: string[] = []
     try {
@@ -115,6 +139,8 @@ export class TranscriptAnalysisService {
       }
       const ranges = buildRanges(book, initial)
       const reference = buildReferenceText(book, ranges)
+      const injected = await this.loadMemorySection(bookId, initial)
+      if (injected.warning) errors.push(injected.warning)
       const segmentResults = new Map<string, SegmentResult>()
 
       for (let index = 0; index < analyzed.length; index += BATCH_SIZE) {
@@ -147,7 +173,7 @@ export class TranscriptAnalysisService {
       let findings: FindingResult[] = []
       try {
         const raw = await this.deps.callText(
-          buildSummaryMessages(initial, analyzed, segmentResults),
+          buildSummaryMessages(initial, analyzed, segmentResults, injected.section),
           controller.signal
         )
         const parsed = parseJson(raw)
@@ -194,6 +220,20 @@ export class TranscriptAnalysisService {
         progress: 1,
         session: saved
       })
+      // 小结先可见，再后台整合记忆；整合失败不回滚小结
+      if (this.deps.memoryStore && options.consolidate) {
+        const memory = await this.consolidate(bookId, saved, {
+          force: options.forceMemory === true
+        })
+        this.deps.emit({
+          sessionId,
+          revision: saved.revision,
+          status: 'done',
+          progress: 1,
+          session: saved,
+          memory
+        })
+      }
     } catch (error) {
       if (controller.signal.aborted) {
         const cancelled = await this.deps.transcript.applyAnalysis(
@@ -226,6 +266,190 @@ export class TranscriptAnalysisService {
         error: message,
         session: failed
       })
+    }
+  }
+
+  /**
+   * 分析后的记忆整合（设计 §2.5.3）：
+   * - 同一输入指纹已完成则跳过；
+   * - 一次整合模型调用，产出两侧计划；
+   * - 每个文件在各自队列内二次校验并原子写入（动作 + 完成记录同批）；
+   * - 单侧失败不影响另一侧，不回滚已成功写入。
+   */
+  private async consolidate(
+    bookId: string,
+    session: TranscriptSession,
+    options: { force: boolean }
+  ): Promise<TranscriptMemoryResult> {
+    const store = this.deps.memoryStore
+    const fingerprint = computeConsolidationFingerprint(session)
+    if (!store) {
+      return {
+        sessionId: session.id,
+        inputFingerprint: fingerprint,
+        status: 'skipped',
+        applied: 0,
+        dropped: 0
+      }
+    }
+    const errors: string[] = []
+    const [bookLoaded, globalLoaded] = await Promise.all([store.load(bookId), store.load(null)])
+    const bookOk = bookLoaded.ok
+    const globalOk = globalLoaded.ok
+    if (!bookLoaded.ok) errors.push(`书级记忆：${bookLoaded.error}`)
+    if (!globalLoaded.ok) errors.push(`全局记忆：${globalLoaded.error}`)
+    if (!bookOk && !globalOk) {
+      return {
+        sessionId: session.id,
+        inputFingerprint: fingerprint,
+        status: 'failed',
+        applied: 0,
+        dropped: 0,
+        error: errors.join('；')
+      }
+    }
+    const bookFile: MemoryFile = bookLoaded.ok
+      ? bookLoaded.file
+      : { schemaVersion: 1, revision: 0, scope: 'book', bookId, updatedAt: '', claims: [] }
+    const globalFile: MemoryFile = globalLoaded.ok
+      ? globalLoaded.file
+      : { schemaVersion: 1, revision: 0, scope: 'global', bookId: null, updatedAt: '', claims: [] }
+
+    const bookComplete = bookOk && isConsolidationComplete(bookFile, session.id, fingerprint)
+    const globalComplete = globalOk && isConsolidationComplete(globalFile, session.id, fingerprint)
+    if (!options.force && bookComplete && globalComplete) {
+      return {
+        sessionId: session.id,
+        inputFingerprint: fingerprint,
+        status: 'skipped',
+        applied: 0,
+        dropped: 0,
+        outcomes: { book: 'already_complete', global: 'already_complete' }
+      }
+    }
+
+    const run = await runConsolidation({
+      bookId,
+      session,
+      bookMemory: bookFile,
+      globalMemory: globalFile,
+      callText: this.deps.callText,
+      log: (level, message, context) =>
+        this.deps.log(level, message, context ? JSON.stringify(context) : undefined)
+    })
+    if (!run.ok || !run.prepared) {
+      return {
+        sessionId: session.id,
+        inputFingerprint: fingerprint,
+        status: 'failed',
+        applied: 0,
+        dropped: 0,
+        error: run.error || '整合响应无法解析'
+      }
+    }
+
+    const outcomes: NonNullable<TranscriptMemoryResult['outcomes']> = {}
+    let applied = 0
+    let dropped = run.prepared.dropped.length
+    let failedScopes = 0
+    const plans = new Map(run.prepared.plans.map((plan) => [plan.scope, plan]))
+    for (const scope of ['book', 'global'] as const) {
+      const writable = scope === 'book' ? bookOk : globalOk
+      if (!writable) {
+        outcomes[scope] = 'failed'
+        failedScopes += 1
+        continue
+      }
+      const plan = plans.get(scope)
+      if (!plan) {
+        if (!options.force && isConsolidationComplete(scope === 'book' ? bookFile : globalFile, session.id, fingerprint)) {
+          outcomes[scope] = 'already_complete'
+          continue
+        }
+        const receipt = {
+          sessionId: session.id,
+          inputFingerprint: fingerprint,
+          result: 'no_actions' as const,
+          at: new Date().toISOString()
+        }
+        const result = await store.mutate(scope === 'book' ? bookId : null, (file) => ({
+          file: {
+            ...file,
+            consolidationReceipts: [
+              ...(file.consolidationReceipts || []).filter(
+                (item) =>
+                  !(item.sessionId === session.id && item.inputFingerprint === fingerprint)
+              ),
+              receipt
+            ]
+          },
+          applied: 0
+        }))
+        if (result.ok) outcomes[scope] = 'no_actions'
+        else {
+          outcomes[scope] = 'failed'
+          failedScopes += 1
+          errors.push(`写入${scope === 'book' ? '书级' : '全局'}完成记录失败：${result.error}`)
+        }
+        continue
+      }
+      const result = await store.mutate(
+        scope === 'book' ? bookId : null,
+        applyConsolidationPlan(plan, session, (level, message, context) =>
+          this.deps.log(level, message, context ? JSON.stringify(context) : undefined)
+        )
+      )
+      if (result.ok) {
+        applied += result.applied
+        dropped += result.dropped.length
+        outcomes[scope] = result.applied > 0 ? 'applied' : 'no_actions'
+      } else {
+        outcomes[scope] = 'failed'
+        failedScopes += 1
+        errors.push(`写入${scope === 'book' ? '书级' : '全局'}记忆失败：${result.error}`)
+      }
+    }
+
+    const status: TranscriptMemoryResult['status'] =
+      failedScopes >= 2 ? 'failed' : failedScopes === 1 ? 'partial' : 'done'
+    return {
+      sessionId: session.id,
+      inputFingerprint: fingerprint,
+      status,
+      applied,
+      dropped,
+      outcomes,
+      ...(errors.length > 0 ? { error: errors.join('；') } : {})
+    }
+  }
+
+  /** 读取记忆并生成注入段；任何失败都降级为空注入 + 可见 warning */
+  private async loadMemorySection(
+    bookId: string,
+    session: TranscriptSession
+  ): Promise<{ section: string; warning?: string }> {
+    const store = this.deps.memoryStore
+    if (!store) return { section: '' }
+    try {
+      const [bookMemory, globalMemory] = await Promise.all([store.load(bookId), store.load(null)])
+      if (!bookMemory.ok || !globalMemory.ok) {
+        let reason = ''
+        if (!bookMemory.ok) reason = bookMemory.error
+        else if (!globalMemory.ok) reason = globalMemory.error
+        return { section: '', warning: `记忆读取失败，本次未注入既有认知：${reason}` }
+      }
+      const result = buildMemoryInjectionSection({
+        bookId,
+        session,
+        bookMemory: bookMemory.file,
+        globalMemory: globalMemory.file
+      })
+      return { section: result.section }
+    } catch (error) {
+      return {
+        section: '',
+        warning: `记忆注入失败，本次继续分析：${errorText(error)}`
+      }
     }
   }
 
@@ -320,7 +544,8 @@ function buildSegmentMessages(reference: string, segments: TranscriptSegment[]):
 function buildSummaryMessages(
   session: TranscriptSession,
   analyzed: TranscriptSegment[],
-  results: Map<string, SegmentResult>
+  results: Map<string, SegmentResult>,
+  memorySection = ''
 ): ChatMessage[] {
   const rows = analyzed
     .map((segment) => {
@@ -364,11 +589,15 @@ function buildSummaryMessages(
         '你是朗读伴读助教。基于用户朗读时说的话，写一段 150-300 字的中文小结，指出本次阅读的关注点与理解状态；并从评论/提问中提炼 1-4 条「发现」。\n' +
         '只输出 JSON：{"summary":"...","findings":[{"text":"发现（必须是用户自己的观点/困惑/问题，不要把原文复述当发现）","kind":"confusion|insight|question","anchorQuote":"对应原文短句，可空","segmentIds":["口述出处段id"]}]}\n' +
         '规则：1) 每条发现必须给 segmentIds，只能从上面标了 id 的 comment/question 段中选 1-3 个；' +
-        '2) anchorQuote 只在能对应原文时给，不得改写原文；3) 长会话优先处理靠后的评论与提问，不要把省略掉的较早内容当成用户没说过。'
+        '2) anchorQuote 只在能对应原文时给，不得改写原文；3) 长会话优先处理靠后的评论与提问，不要把省略掉的较早内容当成用户没说过；' +
+        '4) 若给出「此前认知」，只用于对照本轮变化，不要照抄，也不要把旧认知写成本轮发言。'
     },
     {
       role: 'user',
-      content: `本次会话起始章：${session.startChapterKey}\n转写内容（每行 [段id][意图] 文本）：\n${lines.join('\n')}`
+      content:
+        `本次会话起始章：${session.startChapterKey}\n` +
+        `${memorySection ? `\n${memorySection}\n` : ''}` +
+        `转写内容（每行 [段id][意图] 文本）：\n${lines.join('\n')}`
     }
   ]
 }

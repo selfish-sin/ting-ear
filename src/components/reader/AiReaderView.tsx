@@ -46,6 +46,7 @@ import type {
   EditRecord,
   StructuredChapter,
   ToastItem,
+  TranscriptMemoryResult,
   TranscriptSegment,
   TranscriptSession
 } from '../../global'
@@ -250,6 +251,7 @@ export function AiReaderContent({
   const [analysisError, setAnalysisError] = useState<string | undefined>(undefined)
   /** 停录收尾阶段：录音中 → 正在收尾 → 等尾段转写 → 分析中 */
   const [wrapUpPhase, setWrapUpPhase] = useState<'idle' | 'stopping' | 'waiting_transcript' | 'analyzing'>('idle')
+  const [memoryResult, setMemoryResult] = useState<TranscriptMemoryResult | null>(null)
   const [activeTranscriptSentence, setActiveTranscriptSentence] = useState<number | null>(null)
   const [pushedFindingIds, setPushedFindingIds] = useState<Set<string>>(new Set())
   const [exporting, setExporting] = useState(false)
@@ -480,6 +482,7 @@ export function AiReaderContent({
     sessionRef.current = null
     setAnalysisBusy(false)
     setAnalysisError(undefined)
+    setMemoryResult(null)
     useTranscriptStore.getState().setSession(null)
     if (stale) void finalizeRecordingRef.current({ analyze: false, session: stale })
   }, [currentBook?.id])
@@ -611,11 +614,17 @@ export function AiReaderContent({
   }, [])
 
   const startAnalysis = useCallback(
-    async (bookId: string, sessionId: string) => {
+    async (
+      bookId: string,
+      sessionId: string,
+      options?: { consolidate?: boolean; forceMemory?: boolean }
+    ) => {
       setAnalysisBusy(true)
       setAnalysisError(undefined)
+      // 新一轮分析开始即清掉上一次整合提示，避免旧结果被误读成当前结果
+      setMemoryResult(null)
       try {
-        const result = await window.api.transcriptRunAnalysis(bookId, sessionId)
+        const result = await window.api.transcriptRunAnalysis(bookId, sessionId, options)
         if (result.status === 'failed') {
           setAnalysisBusy(false)
           setAnalysisError(result.error)
@@ -667,7 +676,7 @@ export function AiReaderContent({
           const current = useTranscriptStore.getState().session
           if (current?.id === session.id && current.segments.some((item) => item.rawText.trim())) {
             setWrapUpPhase('analyzing')
-            await startAnalysis(session.bookId, session.id)
+            await startAnalysis(session.bookId, session.id, { consolidate: true })
           }
         }
       } finally {
@@ -900,6 +909,7 @@ export function AiReaderContent({
         sessionRef.current = progress.session
         useTranscriptStore.getState().setSession(progress.session)
       }
+      if (progress.memory) setMemoryResult(progress.memory)
       if (progress.status === 'running') {
         setAnalysisBusy(true)
         setAnalysisError(undefined)
@@ -930,8 +940,16 @@ export function AiReaderContent({
       showToast?.('warning', '请先停止录音再分析')
       return
     }
-    await startAnalysis(bookId, session.id)
+    // 手动重分析默认不重跑记忆整合，避免同一输入反复调模型
+    await startAnalysis(bookId, session.id, { consolidate: false })
   }, [currentBook, recorder.isRecording, showToast, startAnalysis, wrapUpPhase])
+
+  const handleRetryMemory = useCallback(async () => {
+    const session = useTranscriptStore.getState().session
+    const bookId = currentBook?.id || session?.bookId
+    if (!session || !bookId) return
+    await startAnalysis(bookId, session.id, { consolidate: true, forceMemory: true })
+  }, [currentBook, startAnalysis])
 
   const handleCancelAnalysis = useCallback(() => {
     const session = useTranscriptStore.getState().session
@@ -2073,6 +2091,8 @@ export function AiReaderContent({
                   onSelectSession={(sessionId) => void handleSelectSession(sessionId)}
                   onCloseHistory={() => useTranscriptStore.getState().closeViewSession()}
                   onRetrySegment={(segmentId) => void handleRetrySegment(segmentId)}
+                  memoryResult={memoryResult}
+                  onRetryMemory={() => void handleRetryMemory()}
                   onRefreshSessions={() => {
                     if (currentBook?.id) void loadSessionSummaries(currentBook.id)
                   }}

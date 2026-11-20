@@ -191,6 +191,8 @@ export interface TranscriptAnalysisProgress {
   progress?: number
   error?: string
   session?: TranscriptSession
+  /** 记忆整合结果（分析 done 后异步回填） */
+  memory?: TranscriptMemoryResult
 }
 
 // === 朗读伴读・伴读记忆（用户认知层） ===
@@ -426,7 +428,8 @@ export interface Api {
   ) => Promise<ArrayBuffer | null>
   transcriptRunAnalysis: (
     bookId: string,
-    sessionId: string
+    sessionId: string,
+    options?: { consolidate?: boolean; forceMemory?: boolean }
   ) => Promise<{ status: 'started' | 'failed'; error?: string }>
   transcriptCancelAnalysis: (bookId: string, sessionId: string) => Promise<void>
   transcriptBuildFindingBookmark: (
