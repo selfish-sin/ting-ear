@@ -1214,7 +1214,18 @@ export interface Api {
   /** 验证路径有效性 */
   dataDirValidate: (dirPath: string) => Promise<{ valid: boolean; error?: string; path: string }>
   /** 迁移数据到新目录 */
-  dataDirMigrate: (newDir: string) => Promise<{ success: boolean; migrated?: boolean; oldPath?: string; newPath?: string; error?: string; message?: string }>
+  dataDirMigrate: (newDir: string) => Promise<{
+    success: boolean
+    migrated?: boolean
+    oldPath?: string
+    newPath?: string
+    /** 冲突或被拒绝时列出会被覆盖/已存在的问题路径 */
+    conflicts?: string[]
+    /** 已经复制到目标目录的条目数（中断时说明部分迁移） */
+    moved?: number
+    error?: string
+    message?: string
+  }>
   // === 背景图 ===
   /** 上传自定义背景图：弹文件选择框，复制到数据目录，返回相对路径 */
   backgroundAdd: () => Promise<{ success: boolean; customPath?: string; error?: string }>

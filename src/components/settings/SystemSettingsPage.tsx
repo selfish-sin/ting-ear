@@ -191,7 +191,10 @@ export default function SystemSettingsPage({ showToast }: Props) {
     try {
       const result = await window.api?.dataDirMigrate(newPath)
       if (!result?.success) {
-        showToast('error', result?.error || '数据迁移失败')
+        const conflictHint = result?.conflicts?.length
+          ? `（共 ${result.conflicts.length} 项冲突，请选择空文件夹或先手动整理目标目录）`
+          : ''
+        showToast('error', `${result?.error || '数据迁移失败'}${conflictHint}`)
         setMigrating(false)
         return
       }

@@ -7,8 +7,8 @@ import { prepareMobi } from '../services/parsers/mobiParser'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import type { EngineManager } from '../services/tts-engines/engine-manager'
-import { checkMemoryMigrationConflicts } from '../services/ai/memory-store'
 import type { MemoryStore } from '../services/ai/memory-store'
+import { migrateDataDir } from '../services/data-migration'
 import type { BookData, BookDeleteResult, Bookmark, CustomAlbum } from '../../src/global'
 import type { BookPatch } from '../../src/global'
 import { BookTaskService } from '../services/book-task-service'
@@ -24,24 +24,6 @@ import { buildNotesMarkdown } from '../utils/notesMarkdown'
 import { isBookId, isSettingsPartial } from '../utils/ipcValidate'
 import { registerProofreadHandlers } from './proofreadHandlers'
 import { buildWebSearchChannelBundle, parseWebSearchChannels } from '../../src/searchChannelBundle'
-
-/** 递归复制目录 */
-function copyDirRecursive(src: string, dest: string): void {
-  if (!existsSync(dest)) {
-    mkdirSync(dest, { recursive: true })
-  }
-  const items = readdirSync(src)
-  for (const item of items) {
-    const srcPath = join(src, item)
-    const destPath = join(dest, item)
-    const stat = statSync(srcPath)
-    if (stat.isDirectory()) {
-      copyDirRecursive(srcPath, destPath)
-    } else {
-      copyFileSync(srcPath, destPath)
-    }
-  }
-}
 
 /** 当前会话的数据根，仅启动加载配置时设置；设置修改下次启动生效。 */
 let customDataDir: string | null = null
@@ -1053,45 +1035,37 @@ export function registerFileHandlers(
     }
   })
 
-  // 迁移数据到新目录
+  // 迁移数据到新目录：预检冲突 + 暂存目录校验后就位，绝不覆盖目标已有文件
   ipcMain.handle('dataDir:migrate', async (_event, newDir: string) => {
     try {
-      const resolved = resolve(newDir)
-      if (!existsSync(resolved)) {
-        mkdirSync(resolved, { recursive: true })
-      }
       const oldDir = getDataDir()
-      if (oldDir === resolved) {
-        return { success: true, migrated: false, message: '新旧路径相同，无需迁移' }
-      }
-      // 记忆文件预检：目标已有同名文件时拒绝迁移，避免覆盖目标已有认知
-      const memoryCheck = checkMemoryMigrationConflicts(oldDir, resolved)
-      if (!memoryCheck.safe) {
-        logService.warn('TranscriptMemory', '数据迁移被记忆文件冲突阻止', undefined, {
-          conflicts: memoryCheck.conflicts.slice(0, 5)
+      // 先把防抖窗口里的阅读进度落盘，避免复制到半旧快照
+      flushLibraryProgressOnQuit()
+      const result = migrateDataDir(oldDir, newDir)
+      if (!result.success) {
+        logService.warn('Storage', '数据迁移被拒绝或中断', undefined, {
+          target: resolve(newDir),
+          conflicts: result.conflicts?.slice(0, 5),
+          error: result.error
         })
+        return result
+      }
+      if (!result.migrated) {
         return {
-          success: false,
-          error: `目标目录已有同名记忆文件，为避免覆盖已拒绝迁移：${memoryCheck.conflicts
-            .slice(0, 3)
-            .join('、')}`
+          success: true,
+          migrated: false,
+          message: result.error || '没有需要迁移的数据',
+          moved: result.moved ?? 0
         }
       }
-      // 递归复制所有文件
-      const items = readdirSync(oldDir)
-      for (const item of items) {
-        const srcPath = join(oldDir, item)
-        const destPath = join(resolved, item)
-        const stat = statSync(srcPath)
-        if (stat.isDirectory()) {
-          // 递归复制目录
-          copyDirRecursive(srcPath, destPath)
-        } else {
-          copyFileSync(srcPath, destPath)
-        }
+      logService.info('Storage', `数据迁移完成: ${oldDir} → ${resolve(newDir)}（${result.moved} 项）`)
+      return {
+        success: true,
+        migrated: true,
+        oldPath: oldDir,
+        newPath: resolve(newDir),
+        moved: result.moved
       }
-      logService.info('Storage', `数据迁移完成: ${oldDir} → ${resolved}`)
-      return { success: true, migrated: true, oldPath: oldDir, newPath: resolved }
     } catch (error) {
       logService.error('Storage', `数据迁移失败: ${String(error)}`)
       return { success: false, error: String(error) }
