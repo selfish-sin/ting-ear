@@ -83,6 +83,7 @@ Windows Electron 应用：导入 EPUB/TXT/PDF/DOCX/MD/HTML/MOBI(需 Calibre)，�
 | `electron/services/transcript-analysis.ts` + `electron/utils/transcriptMarkdown.ts` | 停录分析遍：aux 引擎分批（40 段/批）+ 小结批，意图/校对/原文锚定（精确包含→bigram≥0.62）/发现；宽松 JSON 解析；`contentHash` 变化提示；进度事件带完整 session 快照；Markdown 导出纯函数 | 改分析质量/回填/导出格式 |
 | `src/hooks/useRecorder.ts` / `src/utils/vad.ts` / `chapterNavLog.ts` / `audioConvert.ts` | 单路 `getUserMedia`+Analyser 能量 VAD（默认静音 1s/最短语音 0.8s/最长段 30s/噪声底自适应），**每段启停一次 MediaRecorder**；ASR 拒 webm 时 `decodeAudioData→OfflineAudioContext 16k 单声道→WAV` 重试（无 ffmpeg）；章节导航时间线供锚定 | 改录音/VAD/音频兼容 |
 | `src/components/reader/TranscriptPanel.tsx` / `src/stores/transcriptStore.ts` | 右栏「转写台 \| 对话」tab（复用 `AiChatPanel` aside 壳，录音状态提升到 `AiReaderView`，切 tab/收起不停录）；段列表/状态/意图/章节、分析取消、小结+发现存笔记/深挖、导出；沉浸模式录音胶囊 | 改转写台 UI |
+| [转写台全链路评审](.trellis/tasks/11-18-read-aloud-companion/change-backlog.md) / [伴读记忆 v3 独立评审](.trellis/tasks/11-20-11-20-transcript-memory-system/design-review-v3.md) / [Wiki 联动建议](.trellis/spec/wiki-companion-integration.md) | 转写收尾、历史回听、双出处；记忆 S1 前的风险；Wiki 分期和证据回链 | 续做朗读伴读、伴读记忆或 Wiki 联动前 |
 | `electron/services/parsers/*` | 各格式解析、`structureBuilder`、`textPreprocessor`、mobi→Calibre | 改导入解析/清洗 |
 | `electron/services/library-storage.ts` | 分片索引/单书/进度、完整持久化摘要与 ingest 指纹分离、merge/stub 保护及 .bak | 改落盘/进度/兼容恢复 |
 | `electron/services/book-import.ts` | 从 fileHandlers 提取的解析分发、导入结构整合、重处理章节映射；由 worker 调用，Calibre 转换留主进程 | 改导入/重处理 CPU 路径 |
