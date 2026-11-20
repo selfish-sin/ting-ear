@@ -13,11 +13,14 @@ interface BookmarkState {
   addNote: (
     note: Omit<Bookmark, 'id' | 'createdAt' | 'note'> & { note?: string }
   ) => Promise<'added' | 'duplicate' | 'failed'>
+  /** 写盘失败会回滚并抛错，调用方需捕获并提示失败 */
   updateBookmark: (id: string, updates: Partial<Bookmark>) => Promise<void>
+  /** 写盘失败会回滚并抛错，调用方需捕获并提示失败 */
   deleteBookmark: (id: string) => Promise<void>
   /** 切换书签：该句已有书签则删除，否则新增；返回 'removed' | 'added' | 'failed' */
   toggleBookmark: (bookmark: Omit<Bookmark, 'id' | 'createdAt'>) => Promise<'removed' | 'added' | 'failed'>
   getBookmarksByBook: (bookId: string) => Bookmark[]
+  /** 写盘失败会回滚并抛错 */
   clearAll: () => Promise<void>
 }
 
@@ -27,6 +30,19 @@ interface BookmarkState {
  */
 export function isBookmarkEntry(bookmark: Bookmark): boolean {
   return (bookmark.kind ?? 'bookmark') === 'bookmark'
+}
+
+/**
+ * 落盘。主进程真实 handler 用返回值表达失败（不抛异常），
+ * 只写 try/catch 会漏掉这类失败，界面照旧提示「已保存」——所以这里统一抛。
+ */
+async function persistBookmarks(list: Bookmark[]): Promise<void> {
+  const api = window.api
+  if (!api?.saveBookmarks) return
+  const result = await api.saveBookmarks(list)
+  if (result && typeof result === 'object' && result.success === false) {
+    throw new Error(result.error || '保存笔记与书签失败')
+  }
 }
 
 export const useBookmarkStore = create<BookmarkState>((set, get) => ({
@@ -58,9 +74,11 @@ export const useBookmarkStore = create<BookmarkState>((set, get) => ({
     const updated = [...get().bookmarks, newBookmark]
     set({ bookmarks: updated })
     try {
-      await window.api?.saveBookmarks(updated)
-    } catch {
-      // ignore
+      await persistBookmarks(updated)
+    } catch (error) {
+      // 没落盘就不能留在界面上，否则用户以为书签已保存
+      set({ bookmarks: get().bookmarks.filter((b) => b.id !== newBookmark.id) })
+      throw error
     }
     return newBookmark
   },
@@ -84,7 +102,7 @@ export const useBookmarkStore = create<BookmarkState>((set, get) => ({
     const updated = [...get().bookmarks, newNote]
     set({ bookmarks: updated })
     try {
-      await window.api?.saveBookmarks(updated)
+      await persistBookmarks(updated)
       return 'added'
     } catch {
       // 写盘失败必须回滚乐观更新，避免界面显示已保存而磁盘没有
@@ -94,22 +112,25 @@ export const useBookmarkStore = create<BookmarkState>((set, get) => ({
   },
 
   updateBookmark: async (id, updates) => {
-    const updated = get().bookmarks.map((b) => (b.id === id ? { ...b, ...updates } : b))
+    const previous = get().bookmarks
+    const updated = previous.map((b) => (b.id === id ? { ...b, ...updates } : b))
     set({ bookmarks: updated })
     try {
-      await window.api?.saveBookmarks(updated)
-    } catch {
-      // ignore
+      await persistBookmarks(updated)
+    } catch (error) {
+      set({ bookmarks: previous })
+      throw error
     }
   },
 
   deleteBookmark: async (id) => {
-    const updated = get().bookmarks.filter((b) => b.id !== id)
-    set({ bookmarks: updated })
+    const previous = get().bookmarks
+    set({ bookmarks: previous.filter((b) => b.id !== id) })
     try {
-      await window.api?.saveBookmarks(updated)
-    } catch {
-      // ignore
+      await persistBookmarks(get().bookmarks)
+    } catch (error) {
+      set({ bookmarks: previous })
+      throw error
     }
   },
 
@@ -123,20 +144,26 @@ export const useBookmarkStore = create<BookmarkState>((set, get) => ({
       (b) =>
         isBookmarkEntry(b) && b.bookId === bookmark.bookId && b.sentenceIndex === bookmark.sentenceIndex
     )
-    if (exists) {
-      await get().deleteBookmark(exists.id)
-      return 'removed'
+    try {
+      if (exists) {
+        await get().deleteBookmark(exists.id)
+        return 'removed'
+      }
+      const added = await get().addBookmark(bookmark)
+      return added ? 'added' : 'failed'
+    } catch {
+      return 'failed'
     }
-    const added = await get().addBookmark(bookmark)
-    return added ? 'added' : 'failed'
   },
 
   clearAll: async () => {
+    const previous = get().bookmarks
     set({ bookmarks: [] })
     try {
-      await window.api?.saveBookmarks([])
-    } catch {
-      // ignore
+      await persistBookmarks([])
+    } catch (error) {
+      set({ bookmarks: previous })
+      throw error
     }
   }
 }))

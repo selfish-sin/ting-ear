@@ -353,8 +353,8 @@ export interface WikiSettings {
   /** 本机 API 地址，只允许 loopback */
   apiBase: string
   apiToken: string
-  /** 单章导出字符上限；0 = 不拆 */
-  chapterChunkChars?: number
+  /** 单个书源文件字符上限；0 = 整本一个文件 */
+  bookFileMaxChars?: number
 }
 
 export type WikiErrorCode =
@@ -406,13 +406,9 @@ export interface WikiExportChapterPreview {
   chapterTitle: string
   sentenceCount: number
   chars: number
-  parts: number
   status: WikiChapterSyncStatus
   contentHash: string
-  defaultSelected: boolean
   excludeReason?: 'reference' | 'empty'
-  /** 账本里有、但当前拆分不再需要的旧分包（听伴不删除，需在 Wiki 侧手动清理） */
-  leftoverPaths?: string[]
 }
 
 export interface WikiExportPreview {
@@ -424,6 +420,16 @@ export interface WikiExportPreview {
   chapters: WikiExportChapterPreview[]
   alreadyExported: number
   stale: number
+  /** 整本书源将写出的文件数（按章边界打包；0 = 无可导出章节） */
+  fileParts: number
+  /** 整本书源相对 projectRoot 的 posix 路径；所有章共用 */
+  filePaths: string[]
+  /** 当前 Wiki 项目根目录（绝对路径） */
+  projectRoot: string
+  /** 书源所在目录（相对 projectRoot） */
+  destDir: string
+  /** 账本里有、但当前路径不再使用的旧文件（听伴不删除，需在 Wiki 侧手动清理） */
+  leftoverPaths?: string[]
 }
 
 export interface WikiExportProgress {
@@ -470,6 +476,10 @@ export interface WikiSyncBookRecord {
   bookTitle: string
   projectRoot: string
   exportedAt: string
+  /** 当前整本书源文件路径；旧账本没有此字段时从各章 paths 汇总 */
+  filePaths?: string[]
+  /** 已不在当前导出路径内、等待用户手动清理的旧文件 */
+  leftoverPaths?: string[]
   chapters: Record<string, WikiSyncChapterRecord>
 }
 
@@ -723,7 +733,10 @@ export interface Api {
   /** 主窗关闭到托盘前触发：渲染层需收尾录音并释放麦克风 */
   onWindowWillHide: (callback: () => void) => () => void
   // Bookmark operations
-  saveBookmarks: (bookmarks: Bookmark[]) => Promise<void>
+  /** 写盘失败必须体现在返回值里，前端不能凭乐观更新就提示「已保存」 */
+  saveBookmarks: (
+    bookmarks: Bookmark[]
+  ) => Promise<{ success: boolean; error?: string } | void>
   loadBookmarks: () => Promise<Bookmark[]>
   // Log operations
   loadLogs: () => Promise<LogEntry[]>
@@ -845,7 +858,6 @@ export interface Api {
   wikiPreviewExport: (bookId: string) => Promise<WikiExportPreview | WikiOpError>
   wikiExportBook: (request: {
     bookId: string
-    chapterKeys?: string[]
     force?: boolean
   }) => Promise<WikiExportResult | WikiOpError>
   wikiCancelExport: (bookId: string) => Promise<{ ok: boolean }>

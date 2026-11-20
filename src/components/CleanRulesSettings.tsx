@@ -204,12 +204,19 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
   const errors = rules.map((r) => validateRule(r)).filter(Boolean)
   const hasError = errors.length > 0
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (hasError) {
       showToast('error', '存在不合法的正则规则，无法保存')
       return
     }
-    setSettings({ cleanRules: rules })
+    const previous = useSettingsStore.getState().settings.cleanRules
+    const result = await setSettings({ cleanRules: rules })
+    if (!result.success) {
+      // 没写进磁盘：回滚内存里的「已保存基线」，草稿与未保存状态都留着
+      useSettingsStore.setState((s) => ({ settings: { ...s.settings, cleanRules: previous } }))
+      showToast('error', `清洗规则保存失败：${result.error || '写入失败'}`)
+      return
+    }
     setEditingId(null)
     showToast('success', '清洗规则已保存')
   }
@@ -219,8 +226,14 @@ export default function CleanRulesSettings({ showToast, onDirtyChange }: Props) 
     setEditingId(null)
   }
 
-  const handleReset = () => {
-    setSettings({ cleanRules: DEFAULT_CLEAN_RULES })
+  const handleReset = async () => {
+    const previous = useSettingsStore.getState().settings.cleanRules
+    const result = await setSettings({ cleanRules: DEFAULT_CLEAN_RULES })
+    if (!result.success) {
+      useSettingsStore.setState((s) => ({ settings: { ...s.settings, cleanRules: previous } }))
+      showToast('error', `恢复默认失败：${result.error || '写入失败'}`)
+      return
+    }
     setRules([...DEFAULT_CLEAN_RULES])
     setEditingId(null)
     showToast('success', '已恢复默认清洗规则')

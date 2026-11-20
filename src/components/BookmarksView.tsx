@@ -154,8 +154,12 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
     if (!deleteTarget) return
     const target = deleteTarget
     setDeleteTarget(null)
-    await deleteBookmark(target.id)
-    showToast('success', '书签已删除')
+    try {
+      await deleteBookmark(target.id)
+      showToast('success', '书签已删除')
+    } catch (error) {
+      showToast('error', `删除失败：${(error as Error).message || '写盘失败'}`)
+    }
   }, [deleteTarget, deleteBookmark, showToast])
 
   const handleExportAllNotes = useCallback(async () => {
@@ -181,11 +185,15 @@ export default function BookmarksView({ showToast, onOpenBookAt }: BookmarksView
   }, [])
 
   const submitEdit = useCallback(async () => {
-    if (editingId) {
+    if (!editingId) return
+    try {
       await updateBookmark(editingId, { note: editValue.trim() })
       showToast('success', '书签已更新')
       setEditingId(null)
       setEditValue('')
+    } catch (error) {
+      // 未落盘：保留输入框与草稿，只提示失败
+      showToast('error', `保存失败：${(error as Error).message || '写盘失败'}`)
     }
   }, [editingId, editValue, updateBookmark, showToast])
 

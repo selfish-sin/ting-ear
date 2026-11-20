@@ -5,6 +5,12 @@ import type { AppSettings, FloatingBallSettings, ShortcutMap, BackgroundSettings
 import { mergeAiSettings } from '../aiSettings'
 import { DEFAULT_WIKI_SETTINGS, normalizeWikiSettings } from '../wikiSettings'
 
+/** 设置写盘结果：只有 success=true 才允许界面提示「已保存」。 */
+export interface SaveSettingsResult {
+  success: boolean
+  error?: string
+}
+
 const defaultFloatingBall: FloatingBallSettings = {
   enabled: true,
   alwaysOnTop: true,
@@ -79,7 +85,8 @@ interface SettingsState {
   settings: AppSettings
 
   // Actions
-  setSettings: (settings: Partial<AppSettings>) => void
+  /** 乐观更新并立即写盘；返回写盘结果，调用方据此决定是否提示成功 */
+  setSettings: (settings: Partial<AppSettings>) => Promise<SaveSettingsResult>
   setTheme: (theme: 'light' | 'dark' | 'system') => void
   setOpacity: (opacity: number) => void
   setAlwaysOnTop: (flag: boolean) => void
@@ -89,7 +96,7 @@ interface SettingsState {
   setShortcuts: (shortcuts: ShortcutMap) => void
   setBackground: (partial: Partial<BackgroundSettings>) => void
   loadSettings: () => Promise<void>
-  saveSettings: () => Promise<void>
+  saveSettings: () => Promise<SaveSettingsResult>
 }
 
 export const defaultSettings: AppSettings = {
@@ -118,8 +125,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   setSettings: (partial) => {
     set((s) => ({ settings: { ...s.settings, ...partial } }))
-    // 自动持久化
-    get().saveSettings()
+    // 自动持久化：把结果交回调用方，避免「内存已改就提示已保存」
+    return get().saveSettings()
   },
 
   setTheme: (theme) => {
@@ -234,9 +241,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   saveSettings: async () => {
     try {
-      await window.api?.saveSettings(get().settings)
-    } catch {
-      // Ignore save errors
+      const result = await window.api?.saveSettings(get().settings)
+      // handler 用返回值表达失败时不抛异常，必须显式检查
+      if (result && typeof result === 'object' && result.success === false) {
+        return { success: false, error: result.error || '保存设置失败' }
+      }
+      return { success: true }
+    } catch (error) {
+      return { success: false, error: String(error) }
     }
   }
 }))
