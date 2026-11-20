@@ -67,7 +67,7 @@ export default function KnowledgeBaseButton() {
       if (p.phase === 'done') {
         setRunning(false)
         // 部分完成时 done 也带 skipped：靠回读 meta 显示「缺 N 块」，而不是一律 built
-        void refresh(bookId).catch(() => undefined)
+        void refresh(bookId).catch(() => setRunning(false))
       } else if (p.phase === 'error') {
         setRunning(false)
         if (p.error && p.error !== '已取消') setError(p.error)
@@ -86,6 +86,11 @@ export default function KnowledgeBaseButton() {
 
   const handleBuild = () => {
     if (!book) return
+    // 配置没就绪就别发请求，直接把原因显示在 title 上（本地模式只要模型文件）
+    if (!readiness.ready) {
+      setError(readiness.reason)
+      return
+    }
     setError(null)
     setRunning(true)
     void window.api.aiVecIngest(book).then((r) => {
@@ -95,7 +100,7 @@ export default function KnowledgeBaseButton() {
         return
       }
       // 成功也要回读：可能只是部分完成
-      void refresh(book.id).catch(() => undefined)
+      void refresh(book.id).catch(() => setRunning(false))
     }).catch(() => {
       setRunning(false)
       setError('建立失败（IPC 异常）')
