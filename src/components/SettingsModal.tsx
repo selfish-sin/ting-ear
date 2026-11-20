@@ -8,6 +8,7 @@ import ModelsSettingsPage from './settings/ModelsSettingsPage'
 import ChatSettingsPage from './settings/ChatSettingsPage'
 import ToolsSettingsPage from './settings/ToolsSettingsPage'
 import KbSettingsPage from './settings/KbSettingsPage'
+import WikiSettingsPage from './settings/WikiSettingsPage'
 import SystemSettingsPage from './settings/SystemSettingsPage'
 import CleanRulesSettings from './CleanRulesSettings'
 import { SettingsPageHeader } from './settings/primitives'
@@ -177,6 +178,7 @@ export default function SettingsModal({ onClose, showToast, initialPage }: Setti
             {activePage === 'chat' && <ChatSettingsPage />}
             {activePage === 'tools' && <ToolsSettingsPage />}
             {activePage === 'kb' && <KbSettingsPage showToast={showToast} />}
+            {activePage === 'wiki' && <WikiSettingsPage showToast={showToast} />}
             {activePage === 'clean' && (
               <div data-settings-anchor="clean-rules">
                 <SettingsPageHeader title="清洗" description="导入文本时按顺序套用这些规则。保存后才会生效。" />

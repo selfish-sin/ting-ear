@@ -5,13 +5,13 @@ import { filterSettingsNav, firstMatchingAnchor, SETTINGS_NAV } from '../src/com
 function run(): void {
   console.log('\nsettings catalog')
 
-  assert.equal(SETTINGS_NAV.map((i) => i.id).join(','), 'appearance,models,chat,tools,kb,clean,system')
+  assert.equal(SETTINGS_NAV.map((i) => i.id).join(','), 'appearance,models,chat,tools,kb,wiki,clean,system')
   assert.ok(SETTINGS_NAV.find((i) => i.id === 'models')?.anchors.some((a) => a.id === 'tts'))
   assert.ok(
     SETTINGS_NAV.every((i) => i.icon && typeof i.icon.render === 'function'),
     '每个导航项都有 lucide 图标'
   )
-  console.log('  ok 7 pages, 朗读是模型页锚点, 全部导航项带图标')
+  console.log('  ok 8 pages, 朗读是模型页锚点, 全部导航项带图标')
 
   const empty = filterSettingsNav('   ')
   assert.equal(empty.length, SETTINGS_NAV.length)
@@ -45,7 +45,7 @@ function run(): void {
   assert.equal(looksLikeEmbeddingModel('gpt-4o-mini'), false)
   console.log('  ok embedding name heuristic')
 
-  console.log('settings catalog result: 7 passed')
+  console.log('settings catalog result: 8 passed')
 }
 
 run()

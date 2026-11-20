@@ -6,5 +6,6 @@ export type SettingsPageId =
   | 'chat'
   | 'tools'
   | 'kb'
+  | 'wiki'
   | 'clean'
   | 'system'

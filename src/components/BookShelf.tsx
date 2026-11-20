@@ -25,6 +25,7 @@ import {
 import { ScaleSlider } from './ui/ScaleSlider'
 import { useBookStore } from '../stores/bookStore'
 import { useAlbumStore } from '../stores/albumStore'
+import { useSettingsStore } from '../stores/settingsStore'
 import { useBookmarkStore } from '../stores/bookmarkStore'
 import {
   FAVORITES_ALBUM_ID,
@@ -48,6 +49,8 @@ interface BookShelfProps {
   onOpenBook: (book: BookData) => void
   /** 直接打开章节选择页（跳过缓存，进入预选页章节页） */
   onSelectChapters?: (book: BookData) => void
+  /** 未配置 Wiki 时，从右键入口跳到设置 Wiki 页 */
+  onOpenWikiSettings?: () => void
   showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
 }
 
@@ -77,14 +80,17 @@ import { useShelfAlbumOps } from './bookshelf/useShelfAlbumOps'
 import { useShelfBookOps } from './bookshelf/useShelfBookOps'
 import { useShelfBatchOps } from './bookshelf/useShelfBatchOps'
 import { useShelfProofread } from './bookshelf/useShelfProofread'
+import WikiExportDialog from './bookshelf/WikiExportDialog'
 
 export default function BookShelf({
   onImportFile,
   onOpenBook,
   onSelectChapters,
+  onOpenWikiSettings,
   showToast
 }: BookShelfProps) {
   const books = useBookStore((s) => s.books)
+  const [wikiExportBook, setWikiExportBook] = useState<BookData | null>(null)
   // Actions are stable refs — read via getState(), no subscription needed
   const removeBook = useBookStore.getState().removeBook
   const renameBook = useBookStore.getState().renameBook
@@ -575,6 +581,20 @@ export default function BookShelf({
                   label: '导出音频',
                   icon: <Download className="h-4 w-4" />,
                   onSelect: () => handleExportAudio(contextMenu.book)
+                },
+                {
+                  id: 'wiki-export',
+                  label: '导出到 Wiki…',
+                  icon: <CloudUpload className="h-4 w-4" />,
+                  onSelect: () => {
+                    const book = contextMenu.book
+                    const wiki = useSettingsStore.getState().settings.wiki
+                    if (!wiki?.enabled || !wiki.projectRoot) {
+                      onOpenWikiSettings?.()
+                      return
+                    }
+                    setWikiExportBook(book)
+                  }
                 },
                 {
                   id: 'kb-sync',
@@ -1134,6 +1154,12 @@ export default function BookShelf({
         books={books}
         onToggleAlbumBook={handleToggleAlbumBook}
         onCloseAddContent={() => setIsAddContentOpen(false)}
+      />
+
+      <WikiExportDialog
+        book={wikiExportBook ? { id: wikiExportBook.id, title: wikiExportBook.title } : null}
+        onClose={() => setWikiExportBook(null)}
+        showToast={showToast}
       />
 
       {/* 导入/解析进度统一走 App 级 LoadingOverlay（isLoading），不再本地重复遮罩 */}

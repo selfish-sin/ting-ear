@@ -1263,6 +1263,10 @@ export default function App() {
                 }
                 setRangeSelectorData({ book: normalized, initialPage: 1 })
               }}
+              onOpenWikiSettings={() => {
+                setSettingsInitialPage('wiki')
+                setSettingsOpen(true)
+              }}
               showToast={showToast}
             />
           )}

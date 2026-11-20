@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { Cpu, Database, Eraser, MessageCircle, Palette, Settings, Wrench } from 'lucide-react'
+import { BookOpen, Cpu, Database, Eraser, MessageCircle, Palette, Settings, Wrench } from 'lucide-react'
 import type { SettingsPageId } from './types'
 
 export interface SettingsAnchor {
@@ -96,6 +96,17 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
       { id: 'kb-retrieval', label: '书内检索', keywords: ['书内检索', '总开关'] },
       { id: 'nmem', label: 'Nowledge Mem', keywords: ['nmem', 'Nowledge', '远程', '超时'] },
       { id: 'kb-board', label: '同步看板', keywords: ['同步', '看板', '去重', '孤儿', '向量库'] }
+    ]
+  },
+  {
+    id: 'wiki',
+    label: 'Wiki',
+    icon: BookOpen,
+    group: 'smart',
+    keywords: ['wiki', 'LLM Wiki', '知识页', '导出', '联通'],
+    anchors: [
+      { id: 'wiki-connection', label: '连接', keywords: ['连接', 'token', '端口', '测试', '项目目录'] },
+      { id: 'wiki-export', label: '导出', keywords: ['导出', '章节', '书源', '同步'] }
     ]
   },
   {
