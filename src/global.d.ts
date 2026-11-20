@@ -1072,7 +1072,14 @@ export interface Api {
   enhancedClean: (
     text: string
   ) => Promise<{ success: boolean; text: string; originalLength: number; cleanedLength: number; error?: string }>
-  clearCache: (type: string) => Promise<{ success: boolean; error?: string }>
+  clearCache: (type: string) => Promise<{
+    success: boolean
+    /** 实际被清理的条目（文件或目录名），用于如实展示范围 */
+    removed?: string[]
+    /** 单项删除失败的原因；success=false 时界面必须展示 */
+    failed?: { path: string; error: string }[]
+    error?: string
+  }>
 
   // Audio export
   exportAudio: (params: {

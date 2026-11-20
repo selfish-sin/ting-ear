@@ -1,5 +1,5 @@
 import { ipcMain, dialog, BrowserWindow, shell } from 'electron'
-import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, unlinkSync, readdirSync, statSync, copyFileSync } from 'fs'
+import { readFileSync, writeFileSync, existsSync, mkdirSync, unlinkSync, statSync, copyFileSync } from 'fs'
 import { writeFile, rename, copyFile, stat as fsStat } from 'fs/promises'
 import { join, resolve, isAbsolute, dirname } from 'path'
 import { app } from 'electron'
@@ -9,6 +9,13 @@ import type { SettingsService } from '../services/settings-service'
 import type { EngineManager } from '../services/tts-engines/engine-manager'
 import type { MemoryStore } from '../services/ai/memory-store'
 import { migrateDataDir } from '../services/data-migration'
+import {
+  clearAllData,
+  clearAudioCaches,
+  clearJsonFiles,
+  clearLibraryData
+} from '../services/data-maintenance'
+import type { ClearDataResult } from '../../src/dataScope'
 import type { BookData, BookDeleteResult, Bookmark, CustomAlbum } from '../../src/global'
 import type { BookPatch } from '../../src/global'
 import { BookTaskService } from '../services/book-task-service'
@@ -1073,80 +1080,38 @@ export function registerFileHandlers(
   })
 
   // === 清除缓存 ===
+  // 范围清单统一在 src/dataScope.ts，避免「界面说全删了但漏掉转写/记忆/向量库」
   ipcMain.handle('data:clearCache', async (_event, type: string) => {
     try {
       const dir = getDataDir()
-      /** 清空 JSON 文件（写空内容，避免 Windows 文件锁导致 unlink 失败） */
-      const emptyJson = (filename: string, content = '[]'): void => {
-        const p = join(dir, filename)
-        if (existsSync(p)) writeFileSync(p, content, 'utf-8')
+      const done = (result: ClearDataResult) => {
+        if (result.failed.length > 0) {
+          logService.warn('Storage', `清除数据部分失败（${type}）`, undefined, {
+            failed: result.failed
+          })
+        } else {
+          logService.info('Storage', `已清除数据（${type}）：${result.removed.length} 项`)
+        }
+        return result
       }
-      /** 删除目录下匹配前缀的缓存文件夹（含 cache_<engineId>） */
-      const removeAudioCaches = (): void => {
-        // edge_cache: EdgeAdapter 硬编码目录名；cache_*: HttpAdapter 通用目录
-        for (const name of ['edge_cache']) {
-          const p = join(dir, name)
-          if (existsSync(p)) rmSync(p, { recursive: true, force: true })
-        }
-        try {
-          for (const item of readdirSync(dir)) {
-            if (item.startsWith('cache_')) {
-              const p = join(dir, item)
-              if (statSync(p).isDirectory()) rmSync(p, { recursive: true, force: true })
-            }
-          }
-        } catch {
-          /* ignore */
-        }
-      }
-
-      const clearLibrary = () => {
-        emptyJson('books.json')
-        emptyJson('progress.json')
-        if (existsSync(join(dir, 'library'))) {
-          rmSync(join(dir, 'library'), { recursive: true, force: true })
-        }
-        if (existsSync(join(dir, 'covers'))) {
-          rmSync(join(dir, 'covers'), { recursive: true, force: true })
-        }
-      }
-
       switch (type) {
         case 'books':
-          clearLibrary()
-          break
+          return done(clearLibraryData(dir))
         case 'history':
-          emptyJson('history.json')
-          break
+          return done(clearJsonFiles(dir, ['history.json']))
         case 'audio':
-          removeAudioCaches()
-          break
+          return done(clearAudioCaches(dir))
         case 'logs':
-          emptyJson('logs.json')
-          break
+          return done(clearJsonFiles(dir, ['logs.json']))
         case 'bookmarks':
-          emptyJson('bookmarks.json')
-          break
+          return done(clearJsonFiles(dir, ['bookmarks.json']))
         case 'all':
-          for (const f of [
-            'books.json',
-            'progress.json',
-            'history.json',
-            'logs.json',
-            'bookmarks.json',
-            'albums.json',
-            'ai-history.json'
-          ]) {
-            emptyJson(f)
-          }
-          for (const d of ['covers', 'cache', 'outlines', 'library']) {
-            if (existsSync(join(dir, d))) rmSync(join(dir, d), { recursive: true, force: true })
-          }
-          removeAudioCaches()
-          break
+          return done(clearAllData(dir))
+        default:
+          return { success: false, error: `未知的清理类型：${type}` }
       }
-      return { success: true }
     } catch (error) {
+      logService.error('Storage', `清除数据失败: ${String(error)}`)
       return { success: false, error: String(error) }
     }
   })

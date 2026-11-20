@@ -15,6 +15,7 @@
     "electron",
     "electron-vite.config.ts",
     "src/cleanRules.ts",
+    "src/dataScope.ts",
     "src/aiSettings.ts",
     "src/aiProvider.ts",
     "src/backgroundPresets.ts",

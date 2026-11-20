@@ -4,6 +4,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useBookStore } from '../../stores/bookStore'
 import { useHistoryStore } from '../../stores/historyStore'
 import { useLogStore } from '../../stores/logStore'
+import { useBookmarkStore } from '../../stores/bookmarkStore'
 import { useOutlineBatchStore } from '../../stores/outlineBatchStore'
 import { generateCoverDataUrl, computeCoverHash, setStoredCoverHash } from '../../utils/coverGenerator'
 import {
@@ -230,25 +231,35 @@ export default function SystemSettingsPage({ showToast }: Props) {
   const handleClearConfirmed = async () => {
     const kind = clearConfirmKind
     setClearConfirmKind(null)
+    /** 清除类操作：失败必须如实报错，不能照旧提示「已清除」 */
+    const clearAndReport = async (type: string): Promise<boolean> => {
+      const result = await window.api?.clearCache(type)
+      if (!result?.success) {
+        const failed = result?.failed?.map((f) => f.path).slice(0, 3).join('、')
+        showToast('error', `清除失败：${result?.error || failed || '未知错误'}`)
+        return false
+      }
+      return true
+    }
     if (kind === 'books') {
-      await window.api?.clearCache('books')
+      if (!(await clearAndReport('books'))) return
       useBookStore.getState().loadBooks()
       showToast('success', '书架数据已清除并刷新')
       return
     }
     if (kind === 'history') {
-      await window.api?.clearCache('history')
+      if (!(await clearAndReport('history'))) return
       useHistoryStore.getState().loadHistory()
       showToast('success', '收听历史已清除并刷新')
       return
     }
     if (kind === 'audio') {
-      await window.api?.clearCache('audio')
+      if (!(await clearAndReport('audio'))) return
       showToast('success', '语音缓存已清除')
       return
     }
     if (kind === 'logs') {
-      await window.api?.clearCache('logs')
+      if (!(await clearAndReport('logs'))) return
       showToast('success', '日志已清除')
       return
     }
@@ -258,13 +269,18 @@ export default function SystemSettingsPage({ showToast }: Props) {
       bookStore.setBooks([])
       await window.api?.saveProgress([])
       const result = await window.api?.clearCache('all')
-      if (result && !result.success) {
-        showToast('error', `部分清除失败：${result.error || '未知错误'}`)
+      if (!result?.success) {
+        showToast('error', `部分内容未能删除：${result?.error || '未知错误'}`)
         return
       }
+      useBookmarkStore.setState({ bookmarks: [] })
       useHistoryStore.getState().loadHistory()
       useLogStore.getState().loadLogs()
-      showToast('success', '全部书籍与数据已删除（设置保留）')
+      const count = result.removed?.length ?? 0
+      showToast(
+        'success',
+        `已删除 ${count} 项：书库、历史、笔记、对话、大纲、向量库、转写与记忆（设置与背景图保留）`
+      )
     }
   }
 
@@ -294,7 +310,8 @@ export default function SystemSettingsPage({ showToast }: Props) {
     },
     all: {
       title: '删除全部书籍与数据',
-      description: '书架、历史、缓存、日志、AI 对话全部清空。朗读设置与清洗规则会保留。',
+      description:
+        '书架、封面、阅读进度、收听历史、笔记与书签、AI 对话、大纲、向量库、知识图谱、转写录音、记忆与音频缓存都会删除，不可撤销。自定义背景图与朗读/清洗等设置保留；Wiki 项目里的外部文件不会被删除。',
       confirmLabel: '删除全部'
     }
   }
