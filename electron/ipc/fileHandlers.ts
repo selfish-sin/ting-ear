@@ -26,6 +26,7 @@ import { NmemBridge } from '../services/ai/nmem-bridge'
 import { IngestService } from '../services/ai/ingest-service'
 import { IngestScheduler } from '../services/ai/ingest-scheduler'
 import { LibraryStorage } from '../services/library-storage'
+import { deleteVectors } from '../services/ai/vector-store'
 import { atomicWriteFile } from '../utils/atomicWrite'
 import { audioResultToBuffer } from '../utils/tts-audio-buffer'
 import { buildNotesMarkdown } from '../utils/notesMarkdown'
@@ -619,6 +620,14 @@ export function registerFileHandlers(
     try {
       libraryStorage.deleteBook(bookId)
       const cleanupWarnings: string[] = []
+      // 本地向量库按书一文件，不随书库索引一起删：不清掉的话全库对话还会召回已删书的正文
+      try {
+        await deleteVectors(getDataDir, bookId)
+        logService.info('Storage', `删除书籍后清理本地向量库: ${bookId}`)
+      } catch (error) {
+        cleanupWarnings.push('书已删除，本地知识库向量清理失败')
+        logService.warn('Storage', '删除书籍后清理本地向量库失败', String(error), { bookId })
+      }
       try {
         const albums = validateAlbums(loadJsonFile<unknown>('albums.json', []))
         const cleanedAlbums = albums.map((album) => ({

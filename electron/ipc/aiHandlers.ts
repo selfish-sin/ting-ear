@@ -216,6 +216,20 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       )
       return null
     })
+    // 第二道防线：vectors/ 里可能残留已删书（旧版本删书不清向量）或备份副本，
+    // 全库检索只认书架上仍存在的书。书架读取失败时不做限制——宁可多召回，也不能把结果清零。
+    let shelfIds: string[] | null = null
+    try {
+      shelfIds = new LibraryStorage(getDataDir).loadShelf().map((entry) => entry.id)
+    } catch (error) {
+      logService.warn('AI', '全库检索：书架读取失败，未过滤残留向量库', String(error))
+    }
+    const bookIds =
+      options.bookIds && options.bookIds.length > 0
+        ? options.bookIds
+        : shelfIds && shelfIds.length > 0
+          ? shelfIds
+          : null
     return retrieveGlobal(query, limit, signal, {
       nmemEnabled: aiSettings.nmem.enabled,
       nmemSearch: (q, n, s) => nmem.search(q, n, s),
@@ -240,7 +254,7 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
           )
         }
       },
-      ...(options.bookIds && options.bookIds.length > 0 ? { bookFilter: new Set(options.bookIds) } : {})
+      ...(bookIds ? { bookFilter: new Set(bookIds) } : {})
     })
   }
 
