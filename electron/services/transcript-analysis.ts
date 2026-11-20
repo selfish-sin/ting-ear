@@ -21,7 +21,8 @@ import {
   applyConsolidationPlan,
   computeConsolidationFingerprint,
   isConsolidationComplete,
-  runConsolidation
+  runConsolidation,
+  type RawConsolidationAction
 } from './ai/consolidation'
 import { MemoryDomainError, type MemoryStore } from './ai/memory-store'
 import { buildMemoryInjectionSection } from './ai/memory-injection'
@@ -44,6 +45,8 @@ export interface TranscriptAnalysisDeps {
   emitMemoryResult?: (result: TranscriptMemoryResult) => void
   /** 轻量书籍存在性检查（删书后丢弃迟到整合） */
   bookExists?: (bookId: string) => boolean
+  /** 停录 auto 模式只写入待整理队列；失败需抛错以便日志可见 */
+  enqueueMemory?: (bookId: string, session: TranscriptSession) => Promise<void>
 }
 
 export type MemoryConsolidationMode = 'auto' | 'skip' | 'force' | 'retry'
@@ -146,6 +149,25 @@ export class TranscriptAnalysisService {
 
   cancel(bookId: string, sessionId: string): void {
     this.controllers.get(`${bookId}/${sessionId}`)?.abort()
+  }
+
+  /** 供后台 Dream 复用：单会话整合，可过滤未达提升门槛的动作 */
+  async consolidateSession(
+    bookId: string,
+    session: TranscriptSession,
+    options: {
+      force?: boolean
+      signal: AbortSignal
+      filterActions?: (action: RawConsolidationAction) => boolean
+    }
+  ): Promise<TranscriptMemoryResult> {
+    return this.consolidate(
+      bookId,
+      session,
+      options.force === true,
+      options.signal,
+      options.filterActions
+    )
   }
 
   private memoryEnabled(): boolean {
@@ -320,9 +342,17 @@ export class TranscriptAnalysisService {
         progress: 1,
         session: saved
       })
-      // 小结先可见，再整合记忆；整合失败不回滚小结，结果走独立事件
-      if (memoryOn && this.memoryEnabled() && (mode === 'auto' || mode === 'force')) {
-        await this.consolidateAndReport(bookId, saved, mode === 'force', controller.signal)
+      // 小结先可见，再处理记忆：auto 只入队，force 立即整合；失败不回滚小结
+      if (memoryOn && this.memoryEnabled()) {
+        if (mode === 'auto') {
+          try {
+            await this.deps.enqueueMemory?.(bookId, saved)
+          } catch (error) {
+            this.deps.log('error', '写入待整理记忆队列失败', errorText(error))
+          }
+        } else if (mode === 'force') {
+          await this.consolidateAndReport(bookId, saved, true, controller.signal)
+        }
       }
     } catch (error) {
       if (controller.signal.aborted) {
@@ -414,7 +444,8 @@ export class TranscriptAnalysisService {
     bookId: string,
     session: TranscriptSession,
     force: boolean,
-    signal: AbortSignal
+    signal: AbortSignal,
+    filterActions?: (action: RawConsolidationAction) => boolean
   ): Promise<TranscriptMemoryResult> {
     const store = this.deps.memoryStore
     const fingerprint = computeConsolidationFingerprint(session)
@@ -498,11 +529,27 @@ export class TranscriptAnalysisService {
       }
     }
 
+    let prepared = run.prepared
+    let gated = 0
+    if (filterActions) {
+      prepared = {
+        ...prepared,
+        plans: prepared.plans.map((plan) => ({
+          ...plan,
+          actions: plan.actions.filter((action) => {
+            const pass = filterActions(action)
+            if (!pass) gated += 1
+            return pass
+          })
+        }))
+      }
+    }
+
     const outcomes: NonNullable<TranscriptMemoryResult['outcomes']> = {}
     let applied = 0
-    let dropped = run.prepared.dropped.length
+    let dropped = prepared.dropped.length
     let failedScopes = 0
-    const plans = new Map(run.prepared.plans.map((plan) => [plan.scope, plan]))
+    const plans = new Map(prepared.plans.map((plan) => [plan.scope, plan]))
     for (const scope of ['book', 'global'] as const) {
       const writable = scope === 'book' ? bookOk : globalOk
       if (!writable) {
@@ -532,7 +579,7 @@ export class TranscriptAnalysisService {
           return { file, skipWrite: true }
         }
         if (applyPlan) return applyPlan(file)
-        if (run.prepared!.dropped.length > 0) {
+        if (prepared.dropped.length > 0) {
           scopeRejected = true
           return { file, skipWrite: true }
         }
@@ -574,6 +621,7 @@ export class TranscriptAnalysisService {
       status,
       applied,
       dropped,
+      ...(gated > 0 ? { gated } : {}),
       outcomes,
       ...(errors.length > 0 ? { error: errors.join('；') } : {})
     }

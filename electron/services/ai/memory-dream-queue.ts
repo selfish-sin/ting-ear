@@ -1,7 +1,13 @@
 import { existsSync, readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
-import type { DreamQueueItem, DreamRunRecord, DreamStatus } from '../../../src/global'
+import type {
+  DreamQueueItem,
+  DreamRunRecord,
+  DreamStatus,
+  TranscriptSession
+} from '../../../src/global'
 import { atomicWriteFile } from '../../utils/atomicWrite'
+import { computeConsolidationFingerprint } from './consolidation'
 
 export interface DreamQueueFile {
   schemaVersion: 1
@@ -40,6 +46,32 @@ function emptyFile(): DreamQueueFile {
 
 function keyOf(item: Pick<DreamQueueItem, 'bookId' | 'sessionId' | 'inputFingerprint'>): string {
   return `${item.bookId}/${item.sessionId}/${item.inputFingerprint}`
+}
+
+/** 从已落盘会话提取整合指标：评论/提问段的有效字数与章节键 */
+export function buildDreamQueueInput(bookId: string, session: TranscriptSession): EnqueueInput {
+  const targets = (session.segments || []).filter(
+    (segment) => segment.intent === 'comment' || segment.intent === 'question'
+  )
+  let chars = 0
+  let segments = 0
+  const chapterKeys = new Set<string>()
+  for (const segment of targets) {
+    const text = (segment.editedText || segment.correctedText || segment.rawText || '').trim()
+    if (!text) continue
+    chars += text.length
+    segments += 1
+    const chapterKey = segment.chapterRef || segment.chapterTitle
+    if (chapterKey) chapterKeys.add(chapterKey)
+  }
+  return {
+    bookId,
+    sessionId: session.id,
+    inputFingerprint: computeConsolidationFingerprint(session),
+    chars,
+    segments,
+    chapterKeys: Array.from(chapterKeys)
+  }
 }
 
 /**

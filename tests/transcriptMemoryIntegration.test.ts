@@ -183,7 +183,7 @@ async function runAnalysisWith(
 }
 
 async function runAnalysis(sessionId: string): Promise<void> {
-  await runAnalysisWith('book-1', sessionId, { memoryConsolidation: 'auto' })
+  await runAnalysisWith('book-1', sessionId, { memoryConsolidation: 'force' })
 }
 
 async function checkMemoryLifecycle(): Promise<void> {
@@ -276,7 +276,7 @@ async function checkMemoryLifecycle(): Promise<void> {
     const bookPath = join(fixtureDir, 'memory', `${fixtureBookId}.json`)
     const futureBook = '{"schemaVersion":99}'
     writeFileSync(bookPath, futureBook)
-    await service.run(fixtureBookId, fixtureSession.id)
+    await service.run(fixtureBookId, fixtureSession.id, { memoryConsolidation: 'force' })
     await waitUntil(() => events.length === 1)
     await check('summary uses the healthy scope, current speech classifications and current content hash', () =>
       summaryPrompt.includes('related-global') && summaryPrompt.includes('证据可能已过期')
@@ -329,7 +329,7 @@ async function checkMemoryLifecycle(): Promise<void> {
     badResponse = false
     rejectActions = true
     const eventBeforeRejected = events.length
-    await service.run(fixtureBookId, fixtureSession.id, { memoryConsolidation: 'auto' })
+    await service.run(fixtureBookId, fixtureSession.id, { memoryConsolidation: 'force' })
     await waitUntil(() => events.length > eventBeforeRejected)
     const rejected = await fixtureStore.load(fixtureBookId)
     await check('an all-rejected scope stays incomplete and reports a retryable failure', () =>
@@ -459,7 +459,13 @@ async function main(): Promise<void> {
 
   const beforeRerun = await readBookMemory()
   prompts.length = 0
-  await runAnalysis(sessionB.id)
+  const rerunFingerprint = computeConsolidationFingerprint(
+    transcript.getSession('book-1', sessionB.id)!
+  )
+  await runAnalysisWith('book-1', sessionB.id, {
+    memoryConsolidation: 'retry',
+    expectedMemoryInputFingerprint: rerunFingerprint
+  })
   // 留出整合跳过判定与写盘窗口
   await sleep(150)
   const afterRerun = await readBookMemory()
@@ -475,7 +481,17 @@ async function main(): Promise<void> {
 
   await check('manual rerun still refreshes summary without touching memory', () => {
     const session = transcript.getSession('book-1', sessionB.id)
-    return session?.analysis?.status === 'done' && prompts.some((text) => text.includes('本次会话起始章'))
+    return session?.analysis?.status === 'done'
+  })
+
+  prompts.length = 0
+  await runAnalysisWith('book-1', sessionB.id, { memoryConsolidation: 'auto' })
+  await check('auto rerun refreshes summary without calling consolidation', () => {
+    const session = transcript.getSession('book-1', sessionB.id)
+    return (
+      session?.analysis?.status === 'done' &&
+      prompts.some((text) => text.includes('本次会话起始章'))
+    )
   })
 
   // A→B→A：输入指纹变化后必须重新整合，不能一直吃旧 receipt

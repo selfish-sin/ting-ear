@@ -340,6 +340,8 @@ export interface TranscriptMemoryResult {
   status: 'skipped' | 'done' | 'partial' | 'failed'
   applied: number
   dropped: number
+  /** 未通过提升门槛（如 model_inferred 证据不足）而未写入的动作数 */
+  gated?: number
   outcomes?: Partial<Record<'book' | 'global', 'applied' | 'no_actions' | 'already_complete' | 'failed'>>
   error?: string
 }

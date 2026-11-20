@@ -43,7 +43,7 @@ import { registerTranscriptHandlers } from './ipc/transcriptHandlers'
 import { registerTranscriptMemoryHandlers } from './ipc/transcriptMemoryHandlers'
 import { registerMemoryDreamHandlers } from './ipc/memoryDreamHandlers'
 import type { MemoryDreamController } from './ipc/memoryDreamHandlers'
-import { createEmptyDreamStatus } from './services/ai/memory-dream-contract'
+import { buildDreamQueueInput, MemoryDreamQueue } from './services/ai/memory-dream-queue'
 import { AsrEngineManager } from './services/asr-engines/asr-engine-manager'
 import { TranscriptService } from './services/transcript-service'
 import { TranscriptAnalysisService } from './services/transcript-analysis'
@@ -324,6 +324,11 @@ app.whenReady().then(async () => {
     else if (level === 'warn') activeLog.warn('Memory', message, detail)
     else activeLog.info('Memory', message)
   })
+  const dreamQueue = new MemoryDreamQueue(getDataDir, (level, message, detail) => {
+    if (level === 'error') activeLog.error('MemoryDream', message, detail)
+    else if (level === 'warn') activeLog.warn('MemoryDream', message, detail)
+    else activeLog.info('MemoryDream', message)
+  })
   registerFileHandlers(logService, settingsService, engineManager, memoryStore)
   const bookTasks = getBookTaskService()
   const transcriptAnalysis = new TranscriptAnalysisService({
@@ -351,6 +356,10 @@ app.whenReady().then(async () => {
       else activeLog.info('Transcript', message)
     },
     isMemoryEnabled: () => activeSettings.get().transcript?.memoryEnabled === true,
+    enqueueMemory: async (bookId, session) => {
+      const result = await dreamQueue.enqueue(buildDreamQueueInput(bookId, session))
+      if (!result.ok) throw new Error(result.error || '待整理队列写入失败')
+    },
     bookExists: (bookId) => existsSync(join(getDataDir(), 'library', 'books', `${bookId}.json`)),
     emitMemoryResult: (result) => {
       for (const win of BrowserWindow.getAllWindows()) {
@@ -361,7 +370,7 @@ app.whenReady().then(async () => {
   registerTranscriptMemoryHandlers(logService, memoryStore)
   const memoryDreamController: MemoryDreamController = {
     getStatus: () =>
-      createEmptyDreamStatus(activeSettings.get().transcript?.memoryEnabled === true),
+      dreamQueue.status(activeSettings.get().transcript?.memoryEnabled === true, false),
     runNow: async () => ({ ok: false, error: '后台记忆整理尚未就绪' }),
     cancel: async () => ({ ok: true })
   }
