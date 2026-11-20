@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { useBookStore } from '../../stores/bookStore'
-import type { BookData, CustomAlbum } from '../../global'
+import type { BookData, CustomAlbum, WikiExportResult, WikiOpError } from '../../global'
 import type { ShelfDeleteTarget } from './useShelfBookOps'
 
 interface UseShelfBatchOpsParams {
@@ -18,7 +18,7 @@ interface UseShelfBatchOpsParams {
   showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
 }
 
-/** 批量操作：删除/切除空格/同步知识库/导出书签/导出音频/加入·新建·移出专辑 */
+/** 批量操作：删除/切除空格/同步知识库/导出 Wiki/导出书签/导出音频/加入·新建·移出专辑 */
 export function useShelfBatchOps({
   books,
   albums,
@@ -34,6 +34,7 @@ export function useShelfBatchOps({
 }: UseShelfBatchOpsParams) {
   const [reprocessProgress, setReprocessProgress] = useState<{ done: number; total: number } | null>(null)
   const [kbSyncProgress, setKbSyncProgress] = useState<{ done: number; total: number } | null>(null)
+  const [wikiExportProgress, setWikiExportProgress] = useState<{ done: number; total: number } | null>(null)
 
   const handleBatchDelete = useCallback(() => {
     const ids = [...selectedIds]
@@ -84,6 +85,53 @@ export function useShelfBatchOps({
       setKbSyncProgress(null)
       exitSelection()
     }
+  }, [selectedIds, exitSelection, showToast])
+
+  /** 批量导出到 LLM Wiki：逐本整本导出，不强制重写（内容未变的书自动跳过） */
+  const handleBatchWikiExport = useCallback(async () => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return
+    setWikiExportProgress({ done: 0, total: ids.length })
+    let exported = 0
+    let skipped = 0
+    let failed = 0
+    let firstError = ''
+    for (let i = 0; i < ids.length; i++) {
+      try {
+        const res = (await window.api.wikiExportBook({ bookId: ids[i], force: false })) as
+          | WikiExportResult
+          | WikiOpError
+        if (res.ok === false) {
+          failed++
+          if (!firstError) firstError = res.error
+        } else if (res.status === 'cancelled') {
+          failed++
+          if (!firstError) firstError = '导出被取消'
+        } else if (res.exported > 0) {
+          exported++
+          if (res.failed > 0) {
+            failed++
+            if (!firstError) firstError = `${res.failed} 章导出失败`
+          }
+        } else {
+          skipped++
+        }
+      } catch (err) {
+        failed++
+        if (!firstError) firstError = String(err)
+      }
+      setWikiExportProgress({ done: i + 1, total: ids.length })
+      await new Promise((r) => setTimeout(r, 0))
+    }
+    setWikiExportProgress(null)
+    exitSelection()
+    const parts = [`已导出 ${exported} 本`]
+    if (skipped > 0) parts.push(`${skipped} 本无需更新`)
+    if (failed > 0) parts.push(`${failed} 本失败`)
+    const message = parts.join('，') + (failed > 0 && firstError ? `（${firstError}）` : '')
+    if (failed > 0) showToast('warning', message)
+    else if (exported > 0) showToast('success', message)
+    else showToast('info', message)
   }, [selectedIds, exitSelection, showToast])
 
   const handleBatchExportBookmarks = useCallback(async () => {
@@ -207,9 +255,11 @@ export function useShelfBatchOps({
   return {
     reprocessProgress,
     kbSyncProgress,
+    wikiExportProgress,
     handleBatchDelete,
     handleBatchReprocess,
     handleBatchKbSync,
+    handleBatchWikiExport,
     handleBatchExportBookmarks,
     handleBatchAddToAlbum,
     handleCreateAlbumWithSelected,

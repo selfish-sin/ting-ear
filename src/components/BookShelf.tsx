@@ -346,9 +346,11 @@ export default function BookShelf({
   const {
     reprocessProgress,
     kbSyncProgress,
+    wikiExportProgress,
     handleBatchDelete,
     handleBatchReprocess,
     handleBatchKbSync,
+    handleBatchWikiExport,
     handleBatchExportBookmarks,
     handleBatchAddToAlbum,
     handleCreateAlbumWithSelected,
@@ -379,6 +381,17 @@ export default function BookShelf({
     handleImportProofread,
     handleConfirmImportProofread
   } = useShelfProofread({ loadBooks, showToast })
+
+  /** 批量导出到 Wiki：未启用/未配置项目目录时先引导到设置 */
+  const handleBatchExportWiki = useCallback(() => {
+    const wiki = useSettingsStore.getState().settings.wiki
+    if (!wiki?.enabled || !wiki.projectRoot) {
+      showToast('warning', '请先在设置中启用 Wiki 并配置项目目录')
+      onOpenWikiSettings?.()
+      return
+    }
+    void handleBatchWikiExport()
+  }, [handleBatchWikiExport, onOpenWikiSettings, showToast])
 
   const toggleFavorite = useCallback(
     (id: string, e?: React.MouseEvent) => {
@@ -852,6 +865,7 @@ export default function BookShelf({
         multiSelectMode={multiSelectMode}
         reprocessProgress={reprocessProgress}
         kbSyncProgress={kbSyncProgress}
+        wikiExportProgress={wikiExportProgress}
         albums={albums}
         books={books}
         activeAlbumId={activeAlbumId}
@@ -860,6 +874,7 @@ export default function BookShelf({
         onExitSelection={exitSelection}
         onBatchReprocess={handleBatchReprocess}
         onBatchKbSync={handleBatchKbSync}
+        onBatchExportWiki={handleBatchExportWiki}
         onBatchAskInChat={() => {
           const ids = [...selectedIds]
           exitSelection()

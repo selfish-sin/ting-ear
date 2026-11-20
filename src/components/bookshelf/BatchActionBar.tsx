@@ -10,6 +10,7 @@ import {
   Star,
   Trash2,
   CloudUpload,
+  FileUp,
   Upload,
   X
 } from 'lucide-react'
@@ -28,6 +29,7 @@ interface Props {
   multiSelectMode: boolean
   reprocessProgress: Progress | null
   kbSyncProgress: Progress | null
+  wikiExportProgress: Progress | null
   albums: CustomAlbum[]
   books: BookData[]
   activeAlbumId: string | null
@@ -38,6 +40,8 @@ interface Props {
   onExitSelection: () => void
   onBatchReprocess: () => void
   onBatchKbSync: () => void
+  /** 批量导出整本到 LLM Wiki */
+  onBatchExportWiki: () => void
   /** 到全库对话中询问选中的书（设为指定书并跳转对话页） */
   onBatchAskInChat: () => void
   onBatchExportBookmarks: () => void
@@ -57,6 +61,7 @@ export default function BatchActionBar({
   multiSelectMode,
   reprocessProgress,
   kbSyncProgress,
+  wikiExportProgress,
   albums,
   books,
   activeAlbumId,
@@ -65,6 +70,7 @@ export default function BatchActionBar({
   onExitSelection,
   onBatchReprocess,
   onBatchKbSync,
+  onBatchExportWiki,
   onBatchAskInChat,
   onBatchExportBookmarks,
   onBatchExportAudio,
@@ -135,16 +141,20 @@ export default function BatchActionBar({
     setMoreMenuOpen((v) => !v)
   }
 
-  const moreBusy = kbSyncProgress !== null || reprocessProgress !== null
+  const moreBusy = kbSyncProgress !== null || wikiExportProgress !== null || reprocessProgress !== null
   const moreLabel =
     kbSyncProgress !== null
       ? `同步中 ${kbSyncProgress.done}/${kbSyncProgress.total}`
-      : reprocessProgress !== null
-        ? `清理中 ${reprocessProgress.done}/${reprocessProgress.total}`
-        : '更多'
+      : wikiExportProgress !== null
+        ? `导出 Wiki ${wikiExportProgress.done}/${wikiExportProgress.total}`
+        : reprocessProgress !== null
+          ? `清理中 ${reprocessProgress.done}/${reprocessProgress.total}`
+          : '更多'
   const moreIcon =
     kbSyncProgress !== null ? (
       <CloudUpload className={`w-3 h-3 ${moreBusy ? 'animate-spin' : ''}`} />
+    ) : wikiExportProgress !== null ? (
+      <FileUp className="w-3 h-3 animate-spin" />
     ) : reprocessProgress !== null ? (
       <RefreshCw className="w-3 h-3 animate-spin" />
     ) : (
@@ -335,6 +345,21 @@ export default function BatchActionBar({
             {reprocessProgress
               ? `清理中 ${reprocessProgress.done}/${reprocessProgress.total}`
               : '批量清理'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMoreMenuOpen(false)
+              onBatchExportWiki()
+            }}
+            disabled={wikiExportProgress !== null || selectedCount === 0}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg hover:bg-surface-muted dark:hover:bg-surface/5 disabled:opacity-50 disabled:cursor-not-allowed"
+            title="把选中的书整本导出到 LLM Wiki"
+          >
+            <FileUp className={`w-3.5 h-3.5 ${wikiExportProgress ? 'animate-spin' : ''}`} />
+            {wikiExportProgress
+              ? `导出 Wiki ${wikiExportProgress.done}/${wikiExportProgress.total}`
+              : '导出到 Wiki'}
           </button>
           <button
             type="button"
