@@ -74,7 +74,8 @@
 - 书名、作者、章节总数、总字符数、粗略 token 估算（仅参考）。
 - 每章：章名、句数、字符数、将拆成几个文件、当前状态（未导出 / 已导出 / 内容已变 / 上次失败）。
 - 默认勾选规则：已读完的章优先；标题命中「参考文献 / 索引 / 附录」的章默认不勾选并标注原因；空章不勾选。
-- 已导出且正文 hash 未变的章默认不勾选（避免重复 ingest）；用户可强制重导。
+- 已导出且正文 hash 未变的章默认不勾选（避免重复 ingest）；对话框提供「强制重写已导出章节」勾选项，勾选后 `force` 透传到服务端。
+- 换 Wiki 项目后旧账本不再算「已导出」：账本 `projectRoot` 与当前设置不一致时全部按未导出处理，无需 force。
 
 ### FR-4 按章导出
 
@@ -89,7 +90,7 @@
 - 内容由 `BookData.chapters` 的 `startIndex/sentenceCount` 从 `sentences` 切片拼成；章标题取 `customTitle || title`。
 - frontmatter 至少含：`schemaVersion`、`generatedBy: ting-ear`、`tingEar: true`、`bookId`、`bookTitle`、`bookAuthor`、`chapterKey`、`chapterIndex`、`chapterTitle`、`sentenceStart`、`sentenceCount`、`contentHash`、`part`、`partCount`、`exportedAt`、`appVersion`。YAML 字符串统一转义。
 - 写盘使用 `atomicWriteFile`（同目录 tmp + rename）；导出过程串行逐章。
-- 正文 hash 用 `hashSentences(chapterSentences)`；已存在同路径且 hash 相同 → 跳过并计入 `skipped`。
+- 章 hash = `hashSentences([章标题, ...chapterSentences])`（标题变化也必须触发 stale）；已存在同路径且 hash 相同 → 跳过并计入 `skipped`。
 - 导出**不调用** Wiki 的 ingest/rescan 接口，也不检测 Wiki 是否已生成页面；完成后提示用户去 Wiki「活动」查看进度。
 - 支持取消：取消后已写完的章保留并在账本中记为 `exported`，未开始的章保持原状态。
 
@@ -122,6 +123,7 @@
 
 - 展示状态由「账本 + 当前正文」实时推导：`notExported` / `exported` / `stale`（hash 不同）/ `error`。
 - 账本 `projectRoot` 与当前设置不一致时，该书记录视为「项目已切换，需重新导出」，不自动删除旧文件。
+- 分包集合与当前拆分不一致（改单章上限、句数变化）时视为 `stale`，并在预览中列出旧分包残留路径；听伴不删除，提示用户去 Wiki 侧清理。
 - 账本损坏：备份为 `.bak`，以空账本继续，界面提示「同步记录损坏，已重新开始统计」，不影响导出。
 
 ### FR-6 入口
@@ -151,7 +153,7 @@
 
 1. 设置左导航出现第 8 页「Wiki」；连接区可填项目目录、API 地址、Token（默认掩码），保存后重开仍在。
 2. 对未启动的 Wiki 点测试连接，返回「未启动」；启动后返回版本、鉴权状态、项目匹配结果；token 错误返回「Token 无效」；项目路径无 `raw/` 返回「路径无效」。四种情况均有 Toast + 日志，且页面不崩。
-3. 设置非 loopback 的 API 地址（如 `http://10.0.0.5:19828`）被拒绝，提示只允许本机地址；任何日志与导出文件不含 token。
+3. 设置非 loopback 的 API 地址（如 `http://10.0.0.5:19828`）在保存时即被拒绝，提示只允许本机地址；任何日志与导出文件不含 token。
 4. 书架右键「导出到 Wiki…」能打开预览：章数、字符数、拆分文件数、默认勾选正确；参考文献/索引章默认不选；已导出且未变的章默认不选。
 5. 导出后文件出现在 `raw/sources/ting-ear/books/<bookId>/`，文件名符合 `ch-<index>-<start>-<count>[-pN].md`，frontmatter 字段齐全且 YAML 可解析；`chapterKey` 含冒号不影响落盘。
 6. 同一本书不改正文再次导出：全部跳过，不重写文件，账本时间不产生无意义漂移；修改某章正文后再次预览，该章状态为「内容已变」且只重导该章。

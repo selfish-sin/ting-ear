@@ -86,7 +86,9 @@ export interface WikiSyncFile {
 
 - 读：文件不存在 → 空账本；JSON 解析失败 → 备份 `wiki-sync.corrupt-<epoch>.bak`，返回空账本 + `warning`；`schemaVersion > 1` → 只读报错，不覆盖。
 - 写：模块级串行 Promise 链 + `atomicWriteFile(file, json, 'utf-8', { backup:true, uniqueTmp:true })`。
-- 状态不落盘推导：面板用 `chapterHash` 与账本 `contentHash` 比较得出 `notExported/exported/stale/error`；账本 `projectRoot` 与当前设置不同则整本显示「项目已切换」。
+- 状态不落盘推导：面板用 `chapterHash` 与账本 `contentHash` 比较得出 `notExported/exported/stale/error`；章节 hash 覆盖标题（`hashSentences([title, ...sentences])`）。
+- 账本 `projectRoot` 与当前设置不同 → 该书全部按 `notExported` 处理（换项目后无需 force）。
+- hash 相同但账本 `paths` 与当前拆分路径集合不一致 → `stale`，并返回 `leftoverPaths` 供 UI 提示残留旧分包（不删除）。
 
 ### 2.3 导出文件
 
@@ -197,7 +199,7 @@ export interface WikiExportResult {
 
 ### 4.2 WikiExportService
 
-- `preview(book, settings, sync)`：纯计算 + 读账本，返回章节状态与默认勾选。
+- `preview(bookId)`：读账本后调用 `buildWikiExportPreview(book, syncBook, chunkChars, projectRoot)`（纯计算），返回章节状态与默认勾选。
   - `defaultSelected = status !== 'exported' && !excludeReason`；`stale` 默认选中。
   - 参考文献/索引/附录判定用标题正则：`/^(参考文献|引用文献|索引|附录|后记|致谢)/`，仅影响默认勾选，用户可手动选。
 - `exportBook(request)`：
@@ -266,7 +268,8 @@ exported   --账本 projectRoot 变--> 项目已切换（展示态）
 
 - `tests/wikiExport.test.ts`：文件名映射（含冒号 chapterKey）、YAML 转义、按句拆包、单句超限、hash 稳定、预览默认勾选与计数、参考文献排除。
 - `tests/wikiBridge.test.ts`：注入假 `fetch`，覆盖 health 正常、401、enabled=false、连接拒绝、超时、非 loopback 拒绝、项目路径匹配归一化。
-- `tests/wikiSyncStore.test.ts`：临时目录下原子写、损坏备份、未来 schema 只读、串行写、项目切换展示、幂等重导。
+- `tests/wikiSyncStore.test.ts`：临时目录下原子写、损坏备份、未来 schema 只读、串行写。
+- `tests/wikiExportService.test.ts`：临时目录服务层端到端——换项目后无需 force 写出、force 重写、标题变化重导、分包残留标记。
 - 门禁：`npm run typecheck` / `npm run lint` / `npm test` / `npm run build`。
 
 ### 手动（开发版，真实 Wiki）
