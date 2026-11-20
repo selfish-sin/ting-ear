@@ -1,4 +1,5 @@
-export const COMPOSER_MIN_PX = 72
+// 初始高度只放两行：空态下把纵向空间留给欢迎区与消息列表，需要写长文时输入框自己会长
+export const COMPOSER_MIN_PX = 56
 export const COMPOSER_CAP_PX = 240
 
 export function clampComposerHeight(scrollHeight: number, panelHeight: number): number {

@@ -353,6 +353,25 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
     activeConvScope === 'book' ? 'book' : activeConvScope === 'global' ? 'global' : 'chapter'
   const newConversation = useAiStore((s) => s.newConversation)
 
+  // 范围与「实际能检索到什么」要说清楚，否则用户不知道该切章还是切范围
+  const scopeLabel = activeScope === 'global' ? '全库' : activeScope === 'book' ? '全书' : '本章'
+  const scopeHint =
+    activeScope === 'global'
+      ? '全库对话：跨书检索，回答里的引用可直接跳回原书'
+      : activeScope === 'book'
+        ? '全书对话：检索本书所有章节，不随切章改变'
+        : '本章对话：只检索当前这一章的内容'
+  const coverageText =
+    coverage && coverage.total > 0 ? `可检索 ${coverage.found}/${coverage.total} 本` : ''
+  const scopeSubtitle =
+    activeScope === 'global'
+      ? focusedBooks?.length
+        ? `已指定 ${focusedBooks.length} 本 · 仅在这些书内检索`
+        : coverageText || '跨书检索 · 引用可跳回原书'
+      : activeScope === 'book'
+        ? '全书上下文 · 检索本书全部章节'
+        : `仅检索当前章${activeChapterTitle ? `「${activeChapterTitle}」` : ''}`
+
   const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault()
     resizeOriginRef.current = { x: event.clientX, width: panelWidth }
@@ -524,33 +543,17 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
                     }
                   >
                     <span className="truncate">{conversationTitle || activeChapterTitle || 'AI 对话'}</span>
-                    {/* 会话范围小标识：全库页标题已说明范围，不再重复 */}
-                    {!standalone && (
-                      <span
-                        className={cn(
-                          'flex-shrink-0 rounded px-1 py-px text-[9px] font-medium leading-tight',
-                          activeScope === 'global'
-                            ? 'bg-primary/15 text-primary dark:bg-primary/20 dark:text-primary-300'
-                            : activeScope === 'book'
-                              ? 'bg-primary/10 text-primary dark:bg-primary/15 dark:text-primary-300'
-                              : 'bg-surface-muted text-fg-subtle '
-                        )}
-                      >
-                        {activeScope === 'global' ? '全库' : activeScope === 'book' ? '全书' : '本章'}
-                      </span>
-                    )}
+                    {/* 会话范围：始终可见（全库页也要能确认当前是哪种范围） */}
+                    <span
+                      className="flex-shrink-0 rounded border border-line px-1.5 py-px text-[10px] font-medium leading-tight text-fg-muted"
+                      title={scopeHint}
+                    >
+                      {scopeLabel}
+                    </span>
                   </button>
                 )}
                 <div className={`truncate leading-tight text-fg-subtle ${standalone ? 'mt-0.5 text-[11px]' : 'text-[10px]'}`}>
-                  {activeScope === 'global'
-                    ? focusedBooks?.length
-                      ? `已指定 ${focusedBooks.length} 本 · 仅在这些书内检索`
-                      : '跨书检索 · 回答中的引用可跳回原书'
-                    : activeScope === 'book'
-                      ? '全书上下文 · 不随切章切换'
-                      : conversationTitle && activeChapterTitle
-                        ? activeChapterTitle
-                        : '本章对话'}
+                  {scopeSubtitle}
                 </div>
               </div>
               {onSelectChatEngine && chatEngines && chatEngines.length > 1 && (

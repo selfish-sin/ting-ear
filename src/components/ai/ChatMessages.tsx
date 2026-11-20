@@ -55,34 +55,34 @@ const GLOBAL_STARTER_PROMPTS = [
 /** 全库页专属欢迎区：与书内侧栏的紧凑空态区分，避免整页只剩中央一小块内容 */
 function GlobalChatWelcome({ onStarter }: { onStarter?: (text: string) => void }) {
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col items-center py-8 text-center">
-      <div className="relative mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-soft">
-        <div className="pointer-events-none absolute inset-0 rounded-2xl bg-primary/10 blur-xl" />
-        <Library className="relative h-7 w-7" />
+    <div className="mx-auto flex w-full max-w-xl flex-col items-center py-5 text-center">
+      <div className="relative mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary shadow-soft">
+        <div className="pointer-events-none absolute inset-0 rounded-xl bg-primary/10 blur-lg" />
+        <Library className="relative h-5 w-5" />
       </div>
-      <p className="text-[11px] font-medium tracking-[0.2em] text-primary">全库问答 · 跨书检索</p>
-      <h2 className="mt-2 text-2xl font-semibold text-fg">和整座书架聊一聊</h2>
-      <p className="mt-2 max-w-md text-sm leading-6 text-fg-muted">
+      <p className="text-[10px] font-medium tracking-[0.2em] text-primary">全库问答 · 跨书检索</p>
+      <h2 className="mt-1.5 text-xl font-semibold text-fg">和整座书架聊一聊</h2>
+      <p className="mt-1.5 max-w-md text-[13px] leading-5 text-fg-muted">
         一次提问检索全部藏书，跨书比对观点；回答里的引用可以点开，直接跳回原书位置。
       </p>
-      <div className="mt-8 w-full space-y-2 text-left">
-        <p className="px-1 text-xs font-medium text-fg-subtle">试试这样问</p>
+      <div className="mt-5 w-full space-y-1.5 text-left">
+        <p className="px-1 text-[11px] font-medium text-fg-subtle">试试这样问</p>
         {GLOBAL_STARTER_PROMPTS.map((text, index) => (
           <button
             key={text}
             type="button"
             onClick={() => onStarter?.(text)}
-            className="group flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left text-sm text-fg shadow-soft transition-all duration-150 hover:border-primary/40 hover:bg-primary/5 hover:shadow-card"
+            className="group flex w-full items-center gap-2.5 rounded-lg border border-line bg-surface px-3 py-2 text-left text-[13px] text-fg transition-colors duration-150 hover:border-primary/40 hover:bg-primary/5"
           >
-            <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-semibold text-primary">
+            <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md bg-primary/10 text-[10px] font-semibold text-primary">
               0{index + 1}
             </span>
             <span className="min-w-0 flex-1 truncate">{text}</span>
-            <ArrowUpRight className="h-4 w-4 flex-shrink-0 text-fg-subtle transition-colors group-hover:text-primary" />
+            <ArrowUpRight className="h-3.5 w-3.5 flex-shrink-0 text-fg-subtle transition-colors group-hover:text-primary" />
           </button>
         ))}
       </div>
-      <p className="mt-5 text-xs text-fg-subtle">也可以直接在下方输入问题</p>
+      <p className="mt-3 text-[11px] text-fg-subtle">也可以直接在下方输入问题</p>
     </div>
   )
 }

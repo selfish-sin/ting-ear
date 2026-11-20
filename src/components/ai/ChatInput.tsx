@@ -163,7 +163,7 @@ export default function ChatInput({
               : '请先配置 AI'
           }
           style={{ height: COMPOSER_MIN_PX }}
-          className="min-h-[72px] w-full resize-none overflow-y-auto bg-transparent text-sm leading-6 text-fg outline-none placeholder:text-fg-subtle disabled:cursor-not-allowed "
+          className="min-h-[56px] w-full resize-none overflow-y-auto bg-transparent text-sm leading-6 text-fg outline-none placeholder:text-fg-subtle disabled:cursor-not-allowed "
         />
         <div className="mt-1.5 flex items-center gap-2">
           <button
