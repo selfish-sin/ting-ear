@@ -74,7 +74,30 @@ function vectorsDir(getDataDir: () => string): string {
   return join(getDataDir(), 'vectors')
 }
 
-function bookPath(getDataDir: () => string, bookId: string): string {
+/** Windows 保留名：`con.json` 之类在 Windows 上仍是设备名，写不进去 */
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i
+
+/**
+ * 向量文件名的唯一校验点（存储层自己挡，不依赖调用方是否记得校验）。
+ * 只排除会造成目录穿越/非法文件名的形态，保留中文与自定义 id 的历史兼容：
+ * 路径分隔符、`..`、开头的点、盘符、控制字符、Windows 保留名、超长。
+ */
+export function isSafeVectorBookId(bookId: unknown): bookId is string {
+  if (typeof bookId !== 'string') return false
+  if (bookId.length === 0 || bookId.length > 128) return false
+  if (bookId.startsWith('.')) return false
+  if (/[\\/]/.test(bookId)) return false
+  if (bookId.includes('..')) return false
+  if (/^[A-Za-z]:/.test(bookId)) return false
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f]/.test(bookId)) return false
+  if (WINDOWS_RESERVED_NAME.test(bookId)) return false
+  return true
+}
+
+/** 非法 id 返回 null：读取类接口据此当「不存在」，写入类接口显式报错 */
+function bookPath(getDataDir: () => string, bookId: string): string | null {
+  if (!isSafeVectorBookId(bookId)) return null
   return join(vectorsDir(getDataDir), `${bookId}.json`)
 }
 
@@ -82,9 +105,11 @@ export async function saveVectors(
   getDataDir: () => string,
   data: VectorBookData
 ): Promise<void> {
+  const p = bookPath(getDataDir, data.bookId)
+  if (!p) throw new Error(`向量库 ID 非法：${String(data.bookId).slice(0, 40)}`)
   const dir = vectorsDir(getDataDir)
   if (!existsSync(dir)) await mkdir(dir, { recursive: true })
-  await writeFile(bookPath(getDataDir, data.bookId), JSON.stringify(data), 'utf-8')
+  await writeFile(p, JSON.stringify(data), 'utf-8')
   invalidateVectorCache(data.bookId)
 }
 
@@ -93,7 +118,7 @@ export async function loadVectors(
   bookId: string
 ): Promise<VectorBookData | null> {
   const p = bookPath(getDataDir, bookId)
-  if (!existsSync(p)) return null
+  if (!p || !existsSync(p)) return null
   try {
     const raw = await readFile(p, 'utf-8')
     return JSON.parse(raw) as VectorBookData
@@ -107,12 +132,17 @@ export async function deleteVectors(
   bookId: string
 ): Promise<void> {
   const p = bookPath(getDataDir, bookId)
+  if (!p) {
+    invalidateVectorCache(bookId)
+    return
+  }
   if (existsSync(p)) await unlink(p)
   invalidateVectorCache(bookId)
 }
 
 export function hasVectors(getDataDir: () => string, bookId: string): boolean {
-  return existsSync(bookPath(getDataDir, bookId))
+  const p = bookPath(getDataDir, bookId)
+  return p ? existsSync(p) : false
 }
 
 /**
@@ -265,7 +295,7 @@ export async function getCachedVectors(
   bookId: string
 ): Promise<VectorBookData | null> {
   const p = bookPath(getDataDir, bookId)
-  if (!existsSync(p)) {
+  if (!p || !existsSync(p)) {
     vectorCache.delete(bookId)
     return null
   }
@@ -325,7 +355,7 @@ export async function readVectorMeta(
   bookId: string
 ): Promise<VectorMeta> {
   const p = bookPath(getDataDir, bookId)
-  if (!existsSync(p)) {
+  if (!p || !existsSync(p)) {
     metaCache.delete(bookId)
     return { exists: false }
   }

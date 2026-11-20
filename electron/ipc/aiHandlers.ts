@@ -24,6 +24,7 @@ import {
   isOutlineBatchRunning
 } from '../services/ai/outline-batch'
 import { LibraryStorage } from '../services/library-storage'
+import { isBookId } from '../utils/ipcValidate'
 import { describeEmbeddingReadiness } from '../../src/aiSettings'
 import { ingestBookLocal } from '../services/ai/local-ingest'
 import { hasVectors, deleteVectors, searchBookVectors, readVectorMeta, VectorCompatError } from '../services/ai/vector-store'
@@ -893,6 +894,7 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
   ipcMain.handle('ai:vec:status', async (_event, bookId: string) => {
     // 返回完整向量元信息（model/dimension/chunkCount/createdAt），
     // 前端据此判断当前 embedding 配置是否与已建向量库兼容（模型变更需重建）
+    if (!isBookId(bookId)) return { exists: false, running: false }
     const meta = await readVectorMeta(getDataDir, bookId)
     return { ...meta, running: localIngestRunning.has(bookId) }
   })
@@ -928,6 +930,7 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
   })
 
   ipcMain.handle('ai:vec:delete', async (_event, bookId: string) => {
+    if (!isBookId(bookId)) return { success: false, error: '书籍 ID 无效' }
     await deleteVectors(getDataDir, bookId)
     return { success: true }
   })

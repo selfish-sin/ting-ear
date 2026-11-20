@@ -2,11 +2,15 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import {
   encodeVec,
   decodeVec,
   saveVectors,
+  loadVectors,
+  deleteVectors,
+  hasVectors,
+  isSafeVectorBookId,
   searchVectors,
   searchBookVectors,
   getCachedVectors,
@@ -152,7 +156,29 @@ async function run(): Promise<void> {
     }
   }
 
-  console.log('Vector store result: 8 passed')
+  // 向量文件名校验：存储层自己挡目录穿越，不依赖调用方（IPC/UI）是否记得校验
+  {
+    const root = mkdtempSync(join(tmpdir(), 'ting-ear-vec-id-'))
+    try {
+      const getDir = () => root
+      for (const bad of ['../escape', '..\\escape', 'a/b', '/abs', 'C:\\x', '.hidden', 'con', '']) {
+        assert.equal(isSafeVectorBookId(bad), false, `${bad} 必须被拒绝`)
+      }
+      assert.equal(isSafeVectorBookId('书-1'), true, '中文书 id 仍要可用')
+      assert.equal(isSafeVectorBookId('1f2e3d4c-aaaa-bbbb-cccc-1234567890ab'), true)
+
+      await assert.rejects(() => saveVectors(getDir, book({ bookId: '../escape' })))
+      assert.equal(hasVectors(getDir, '../escape'), false)
+      assert.equal(await loadVectors(getDir, '../escape'), null)
+      await deleteVectors(getDir, '../escape')
+      assert.equal(existsSync(join(root, '..', 'escape.json')), false, '不得删到 vectors 目录外')
+      console.log('  ok store rejects traversal book ids and keeps safe ids')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  console.log('Vector store result: 9 passed')
 }
 
 void run()
