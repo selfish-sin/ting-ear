@@ -1,12 +1,15 @@
 import type { WikiOpError, WikiSettings } from './global'
 
+/** 单个书源文件字符上限；超过按章边界拆成 -p1/-p2，0 表示不拆 */
+export const DEFAULT_BOOK_FILE_MAX_CHARS = 200000
+
 /** LLM Wiki 连接默认值：默认关闭，指向本机 API */
 export const DEFAULT_WIKI_SETTINGS: WikiSettings = {
   enabled: false,
   projectRoot: '',
   apiBase: 'http://127.0.0.1:19828',
   apiToken: '',
-  bookFileMaxChars: 100000
+  bookFileMaxChars: DEFAULT_BOOK_FILE_MAX_CHARS
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])

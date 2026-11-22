@@ -9,6 +9,7 @@ import type {
   WikiSettings,
   WikiSyncChapterRecord
 } from '../../../src/global'
+import { DEFAULT_BOOK_FILE_MAX_CHARS } from '../../../src/wikiSettings'
 import { atomicWriteFile } from '../../utils/atomicWrite'
 import { probeWikiHealth, validateProjectRoot } from './wiki-bridge'
 import {
@@ -75,7 +76,7 @@ export class WikiExportService {
     const preview = buildWikiExportPreview(
       book,
       record,
-      settings.bookFileMaxChars ?? 100000,
+      settings.bookFileMaxChars ?? DEFAULT_BOOK_FILE_MAX_CHARS,
       settings.projectRoot
     )
     // 用户已在 Wiki 侧删掉的旧文件不再提醒
@@ -122,7 +123,7 @@ export class WikiExportService {
     loaded: WikiSyncLoadResult,
     book: BookData
   ): Promise<WikiExportResult> {
-    const limit = settings.bookFileMaxChars ?? 100000
+    const limit = settings.bookFileMaxChars ?? DEFAULT_BOOK_FILE_MAX_CHARS
     const previewData = buildWikiExportPreview(
       book,
       loaded.file.books[book.id],
