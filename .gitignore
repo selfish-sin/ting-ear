@@ -46,6 +46,7 @@ test.pdf
 .codegraph/
 openspec/
 .zcode/
+.archify/
 
 # 编辑器
 .vscode/
