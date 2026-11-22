@@ -10,7 +10,7 @@ import { readdir, stat, unlink } from 'node:fs/promises'
 import { readCachedAudio, writeCachedAudio } from './audio-cache'
 import { buildHandshakeHeaders, buildSynthUrl, generateMuid, parseServerDate, WSS_BASE_URL } from './edge-drm'
 import type { ITTSAdapter, TTSResult, TTSVoice } from './adapter'
-import { getDataDir } from '../../ipc/fileHandlers'
+import { getDataDir } from '../../utils/dataDir'
 
 /**
  * Edge TTS adapter.

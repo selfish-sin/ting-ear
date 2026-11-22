@@ -2,7 +2,7 @@ import { BrowserWindow } from 'electron'
 import { join } from 'path'
 import { existsSync, mkdirSync, readFileSync } from 'fs'
 import { v4 as uuidv4 } from 'uuid'
-import { getDataDir } from '../ipc/fileHandlers'
+import { getDataDir } from '../utils/dataDir'
 import { atomicWriteFile } from '../utils/atomicWrite'
 
 export interface LogEntry {

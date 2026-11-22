@@ -5,7 +5,7 @@ import type { ITTSAdapter, TTSResult, TTSVoice, TTSEngineConfig } from './adapte
 import { EdgeAdapter } from './edge-adapter'
 import { HttpAdapter } from './http-adapter'
 import { getProviderVoices, mergeVoices } from './provider-voices'
-import { getDataDir } from '../../ipc/fileHandlers'
+import { getDataDir } from '../../utils/dataDir'
 import { QWEN_DASHSCOPE_PRESET, QWEN_DASHSCOPE_URL } from '../../../src/ttsPresets'
 
 type DeployParseResult = {

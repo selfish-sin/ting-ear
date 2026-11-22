@@ -35,9 +35,9 @@ import { buildNotesMarkdown } from '../utils/notesMarkdown'
 import { isBookId, isSettingsPartial } from '../utils/ipcValidate'
 import { registerProofreadHandlers } from './proofreadHandlers'
 import { buildWebSearchChannelBundle, parseWebSearchChannels } from '../../src/searchChannelBundle'
+import { getCacheDir, getDataDir, getDefaultDataDir, setCustomDataDir } from '../utils/dataDir'
 
-/** 当前会话的数据根，仅启动加载配置时设置；设置修改下次启动生效。 */
-let customDataDir: string | null = null
+export { getCacheDir, getDataDir, getDefaultDataDir, setCustomDataDir }
 
 /** 共享的知识库导入调度器实例（registerFileHandlers 时创建，供其它 handler 复用，统一去重入口） */
 let ingestSchedulerInstance: IngestScheduler | null = null
@@ -130,32 +130,6 @@ export async function resolveBackgroundDataUrl(
   } catch {
     return null
   }
-}
-
-/** 设置自定义数据目录（供 SettingsService 在加载配置后调用） */
-export function setCustomDataDir(dir: string | null): void {
-  customDataDir = dir || null
-}
-
-/** 获取默认数据目录（不可变的基础路径） */
-export function getDefaultDataDir(): string {
-  return join(app.getPath('userData'), '听伴')
-}
-
-export function getDataDir(): string {
-  const dir = customDataDir || getDefaultDataDir()
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true })
-  }
-  return dir
-}
-
-export function getCacheDir(): string {
-  const dir = join(getDataDir(), 'cache')
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true })
-  }
-  return dir
 }
 
 function loadJsonFile<T>(filename: string, fallback: T): T {

@@ -43,7 +43,7 @@ test('HTTP binary/base64/URL synthesis uses byte cache and write failures keep s
   const require = createRequire(import.meta.url)
   const Module = require('node:module'), originalLoad = Module._load
   Module._load = function(name: string, ...args: unknown[]) {
-    if (name === '../../ipc/fileHandlers') return { getDataDir: () => root }
+    if (name === '../../utils/dataDir') return { getDataDir: () => root }
     return originalLoad.call(this, name, ...args)
   }
   const warnings: unknown[][] = [], originalWarn = console.warn

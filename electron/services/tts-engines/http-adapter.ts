@@ -16,7 +16,7 @@ import { join } from 'path'
 import { readCachedAudio, writeCachedAudio } from './audio-cache'
 import type { ITTSAdapter, TTSResult, TTSVoice, TTSEngineConfig } from './adapter'
 import { getProviderVoices, mergeVoices } from './provider-voices'
-import { getDataDir } from '../../ipc/fileHandlers'
+import { getDataDir } from '../../utils/dataDir'
 
 export class HttpAdapter implements ITTSAdapter {
   readonly engineId: string
