@@ -6,7 +6,7 @@
  */
 import type { NmemSourceInfo } from './nmem-bridge'
 import type { BookSyncState, SyncStatusV2 } from './ingest-service'
-import { parseBookIdFromSourceName, pickPreferredSource } from './ingest-scheduler'
+import { parseBookIdFromSourceName, pickPreferredSource } from './source-name-utils'
 
 /** 向量库元信息（从 vectors/{bookId}.json 提取，不加载全文） */
 export interface KbVectorMeta {
