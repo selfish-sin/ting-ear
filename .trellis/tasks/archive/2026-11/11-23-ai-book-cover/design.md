@@ -127,6 +127,50 @@ export function shouldAutoManageCover(source?: string): boolean  // false for 'c
 - 删除右键项与设置按钮即回到原链路；`cover:save`、`ting-cover://` 协议、程序化版式零改动。
 - `coverSource='ai'` 是新增枚举值，旧代码对 `=== 'custom'` 的判断不受影响（S4 同步补 `shouldAutoManageCover`）。
 
+## 设计增补（2026-11-23，用户追加需求）
+
+用户追加两点：**① 要做两种策略（只选背景 / AI 直接出专业封面）**；**② 生图源要可扩展**（其他生图源也不贵）。
+
+### 多源注册表（替代单一 baseUrl 配置）
+
+查证到三家协议并不统一，必须声明式区分：
+
+| 源 | 端点 | 尺寸字段 | 响应 |
+|---|---|---|---|
+| SenseNova | `token.sensenova.cn/v1/images/generations` | `size` | `data[].b64_json` |
+| 硅基流动 | `api.siliconflow.cn/v1/images/generations` | **`image_size`** | **`images[].url`**（1h 有效） |
+| 智谱 | `open.bigmodel.cn/api/paas/v4/images/generations` | `size` | `data[].url` |
+
+注册表（`src/coverProviders.ts`）声明 `sizeField` / `supportsB64` / `textRendering` / `sizePresets` / `pricing` / `applyUrl`；
+请求体与响应解析按声明走，解析层统一容错 `data[].b64_json → data[].url → images[].url`。
+新增源 = 加一条元数据，不改请求主循环、不改设置页结构、不改 IPC。
+
+### 两种文字策略
+
+```ts
+type CoverTextMode = 'overlay' | 'native'
+```
+
+- `overlay`（默认）：prompt 只把书名当**主题线索**放句尾，明确「画面无任何文字」；
+  渲染层 `generateAiCoverDataUrl` 画压暗层 + 白字标题 + 底部实色带（压免费档水印）+ 左上角「AI 插画」角标。
+- `native`：prompt 显式给 `书名：「X」；作者：「Y」`，要求「只出现这两处文字、不得错字缺笔」；
+  渲染层 `generateNativeCoverDataUrl` **只缩放裁切、不叠字**（否则盖住模型排版）。
+- `textMode` 参与背景缓存键：同一本书两种模式的图不能互相命中。
+- 注册表标注源的中文文字渲染能力（CogView-4 = strong，其余 basic）；`native` + basic 时设置页给出
+  黄色警告但不拦截（用户可能手填了更强的模型）。
+
+### 来源持久化（为此新增的必要加固）
+
+书架里的书多数是未加载 stub，渲染层 `updateBook` 对 `!sentences.length` 只改内存不落盘。
+若 `coverSource` 只存内存，重启后 `ai` 标记丢失 → 会被「重新生成全部封面」当成 `auto` 洗掉。
+故 `cover:save` 增加 `source` 参数并调用 `LibraryStorage.updateBookCover` 写索引；
+`cover:upload` 同样写 `custom`。各加载路径均 `entry.coverSource ?? file.coverSource`，只改索引即可生效。
+
+### 批量刷新
+
+设置页批量拿不到书架的 `coverUrls` 局部状态，且协议 URL 不变可能被浏览器缓存挡住。
+AI 封面成功后广播 `ting-ear:cover-updated`，`useShelfCovers` 收到后调 `cover:getDataUrl` 重读磁盘并就地更新。
+
 ## 验证计划
 
 - 单测：`buildCoverPrompt`（无文字约束、超长裁剪）、`coverCacheKey`（随 model/style 变化）、配置缺失直接报错不发请求、`data[0].url` 分支、`shouldAutoManageCover` 三值矩阵、IPC 参数校验。
