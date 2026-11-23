@@ -25,6 +25,11 @@ import {
   sanitizeCoverSubject
 } from '../electron/services/ai/cover-image'
 import { shouldAutoManageCover } from '../src/utils/coverSource'
+import {
+  buildRuleConcept,
+  collectCoverClues,
+  sanitizeCoverConcept
+} from '../electron/services/ai/cover-concept'
 
 console.log('\nAI cover')
 
@@ -231,5 +236,56 @@ assert.equal(empty.coverActiveId, 'cover-default')
 // 编辑一张卡不串配置到另一张（设置页 updateCover 的语义）
 const edited = multi.coverEngines.map((e) => (e.id === 'a' ? { ...e, model: 'changed' } : e))
 assert.equal(edited.find((e) => e.id === 'b')?.model, multi.coverEngines[1].model)
+
+// === 内容意象：从章节/正文提炼画面描述，让封面与书的内容相关 ===
+
+// prompt 必须把意象写进去，且禁令由代码追加（用户看到的默认提示词只是创作描述）
+const withConcept = buildCoverPrompt('三体', '刘慈欣', undefined, 'overlay', '戈壁夜色里孤寂的红色灯塔')
+assert.ok(withConcept.includes('戈壁夜色里孤寂的红色灯塔'))
+assert.ok(withConcept.includes('为「三体」'))
+assert.ok(withConcept.includes('不要出现任何文字'))
+assert.ok(!withConcept.includes('主题线索：'))
+assert.ok(DEFAULT_COVER_STYLE_PROMPT.startsWith('中文书籍封面插画'))
+assert.ok(!DEFAULT_COVER_STYLE_PROMPT.includes('不含任何文字'))
+
+// 换意象 = 换图：内容意象必须参与背景缓存键
+assert.notEqual(
+  coverBackgroundCacheKey(baseKey, '三体', '刘慈欣', '雨夜旧书店'),
+  coverBackgroundCacheKey(baseKey, '三体', '刘慈欣', '戈壁灯塔')
+)
+assert.equal(
+  coverBackgroundCacheKey(baseKey, '三体', '刘慈欣', '雨夜旧书店'),
+  coverBackgroundCacheKey(baseKey, '三体', '刘慈欣', '雨夜旧书店')
+)
+
+// 内容线索：过滤「第N章」这类无信息标题，保留有意义的，正文样本有上限
+const clues = collectCoverClues({
+  chapters: [
+    { title: '第一章' },
+    { title: '雨夜来客' },
+    { title: '第二章' },
+    { title: '旧书店的灯' },
+    { title: 'Chapter 3' },
+    { title: '远方的信' }
+  ],
+  sentences: ['开头第一句。', '开头第二句。', '']
+})
+assert.deepEqual(clues.chapterTitles, ['雨夜来客', '旧书店的灯', '远方的信'])
+assert.equal(clues.opening, '开头第一句。 开头第二句。')
+// 全是流水章号时退回原样，至少给模型一点线索
+const numberedOnly = collectCoverClues({ chapters: [{ title: '第一章' }, { title: '第二章' }] })
+assert.deepEqual(numberedOnly.chapterTitles, ['第一章', '第二章'])
+assert.equal(collectCoverClues(null).chapterTitles.length, 0)
+assert.equal(buildRuleConcept(clues), '围绕「雨夜来客、旧书店的灯、远方的信」展开的场景')
+assert.equal(buildRuleConcept(collectCoverClues(null)), '')
+
+// aux 输出清洗：去包装/元词/换行，限长
+assert.equal(
+  sanitizeCoverConcept('  画面描述：雨夜旧书店的一盏灯\n暖黄色光晕。  '),
+  '雨夜旧书店的一盏灯 暖黄色光晕。'
+)
+assert.equal(sanitizeCoverConcept('「雪原上的孤独旅人」'), '雪原上的孤独旅人')
+assert.equal(sanitizeCoverConcept(''), '')
+assert.ok(sanitizeCoverConcept('景'.repeat(200)).length <= 80)
 
 console.log('AI cover ok')
