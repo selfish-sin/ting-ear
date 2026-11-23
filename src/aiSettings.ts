@@ -18,6 +18,7 @@ import {
   normalizeCoverTitleLayout
 } from './coverProviders'
 import { normalizeCoverArtDirection } from './coverArtDirections'
+import { normalizeCoverFinish, normalizeCoverTitleStyle } from './coverRenderStyles'
 
 import {
   normalizeCustomChannels,
@@ -209,7 +210,12 @@ export const AI_DEFAULTS: AiSettings = {
       // 短中文书名竖排，其余横排；用户可在设置页固定为横排/竖排
       titleLayout: 'auto',
       // 表现物按书稳定轮换，重新生成时随机换一种
-      artDirection: 'auto'
+      artDirection: 'auto',
+      // 自然插画 + 经典叠字；双色孔版与文字即图形由用户按需开启
+      finish: 'natural',
+      titleStyle: 'classic',
+      // 同作者共用双色，整排书架更像一个系列
+      seriesDesign: true
     }
   ],
   coverActiveId: 'cover-default',
@@ -568,6 +574,8 @@ export function normalizeCoverImageSettings(
   const textMode = normalizeCoverTextMode(input?.textMode)
   const titleLayout = normalizeCoverTitleLayout(input?.titleLayout)
   const artDirection = normalizeCoverArtDirection(input?.artDirection)
+  const finish = normalizeCoverFinish(input?.finish)
+  const titleStyle = normalizeCoverTitleStyle(input?.titleStyle)
   const rawStyle = typeof input?.stylePrompt === 'string' ? input.stylePrompt.trim() : ''
   // 留空 = 自动（辅助模型给简报，代码套默认模板）；历史默认值原样命中时也清空，
   // 否则老配置会被旧禁令串永久锁住，改多少次默认模板都到不了用户这里。
@@ -586,6 +594,9 @@ export function normalizeCoverImageSettings(
     textMode,
     titleLayout,
     artDirection,
+    finish,
+    titleStyle,
+    seriesDesign: typeof input?.seriesDesign === 'boolean' ? input.seriesDesign : true,
     apiKey: typeof input?.apiKey === 'string' ? input.apiKey.trim() : ''
   }
 }

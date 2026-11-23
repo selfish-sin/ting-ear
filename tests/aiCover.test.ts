@@ -30,6 +30,15 @@ import {
   extractCoverImagePayload,
   sanitizeCoverSubject
 } from '../electron/services/ai/cover-image'
+import {
+  COVER_FINISHES,
+  COVER_TITLE_STYLES,
+  DUOTONE_PALETTES,
+  coverSeriesKey,
+  normalizeCoverFinish,
+  normalizeCoverTitleStyle,
+  pickDuotonePalette
+} from '../src/coverRenderStyles'
 import { shouldAutoManageCover } from '../src/utils/coverSource'
 import {
   COVER_ART_DIRECTIONS,
@@ -475,6 +484,36 @@ assert.ok(
     framing: portraitPlan.framing
   }).includes('取景：')
 )
+
+// === 成品设计语言：双色孔版、文字即图形、系列化配色、程序化生成 ===
+assert.equal(COVER_FINISHES.length, 2)
+assert.equal(COVER_TITLE_STYLES.length, 2)
+assert.ok(DUOTONE_PALETTES.length >= 6)
+// 双色按种子稳定：同一作者/同一本书反复生成一致
+assert.deepEqual(pickDuotonePalette('刘慈欣'), pickDuotonePalette('刘慈欣'))
+assert.ok(
+  new Set(Array.from({ length: 20 }, (_, i) => pickDuotonePalette(`seed-${i}`).shadow)).size > 1
+)
+// 系列化配色键：同作者归为一系列，没有作者时用丛书前缀
+assert.equal(coverSeriesKey('黑格尔', '精神现象学'), 'author:黑格尔')
+assert.equal(coverSeriesKey('', '精神现象学：黑格尔的体系'), 'series:精神现象学')
+// 成品质感/标题风格归一化
+assert.equal(normalizeCoverFinish(undefined), 'natural')
+assert.equal(normalizeCoverFinish('duotone'), 'duotone')
+assert.equal(normalizeCoverFinish('vintage'), 'natural')
+assert.equal(normalizeCoverTitleStyle(undefined), 'classic')
+assert.equal(normalizeCoverTitleStyle('artistic'), 'artistic')
+assert.equal(normalizeCoverTitleStyle('poster'), 'classic')
+// 程序化生成是合法艺术方向，但不会被 auto 随机选中
+assert.equal(normalizeCoverArtDirection('generative'), 'generative')
+assert.equal(pickCoverArtPlan({ ...artInput, seed: 'gen' }).direction.id === 'generative', false)
+// 配置默认值
+assert.equal(defaults.finish, 'natural')
+assert.equal(defaults.titleStyle, 'classic')
+assert.equal(defaults.seriesDesign, true)
+assert.equal(normalizeCoverImageSettings({ finish: 'duotone' }).finish, 'duotone')
+assert.equal(normalizeCoverImageSettings({ titleStyle: 'artistic' }).titleStyle, 'artistic')
+assert.equal(normalizeCoverImageSettings({ seriesDesign: false }).seriesDesign, false)
 
 // === 主题清洗：换行/模板噪音/超长 ===
 assert.equal(sanitizeCoverSubject('三\n体\t二'), '三 体 二')

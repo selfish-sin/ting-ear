@@ -22,6 +22,8 @@ export type CoverArtDirectionId =
   | 'frame'
   | 'detail'
   | 'lightplay'
+  /** 特殊值：不调用生图，本地程序化绘制 */
+  | 'generative'
 
 /** 从简报里取哪一块当表现物 */
 export type CoverArtSource = 'figures' | 'motifs' | 'scene' | 'subject'
@@ -204,7 +206,7 @@ export interface CoverArtPlan {
 
 /** 显式设置是否合法（`auto` 永远合法） */
 export function normalizeCoverArtDirection(value: unknown): CoverArtDirectionId {
-  if (value === 'auto') return 'auto'
+  if (value === 'auto' || value === 'generative') return value
   const found = COVER_ART_DIRECTIONS.find((direction) => direction.id === value)
   return found ? found.id : 'auto'
 }

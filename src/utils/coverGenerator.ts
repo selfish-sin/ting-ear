@@ -9,6 +9,12 @@
 
 import { avoidOrphanLine, resolveTitleLayout, splitAuthorParts, splitTitle } from './coverLayout'
 import type { AiCoverTitleLayout } from '../coverProviders'
+import {
+  coverSeriesKey,
+  pickDuotonePalette,
+  type CoverFinish,
+  type CoverTitleStyle
+} from '../coverRenderStyles'
 
 // ── 配色方案（浅色友好：中浅底 + 深字） ───────────────────
 interface Palette {
@@ -443,6 +449,14 @@ export interface AiCoverOptions {
   height?: number
   /** 标题排法；缺省按 auto（短中文书名竖排）处理 */
   titleLayout?: AiCoverTitleLayout
+  /** 成品质感：自然插画 / 双色孔版 */
+  finish?: CoverFinish
+  /** 标题呈现：经典叠字 / 文字即图形 */
+  titleStyle?: CoverTitleStyle
+  /** 系列化配色：同作者共用一套双色 */
+  seriesDesign?: boolean
+  /** 双色配色的种子；缺省用书名 */
+  paletteSeed?: string
 }
 
 function loadCoverImage(src: string): Promise<HTMLImageElement> {
@@ -780,7 +794,122 @@ function drawAiAuthor(
 /**
  * overlay 模式：AI 背景 + 程序叠字。
  * 版式：自动压暗/暗角/颗粒 → 标题（竖排或横排，副标题分级）→ 渐变信息带 + 作者译者。
+ * 可选：双色孔版（finished）与「文字即图形」（titleStyle）。
  */
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const value = hex.replace('#', '')
+  return {
+    r: parseInt(value.slice(0, 2), 16),
+    g: parseInt(value.slice(2, 4), 16),
+    b: parseInt(value.slice(4, 6), 16)
+  }
+}
+
+/** 双色孔版：亮度映射到暗/亮两色，再叠一层细网点，模拟 Risograph 印刷 */
+function applyDuotoneFinish(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  paletteSeed: string
+): void {
+  const palette = pickDuotonePalette(paletteSeed)
+  const { canvas } = ctx
+  const shadow = hexToRgb(palette.shadow)
+  const light = hexToRgb(palette.light)
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  const px = image.data
+  for (let i = 0; i < px.length; i += 4) {
+    const lum = (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255
+    // 轻微提对比：暗部压到纯暗色，亮部推到纸色
+    const t = Math.min(1, Math.max(0, (lum - 0.06) / 0.88))
+    const smooth = t * t * (3 - 2 * t)
+    px[i] = Math.round(shadow.r + (light.r - shadow.r) * smooth)
+    px[i + 1] = Math.round(shadow.g + (light.g - shadow.g) * smooth)
+    px[i + 2] = Math.round(shadow.b + (light.b - shadow.b) * smooth)
+  }
+  ctx.putImageData(image, 0, 0)
+
+  const tile = document.createElement('canvas')
+  tile.width = 4
+  tile.height = 4
+  const tileCtx = tile.getContext('2d')
+  if (!tileCtx) return
+  tileCtx.fillStyle = 'rgba(0, 0, 0, 0.55)'
+  tileCtx.beginPath()
+  tileCtx.arc(2, 2, 0.7, 0, Math.PI * 2)
+  tileCtx.fill()
+  const pattern = ctx.createPattern(tile, 'repeat')
+  if (!pattern) return
+  ctx.save()
+  ctx.globalCompositeOperation = 'multiply'
+  ctx.globalAlpha = 0.1
+  ctx.fillStyle = pattern
+  ctx.fillRect(0, 0, w, h)
+  ctx.restore()
+}
+
+/**
+ * 文字即图形：把书名放大到接近满幅，字内填充插画纹理，再描一圈暗边。
+ * 放不下（长标题）返回 false，由调用方回落经典叠字。
+ */
+function drawArtisticTitle(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  title: string,
+  w: number,
+  h: number,
+  top: number,
+  bottom: number
+): boolean {
+  const maxW = w - 36
+  const maxH = bottom - top
+  let size = 0
+  let lines: string[] = []
+  for (let fs = 76; fs >= 26; fs -= 2) {
+    const candidate = wrapText(ctx, title, maxW, 3, fs, AI_FONT_FAMILY)
+    if (candidate.length * fs * 1.08 <= maxH) {
+      size = fs
+      lines = candidate
+      break
+    }
+  }
+  if (size === 0) return false
+
+  const lineH = size * 1.08
+  const startY = top + (maxH - lines.length * lineH) / 2 + lineH / 2
+
+  // 字内纹理：先把背景铺进离屏画布，再用文字做遮罩
+  const off = document.createElement('canvas')
+  off.width = ctx.canvas.width
+  off.height = ctx.canvas.height
+  const offCtx = off.getContext('2d')
+  if (!offCtx) return false
+  offCtx.scale(2, 2)
+  drawImageCover(offCtx, img, w, h)
+  offCtx.globalCompositeOperation = 'destination-in'
+  offCtx.fillStyle = '#FFFFFF'
+  offCtx.textAlign = 'center'
+  offCtx.textBaseline = 'middle'
+  offCtx.font = `900 ${size}px ${AI_FONT_FAMILY}`
+  lines.forEach((line, index) => offCtx.fillText(line, w / 2, startY + index * lineH))
+
+  ctx.save()
+  ctx.drawImage(off, 0, 0, w, h)
+  ctx.restore()
+
+  // 描边：亮底上也能保住字形
+  ctx.save()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = `900 ${size}px ${AI_FONT_FAMILY}`
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = Math.max(1.5, size / 22)
+  ctx.strokeStyle = 'rgba(8, 10, 14, 0.55)'
+  lines.forEach((line, index) => ctx.strokeText(line, w / 2, startY + index * lineH))
+  ctx.restore()
+  return true
+}
+
 export async function generateAiCoverDataUrl(
   title: string,
   author: string | undefined,
@@ -793,22 +922,34 @@ export async function generateAiCoverDataUrl(
   const { canvas, ctx } = createAiCoverCanvas(w, h)
 
   drawImageCover(ctx, img, w, h)
-  drawAiScrim(ctx, w, h, sampleAverageLuminance(canvas))
+  const luminance = sampleAverageLuminance(canvas)
+  if (options.finish === 'duotone') {
+    const seed = options.paletteSeed || (
+      options.seriesDesign === false ? title : coverSeriesKey(author, title)
+    )
+    applyDuotoneFinish(ctx, w, h, seed)
+  }
+  drawAiScrim(ctx, w, h, luminance)
   drawAiGrain(ctx, w, h)
 
   const titleTop = 26
   const titleBottom = h - AI_BAND_H - AI_TITLE_BOTTOM_PAD
   const split = splitTitle(title)
-  const layout = resolveTitleLayout({
-    title: split ? split.main : title,
-    hasSubtitle: Boolean(split),
-    setting: options.titleLayout
-  })
-  const verticalDrawn =
-    layout === 'vertical' &&
-    !split &&
-    drawVerticalTitle(ctx, title, w, titleTop, titleBottom)
-  if (!verticalDrawn) drawHorizontalTitle(ctx, title, split, w, titleTop, titleBottom)
+  const artistic =
+    options.titleStyle === 'artistic' &&
+    drawArtisticTitle(ctx, img, title, w, h, titleTop, titleBottom)
+  if (!artistic) {
+    const layout = resolveTitleLayout({
+      title: split ? split.main : title,
+      hasSubtitle: Boolean(split),
+      setting: options.titleLayout
+    })
+    const verticalDrawn =
+      layout === 'vertical' &&
+      !split &&
+      drawVerticalTitle(ctx, title, w, titleTop, titleBottom)
+    if (!verticalDrawn) drawHorizontalTitle(ctx, title, split, w, titleTop, titleBottom)
+  }
 
   drawAiBand(ctx, w, h)
   drawAiAuthor(ctx, author, w, h)
@@ -838,5 +979,104 @@ export async function generateNativeCoverDataUrl(
   const img = await loadCoverImage(backgroundSrc)
   const { canvas, ctx } = createAiCoverCanvas(w, h)
   drawImageCover(ctx, img, w, h)
+  return canvas.toDataURL('image/png')
+}
+
+function hashSeed(text: string): number {
+  let hash = 2166136261
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return hash >>> 0
+}
+
+function seededRandom(seed: number): () => number {
+  let state = seed || 1
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 4294967296
+  }
+}
+
+/**
+ * 程序化生成封面：不调用生图服务，用书名/作者种子生成几何图案
+ * （章节柱、句子波形、弧线）再叠字。零 API 成本，也可作为生图不可用时的兜底。
+ */
+export function generateGenerativeCoverDataUrl(
+  title: string,
+  author: string | undefined,
+  options: AiCoverOptions = {}
+): string {
+  const w = options.width ?? 300
+  const h = options.height ?? 400
+  const { canvas, ctx } = createAiCoverCanvas(w, h)
+  const seedText = options.paletteSeed || `${title}|${author || ''}`
+  const seed = hashSeed(seedText)
+  const rand = seededRandom(seed)
+  const palette = pickDuotonePalette(seedText)
+
+  const bg = ctx.createLinearGradient(0, 0, 0, h)
+  bg.addColorStop(0, palette.shadow)
+  bg.addColorStop(1, '#05070A')
+  ctx.fillStyle = bg
+  ctx.fillRect(0, 0, w, h)
+
+  // 章节柱：数量与高度由种子决定，像一组书架节奏
+  const bars = 14 + Math.floor(rand() * 10)
+  const barW = w / bars
+  for (let i = 0; i < bars; i++) {
+    const barH = (0.08 + rand() * 0.34) * h
+    ctx.globalAlpha = 0.08 + rand() * 0.1
+    ctx.fillStyle = i % 4 === 0 ? palette.accent : palette.light
+    ctx.fillRect(i * barW, h * 0.9 - barH, Math.max(2, barW * 0.55), barH)
+  }
+
+  // 句子长度波形
+  const amplitude = h * (0.06 + rand() * 0.08)
+  const phase = rand() * Math.PI * 2
+  ctx.globalAlpha = 0.5
+  ctx.strokeStyle = palette.light
+  ctx.lineWidth = 1.2
+  ctx.beginPath()
+  for (let x = 0; x <= w; x += 3) {
+    const y =
+      h * 0.52 +
+      Math.sin((x / w) * Math.PI * 6 + phase) * amplitude * (0.5 + rand() * 0.5)
+    if (x === 0) ctx.moveTo(x, y)
+    else ctx.lineTo(x, y)
+  }
+  ctx.stroke()
+
+  // 弧线：给画面一点轨道感
+  ctx.globalAlpha = 0.2
+  ctx.strokeStyle = palette.accent
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath()
+    ctx.arc(
+      w * (0.3 + rand() * 0.4),
+      h * (0.25 + rand() * 0.5),
+      w * (0.12 + rand() * 0.22),
+      0,
+      Math.PI * 2
+    )
+    ctx.stroke()
+  }
+  ctx.globalAlpha = 1
+
+  const titleTop = 26
+  const titleBottom = h - AI_BAND_H - AI_TITLE_BOTTOM_PAD
+  drawHorizontalTitle(ctx, title, splitTitle(title), w, titleTop, titleBottom)
+  drawAiBand(ctx, w, h)
+  drawAiAuthor(ctx, author, w, h)
+
+  ctx.font = `600 9px ${AI_FONT_FAMILY}`
+  ctx.fillStyle = palette.accent
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'top'
+  ctx.globalAlpha = 0.85
+  ctx.fillText('生成艺术', 12, 11)
+  ctx.globalAlpha = 1
+
   return canvas.toDataURL('image/png')
 }

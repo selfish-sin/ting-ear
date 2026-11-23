@@ -36,6 +36,12 @@ import {
   normalizeCoverArtDirection
 } from '../../../coverArtDirections'
 import {
+  COVER_FINISHES,
+  COVER_TITLE_STYLES,
+  normalizeCoverFinish,
+  normalizeCoverTitleStyle
+} from '../../../coverRenderStyles'
+import {
   generateAiCoverDataUrl,
   generateNativeCoverDataUrl
 } from '../../../utils/coverGenerator'
@@ -220,7 +226,10 @@ export default function ModelsSection({ value, onChange }: Props) {
         stylePrompt: '',
         textMode: 'overlay',
         titleLayout: 'auto',
-        artDirection: 'auto'
+        artDirection: 'auto',
+        finish: 'natural',
+        titleStyle: 'classic',
+        seriesDesign: true
       }
     ])
     setCoverPreview(null)
@@ -267,7 +276,10 @@ export default function ModelsSection({ value, onChange }: Props) {
         stylePrompt: cover.stylePrompt,
         textMode: cover.textMode,
         titleLayout: cover.titleLayout,
-        artDirection: cover.artDirection
+        artDirection: cover.artDirection,
+        finish: cover.finish,
+        titleStyle: cover.titleStyle,
+        seriesDesign: cover.seriesDesign
       })
       if (!res?.ok || !res.backgroundDataUrl) {
         setCoverTest({ status: 'fail', error: res?.error || '生成失败' })
@@ -1723,6 +1735,7 @@ export default function ModelsSection({ value, onChange }: Props) {
               className="field-input"
             >
               <option value="auto">自动（按书稳定轮换，重新生成时随机）</option>
+              <option value="generative">程序化生成（不调用生图服务）</option>
               {COVER_ART_DIRECTIONS.map((direction) => (
                 <option key={direction.id} value={direction.id}>
                   {direction.name}
@@ -1732,8 +1745,48 @@ export default function ModelsSection({ value, onChange }: Props) {
             <span className="mt-1 block text-[10px] leading-relaxed text-fg-subtle">
               {cover.artDirection === 'auto'
                 ? '人物、静物、场景、符号、拼贴、框景等轮换，避免每本书都在相似位置放人物肖像'
-                : COVER_ART_DIRECTIONS.find((d) => d.id === cover.artDirection)?.description}
+                : cover.artDirection === 'generative'
+                  ? '本地程序化绘制，不调用生图服务；适合没有 Key 或想快速统一风格'
+                  : COVER_ART_DIRECTIONS.find((d) => d.id === cover.artDirection)?.description}
             </span>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="mb-1 block text-[11px] text-fg-muted">成品质感</span>
+              <select
+                value={cover.finish}
+                onChange={(e) => updateCover({ finish: normalizeCoverFinish(e.target.value) })}
+                className="field-input"
+              >
+                {COVER_FINISHES.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] text-fg-muted">标题风格</span>
+              <select
+                value={cover.titleStyle}
+                onChange={(e) => updateCover({ titleStyle: normalizeCoverTitleStyle(e.target.value) })}
+                className="field-input"
+              >
+                {COVER_TITLE_STYLES.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label className="flex items-center gap-2 text-[11px] text-fg-muted">
+            <input
+              type="checkbox"
+              checked={cover.seriesDesign}
+              onChange={(e) => updateCover({ seriesDesign: e.target.checked })}
+            />
+            系列化配色（同作者共用一套双色，整排书架更像一个出版系列）
           </label>
           {cover.textMode === 'native' && coverTextRendering === 'basic' && (
             <p className="text-[11px] leading-relaxed text-amber-600 dark:text-amber-400">

@@ -11,6 +11,7 @@
 import {
   computeCoverHash,
   generateAiCoverDataUrl,
+  generateGenerativeCoverDataUrl,
   generateNativeCoverDataUrl,
   setStoredCoverHash
 } from './coverGenerator'
@@ -58,7 +59,11 @@ export async function runAiCoverForBook(
     author: book.author,
     ignoreCache: options.ignoreCache
   })
-  if (!generated?.ok || !generated.backgroundDataUrl) {
+  if (!generated?.ok) {
+    return { ok: false, error: generated?.error || 'AI 封面生成失败' }
+  }
+  // 程序化生成不返回背景图，直接走本地 canvas
+  if (!generated.generative && !generated.backgroundDataUrl) {
     return { ok: false, error: generated?.error || 'AI 封面生成失败' }
   }
 
@@ -70,12 +75,20 @@ export async function runAiCoverForBook(
       generated.displayAuthor !== undefined
         ? generated.displayAuthor
         : preprocessCoverAuthor(book.author)
+    const background = generated.backgroundDataUrl || ''
     const dataUrl =
-      generated.textMode === 'native'
+      generated.generative
+        ? generateGenerativeCoverDataUrl(coverTitle, coverAuthor, {
+            paletteSeed: `${coverTitle}|${coverAuthor}`
+          })
+        : generated.textMode === 'native'
         ? // native：模型已把书名排进画面，这里只缩放裁切，绝不重复叠字
-          await generateNativeCoverDataUrl(generated.backgroundDataUrl)
-        : await generateAiCoverDataUrl(coverTitle, coverAuthor, generated.backgroundDataUrl, {
-            titleLayout: generated.titleLayout
+          await generateNativeCoverDataUrl(background)
+        : await generateAiCoverDataUrl(coverTitle, coverAuthor, background, {
+            titleLayout: generated.titleLayout,
+            finish: generated.finish,
+            titleStyle: generated.titleStyle,
+            seriesDesign: generated.seriesDesign
           })
 
     const saved = await api.saveCover(book.id, dataUrl, 'ai')

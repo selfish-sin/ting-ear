@@ -9,6 +9,7 @@ import type {
 } from './searchProviders'
 import type { AiCoverTitleLayout, CoverProviderId, CoverTextMode } from './coverProviders'
 import type { CoverArtDirectionId } from './coverArtDirections'
+import type { CoverFinish, CoverTitleStyle } from './coverRenderStyles'
 import type { WebSearchChannelBundle } from './searchChannelBundle'
 
 /** 音色描述（与后端 adapter.TTSVoice 对齐，仅渲染层使用） */
@@ -2015,6 +2016,12 @@ export interface AiCoverImageSettings {
    * `auto` = 按书稳定轮换，重新生成时随机换一种；也可固定为某个方向。
    */
   artDirection: CoverArtDirectionId
+  /** 成品质感：自然插画 / 双色孔版 */
+  finish: CoverFinish
+  /** 标题呈现：经典叠字 / 文字即图形 */
+  titleStyle: CoverTitleStyle
+  /** 系列化配色：同作者共用一套双色，整排书架更像一个出版系列 */
+  seriesDesign: boolean
 }
 
 /** 单次 AI 封面生成的返回（IPC 不抛异常，失败走 ok/error） */
@@ -2036,6 +2043,15 @@ export interface AiCoverGenerateResult {
   titleLayout?: AiCoverTitleLayout
   /** 本次实际使用的艺术方向（auto 也会解析成具体方向，便于排查与展示） */
   artDirection?: CoverArtDirectionId
+  /** 实际生效的成品质感 / 标题风格 / 系列配色（渲染层照此绘制，避免两层各读配置） */
+  finish?: CoverFinish
+  titleStyle?: CoverTitleStyle
+  seriesDesign?: boolean
+  /**
+   * 程序化生成封面：true 表示这次没有调用生图服务，`backgroundDataUrl` 为空，
+   * 渲染层应改用 `generateGenerativeCoverDataUrl` 本地绘制。
+   */
+  generative?: boolean
   /** 根据本书章节/正文生成的画面意象（让生图结果与内容相关） */
   concept?: string
   /** 意象来源：cache=复用 / aux=小任务引擎生成 / rules=规则降级 */

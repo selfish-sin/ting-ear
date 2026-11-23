@@ -11,6 +11,7 @@ import { ipcMain } from 'electron'
 import { join } from 'node:path'
 import type { AiCoverEngine, AiCoverGenerateResult, AiCoverImageSettings } from '../../src/global'
 import { describeCoverReadiness } from '../../src/coverProviders'
+import { fallbackCoverText } from '../../src/coverTitle'
 import { normalizeCoverImageSettings, resolveCoverEngine } from '../../src/aiSettings'
 import { pickCoverArtPlan } from '../../src/coverArtDirections'
 import { resolveCoverConcept } from '../services/ai/cover-concept'
@@ -62,9 +63,28 @@ export function registerCoverAiHandlers(
       if (!readiness.ready) return { ok: false, error: readiness.reason }
       const title = typeof input?.title === 'string' ? input.title.trim() : ''
       if (!title) return { ok: false, error: '缺少书名，无法生成 AI 封面' }
+      const author = typeof input?.author === 'string' ? input.author : ''
+
+      // 程序化生成：不调用生图服务，由渲染层用本地 canvas 绘制。
+      // 放在 enabled/readiness 之前——这条支路本来就不需要 Key。
+      if (cfg.artDirection === 'generative') {
+        const fallbackText = fallbackCoverText(title, author)
+        logService.info(
+          'Cover',
+          `程序化封面 book=${bookId} title=${fallbackText.title || title} author=${fallbackText.author || '—'}`
+        )
+        return {
+          ok: true,
+          generative: true,
+          finish: 'natural',
+          titleStyle: cfg.titleStyle,
+          seriesDesign: cfg.seriesDesign,
+          displayTitle: fallbackText.title || title,
+          displayAuthor: fallbackText.author
+        }
+      }
 
       try {
-        const author = typeof input?.author === 'string' ? input.author : ''
         // 先取本书的画面意象（按书缓存 + 内容指纹，aux 失败会规则降级，不阻断封面）
         const concept = await resolveCoverConcept(
           {
@@ -150,6 +170,9 @@ export function registerCoverAiHandlers(
           textMode: used.textMode,
           titleLayout: used.titleLayout,
           artDirection: plan.direction.id,
+          finish: used.finish,
+          titleStyle: used.titleStyle,
+          seriesDesign: used.seriesDesign,
           concept: concept.concept,
           conceptSource: concept.source,
           displayTitle: concept.coverTitle || title,
