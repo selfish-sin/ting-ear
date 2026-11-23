@@ -70,6 +70,23 @@ RED LINE: 禁止 .catch(() => {}) 。
 - `AiSettings` 中每个一期字段都必须能从设置页管理；证据、阅读上下文、防剧透和选区策略各有独立 prompt 字段
 - `greetingPatterns`、`chapterPatterns`、`bookWidePatterns` 在文本框中一行一个正则；显式空数组表示禁用该类路由，不得在深合并时恢复默认值
 
+### 3.1 任务档位与思考策略（2026-11-23）
+
+`resolveEngine(settings, task)` 只接受三档，调用点禁止自行挑引擎或注入 `disableThinking`：
+
+| 档 | 任务 | 思考策略 |
+|---|---|---|
+| `chat` | 对话、工具调用、整本/全库问答 | 会话级「思考 关」pill ∪ 引擎卡开关 |
+| `aux`（小任务） | 推荐追问 200、AI 章节名 48、标题精修 40、网页综合 3s、封面意象 2000/40s | `resolveEngine` 处**强制** `disableThinking: true`（未适配厂商 no-op） |
+| `deep`（深度） | 章节大纲、书籍索引 atlas、朗读转写分析、伴读记忆整理 | 不强制，尊重引擎卡开关 |
+
+```
+RULE: 新增任务先归类再选档——输出几十~几百 token 或要求秒级 → aux；上千 token、用户本来就在等 → deep。
+RULE: 小任务关思考只改 aiSettings.applyTaskThinking（单一落点），不要在调用点传参绕过，否则新增任务会漏关。
+RULE: 深度任务抬 max_tokens 安全（上限≠计费，非思考型模型出完即停）；aux 不要抬预算，先修档位。
+RULE: taskAssignment 的 auto 链固定为 deep→aux→chat；旧配置无 deep 键读成 auto，行为必须与两档时代一致。
+```
+
 ---
 
 ## 4. IPC 规范
