@@ -127,8 +127,12 @@ export function registerCoverAiHandlers(
           // 闸门后的最终书名/作者：AI 只能纠错，不能换书
           title: concept.coverTitle || title,
           author: concept.coverAuthor,
-          // 只传进图用的具体画面；展示用的隐喻概念不进 prompt
-          concept: concept.imagery || concept.concept,
+          // 只传进图用的具体画面；展示用的隐喻概念不进 prompt。
+          // aux 简报被「去书籍套路」清空 imagery 时，不能回退到 concept（那多半又是书房/书）
+          concept:
+            concept.source === 'aux' && !concept.imagery
+              ? ''
+              : concept.imagery || concept.concept,
           brief: requestBrief
         }
         // 预案：当前生图卡失败时，自动尝试其他已启用且就绪的卡（最多再试 2 张）。

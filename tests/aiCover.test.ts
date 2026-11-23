@@ -55,7 +55,9 @@ import {
 import {
   buildRuleConcept,
   collectCoverClues,
+  looksBookishCliché,
   parseCoverBrief,
+  sanitizeBookishBrief,
   sanitizeCoverConcept
 } from '../electron/services/ai/cover-concept'
 import {
@@ -514,6 +516,28 @@ assert.equal(defaults.seriesDesign, true)
 assert.equal(normalizeCoverImageSettings({ finish: 'duotone' }).finish, 'duotone')
 assert.equal(normalizeCoverImageSettings({ titleStyle: 'artistic' }).titleStyle, 'artistic')
 assert.equal(normalizeCoverImageSettings({ seriesDesign: false }).seriesDesign, false)
+
+// === 去书籍套路：不要让每本封面都变成书房/摊开的书/纸张 ===
+const clicheBrief = parseCoverBrief(
+  '题材：哲学\n主体：摊开的书\n辅助元素：手稿、纸张、烛台\n场景：安静的旧书房，书桌与书架'
+)
+assert.equal(looksBookishCliché(clicheBrief), true)
+const cleanedBrief = sanitizeBookishBrief(clicheBrief)
+assert.equal(cleanedBrief.subject, '')
+assert.equal(cleanedBrief.motifs, '烛台')
+assert.equal(cleanedBrief.scene, '')
+assert.ok(!cleanedBrief.imagery.includes('书'))
+// 书籍史/出版主题不误杀：书就是本书的表现物
+const bookHistoryBrief = parseCoverBrief(
+  '题材：出版\n书名：印刷术的故事\n主体：摊开的书\n场景：旧书房'
+)
+assert.equal(looksBookishCliché(bookHistoryBrief), false)
+// 领域物证不受影响
+const astronomyBrief = parseCoverBrief(
+  '题材：科普\n主体：黄铜星盘\n辅助元素：望远镜、星图\n场景：天文台圆顶下'
+)
+assert.equal(looksBookishCliché(astronomyBrief), false)
+assert.deepEqual(sanitizeBookishBrief(astronomyBrief), astronomyBrief)
 
 // === 主题清洗：换行/模板噪音/超长 ===
 assert.equal(sanitizeCoverSubject('三\n体\t二'), '三 体 二')

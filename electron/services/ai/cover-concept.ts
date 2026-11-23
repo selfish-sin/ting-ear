@@ -182,7 +182,7 @@ export function sanitizeCoverConcept(raw: string | undefined | null): string {
 }
 
 /** 缓存格式版本：改 aux 输出结构、线索抽样方式或解析规则时 +1，旧缓存自动重算 */
-const CONCEPT_FORMAT_VERSION = 11
+const CONCEPT_FORMAT_VERSION = 12
 
 function conceptFingerprint(clues: CoverClues, title: string, author: string): string {
   return createHash('sha1')
@@ -205,15 +205,17 @@ const CONCEPT_SYSTEM_PROMPT =
   '作者：封面作者行。作者名可能就在书名的下划线分段里，也可能在版权页；可写「黑格尔 著，先刚 译」，' +
   '拿不准就留空，不要编造出版社\n' +
   '题材：一个词（历史、科幻、悬疑、情感、哲学、心理、商业、文学、科普等）\n' +
-  '概念：一句话说出视觉隐喻（只指导选择，不会被画出来）\n' +
+  '概念：一句话说出视觉隐喻（只指导选择，不会被画出来）；不要用「打开的书」「一盏灯」这类通用隐喻\n' +
   '人物：画面中要出现的历史/思想/文化人物，写「姓名 + 时代装束或肖像形式」，' +
   '如「黑格尔，19世纪学者装束的铜版肖像」「斯大林，军大衣侧影的石版画」；' +
   '只画书中核心的公共领域历史人物或家喻户晓的经典角色，不画当代在世名人，没有就留空\n' +
   '主体：画面唯一主焦点，具体人物、物件或场景，不许抽象概念\n' +
-  '辅助元素：两到三个与本书内容强相关的具体意象（如手稿、烛台、书脊、铁轨、地图），' +
-  '烘托主体、形成层次，不喧宾夺主\n' +
-  '场景：地点 + 年代 + 环境，写具体可画的场景（如「19 世纪海德堡的旧书房，木地板与高窗」' +
-  '「雨夜的江南小巷，湿石板与纸灯笼」），不要只写抽象气氛\n' +
+  '辅助元素：两到三个与本书内容强相关的具体意象（如天文的星盘、航海的六分仪、战争的头盔、' +
+  '医学的解剖刀、音乐的琴弦），必须是该领域独有的物件，不要用书本、纸张、手稿、烛台凑数\n' +
+  '场景：地点 + 年代 + 环境，写具体可画的现场（如「19 世纪海德堡的旧书房，木地板与高窗」' +
+  '「雨夜的江南小巷，湿石板与纸灯笼」「天文台圆顶下的黄铜望远镜」）；' +
+  '优先写该领域独有的空间（观测台、战壕、手术室、实验室、码头、剧院后台），' +
+  '不要默认写书房、书屋、书桌或摊开的书\n' +
   '氛围：画面的情绪基调，两三个词（如「沉静、克制、略带孤寂」）\n' +
   '媒介：建议的绘画媒介与技法（如「铜版画」「木刻版画」「古典油画」「石版画」），' +
   '用于统一质感；不确定就留空\n' +
@@ -222,6 +224,9 @@ const CONCEPT_SYSTEM_PROMPT =
   '配色：两到三个颜色词，如「墨黑、旧金与朱砂」\n' +
   '要求：一个主焦点加少量辅助元素，形成有层次的叙事，不要随机拼贴；' +
   '缩到 120px 宽时主体与标题区仍要成立。' +
+  '画面禁止把书、纸张、手稿、书房、书屋、书桌、书架、图书馆当作默认意象；' +
+  '只有当本书主题确实是书籍史、阅读、出版或印刷时才可用。' +
+  '每个物件都要能对应正文抽样里的具体内容，不同书必须落到不同领域的物证上。' +
   '画面相关各行不要出现书名、作者或任何文字，不要写「封面」「插画」「设计」这类词，不要解释。'
 
 /** 清洗单个标签字段：去装饰符号、句末标点，限长 */
@@ -290,6 +295,68 @@ export function parseCoverBrief(raw: string | undefined | null): CoverConceptBri
   }
 }
 
+/** 书籍类默认意象：很多模型给每本书都画书房/摊开的书/纸张，需要识别并清掉 */
+const BOOKISH_VISUAL =
+  /(?:摊开|翻开|打开|合上|堆叠|一摞)?(?:的)?(?:书页|书本|书籍|书堆|书脊|书桌|书房|书屋|书架|图书馆|阅览室|手稿|文稿|纸张|纸页|书)|阅读/g
+const BOOKISH_EXEMPT = /(出版|印刷|书籍|阅读|图书馆|文献|版本|书史|文字)/
+
+/** 这一版简报是不是又落回「书房/摊开的书/纸张」的通用套路 */
+export function looksBookishCliché(
+  brief: Pick<
+    CoverConceptBrief,
+    'concept' | 'subject' | 'motifs' | 'scene' | 'genre' | 'suggestedTitle'
+  >
+): boolean {
+  // 书本身就是书籍史/阅读/出版主题时才允许书籍意象
+  if (BOOKISH_EXEMPT.test(`${brief.genre || ''}${brief.suggestedTitle || ''}`)) return false
+  const text = [brief.concept, brief.subject, brief.motifs, brief.scene]
+    .filter(Boolean)
+    .join(' ')
+  const hits = text.match(BOOKISH_VISUAL)?.length ?? 0
+  return hits >= 2 || /(书房|书屋|书桌|图书馆|阅览室|摊开的书|打开的书|翻开的书)/.test(text)
+}
+
+function stripBookishField(text: string): string {
+  return text
+    .replace(BOOKISH_VISUAL, '')
+    .replace(/[，、；;,]{2,}/g, '，')
+    .replace(/^[，、；;,\s]+|[，、；;,\s]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
+/**
+ * 仍然落回书籍套路时的兜底：清掉会进 prompt 的书籍意象字段，
+ * 让方向选择改走主体/人物，避免整张图继续围绕书桌和纸。
+ * `concept` 只做展示、不进 prompt，保留原句不动。
+ */
+export function sanitizeBookishBrief(brief: CoverConceptBrief): CoverConceptBrief {
+  if (!looksBookishCliché(brief)) return brief
+  const cleanList = (text: string): string =>
+    text
+      .split(/[、，,；;]/)
+      .map((segment) => segment.trim())
+      .filter(Boolean)
+      .map((segment) => {
+        // 整段被书籍意象“吃掉”大半时直接丢段，避免留下「安静的旧」这种残句
+        if (!segment.match(BOOKISH_VISUAL)) return segment
+        const cleaned = stripBookishField(segment)
+        return cleaned.length >= Math.max(6, Math.ceil(segment.length * 0.6)) ? cleaned : ''
+      })
+      .filter((item) => item.length >= 2)
+      .join('、')
+  const subject = stripBookishField(brief.subject)
+  // 场景按分段清理：整段都在讲书房/书桌就整段丢掉，不做半截拼接
+  const scene = cleanList(brief.scene).replace(/、/g, '，')
+  return {
+    ...brief,
+    subject: subject.length >= 2 ? subject : '',
+    motifs: cleanList(brief.motifs),
+    scene: scene.length >= 4 ? scene : '',
+    imagery: stripBookishField(brief.imagery)
+  }
+}
+
 function writeConceptCache(
   path: string,
   fingerprint: string,
@@ -314,8 +381,10 @@ function parseConceptCache(body: string): CoverConceptBrief | null {
     if (!concept) return null
     return {
       concept,
-      // 旧缓存没有 imagery：当时的 concept 本身就是具体意象，可安全回退
-      imagery: readBriefField(parsed.imagery) || concept,
+      // 旧缓存没有 imagery：当时的 concept 本身就是具体意象，可安全回退；
+      // 新缓存若 imagery 被去套路清空，则保持空，不能回退到可能是书籍套路的 concept
+      imagery:
+        typeof parsed.imagery === 'string' ? parsed.imagery.trim() : concept,
       genre: readBriefField(parsed.genre),
       palette: readBriefField(parsed.palette),
       subject: readBriefField(parsed.subject),
@@ -422,30 +491,38 @@ export async function resolveCoverConcept(
   // 超时仍降级规则线索，不阻断封面。
   const timer = setTimeout(() => controller.abort(), 40_000)
   try {
-    const user = [
+    const baseLines = [
       `书名：${input.title}`,
       author ? `作者：${author}` : '',
       `开头版权/介绍页：${clues.frontMatter || '（无）'}`,
       `章节标题：${clues.chapterTitles.join('、') || '（无）'}`,
       `原文抽样（开头/中段/后段）：${clues.excerpts || '（无）'}`
-    ]
-      .filter(Boolean)
-      .join('\n')
-    const raw = await collectStreamText(
-      config,
-      [
-        { role: 'system', content: CONCEPT_SYSTEM_PROMPT },
-        { role: 'user', content: user }
-      ],
-      controller.signal,
-      // 十三行（画面十一行 + 书名 + 作者）约 520 token；上限放到 2000，
-      // 是为了让思考型模型（reasoning 也算 max_tokens）不把预算吃光导致正文为空。
-      // 非思考型模型出完十三行就 stop，不受这个上限影响。
-      // disableThinking：能关思考的厂商一律关掉——实测书生 deepseek-v4.1-flash-1017
-      // 关闭后 2.8s 出完整简报，不关则要 9s 且 480 预算下直接空。
-      { maxTokens: 2000, disableThinking: true }
-    )
-    const brief = parseCoverBrief(raw)
+    ].filter(Boolean)
+    // 十三行（画面十一行 + 书名 + 作者）约 520 token；上限 2000 是给思考型模型留预算，
+    // 非思考型出完就 stop。能关思考的厂商一律关掉（实测 2.8s vs 9s）。
+    const callAux = (extra?: string) =>
+      collectStreamText(
+        config,
+        [
+          { role: 'system', content: CONCEPT_SYSTEM_PROMPT },
+          { role: 'user', content: [...baseLines, extra || ''].filter(Boolean).join('\n') }
+        ],
+        controller.signal,
+        { maxTokens: 2000, disableThinking: true }
+      )
+    let brief = parseCoverBrief(await callAux())
+    if (brief.concept && looksBookishCliché(brief)) {
+      // 通用意象（书房/摊开的书/纸张）换一批重试一次；仍命中就清字段，不让它进 prompt
+      deps.log('warn', `AI 封面意象落回书籍套路，换一批重试 book=${input.bookId}`)
+      const retry = parseCoverBrief(
+        await callAux(
+          '上一版又用了书、纸张、手稿或书房。请换成本书所属领域独有的具体物件与场景' +
+            '（例如星盘、六分仪、解剖刀、乐器、机械零件），不要再用任何书籍类意象。'
+        )
+      )
+      if (retry.concept) brief = retry
+      brief = sanitizeBookishBrief(brief)
+    }
     if (!brief.concept) {
       deps.log('warn', `AI 封面意象为空，降级到章节标题线索 book=${input.bookId}`)
       return rulesResult()
