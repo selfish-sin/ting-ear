@@ -197,6 +197,16 @@ export function registerCoverAiHandlers(
         ...currentConfig(),
         ...(draft && typeof draft === 'object' ? draft : {})
       })
+      // 程序化生成不需要生图服务，也不检查 Key
+      if (cfg.artDirection === 'generative') {
+        return {
+          ok: true,
+          generative: true,
+          finish: 'natural',
+          titleStyle: cfg.titleStyle,
+          seriesDesign: cfg.seriesDesign
+        }
+      }
       const readiness = describeCoverReadiness(cfg)
       if (!readiness.ready) return { ok: false, error: readiness.reason }
       try {

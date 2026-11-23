@@ -43,6 +43,7 @@ import {
 } from '../../../coverRenderStyles'
 import {
   generateAiCoverDataUrl,
+  generateGenerativeCoverDataUrl,
   generateNativeCoverDataUrl
 } from '../../../utils/coverGenerator'
 import {
@@ -281,18 +282,23 @@ export default function ModelsSection({ value, onChange }: Props) {
         titleStyle: cover.titleStyle,
         seriesDesign: cover.seriesDesign
       })
-      if (!res?.ok || !res.backgroundDataUrl) {
+      if (!res?.ok || (!res.generative && !res.backgroundDataUrl)) {
         setCoverTest({ status: 'fail', error: res?.error || '生成失败' })
         return
       }
       // 预览按最终形态渲染：overlay 叠示例书名，native 直接看模型自己排的版
-      const preview =
-        res.textMode === 'native'
-          ? await generateNativeCoverDataUrl(res.backgroundDataUrl, { width: 180, height: 240 })
-          : await generateAiCoverDataUrl('示例书名', '示例作者', res.backgroundDataUrl, {
+      const background = res.backgroundDataUrl || ''
+      const preview = res.generative
+        ? generateGenerativeCoverDataUrl('示例书名', '示例作者', { width: 180, height: 240 })
+        : res.textMode === 'native'
+          ? await generateNativeCoverDataUrl(background, { width: 180, height: 240 })
+          : await generateAiCoverDataUrl('示例书名', '示例作者', background, {
               width: 180,
               height: 240,
-              titleLayout: cover.titleLayout
+              titleLayout: cover.titleLayout,
+              finish: cover.finish,
+              titleStyle: cover.titleStyle,
+              seriesDesign: cover.seriesDesign
             })
       setCoverPreview(preview)
       setCoverTest({ status: 'ok' })
