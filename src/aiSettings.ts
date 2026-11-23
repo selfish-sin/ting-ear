@@ -176,7 +176,9 @@ export const AI_DEFAULTS: AiSettings = {
   taskAssignment: {
     chat: 'default',
     embedding: 'default-embed',
-    aux: 'auto'
+    aux: 'auto',
+    /** 深度任务：auto = 跟随小任务（旧配置行为不变） */
+    deep: 'auto'
   },
   mcp: {
     enabled: false,
@@ -442,29 +444,50 @@ export function isEngineReady(engine: Partial<AiLlmSettings> | null | undefined)
   return Boolean(engine?.baseUrl?.trim() && engine?.model?.trim())
 }
 
+/** 任务档位：对话 / 小任务（速答） / 深度任务（长输出、可等） */
+export type EngineTask = 'chat' | 'aux' | 'deep'
+
+/**
+ * 档位 → 引擎 id 的路由（只做路由，不掺思考策略）。
+ * auto：小任务跟随对话；深度任务跟随小任务——旧配置没有 `deep` 键，读成 auto 后与两档时代完全一致。
+ * 这里递归解析而不是复用 resolveEngine，避免小任务档的「强制关思考」盖章泄漏到深度任务。
+ */
+function resolveEngineId(settings: AiSettings, task: EngineTask): string {
+  const rawId = settings.taskAssignment?.[task]
+  if (task === 'chat') return rawId || 'default'
+  if (rawId === 'auto' || !rawId) return resolveEngineId(settings, task === 'aux' ? 'chat' : 'aux')
+  return rawId
+}
+
 /**
  * 从引擎列表中解析指定任务的引擎配置。
  * 优先 taskAssignment 指定引擎；若该引擎 baseUrl/model 为空，依次降级到其它可用引擎、旧 llm 字段。
  * （避免「空引擎被选中 → fetch Invalid URL」）
- * aux 任务：'auto'（默认）跟随对话引擎，可显式指定一台（如免费档 glm-4-flash / deepseek-v4-flash）。
- * 大纲生成、AI 章节名、追问推荐、网页综合等均按 aux 解析（不再有独立的 outline 引擎分配）。
  */
-export function resolveEngine(settings: AiSettings, task: 'chat' | 'aux'): AiLlmSettings {
-  const rawId = settings.taskAssignment?.[task]
-  const engineId =
-    task === 'aux' && (rawId === 'auto' || !rawId)
-      ? settings.taskAssignment?.chat || 'default'
-      : rawId || 'default'
+export function resolveEngine(settings: AiSettings, task: EngineTask): AiLlmSettings {
+  const engineId = resolveEngineId(settings, task)
   const assigned = settings.engines?.find((e) => e.id === engineId)
-  if (assigned && isEngineReady(assigned)) return assigned
+  const picked =
+    (assigned && isEngineReady(assigned) ? assigned : undefined) ||
+    settings.engines?.find((e) => isEngineReady(e)) ||
+    (isEngineReady(settings.llm) ? settings.llm : undefined) ||
+    // 都不可用时仍返回最相关的对象，由调用方给出明确错误
+    assigned ||
+    settings.engines?.[0] ||
+    settings.llm
+  return applyTaskThinking(picked, task)
+}
 
-  const firstReady = settings.engines?.find((e) => isEngineReady(e))
-  if (firstReady) return firstReady
-
-  if (isEngineReady(settings.llm)) return settings.llm
-
-  // 都不可用时仍返回最相关的对象，由调用方给出明确错误
-  return assigned || settings.engines?.[0] || settings.llm
+/**
+ * 档位思考策略（**单一落点**）。
+ *
+ * - 小任务（aux）：无条件关。思考型模型的 reasoning 也计入 max_tokens，追问 200 / 章节名 48 /
+ *   标题 40 / 网页综合 3s 都会被推理吃光 →「请求成功但正文为空」。未适配厂商不下发参数，no-op。
+ * - 对话 / 深度任务：不强关，尊重引擎卡开关（有些网关的思考会吐坏 JSON，用户需要能整体关掉）。
+ */
+function applyTaskThinking(engine: AiLlmSettings, task: EngineTask): AiLlmSettings {
+  if (task !== 'aux') return engine
+  return engine.disableThinking === true ? engine : { ...engine, disableThinking: true }
 }
 
 /** 清洗 baseUrl：去掉误粘贴的引号、零宽字符、空白（与 llm-caller 逻辑一致） */
@@ -670,11 +693,13 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
     embeddingEngines,
     llm,
     engines,
-    // 白名单化：丢弃历史遗留的 taskAssignment.outline（大纲生成已统一走辅助任务引擎）
+    // 白名单化：丢弃历史遗留的 taskAssignment.outline（大纲生成已统一走深度任务引擎）
     taskAssignment: {
       chat: input?.taskAssignment?.chat || AI_DEFAULTS.taskAssignment.chat,
       embedding: activeEmbed.id,
-      aux: typeof input?.taskAssignment?.aux === 'string' ? input.taskAssignment.aux : 'auto'
+      aux: typeof input?.taskAssignment?.aux === 'string' ? input.taskAssignment.aux : 'auto',
+      // 旧配置没有 deep 键 → auto（跟随小任务），行为与两档时代一致
+      deep: typeof input?.taskAssignment?.deep === 'string' ? input.taskAssignment.deep : 'auto'
     },
     mcp: {
       enabled:

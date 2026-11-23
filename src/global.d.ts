@@ -2023,7 +2023,7 @@ export interface AiCoverGenerateResult {
   textMode?: CoverTextMode
   /** 根据本书章节/正文生成的画面意象（让生图结果与内容相关） */
   concept?: string
-  /** 意象来源：cache=复用 / aux=辅助模型生成 / rules=规则降级 */
+  /** 意象来源：cache=复用 / aux=小任务引擎生成 / rules=规则降级 */
   conceptSource?: 'cache' | 'aux' | 'rules'
   /** 实际用于封面的书名（已去文件名/版本噪音，并经 AI 纠错闸门）；缺失时渲染层退回本地清洗 */
   displayTitle?: string
@@ -2048,8 +2048,13 @@ export interface AiSettings {
   taskAssignment: {
     chat: string
     embedding: string
-    /** 辅助任务（大纲生成 / AI 章节名 / 推荐追问 / 标题精修 / 网页综合）引擎；'auto' = 跟随对话引擎 */
+    /** 小任务（速答）引擎：推荐追问 / AI 章节名 / 标题精修 / 封面意象 / 网页综合；'auto' = 跟随对话引擎 */
     aux: string
+    /**
+     * 深度任务引擎：章节大纲 / 书籍索引 / 转写分析 / 记忆整理。
+     * 'auto' = 跟随小任务引擎（旧配置没有该键 → 按 auto 处理，行为与两档时代一致）。
+     */
+    deep: string
   }
   /** 真 MCP 宿主（stdio/HTTP） */
   mcp: AiMcpSettings
@@ -2143,7 +2148,7 @@ export interface AiSettings {
     greetingPatterns: string[]
     chapterPatterns: string[]
     bookWidePatterns: string[]
-    /** 对话标题自动精修（走辅助任务引擎；规则标题为即时兜底） */
+    /** 对话标题自动精修（走小任务引擎；规则标题为即时兜底） */
     titlePolish?: boolean
   }
 }

@@ -113,6 +113,38 @@ const auxBroken = mergeAiSettings({
 assert.equal(resolveEngine(auxBroken, 'aux').id, 'ready', 'aux 引擎不存在时降级到可用引擎')
 console.log('  ok aux engine default/custom/resolution/fallback')
 
+// 三档任务：对话 / 小任务 / 深度任务。思考策略随档位（小任务强制关，对话与深度尊重引擎开关）
+assert.equal(merged.taskAssignment.deep, 'auto', '旧配置没有 deep 键 → auto（行为与两档时代一致）')
+const tiers = mergeAiSettings({
+  taskAssignment: { chat: 'chat-engine', aux: 'aux-engine', deep: 'deep-engine' },
+  engines: [
+    { id: 'chat-engine', name: '主对话', baseUrl: 'https://a.example', apiKey: 'k', model: 'gpt' },
+    { id: 'aux-engine', name: '小任务', baseUrl: 'https://b.example', apiKey: 'k', model: 'flash' },
+    { id: 'deep-engine', name: '深度', baseUrl: 'https://c.example', apiKey: 'k', model: 'pro' }
+  ]
+})
+assert.equal(resolveEngine(tiers, 'chat').id, 'chat-engine', '对话档用自己的引擎')
+assert.equal(resolveEngine(tiers, 'aux').id, 'aux-engine', '小任务档用自己的引擎')
+assert.equal(resolveEngine(tiers, 'deep').id, 'deep-engine', '深度档用自己的引擎')
+assert.equal(resolveEngine(tiers, 'aux').disableThinking, true, '小任务档强制关思考')
+assert.equal(resolveEngine(tiers, 'chat').disableThinking, undefined, '对话档不强制关思考')
+assert.equal(resolveEngine(tiers, 'deep').disableThinking, undefined, '深度档不强制关思考')
+// auto 链：deep 未配 → 跟随小任务；小任务 auto → 跟随对话
+const autoTiers = mergeAiSettings({
+  taskAssignment: { chat: 'chat-engine' },
+  engines: [{ id: 'chat-engine', name: '主对话', baseUrl: 'https://a.example', apiKey: 'k', model: 'gpt' }]
+})
+assert.equal(resolveEngine(autoTiers, 'deep').id, 'chat-engine', 'deep=auto → 跟随小任务 → 跟随对话')
+// 引擎卡开关对深度任务仍然生效（小任务档本来就是强制关）
+const deepSwitch = mergeAiSettings({
+  taskAssignment: { chat: 'deep-engine' },
+  engines: [
+    { id: 'deep-engine', name: '深度', baseUrl: 'https://c.example', apiKey: 'k', model: 'pro', disableThinking: true }
+  ]
+})
+assert.equal(resolveEngine(deepSwitch, 'deep').disableThinking, true, '引擎卡开关对深度档生效')
+console.log('  ok task tiers chat/aux/deep + thinking policy')
+
 // 「关闭思考」下沉到每台引擎：各自持有、互不影响；旧版全局键迁移到引擎
 assert.equal(resolveEngine(merged, 'chat').disableThinking, undefined, '默认不关思考，老行为不变')
 const thinkingOn = mergeAiSettings({
