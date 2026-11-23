@@ -1,4 +1,5 @@
 import type {
+  AiCoverEngine,
   AiCoverImageSettings,
   AiEmbeddingEngine,
   AiEmbeddingSettings,
@@ -186,18 +187,23 @@ export const AI_DEFAULTS: AiSettings = {
     mode: 'auto',
     maxToolRounds: 4
   },
-  coverImage: {
-    // 默认关闭：没配 Key 时入口点了只会报错，不如让用户先明确开启
-    enabled: false,
-    provider: 'sensenova',
-    baseUrl: COVER_PROVIDERS.sensenova.defaultBaseUrl,
-    apiKey: '',
-    model: COVER_PROVIDERS.sensenova.defaultModel,
-    size: COVER_PROVIDERS.sensenova.sizePresets[0],
-    stylePrompt: DEFAULT_COVER_STYLE_PROMPT,
-    // 默认背景 + 叠字：文字一定正确，不赌模型的中文渲染能力
-    textMode: 'overlay'
-  },
+  // 默认一张卡（与对话/嵌入引擎一致的多卡结构）；默认关闭：没配 Key 时点了只会报错
+  coverEngines: [
+    {
+      id: 'cover-default',
+      name: '默认生图',
+      enabled: false,
+      provider: 'sensenova',
+      baseUrl: COVER_PROVIDERS.sensenova.defaultBaseUrl,
+      apiKey: '',
+      model: COVER_PROVIDERS.sensenova.defaultModel,
+      size: COVER_PROVIDERS.sensenova.sizePresets[0],
+      stylePrompt: DEFAULT_COVER_STYLE_PROMPT,
+      // 默认背景 + 叠字：文字一定正确，不赌模型的中文渲染能力
+      textMode: 'overlay'
+    }
+  ],
+  coverActiveId: 'cover-default',
   webSearch: {
     enabled: false,
     /** 默认自动：有哪个 Key 用哪个，限额可切 */
@@ -276,6 +282,9 @@ type AiSettingsInput = {
   taskAssignment?: Partial<AiSettings['taskAssignment']>
   mcp?: Partial<AiSettings['mcp']> & { servers?: AiMcpServerConfig[] }
   agent?: Partial<AiSettings['agent']>
+  coverEngines?: Array<Partial<AiCoverEngine>>
+  coverActiveId?: string
+  /** @deprecated 旧版单卡配置，仅作懒迁移入口；新配置优先 */
   coverImage?: Partial<AiCoverImageSettings>
   webSearch?: Partial<AiSettings['webSearch']> & { prompt?: string }
   retrieval?: Partial<AiSettings['retrieval']>
@@ -514,7 +523,7 @@ export function normalizeCoverImageSettings(
 ): AiCoverImageSettings {
   const provider = isCoverProviderId(input?.provider)
     ? input.provider
-    : AI_DEFAULTS.coverImage.provider
+    : AI_DEFAULTS.coverEngines[0].provider
   const meta = coverProviderMeta(provider)
   const baseUrl = sanitizeLlmBaseUrl(input?.baseUrl) || meta.defaultBaseUrl
   const model =
@@ -527,7 +536,9 @@ export function normalizeCoverImageSettings(
       : DEFAULT_COVER_STYLE_PROMPT
   return {
     enabled:
-      typeof input?.enabled === 'boolean' ? input.enabled : AI_DEFAULTS.coverImage.enabled,
+      typeof input?.enabled === 'boolean'
+        ? input.enabled
+        : AI_DEFAULTS.coverEngines[0].enabled,
     provider,
     baseUrl,
     model,
@@ -536,6 +547,57 @@ export function normalizeCoverImageSettings(
     textMode: normalizeCoverTextMode(input?.textMode),
     apiKey: typeof input?.apiKey === 'string' ? input.apiKey.trim() : ''
   }
+}
+
+/**
+ * 封面生图引擎列表归一化（**含旧单卡懒迁移**）。
+ *
+ * 迁移安全性是这里最重的约束：上一版已发布到日常版的 `ai.coverImage` 里可能存着
+ * 用户填好的 Key。新列表非空时一律以新列表为准；只有新列表不存在时才读旧字段，
+ * 且旧字段只用来生成第一张卡——两边绝不互相覆盖。
+ */
+export function normalizeCoverEngines(input?: AiSettingsInput | null): AiCoverEngine[] {
+  const fallback = AI_DEFAULTS.coverEngines[0]
+  if (Array.isArray(input?.coverEngines) && input.coverEngines.length > 0) {
+    const seen = new Set<string>()
+    return input.coverEngines
+      .filter((engine) => engine && typeof engine === 'object')
+      .map((raw, index) => {
+        let id =
+          typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `${fallback.id}-${index + 1}`
+        // 手改坏/复制出来的重复 id 会让「设为默认」指向错卡，强制加后缀去重
+        if (seen.has(id)) id = `${id}-${index + 1}`
+        seen.add(id)
+        return {
+          id,
+          name:
+            typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `生图 ${index + 1}`,
+          ...normalizeCoverImageSettings(raw)
+        }
+      })
+  }
+
+  const legacy = input?.coverImage
+  const hasLegacy = Boolean(
+    legacy && (legacy.apiKey?.trim() || legacy.model?.trim() || legacy.enabled === true)
+  )
+  if (hasLegacy && legacy) {
+    return [{ id: fallback.id, name: '默认生图', ...normalizeCoverImageSettings(legacy) }]
+  }
+  return [{ ...fallback }]
+}
+
+/**
+ * 当前生效的封面生图引擎（**调用方单点**）。
+ * activeId 指向已删卡/写错值时回落第一张，不让设置页或书架发空请求。
+ */
+export function resolveCoverEngine(settings: AiSettings): AiCoverEngine {
+  const engines = settings.coverEngines?.length ? settings.coverEngines : AI_DEFAULTS.coverEngines
+  return (
+    engines.find((engine) => engine.id === settings.coverActiveId) ||
+    engines[0] ||
+    AI_DEFAULTS.coverEngines[0]
+  )
 }
 
 export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
@@ -576,6 +638,13 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
     embeddingEngines.find((e) => e.id === assignedEmbedId) || embeddingEngines[0]
   const embedding = sanitizeEmbeddingFields(activeEmbed)
 
+  const coverEngines = normalizeCoverEngines(input)
+  const coverActiveId =
+    typeof input?.coverActiveId === 'string' &&
+    coverEngines.some((engine) => engine.id === input.coverActiveId)
+      ? input.coverActiveId
+      : coverEngines[0].id
+
   return {
     nmem: { ...AI_DEFAULTS.nmem, ...(input?.nmem || {}) },
     embedding,
@@ -595,7 +664,8 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
           : AI_DEFAULTS.mcp.enabled,
       servers: normalizeMcpServers(input?.mcp?.servers)
     },
-    coverImage: normalizeCoverImageSettings(input?.coverImage),
+    coverEngines,
+    coverActiveId,
     agent: {
       mode: (() => {
         const m = input?.agent?.mode

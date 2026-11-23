@@ -20,6 +20,7 @@ import { generateCoverDataUrl, computeCoverHash, setStoredCoverHash } from '../.
 import { shouldAutoManageCover } from '../../utils/coverSource'
 import { runAiCoverForBook } from '../../utils/aiCoverRun'
 import { describeCoverReadiness } from '../../coverProviders'
+import { resolveCoverEngine } from '../../aiSettings'
 import {
   SHORTCUT_ACTION_LIST,
   keyToAccelerator,
@@ -755,7 +756,7 @@ export default function SystemSettingsPage({ showToast }: Props) {
               type="button"
               disabled={coverRegen.running || aiCoverBatch.running}
               onClick={async () => {
-                const cfg = settings.ai?.coverImage
+                const cfg = settings.ai ? resolveCoverEngine(settings.ai) : null
                 if (!cfg?.enabled) {
                   showToast('info', '请先在「模型 → 封面插画」启用并填好 Key')
                   return

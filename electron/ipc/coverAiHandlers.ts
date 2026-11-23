@@ -11,7 +11,7 @@ import { ipcMain } from 'electron'
 import { join } from 'node:path'
 import type { AiCoverGenerateResult, AiCoverImageSettings } from '../../src/global'
 import { describeCoverReadiness } from '../../src/coverProviders'
-import { normalizeCoverImageSettings } from '../../src/aiSettings'
+import { normalizeCoverImageSettings, resolveCoverEngine } from '../../src/aiSettings'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import { mergeAiSettings } from '../services/ai/ai-config'
@@ -40,9 +40,9 @@ export function registerCoverAiHandlers(
   settingsService: SettingsService,
   logService: LogService
 ): void {
-  /** 每次调用都重读配置：设置页保存后立即生效，不需要传快照 */
+  /** 每次调用都重读配置：设置页保存/切默认后立即生效，不需要传快照 */
   const currentConfig = (): AiCoverImageSettings =>
-    mergeAiSettings(settingsService.get().ai).coverImage
+    resolveCoverEngine(mergeAiSettings(settingsService.get().ai))
 
   ipcMain.handle(
     'cover:aiGenerate',

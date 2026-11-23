@@ -1992,6 +1992,12 @@ export interface AiCoverGenerateResult {
   textMode?: CoverTextMode
 }
 
+/** AI 封面生图引擎卡片（与对话 AiEngine / 嵌入 AiEmbeddingEngine 同一形态） */
+export interface AiCoverEngine extends AiCoverImageSettings {
+  id: string
+  name: string
+}
+
 export interface AiSettings {
   nmem: AiNmemSettings
   embedding: AiEmbeddingSettings
@@ -2010,8 +2016,10 @@ export interface AiSettings {
   mcp: AiMcpSettings
   /** 工具调用 agent */
   agent: AiAgentSettings
-  /** AI 生成书籍封面（生图源，与对话/嵌入引擎解耦） */
-  coverImage: AiCoverImageSettings
+  /** AI 封面生图引擎列表（与对话/嵌入引擎一样可多张、可设默认） */
+  coverEngines: AiCoverEngine[]
+  /** 当前生效的封面生图引擎 id；非法/已删时由 resolveCoverEngine 回落第一张 */
+  coverActiveId: string
   webSearch: {
     enabled: boolean
     /** 联网搜索系统提示词（可在高级设置编辑） */
