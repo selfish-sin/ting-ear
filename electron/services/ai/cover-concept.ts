@@ -362,7 +362,8 @@ export async function resolveCoverConcept(
   }
 
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 15_000)
+  // 25s：本地小模型（Ollama 4B）冷启动 + 八行输出的实际耗时可能超过 15s
+  const timer = setTimeout(() => controller.abort(), 25_000)
   try {
     const user = [
       `书名：${input.title}`,

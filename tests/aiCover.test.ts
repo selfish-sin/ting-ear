@@ -462,11 +462,17 @@ assert.equal(refineCoverTitle('沙丘（第一部）').title, '沙丘')
 assert.equal(refineCoverTitle('三体（典藏版）').title, '三体')
 assert.equal(refineCoverTitle('法哲学原理 -- 黑格尔').title, '法哲学原理')
 assert.equal(refineCoverTitle('法哲学原理 -- 黑格尔 著，先刚 译').title, '法哲学原理')
+assert.equal(
+  refineCoverTitle('资本主义的危机 (z-library.sk, 1lib.sk, z-lib.sk)').title,
+  '资本主义的危机'
+)
 assert.equal(refineCoverTitle('The Three-Body Problem').title, 'The Three-Body Problem')
 assert.equal(refineCoverTitle('1984').title, '1984')
 assert.equal(refineCoverTitle('解忧杂货店').changed, false)
 assert.equal(refineCoverAuthor('佚名'), '')
 assert.equal(refineCoverAuthor('未知作者'), '')
+assert.equal(refineCoverAuthor('Administrator'), '')
+assert.equal(refineCoverAuthor('—'), '')
 assert.equal(refineCoverAuthor('作者：刘慈欣'), '刘慈欣')
 // 完整署名保留：作者还是作者+译者由 aux 读版权页决定
 assert.equal(refineCoverAuthor('黑格尔 著，先刚 译'), '黑格尔 著，先刚 译')

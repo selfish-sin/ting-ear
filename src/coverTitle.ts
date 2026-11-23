@@ -16,7 +16,7 @@ export interface CoverTitleRefine {
 }
 
 const NOISE_WORD =
-  /(精校|校对|全本|全集|完结|修订|插图|彩图|扫描|文字版|下载|免费|无删减|典藏|珍藏|新版|最终版|排版|整理|作者|著者|txt|epub|pdf|docx?)/i
+  /(精校|校对|全本|全集|完结|修订|插图|彩图|扫描|文字版|下载|免费|无删减|典藏|珍藏|新版|最终版|排版|整理|作者|著者|txt|epub|pdf|docx?|z-?lib(?:rary)?|1lib|libgen|annas-archive|archive\.org)/i
 
 /** 括号里只有册次/序号时也视为噪音（「（第一部）」「(2)」） */
 const SEQUENCE_ONLY =
@@ -26,7 +26,9 @@ const TAIL_NOISE =
   /[\s\-_·|]*(?:精校版?|校对稿?|全本|全集|完结|修订版?|插图版?|扫描版?|文字版|无删减|典藏版?|珍藏版?|新版|最终版?|txt|epub|pdf|docx?|下载|免费)$/i
 
 const LEAD_SEQ = /^\s*(?:\d{1,3}|[ivxlcdm]{1,5})\s*[.、_\-|)\]]\s*/i
-const BRACKET = /[(（[【]([^)）\]】]{1,24})[)）\]】]/g
+// 上限放宽到 60：像「(z-library.sk, 1lib.sk, z-lib.sk)」这种来源站串有 30+ 字符；
+// 是否删除仍由回调里的噪音词判定，长副标题不会被误删
+const BRACKET = /[(（[【]([^)）\]】]{1,60})[)）\]】]/g
 const EXT = /\s*\.(?:txt|epub|pdf|mobi|azw3|docx?|md)\s*$/i
 
 /** 「法哲学原理 -- 黑格尔 著，先刚 译」这类把作者拼进书名的：双横线后的署名段整体去掉 */
@@ -99,7 +101,7 @@ export function refineCoverTitle(raw: string | undefined | null): CoverTitleRefi
 }
 
 const NOISE_AUTHOR =
-  /^(?:佚名|无名|未知(?:作者)?|不详(?:作者)?|不明|无作者|作者|著者|编者|admin|user|anonymous|unknown(?:\s*author)?|n\/a|none|-+)$/i
+  /^(?:佚名|无名|未知(?:作者)?|不详(?:作者)?|不明|无作者|作者|著者|编者|admin(?:istrator)?|user|anonymous|unknown(?:\s*author)?|n\/a|none|[-—－]+)$/i
 
 /**
  * 作者清洗：只去掉「作者：」前缀与占位（未知作者/佚名）。
