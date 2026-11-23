@@ -127,6 +127,9 @@
 - **压暗**：先采样背景平均亮度，再决定 scrim 强度（亮插画压得更深、暗插画不压成黑块），叠加暗角与细微颗粒。
 - **底部信息带**：52px，由「实色块」改为渐变压暗 + 1px 金色细线，压住免费档水印；
   作者与译者用 `splitAuthorParts` 拆开——作者居中一行，译者更小、右下角，只有一段时居中。
+- **标题位置轮换**（2026-11-24 加）：`CoverArtPlan.titlePlacement` 三档 top/middle/bottom，
+  按 `seed|title` 哈希稳定、重新生成时随机；`titleRegion` 把标题区映射到上/中/下三段，
+  横排、竖排、文字即图形、程序化封面全部遵守，避免所有封面标题都贴顶。
 - `titleLayout` 贯通：`AiCoverImageSettings.titleLayout` → `normalizeCoverImageSettings` →
   设置页下拉（仅 overlay 模式显示）→ `cover:aiGenerate` 返回 `titleLayout` → 渲染层绘制。
   native 模式不叠字，该设置不生效。
