@@ -82,7 +82,8 @@ export function registerCoverAiHandlers(
           {
             title,
             author,
-            concept: concept.concept,
+            // 只传进图用的具体画面；展示用的隐喻概念不进 prompt
+            concept: concept.imagery || concept.concept,
             brief: {
               genre: concept.genre,
               palette: concept.palette,

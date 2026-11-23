@@ -85,8 +85,8 @@ export interface CoverPromptBrief {
  * - `native`：书名/作者用「」显式标注并限定「只出现这两处文字」，靠模型自身的
  *   中文渲染能力排版（CogView-4 / Qwen-Image 这类）。错字风险由用户验收。
  *
- * 切题：`brief` 来自辅助模型读章节标题与正文开头后的判断（题材 + 配色），
- * 拼进 prompt 让画面落在正确的视觉语境里。用户自填风格时完全不叠加，
+ * 切题：`brief` 是辅助模型读完本书后的美术指导简报（题材/主体/构图/光线/配色），
+ * 拼进 prompt 让画面落在正确的视觉语境里。用户自填画风时完全不叠加，
  * 免得「水墨山水」和「科幻冷调金属」互相打架。
  */
 export function buildCoverPrompt(
@@ -106,19 +106,21 @@ export function buildCoverPrompt(
   const focus = custom ? '' : sanitizeCoverSubject(brief?.subject, 40)
   const composition = custom ? '' : sanitizeCoverSubject(brief?.composition, 60)
   const lighting = custom ? '' : sanitizeCoverSubject(brief?.lighting, 50)
-  const briefParts: string[] = []
-  if (genre) briefParts.push(`题材气质（${genre}）`)
+  const commonParts: string[] = []
+  if (genre) commonParts.push(`题材气质（${genre}）`)
   // 意象句与主体相同时不重复描述一遍
-  if (focus && focus !== imagery) briefParts.push(`唯一焦点是${focus}`)
-  if (composition) briefParts.push(`构图：${composition}`)
-  if (lighting) briefParts.push(`光线：${lighting}`)
-  if (palette) briefParts.push(`配色以${palette}为主`)
-  const genreLine = briefParts.length > 0 ? `${briefParts.join('；')}。` : ''
+  if (focus && focus !== imagery) commonParts.push(`唯一焦点是${focus}`)
+  if (lighting) commonParts.push(`光线：${lighting}`)
+  if (palette) commonParts.push(`配色以${palette}为主`)
+  const commonLine = commonParts.length > 0 ? `${commonParts.join('；')}。` : ''
+  // native 的书名位置由模板决定（居中偏上）；再塞「标题区留下方」的构图会和它打架
+  const compositionLine =
+    textMode === 'native' || !composition ? '' : `构图：${composition}。`
 
   if (textMode === 'native') {
     const style = custom || DEFAULT_COVER_NATIVE_STYLE
     return (
-      `${style}。${genreLine}书名：「${subject}」${by ? `；作者：「${by}」` : ''}。` +
+      `${style}。${commonLine}书名：「${subject}」${by ? `；作者：「${by}」` : ''}。` +
       `${imagery ? `画面意象：${imagery}。` : ''}` +
       '画面中只出现书名与作者这两处文字，不得出现错字、缺笔、乱码、副标题、出版社、印章或任何其他文字。'
     )
@@ -129,7 +131,7 @@ export function buildCoverPrompt(
   // 用正向描述替代 avoid 清单。支持 negative_prompt 字段的源由 buildRequestBody 单独发送，
   // 其余源（单 prompt 模型）只能靠这条纯正向描述把画面引向「图形/光影/材质」。
   return (
-    `${style}。${genreLine}为「${subject}」${by ? `（${by}）` : ''}创作封面背景：` +
+    `${style}。${commonLine}${compositionLine}为「${subject}」${by ? `（${by}）` : ''}创作封面背景：` +
     `${imagery || '以这本书的题材与气质为画面主题'}。` +
     COVER_POSITIVE_SURFACE_HINT
   )

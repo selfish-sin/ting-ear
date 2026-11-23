@@ -21,8 +21,10 @@ import { LibraryStorage } from '../library-storage'
 import { collectStreamText } from './llm-caller'
 
 export interface CoverConceptResult {
-  /** 给 UI 展示的一句话视觉概念 */
+  /** 给 UI 展示的一句话视觉概念（可能偏抽象，只做展示，不进 prompt） */
   concept: string
+  /** 进生图 prompt 的具体画面（主体/场景），绝不使用隐喻句 */
+  imagery: string
   /** 辅助模型判定的题材（一个词）；规则降级时为空 */
   genre: string
   /** 辅助模型给出的两三个主色；规则降级时为空 */
@@ -39,10 +41,13 @@ export interface CoverConceptResult {
 
 /**
  * 美术指导简报：不是「一句意象」，而是把专业封面设计的决策拆成可执行的视觉指令。
- * 概念句只用于判断与展示（隐喻会被生图模型字面画出来），进 prompt 的是下面几个视觉字段。
+ *
+ * `concept` 是隐喻（指导选择、给用户看），`imagery` 才是进 prompt 的具体画面。
+ * 两者必须分开：把隐喻塞进生图 prompt，模型会字面去画「守着被遗忘的店」这种抽象句子。
  */
 export interface CoverConceptBrief {
   concept: string
+  imagery: string
   genre: string
   palette: string
   subject: string
@@ -143,7 +148,7 @@ export function sanitizeCoverConcept(raw: string | undefined | null): string {
 }
 
 /** 缓存格式版本：改 aux 输出结构、线索抽样方式或解析规则时 +1，旧缓存自动重算 */
-const CONCEPT_FORMAT_VERSION = 4
+const CONCEPT_FORMAT_VERSION = 5
 
 function conceptFingerprint(clues: CoverClues, title: string, author: string): string {
   return createHash('sha1')
@@ -198,7 +203,7 @@ export function parseCoverBrief(raw: string | undefined | null): CoverConceptBri
   }
   const genre = take(/^题材\s*[:：]\s*/, 12)
   const idea = take(/^概念\s*[:：]\s*/, 60)
-  const imagery = take(/^意象\s*[:：]\s*/, 80)
+  const imageryLine = take(/^意象\s*[:：]\s*/, 80)
   const subject = take(/^主体\s*[:：]\s*/, 40)
   const composition = take(/^构图\s*[:：]\s*/, 60)
   const lighting = take(/^光线\s*[:：]\s*/, 50)
@@ -206,8 +211,10 @@ export function parseCoverBrief(raw: string | undefined | null): CoverConceptBri
   const longest = lines.reduce((best, line) => (line.length > best.length ? line : best), '')
   const structured = genre || palette || subject || composition || lighting || idea
   const fallback = structured ? '' : longest
-  const concept = sanitizeCoverConcept(idea || imagery || subject || fallback)
-  return { concept, genre, palette, subject, composition, lighting }
+  const concept = sanitizeCoverConcept(idea || imageryLine || subject || fallback)
+  // 进 prompt 用具体画面，绝不回落到隐喻概念句（隐喻会被生图模型字面画出来）
+  const imagery = sanitizeCoverConcept(imageryLine || subject || fallback)
+  return { concept, imagery, genre, palette, subject, composition, lighting }
 }
 
 function writeConceptCache(
@@ -234,6 +241,8 @@ function parseConceptCache(body: string): CoverConceptBrief | null {
     if (!concept) return null
     return {
       concept,
+      // 旧缓存没有 imagery：当时的 concept 本身就是具体意象，可安全回退
+      imagery: readBriefField(parsed.imagery) || concept,
       genre: readBriefField(parsed.genre),
       palette: readBriefField(parsed.palette),
       subject: readBriefField(parsed.subject),
@@ -241,7 +250,15 @@ function parseConceptCache(body: string): CoverConceptBrief | null {
       lighting: readBriefField(parsed.lighting)
     }
   } catch {
-    return { concept: body, genre: '', palette: '', subject: '', composition: '', lighting: '' }
+    return {
+      concept: body,
+      imagery: body,
+      genre: '',
+      palette: '',
+      subject: '',
+      composition: '',
+      lighting: ''
+    }
   }
 }
 
@@ -280,6 +297,7 @@ export async function resolveCoverConcept(
   if (!config.baseUrl?.trim() || !config.model?.trim()) {
     return {
       concept: fallback,
+      imagery: fallback,
       genre: '',
       palette: '',
       subject: '',
@@ -314,14 +332,15 @@ export async function resolveCoverConcept(
     if (!brief.concept) {
       deps.log('warn', `AI 封面意象为空，降级到章节标题线索 book=${input.bookId}`)
       return {
-      concept: fallback,
-      genre: '',
-      palette: '',
-      subject: '',
-      composition: '',
-      lighting: '',
-      source: 'rules'
-    }
+        concept: fallback,
+        imagery: fallback,
+        genre: '',
+        palette: '',
+        subject: '',
+        composition: '',
+        lighting: '',
+        source: 'rules'
+      }
     }
     try {
       writeConceptCache(cachePath, fingerprint, brief)
@@ -334,6 +353,7 @@ export async function resolveCoverConcept(
     deps.log('warn', `AI 封面意象生成失败，降级到章节标题线索 book=${input.bookId}：${String(error)}`)
     return {
       concept: fallback,
+      imagery: fallback,
       genre: '',
       palette: '',
       subject: '',

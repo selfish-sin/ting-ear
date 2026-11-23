@@ -212,6 +212,8 @@ assert.equal(design.subject, '木柜台上的一盏煤油灯')
 assert.ok(design.composition.includes('标题'))
 assert.ok(design.lighting.includes('暖黄'))
 assert.ok(design.concept.includes('灯'))
+// 进图用的是具体主体，不是「守着被遗忘的店」这种隐喻
+assert.equal(design.imagery, '木柜台上的一盏煤油灯')
 
 // 默认模板叠加题材与配色；用户自填风格时完全不叠
 const briefed = buildCoverPrompt('某书', '', undefined, 'overlay', '雨夜旧书店', {
@@ -236,6 +238,12 @@ const briefedNative = buildCoverPrompt('某书', '', undefined, 'native', '雨�
 })
 assert.ok(briefedNative.includes('题材气质（历史）'))
 assert.ok(!briefedNative.includes('配色以'))
+// native 不拼构图：书名位置由模板定，避免「标题区留在下方」与书名打架
+assert.ok(
+  !buildCoverPrompt('某书', '', undefined, 'native', '雨夜旧书店', {
+    composition: '下方留白做标题区'
+  }).includes('构图：')
+)
 assert.ok(
   !buildCoverPrompt('某书', '', '水墨山水', 'overlay', '雨夜', { genre: '历史' }).includes('题材气质')
 )

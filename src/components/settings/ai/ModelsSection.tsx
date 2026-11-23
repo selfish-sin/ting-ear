@@ -163,6 +163,11 @@ export default function ModelsSection({ value, onChange }: Props) {
   // 编辑态看正在编辑的卡；列表态看默认卡
   const cover = editingCover || resolveCoverEngine(value)
   const coverMeta = coverProviderMeta(cover.provider)
+  // 自定义源默认按 basic 保守提示；但 GPT Image 2.x 是文字第一梯队，不该误报「会糊字」
+  const coverTextRendering =
+    coverMeta.textRendering === 'basic' && /^gpt-image/i.test(cover.model)
+      ? 'strong'
+      : coverMeta.textRendering
   const coverReady = describeCoverReadiness(cover)
   // 当前尺寸可能手填过，不在预设里时也要能选回来
   const coverSizeOptions = Array.from(new Set([cover.size, ...coverMeta.sizePresets])).filter(Boolean)
@@ -1536,7 +1541,7 @@ export default function ModelsSection({ value, onChange }: Props) {
           <p className="text-[10px] leading-relaxed text-fg-subtle">
             {COVER_TEXT_MODES.find((m) => m.id === cover.textMode)?.description}
           </p>
-          {cover.textMode === 'native' && coverMeta.textRendering === 'basic' && (
+          {cover.textMode === 'native' && coverTextRendering === 'basic' && (
             <p className="text-[11px] leading-relaxed text-amber-600 dark:text-amber-400">
               当前源：{coverMeta.textRenderingNote}。中文书名可能糊字或错字 —— 建议改回「背景 + 程序叠字」，
               或把模型名换成文字能力更强的生图模型。
