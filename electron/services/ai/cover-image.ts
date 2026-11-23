@@ -68,30 +68,40 @@ export function sanitizeCoverSubject(raw: string | undefined, max = 80): string 
 /**
  * 拼生图 prompt。两种文字策略：
  *
- * - `overlay`（默认）：书名只作**主题线索**放句尾，并明确要求画面无任何文字——
- *   书名出现在开头会被模型当成「要写的字」，这正是糊字的来源；
+ * - `overlay`（默认）：书名/作者 + **内容意象**组成创作主题，并明确要求画面无任何文字——
+ *   文字一律由渲染层 canvas 叠加，模型只负责画；
  * - `native`：书名/作者用「」显式标注并限定「只出现这两处文字」，靠模型自身的
  *   中文渲染能力排版（CogView-4 / Qwen-Image 这类）。错字风险由用户验收。
+ *
+ * 「不含文字/水印」这类机械约束在这里统一追加：用户在设置页看到的是一句
+ * 能改能懂的风格描述，而不是一串检查清单。
  */
 export function buildCoverPrompt(
   title: string,
   author: string | undefined,
   stylePrompt: string | undefined,
-  textMode: CoverTextMode = 'overlay'
+  textMode: CoverTextMode = 'overlay',
+  concept?: string
 ): string {
   const subject = sanitizeCoverSubject(title) || '一本中文书'
   const by = sanitizeCoverSubject(author, 40)
+  const imagery = sanitizeCoverSubject(concept, 100)
 
   if (textMode === 'native') {
     const style = (stylePrompt || '').trim() || DEFAULT_COVER_NATIVE_STYLE
     return (
       `${style}。书名：「${subject}」${by ? `；作者：「${by}」` : ''}。` +
-      '画面中只出现书名与作者这两处文字，不要添加副标题、出版社、英文、数字、印章或任何其他文字。'
+      `${imagery ? `画面意象：${imagery}。` : ''}` +
+      '画面中只出现书名与作者这两处文字，不得出现错字、缺笔、乱码、副标题、出版社、印章或任何其他文字。'
     )
   }
 
   const style = (stylePrompt || '').trim() || DEFAULT_COVER_STYLE_PROMPT
-  return `${style}。主题线索：${subject}${by ? `（${by}）` : ''}。画面中不要出现任何文字。`
+  return (
+    `${style}。为「${subject}」${by ? `（${by}）` : ''}创作封面背景：` +
+    `${imagery || '以这本书的题材与气质为画面主题'}。` +
+    '画面中不要出现任何文字、字母、数字、水印、印章或 logo。'
+  )
 }
 
 /**
@@ -101,10 +111,20 @@ export function buildCoverPrompt(
 export function coverBackgroundCacheKey(
   cfg: Pick<AiCoverImageSettings, 'model' | 'size' | 'stylePrompt' | 'textMode'>,
   title: string,
-  author: string
+  author: string,
+  concept = ''
 ): string {
-  // textMode 必须参与：同一本书的「纯背景」与「含字封面」是两张完全不同的图
-  const seed = [cfg.model, cfg.size, cfg.stylePrompt, cfg.textMode, title, author].join('|')
+  // textMode 与 concept 都必须参与：同一本书的两种策略、以及书内容变化后重算的意象，
+  // 都对应完全不同的图；不参与会让旧图一直命中、用户以为「内容意象没生效」。
+  const seed = [
+    cfg.model,
+    cfg.size,
+    cfg.stylePrompt,
+    cfg.textMode,
+    title,
+    author,
+    sanitizeCoverSubject(concept, 100)
+  ].join('|')
   return createHash('sha1').update(seed, 'utf8').digest('hex').slice(0, 16)
 }
 
@@ -309,13 +329,14 @@ const inflight = new Map<string, Promise<CoverBackgroundResult>>()
  */
 export async function generateCoverBackground(
   cfg: AiCoverImageSettings,
-  subject: { title: string; author?: string },
+  subject: { title: string; author?: string; concept?: string },
   options: { cacheDir: string; ignoreCache?: boolean }
 ): Promise<CoverBackgroundResult> {
   validateConfig(cfg)
   const title = sanitizeCoverSubject(subject.title) || '未命名'
   const author = sanitizeCoverSubject(subject.author, 40)
-  const key = coverBackgroundCacheKey(cfg, title, author)
+  const concept = sanitizeCoverSubject(subject.concept, 100)
+  const key = coverBackgroundCacheKey(cfg, title, author, concept)
   const cacheFile = `${key}.png`
   const cachePath = join(options.cacheDir, 'ai-bg', cacheFile)
 
@@ -334,7 +355,7 @@ export async function generateCoverBackground(
   const task = (async (): Promise<CoverBackgroundResult> => {
     const blob = await requestCoverImage(
       cfg,
-      buildCoverPrompt(title, author, cfg.stylePrompt, cfg.textMode)
+      buildCoverPrompt(title, author, cfg.stylePrompt, cfg.textMode, concept)
     )
     writeFileAtomic(cachePath, blob)
     return { blob, cached: false, cacheFile }
@@ -351,5 +372,8 @@ export async function generateCoverBackground(
 /** 设置页「测试生成」：不写缓存、用固定示例书名 */
 export async function testCoverBackground(cfg: AiCoverImageSettings): Promise<Buffer> {
   validateConfig(cfg)
-  return requestCoverImage(cfg, buildCoverPrompt('示例书名', '', cfg.stylePrompt, cfg.textMode))
+  return requestCoverImage(
+    cfg,
+    buildCoverPrompt('示例书名', '', cfg.stylePrompt, cfg.textMode, '雨夜旧书店里一盏未熄的灯')
+  )
 }

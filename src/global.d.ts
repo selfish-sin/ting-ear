@@ -1990,6 +1990,10 @@ export interface AiCoverGenerateResult {
    * 不让渲染层自己读配置：设置可能刚改未保存，两边判断会不一致。
    */
   textMode?: CoverTextMode
+  /** 根据本书章节/正文生成的画面意象（让生图结果与内容相关） */
+  concept?: string
+  /** 意象来源：cache=复用 / aux=辅助模型生成 / rules=规则降级 */
+  conceptSource?: 'cache' | 'aux' | 'rules'
 }
 
 /** AI 封面生图引擎卡片（与对话 AiEngine / 嵌入 AiEmbeddingEngine 同一形态） */

@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import type { AiCoverGenerateResult, AiCoverImageSettings } from '../../src/global'
 import { describeCoverReadiness } from '../../src/coverProviders'
 import { normalizeCoverImageSettings, resolveCoverEngine } from '../../src/aiSettings'
+import { resolveCoverConcept } from '../services/ai/cover-concept'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
 import { mergeAiSettings } from '../services/ai/ai-config'
@@ -62,9 +63,23 @@ export function registerCoverAiHandlers(
       if (!title) return { ok: false, error: '缺少书名，无法生成 AI 封面' }
 
       try {
+        const author = typeof input?.author === 'string' ? input.author : ''
+        // 先取本书的画面意象（按书缓存 + 内容指纹，aux 失败会规则降级，不阻断封面）
+        const concept = await resolveCoverConcept(
+          {
+            getDataDir,
+            settingsService,
+            log: (level, message) => {
+              if (level === 'error') logService.error('Cover', message)
+              else if (level === 'warn') logService.warn('Cover', message)
+              else logService.info('Cover', message)
+            }
+          },
+          { bookId, title, author }
+        )
         const result = await generateCoverBackground(
           cfg,
-          { title, author: typeof input?.author === 'string' ? input.author : '' },
+          { title, author, concept: concept.concept },
           {
             cacheDir: join(getDataDir(), 'covers'),
             ignoreCache: Boolean(input?.ignoreCache)
@@ -72,14 +87,16 @@ export function registerCoverAiHandlers(
         )
         logService.info(
           'Cover',
-          `AI 背景${result.cached ? '命中缓存' : '已生成'} book=${bookId} mode=${cfg.textMode} file=${result.cacheFile} size=${Math.round(result.blob.length / 1024)}KB`
+          `AI 背景${result.cached ? '命中缓存' : '已生成'} book=${bookId} mode=${cfg.textMode} concept=${concept.source} file=${result.cacheFile} size=${Math.round(result.blob.length / 1024)}KB`
         )
         return {
           ok: true,
           backgroundDataUrl: toImageDataUrl(result.blob),
           cached: result.cached,
           cacheFile: result.cacheFile,
-          textMode: cfg.textMode
+          textMode: cfg.textMode,
+          concept: concept.concept,
+          conceptSource: concept.source
         }
       } catch (error) {
         const message = errorMessage(error)
