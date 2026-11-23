@@ -26,6 +26,7 @@ import {
   COVER_PROVIDERS,
   COVER_PROVIDER_IDS,
   COVER_TEXT_MODES,
+  COVER_TITLE_LAYOUTS,
   coverProviderMeta,
   describeCoverReadiness,
   type CoverProviderId
@@ -213,7 +214,8 @@ export default function ModelsSection({ value, onChange }: Props) {
         size: meta.sizePresets[0],
         // 空 = 自动，不预填模板
         stylePrompt: '',
-        textMode: 'overlay'
+        textMode: 'overlay',
+        titleLayout: 'auto'
       }
     ])
     setCoverPreview(null)
@@ -258,7 +260,8 @@ export default function ModelsSection({ value, onChange }: Props) {
         model: cover.model,
         size: cover.size,
         stylePrompt: cover.stylePrompt,
-        textMode: cover.textMode
+        textMode: cover.textMode,
+        titleLayout: cover.titleLayout
       })
       if (!res?.ok || !res.backgroundDataUrl) {
         setCoverTest({ status: 'fail', error: res?.error || '生成失败' })
@@ -270,7 +273,8 @@ export default function ModelsSection({ value, onChange }: Props) {
           ? await generateNativeCoverDataUrl(res.backgroundDataUrl, { width: 180, height: 240 })
           : await generateAiCoverDataUrl('示例书名', '示例作者', res.backgroundDataUrl, {
               width: 180,
-              height: 240
+              height: 240,
+              titleLayout: cover.titleLayout
             })
       setCoverPreview(preview)
       setCoverTest({ status: 'ok' })
@@ -1676,6 +1680,32 @@ export default function ModelsSection({ value, onChange }: Props) {
           <p className="text-[10px] leading-relaxed text-fg-subtle">
             {COVER_TEXT_MODES.find((m) => m.id === cover.textMode)?.description}
           </p>
+          {cover.textMode === 'overlay' && (
+            <label className="block">
+              <span className="mb-1 block text-[11px] text-fg-muted">标题排法</span>
+              <select
+                value={cover.titleLayout}
+                onChange={(e) =>
+                  updateCover({
+                    titleLayout:
+                      e.target.value === 'horizontal' || e.target.value === 'vertical'
+                        ? e.target.value
+                        : 'auto'
+                  })
+                }
+                className="field-input"
+              >
+                {COVER_TITLE_LAYOUTS.map((layout) => (
+                  <option key={layout.id} value={layout.id}>
+                    {layout.name}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block text-[10px] leading-relaxed text-fg-subtle">
+                {COVER_TITLE_LAYOUTS.find((l) => l.id === cover.titleLayout)?.description}
+              </span>
+            </label>
+          )}
           {cover.textMode === 'native' && coverTextRendering === 'basic' && (
             <p className="text-[11px] leading-relaxed text-amber-600 dark:text-amber-400">
               当前源：{coverMeta.textRenderingNote}。中文书名可能糊字或错字 —— 建议改回「背景 + 程序叠字」，
@@ -1709,7 +1739,7 @@ export default function ModelsSection({ value, onChange }: Props) {
           </label>
           <p className="text-[10px] leading-relaxed text-fg-subtle">
             不填最好。留空时由小任务引擎读书名、版权页与正文，判断真正的书名/作者，
-            并给出题材、主体、构图、光线与配色；这里只负责画风，填了就以你为准。
+            并给出题材、人物、辅助元素、场景、氛围、媒介、构图、光线与配色；这里只负责画风，填了就以你为准。
           </p>
 
           {(coverTest.status !== 'idle' || coverPreview) && (

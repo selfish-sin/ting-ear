@@ -82,6 +82,12 @@ export interface CoverPromptBrief {
   figures?: string
   /** 服务于主体的两三个具体辅助意象（物件/符号） */
   motifs?: string
+  /** 场景：地点 + 年代 + 环境 */
+  scene?: string
+  /** 氛围情绪基调 */
+  mood?: string
+  /** 媒介/技法（铜版、木刻、油画等） */
+  medium?: string
   composition?: string
   lighting?: string
 }
@@ -115,6 +121,9 @@ export function buildCoverPrompt(
   const focus = custom ? '' : sanitizeCoverSubject(brief?.subject, 40)
   const figures = custom ? '' : sanitizeCoverSubject(brief?.figures, 60)
   const motifs = custom ? '' : sanitizeCoverSubject(brief?.motifs, 60)
+  const scene = custom ? '' : sanitizeCoverSubject(brief?.scene, 60)
+  const mood = custom ? '' : sanitizeCoverSubject(brief?.mood, 40)
+  const medium = custom ? '' : sanitizeCoverSubject(brief?.medium, 30)
   const composition = custom ? '' : sanitizeCoverSubject(brief?.composition, 60)
   const lighting = custom ? '' : sanitizeCoverSubject(brief?.lighting, 50)
   const commonParts: string[] = []
@@ -123,6 +132,9 @@ export function buildCoverPrompt(
   // 意象句与主体相同时不重复描述一遍
   if (focus && focus !== imagery) commonParts.push(`唯一焦点是${focus}`)
   if (motifs) commonParts.push(`辅助意象：${motifs}`)
+  if (scene) commonParts.push(`场景：${scene}`)
+  if (mood) commonParts.push(`氛围：${mood}`)
+  if (medium) commonParts.push(`绘画媒介：${medium}`)
   if (lighting) commonParts.push(`光线：${lighting}`)
   if (palette) commonParts.push(`配色以${palette}为主`)
   const commonLine = commonParts.length > 0 ? `${commonParts.join('；')}。` : ''
@@ -404,7 +416,18 @@ export async function generateCoverBackground(
   const concept = sanitizeCoverSubject(subject.concept, 100)
   const brief = subject.brief
   const briefKey = brief
-    ? [brief.genre, brief.subject, brief.figures, brief.motifs, brief.composition, brief.lighting, brief.palette].join('|')
+    ? [
+        brief.genre,
+        brief.subject,
+        brief.figures,
+        brief.motifs,
+        brief.scene,
+        brief.mood,
+        brief.medium,
+        brief.composition,
+        brief.lighting,
+        brief.palette
+      ].join('|')
     : ''
   const key = coverBackgroundCacheKey(cfg, title, author, concept, briefKey)
   const cacheFile = `${key}.png`

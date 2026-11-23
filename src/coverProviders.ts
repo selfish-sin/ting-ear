@@ -192,7 +192,7 @@ export const COVER_POSITIVE_SURFACE_HINT = '画面中只有图形、光影与材
  * 不加这一步，老用户手里缓存过的封面会一直命中旧提示词的产物，
  * 改了模板也看不到变化（bookId/书名/意象都没变，哈希不变）。
  */
-export const COVER_PROMPT_VERSION = 5
+export const COVER_PROMPT_VERSION = 6
 
 /** 封面文字策略：背景 + 程序叠字（稳） / AI 直接出完整封面（可能错字） */
 export type CoverTextMode = 'overlay' | 'native'
@@ -216,6 +216,35 @@ export const COVER_TEXT_MODES: Array<{
 
 export function normalizeCoverTextMode(value: unknown): CoverTextMode {
   return value === 'native' ? 'native' : 'overlay'
+}
+
+/** 封面标题排法：自动（短中文书名竖排）/ 横排 / 竖排 */
+export type AiCoverTitleLayout = 'auto' | 'horizontal' | 'vertical'
+
+export const COVER_TITLE_LAYOUTS: Array<{
+  id: AiCoverTitleLayout
+  name: string
+  description: string
+}> = [
+  {
+    id: 'auto',
+    name: '自动',
+    description: '无副标题的 2–6 字中文书名竖排，其余横排'
+  },
+  {
+    id: 'horizontal',
+    name: '横排',
+    description: '书名始终横排，副标题分级放在主标题下方'
+  },
+  {
+    id: 'vertical',
+    name: '竖排',
+    description: '书名逐字竖排在右侧；标题过长时自动回落横排'
+  }
+]
+
+export function normalizeCoverTitleLayout(value: unknown): AiCoverTitleLayout {
+  return value === 'horizontal' || value === 'vertical' ? value : 'auto'
 }
 
 export const COVER_PROVIDER_IDS: CoverProviderId[] = ['sensenova', 'siliconflow', 'zhipu', 'custom']

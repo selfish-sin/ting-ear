@@ -10,10 +10,12 @@ import {
   COVER_PROVIDERS,
   COVER_PROVIDER_IDS,
   COVER_TEXT_MODES,
+  COVER_TITLE_LAYOUTS,
   DEFAULT_COVER_STYLE_PROMPT,
   LEGACY_COVER_STYLE_PROMPTS,
   coverProviderMeta,
-  describeCoverReadiness
+  describeCoverReadiness,
+  normalizeCoverTitleLayout
 } from '../src/coverProviders'
 import {
   mergeAiSettings,
@@ -29,6 +31,12 @@ import {
   sanitizeCoverSubject
 } from '../electron/services/ai/cover-image'
 import { shouldAutoManageCover } from '../src/utils/coverSource'
+import {
+  avoidOrphanLine,
+  resolveTitleLayout,
+  splitAuthorParts,
+  splitTitle
+} from '../src/utils/coverLayout'
 import {
   buildRuleConcept,
   collectCoverClues,
@@ -286,6 +294,87 @@ assert.ok(
   }).includes('画面人物')
 )
 
+// 场景/氛围/媒介：让画面不只靠一个主体，而有环境与质感
+const sceneBrief = parseCoverBrief(
+  '题材：哲学\n概念：思想在黑夜中相互照亮\n人物：黑格尔与谢林，19 世纪学者装束\n' +
+    '主体：对谈中的两位思想家\n辅助元素：摊开的手稿、烛台\n' +
+    '场景：19 世纪海德堡的旧书房，木地板与高窗\n氛围：沉静、克制\n媒介：铜版画\n' +
+    '构图：人物在中部，上方留白\n光线：单侧冷光\n配色：墨黑、旧金'
+)
+assert.ok(sceneBrief.scene.includes('海德堡'))
+assert.equal(sceneBrief.mood, '沉静、克制')
+assert.equal(sceneBrief.medium, '铜版画')
+const scenePrompt = buildCoverPrompt('精神现象学', '黑格尔', undefined, 'overlay', '铜版肖像', {
+  genre: sceneBrief.genre,
+  scene: sceneBrief.scene,
+  mood: sceneBrief.mood,
+  medium: sceneBrief.medium
+})
+assert.ok(scenePrompt.includes('场景：19 世纪海德堡的旧书房'))
+assert.ok(scenePrompt.includes('氛围：沉静、克制'))
+assert.ok(scenePrompt.includes('绘画媒介：铜版画'))
+// 用户自填画风时，场景/氛围/媒介同样不叠加
+assert.ok(
+  !buildCoverPrompt('书', '', '水墨山水', 'overlay', '意象', {
+    scene: '旧书房',
+    mood: '沉静',
+    medium: '铜版画'
+  }).includes('场景：')
+)
+
+// === 标题排法器：竖排判定、主副标题拆分、作者译者拆分、防孤字 ===
+assert.deepEqual(splitTitle('精神现象学：黑格尔的体系'), {
+  main: '精神现象学',
+  sub: '黑格尔的体系'
+})
+assert.equal(splitTitle('三体'), null)
+assert.equal(splitTitle('：只有副标题'), null)
+
+// auto：2–6 字纯中文短书名竖排；带副标题、英文、数字、长标题横排
+assert.equal(resolveTitleLayout({ title: '三体', hasSubtitle: false }), 'vertical')
+assert.equal(resolveTitleLayout({ title: '百年孤独', hasSubtitle: false }), 'vertical')
+assert.equal(resolveTitleLayout({ title: '精神现象学：黑格尔', hasSubtitle: true }), 'horizontal')
+assert.equal(resolveTitleLayout({ title: '1984', hasSubtitle: false }), 'horizontal')
+assert.equal(resolveTitleLayout({ title: 'The Three-Body Problem', hasSubtitle: false }), 'horizontal')
+assert.equal(resolveTitleLayout({ title: '百年孤独的一百种读法', hasSubtitle: false }), 'horizontal')
+// 显式设置优先于 auto
+assert.equal(
+  resolveTitleLayout({ title: '三体', hasSubtitle: false, setting: 'horizontal' }),
+  'horizontal'
+)
+assert.equal(
+  resolveTitleLayout({ title: '三体', hasSubtitle: false, setting: 'vertical' }),
+  'vertical'
+)
+
+// 作者/译者：含「译」的一段单独分出；没有译者时全部算作者
+assert.deepEqual(splitAuthorParts('黑格尔 著，先刚 译'), {
+  primary: '黑格尔 著',
+  secondary: '先刚 译'
+})
+assert.deepEqual(splitAuthorParts('[埃及] 萨米尔·阿明 著 彭姝祎 贾瑞坤 译'), {
+  primary: '[埃及] 萨米尔·阿明 著',
+  secondary: '彭姝祎 贾瑞坤 译'
+})
+assert.deepEqual(splitAuthorParts('刘慈欣'), { primary: '刘慈欣', secondary: '' })
+assert.deepEqual(splitAuthorParts('先刚 译'), { primary: '', secondary: '先刚 译' })
+assert.deepEqual(splitAuthorParts(''), { primary: '', secondary: '' })
+
+// 防孤字：末行单字时从上一行借一个字；上一行只有两个字时不借
+assert.deepEqual(avoidOrphanLine(['精神现象', '学']), ['精神现', '象学'])
+assert.deepEqual(avoidOrphanLine(['现', '学']), ['现', '学'])
+assert.deepEqual(avoidOrphanLine(['只有一行']), ['只有一行'])
+
+// 标题排法配置：非法值回落 auto，默认 auto，显式选择保留
+assert.equal(normalizeCoverTitleLayout(undefined), 'auto')
+assert.equal(normalizeCoverTitleLayout('VERTICAL'), 'auto')
+assert.equal(normalizeCoverTitleLayout('vertical'), 'vertical')
+assert.equal(normalizeCoverTitleLayout('horizontal'), 'horizontal')
+assert.equal(normalizeCoverImageSettings({}).titleLayout, 'auto')
+assert.equal(normalizeCoverImageSettings({ titleLayout: 'vertical' }).titleLayout, 'vertical')
+assert.equal(defaults.titleLayout, 'auto')
+assert.equal(COVER_TITLE_LAYOUTS.length, 3)
+
 // === 主题清洗：换行/模板噪音/超长 ===
 assert.equal(sanitizeCoverSubject('三\n体\t二'), '三 体 二')
 assert.equal(sanitizeCoverSubject('a${x}b`y<c>'), 'axbyc')
@@ -307,6 +396,11 @@ assert.notEqual(key1, coverBackgroundCacheKey({ ...baseKey, model: 'other' }, '�
 assert.notEqual(key1, coverBackgroundCacheKey(baseKey, '三体2', '刘慈欣'))
 // 换风格提示词后旧缓存自然失效，不用手动清目录
 assert.notEqual(key1, coverBackgroundCacheKey({ ...baseKey, stylePrompt: '油画' }, '三体', '刘慈欣'))
+// 简报（场景/氛围/媒介等）变化也要换图：briefKey 参与哈希
+assert.notEqual(
+  coverBackgroundCacheKey(baseKey, '书', '作者', '意象', 'scene-a'),
+  coverBackgroundCacheKey(baseKey, '书', '作者', '意象', 'scene-b')
+)
 
 // === 响应解析：OpenAI 形 / 硅基流动 images[] 形 / 空 ===
 assert.deepEqual(extractCoverImagePayload({ data: [{ b64_json: 'AAA' }] }), { b64: 'AAA' })

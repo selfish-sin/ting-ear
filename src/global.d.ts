@@ -7,7 +7,7 @@ import type {
   SearchProviderConfigs,
   SearchProviderId
 } from './searchProviders'
-import type { CoverProviderId, CoverTextMode } from './coverProviders'
+import type { AiCoverTitleLayout, CoverProviderId, CoverTextMode } from './coverProviders'
 import type { WebSearchChannelBundle } from './searchChannelBundle'
 
 /** 音色描述（与后端 adapter.TTSVoice 对齐，仅渲染层使用） */
@@ -2004,6 +2004,11 @@ export interface AiCoverImageSettings {
    *   只建议配 CogView-4 / Qwen-Image 这类有文字渲染能力的模型。
    */
   textMode: CoverTextMode
+  /**
+   * overlay 叠字的标题排法：`auto` 短中文书名竖排，其余横排；
+   * `horizontal` / `vertical` 为显式选项。native 模式不生效（文字由模型排）。
+   */
+  titleLayout: AiCoverTitleLayout
 }
 
 /** 单次 AI 封面生成的返回（IPC 不抛异常，失败走 ok/error） */
@@ -2021,6 +2026,8 @@ export interface AiCoverGenerateResult {
    * 不让渲染层自己读配置：设置可能刚改未保存，两边判断会不一致。
    */
   textMode?: CoverTextMode
+  /** overlay 叠字时实际使用的标题排法（主进程按配置解析，渲染层照此绘制） */
+  titleLayout?: AiCoverTitleLayout
   /** 根据本书章节/正文生成的画面意象（让生图结果与内容相关） */
   concept?: string
   /** 意象来源：cache=复用 / aux=小任务引擎生成 / rules=规则降级 */

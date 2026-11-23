@@ -74,7 +74,9 @@ export async function runAiCoverForBook(
       generated.textMode === 'native'
         ? // native：模型已把书名排进画面，这里只缩放裁切，绝不重复叠字
           await generateNativeCoverDataUrl(generated.backgroundDataUrl)
-        : await generateAiCoverDataUrl(coverTitle, coverAuthor, generated.backgroundDataUrl)
+        : await generateAiCoverDataUrl(coverTitle, coverAuthor, generated.backgroundDataUrl, {
+            titleLayout: generated.titleLayout
+          })
 
     const saved = await api.saveCover(book.id, dataUrl, 'ai')
     if (!saved?.success) {

@@ -91,6 +91,9 @@ export function registerCoverAiHandlers(
               subject: concept.subject,
               figures: concept.figures,
               motifs: concept.motifs,
+              scene: concept.scene,
+              mood: concept.mood,
+              medium: concept.medium,
               composition: concept.composition,
               lighting: concept.lighting
             }
@@ -102,7 +105,7 @@ export function registerCoverAiHandlers(
         )
         logService.info(
           'Cover',
-          `AI 背景${result.cached ? '命中缓存' : '已生成'} book=${bookId} mode=${cfg.textMode} concept=${concept.source} title=${concept.coverTitle || title} author=${concept.coverAuthor || '—'} genre=${concept.genre || '—'} file=${result.cacheFile} size=${Math.round(result.blob.length / 1024)}KB`
+          `AI 背景${result.cached ? '命中缓存' : '已生成'} book=${bookId} mode=${cfg.textMode} layout=${cfg.titleLayout} concept=${concept.source} title=${concept.coverTitle || title} author=${concept.coverAuthor || '—'} genre=${concept.genre || '—'} file=${result.cacheFile} size=${Math.round(result.blob.length / 1024)}KB`
         )
         return {
           ok: true,
@@ -110,6 +113,7 @@ export function registerCoverAiHandlers(
           cached: result.cached,
           cacheFile: result.cacheFile,
           textMode: cfg.textMode,
+          titleLayout: cfg.titleLayout,
           concept: concept.concept,
           conceptSource: concept.source,
           displayTitle: concept.coverTitle || title,

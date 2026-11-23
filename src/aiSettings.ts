@@ -14,7 +14,8 @@ import {
   LEGACY_COVER_STYLE_PROMPTS,
   coverProviderMeta,
   isCoverProviderId,
-  normalizeCoverTextMode
+  normalizeCoverTextMode,
+  normalizeCoverTitleLayout
 } from './coverProviders'
 
 import {
@@ -203,7 +204,9 @@ export const AI_DEFAULTS: AiSettings = {
       // 空 = 自动：由辅助模型读本书后给简报，代码套默认模板
       stylePrompt: '',
       // 默认背景 + 叠字：文字一定正确，不赌模型的中文渲染能力
-      textMode: 'overlay'
+      textMode: 'overlay',
+      // 短中文书名竖排，其余横排；用户可在设置页固定为横排/竖排
+      titleLayout: 'auto'
     }
   ],
   coverActiveId: 'cover-default',
@@ -560,6 +563,7 @@ export function normalizeCoverImageSettings(
   const size =
     typeof input?.size === 'string' && input.size.trim() ? input.size.trim() : meta.sizePresets[0]
   const textMode = normalizeCoverTextMode(input?.textMode)
+  const titleLayout = normalizeCoverTitleLayout(input?.titleLayout)
   const rawStyle = typeof input?.stylePrompt === 'string' ? input.stylePrompt.trim() : ''
   // 留空 = 自动（辅助模型给简报，代码套默认模板）；历史默认值原样命中时也清空，
   // 否则老配置会被旧禁令串永久锁住，改多少次默认模板都到不了用户这里。
@@ -576,6 +580,7 @@ export function normalizeCoverImageSettings(
     size,
     stylePrompt,
     textMode,
+    titleLayout,
     apiKey: typeof input?.apiKey === 'string' ? input.apiKey.trim() : ''
   }
 }

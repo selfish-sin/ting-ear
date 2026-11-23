@@ -7,6 +7,9 @@
  * - 轻阴影与纸边感，贴在白卡片上不「发脏」
  */
 
+import { avoidOrphanLine, resolveTitleLayout, splitAuthorParts, splitTitle } from './coverLayout'
+import type { AiCoverTitleLayout } from '../coverProviders'
+
 // ── 配色方案（浅色友好：中浅底 + 深字） ───────────────────
 interface Palette {
   bgFrom: string
@@ -164,24 +167,6 @@ export function setStoredCoverHash(bookId: string, hash: string): void {
 
 function getPalette(title: string): Palette {
   return PALETTES[hashStr(title) % PALETTES.length]
-}
-
-interface TitleSplit {
-  main: string
-  sub: string
-}
-
-function splitTitle(title: string): TitleSplit | null {
-  const delimiters = ['：', ':', '——']
-  for (const d of delimiters) {
-    const idx = title.indexOf(d)
-    if (idx > 0) {
-      const main = title.slice(0, idx).trim()
-      const sub = title.slice(idx + d.length).trim()
-      if (main.length >= 1 && sub.length >= 1) return { main, sub }
-    }
-  }
-  return null
 }
 
 function wrapText(
@@ -447,14 +432,17 @@ export function coverProtocolUrl(bookId: string): string {
 
 const AI_FONT_FAMILY = '"Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif'
 const AI_INK = '#F8F4EA'
-const AI_BAND = '#141C28'
 const AI_ACCENT = '#C9B978'
-/** 底部实色信息带高度（逻辑像素）：压住免费档水印并承载作者 */
+/** 底部信息带高度（逻辑像素）：压住免费档水印并承载作者/译者 */
 const AI_BAND_H = 52
+/** 信息带上方还有 16px 渐变过渡，标题区要再让开一点 */
+const AI_TITLE_BOTTOM_PAD = 20
 
 export interface AiCoverOptions {
   width?: number
   height?: number
+  /** 标题排法；缺省按 auto（短中文书名竖排）处理 */
+  titleLayout?: AiCoverTitleLayout
 }
 
 function loadCoverImage(src: string): Promise<HTMLImageElement> {
@@ -489,20 +477,309 @@ function drawImageCover(
   ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh)
 }
 
-/** 上浅下深压暗：保证白字在任何插画上都能读清 */
-function drawAiScrim(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+/**
+ * 背景平均亮度（0=全黑，1=全白）。
+ * 压暗强度必须跟着画面走：亮插画压得浅一点就糊字，暗插画压太狠会变成黑块。
+ */
+function sampleAverageLuminance(canvas: HTMLCanvasElement): number {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return 0.5
+  const { width, height } = canvas
+  const step = Math.max(8, Math.round(Math.min(width, height) / 48))
+  try {
+    const data = ctx.getImageData(0, 0, width, height).data
+    let sum = 0
+    let count = 0
+    for (let y = 0; y < height; y += step) {
+      for (let x = 0; x < width; x += step) {
+        const i = (y * width + x) * 4
+        sum += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255
+        count++
+      }
+    }
+    return count > 0 ? sum / count : 0.5
+  } catch {
+    // 极少数被污染/超限的画布读不到像素：按中性亮度压暗，不阻断封面
+    return 0.5
+  }
+}
+
+/** 上浅下深压暗 + 暗角：保证白字在任何插画上都能读清，同时收住画面边缘 */
+function drawAiScrim(ctx: CanvasRenderingContext2D, w: number, h: number, luminance = 0.5): void {
+  const lift = Math.max(0, Math.min(1, luminance))
   const grad = ctx.createLinearGradient(0, 0, 0, h)
-  grad.addColorStop(0, 'rgba(10, 12, 16, 0.10)')
-  grad.addColorStop(0.42, 'rgba(10, 12, 16, 0.26)')
-  grad.addColorStop(0.72, 'rgba(10, 12, 16, 0.50)')
-  grad.addColorStop(1, 'rgba(10, 12, 16, 0.72)')
+  grad.addColorStop(0, `rgba(10, 12, 16, ${(0.06 + lift * 0.1).toFixed(3)})`)
+  grad.addColorStop(0.42, `rgba(10, 12, 16, ${(0.2 + lift * 0.14).toFixed(3)})`)
+  grad.addColorStop(0.72, `rgba(10, 12, 16, ${(0.42 + lift * 0.18).toFixed(3)})`)
+  grad.addColorStop(1, `rgba(10, 12, 16, ${(0.6 + lift * 0.22).toFixed(3)})`)
   ctx.fillStyle = grad
   ctx.fillRect(0, 0, w, h)
+
+  const vignette = ctx.createRadialGradient(
+    w / 2,
+    h * 0.42,
+    Math.min(w, h) * 0.3,
+    w / 2,
+    h * 0.5,
+    Math.max(w, h) * 0.78
+  )
+  vignette.addColorStop(0, 'rgba(4, 6, 10, 0)')
+  vignette.addColorStop(1, 'rgba(4, 6, 10, 0.38)')
+  ctx.fillStyle = vignette
+  ctx.fillRect(0, 0, w, h)
+}
+
+/** 细微颗粒：覆盖 AI 插画的塑料感，缩到书架小图时更像印刷品 */
+function drawAiGrain(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const tile = document.createElement('canvas')
+  tile.width = 64
+  tile.height = 64
+  const tileCtx = tile.getContext('2d')
+  if (!tileCtx) return
+  const image = tileCtx.createImageData(64, 64)
+  for (let i = 0; i < image.data.length; i += 4) {
+    const value = 110 + Math.random() * 145
+    image.data[i] = value
+    image.data[i + 1] = value
+    image.data[i + 2] = value
+    image.data[i + 3] = Math.random() * 22
+  }
+  tileCtx.putImageData(image, 0, 0)
+  const pattern = ctx.createPattern(tile, 'repeat')
+  if (!pattern) return
+  ctx.save()
+  ctx.globalCompositeOperation = 'overlay'
+  ctx.globalAlpha = 0.32
+  ctx.fillStyle = pattern
+  ctx.fillRect(0, 0, w, h)
+  ctx.restore()
+}
+
+/** 底部信息带：渐变压暗（不是一刀切实色块）+ 金色细线 */
+function drawAiBand(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const bandTop = h - AI_BAND_H
+  const grad = ctx.createLinearGradient(0, bandTop - 16, 0, h)
+  grad.addColorStop(0, 'rgba(12, 16, 23, 0)')
+  grad.addColorStop(0.42, 'rgba(12, 16, 23, 0.72)')
+  grad.addColorStop(0.72, 'rgba(10, 13, 19, 0.9)')
+  grad.addColorStop(1, 'rgba(8, 10, 15, 0.96)')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, bandTop - 16, w, AI_BAND_H + 16)
+
+  ctx.fillStyle = AI_ACCENT
+  ctx.globalAlpha = 0.5
+  ctx.fillRect(0, bandTop, w, 1)
+  ctx.globalAlpha = 1
+}
+
+/** 叠字统一入口：先描边后填充（插画细节多，纯白字在浅色区域会糊） */
+function drawCoverText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  size: number,
+  weight = 600,
+  alpha = 1,
+  align: CanvasTextAlign = 'center'
+): void {
+  ctx.textAlign = align
+  ctx.textBaseline = 'middle'
+  ctx.font = `${weight} ${size}px ${AI_FONT_FAMILY}`
+  ctx.lineWidth = Math.max(1.5, Math.round(size / 9))
+  ctx.strokeStyle = `rgba(8, 10, 14, ${(0.45 * alpha).toFixed(3)})`
+  ctx.strokeText(text, x, y)
+  ctx.fillStyle = AI_INK
+  ctx.globalAlpha = alpha
+  ctx.fillText(text, x, y)
+  ctx.globalAlpha = 1
+}
+
+/** 单行超宽时截断加省略号（量的是当前 ctx.font） */
+function fitTextWidth(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
+  let display = text
+  while (ctx.measureText(display).width > maxW && display.length > 1) {
+    display = display.slice(0, -1)
+  }
+  return display === text ? display : `${display.slice(0, -1)}…`
+}
+
+interface FittedTitle {
+  fontSize: number
+  lines: string[]
+}
+
+/** 自动降号：放不下就缩，最小 11px 再截断 */
+function fitTitleBlock(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxW: number,
+  maxH: number,
+  maxLines: number,
+  maxSize: number
+): FittedTitle {
+  for (let fs = maxSize; fs >= 11; fs -= 1) {
+    const lines = avoidOrphanLine(wrapText(ctx, text, maxW, maxLines, fs, AI_FONT_FAMILY))
+    if (lines.length * fs * 1.22 <= maxH) return { fontSize: fs, lines }
+  }
+  return {
+    fontSize: 11,
+    lines: avoidOrphanLine(wrapText(ctx, text, maxW, maxLines, 11, AI_FONT_FAMILY))
+  }
+}
+
+function fitTitleWithSub(
+  ctx: CanvasRenderingContext2D,
+  split: { main: string; sub: string },
+  maxW: number,
+  maxH: number
+): { mainSize: number; subSize: number; mainLines: string[]; subLines: string[] } {
+  const GAP = 10
+  for (let fs = 30; fs >= 12; fs -= 1) {
+    const subSize = Math.max(9, Math.round(fs * 0.5))
+    const mainLines = avoidOrphanLine(wrapText(ctx, split.main, maxW, 3, fs, AI_FONT_FAMILY))
+    const subLines = avoidOrphanLine(wrapText(ctx, split.sub, maxW, 3, subSize, AI_FONT_FAMILY))
+    const totalH = mainLines.length * fs * 1.2 + GAP + subLines.length * subSize * 1.28
+    if (totalH <= maxH) return { mainSize: fs, subSize, mainLines, subLines }
+  }
+  const subSize = 9
+  return {
+    mainSize: 12,
+    subSize,
+    mainLines: avoidOrphanLine(wrapText(ctx, split.main, maxW, 3, 12, AI_FONT_FAMILY)),
+    subLines: avoidOrphanLine(wrapText(ctx, split.sub, maxW, 3, subSize, AI_FONT_FAMILY))
+  }
+}
+
+/** 横排：有副标题时主标题分级 + 金色细分隔线；无副标题走整体降号换行 */
+function drawHorizontalTitle(
+  ctx: CanvasRenderingContext2D,
+  title: string,
+  split: { main: string; sub: string } | null,
+  w: number,
+  top: number,
+  bottom: number
+): void {
+  const maxW = w - 44
+  const maxH = bottom - top
+  ctx.lineJoin = 'round'
+
+  if (split) {
+    const { mainSize, subSize, mainLines, subLines } = fitTitleWithSub(ctx, split, maxW, maxH)
+    const mainLH = mainSize * 1.2
+    const subLH = subSize * 1.28
+    const totalH = mainLines.length * mainLH + 10 + subLines.length * subLH
+    let y = top + (maxH - totalH) / 2 + mainLH / 2
+    for (const line of mainLines) {
+      drawCoverText(ctx, line, w / 2, y, mainSize, 600)
+      y += mainLH
+    }
+
+    const sepY = y - mainLH / 2 + 5
+    ctx.strokeStyle = AI_ACCENT
+    ctx.globalAlpha = 0.6
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(w / 2 - Math.max(16, mainSize), sepY)
+    ctx.lineTo(w / 2 + Math.max(16, mainSize), sepY)
+    ctx.stroke()
+    ctx.globalAlpha = 1
+
+    y = sepY + 5 + subLH / 2
+    for (const line of subLines) {
+      drawCoverText(ctx, line, w / 2, y, subSize, 400, 0.82)
+      y += subLH
+    }
+    return
+  }
+
+  const fitted = fitTitleBlock(ctx, title, maxW, maxH, 4, 30)
+  const lineH = fitted.fontSize * 1.22
+  let y = top + (maxH - fitted.lines.length * lineH) / 2 + lineH / 2
+  for (const line of fitted.lines) {
+    drawCoverText(ctx, line, w / 2, y, fitted.fontSize, 600)
+    y += lineH
+  }
+}
+
+/** 竖排：逐字右侧纵排，放不下返回 false 由调用方回落横排 */
+function drawVerticalTitle(
+  ctx: CanvasRenderingContext2D,
+  title: string,
+  w: number,
+  top: number,
+  bottom: number
+): boolean {
+  const chars = [...title.replace(/\s+/g, '')]
+  if (chars.length === 0) return false
+  const availableH = bottom - top
+  let size = 0
+  for (let fs = 28; fs >= 12; fs -= 1) {
+    if (chars.length * fs * 1.12 <= availableH) {
+      size = fs
+      break
+    }
+  }
+  if (size === 0) return false
+
+  const lineH = size * 1.12
+  const blockH = chars.length * lineH
+  const x = w - 34
+  let y = top + (availableH - blockH) / 2 + lineH / 2
+  ctx.lineJoin = 'round'
+  for (const char of chars) {
+    drawCoverText(ctx, char, x, y, size, 600)
+    y += lineH
+  }
+
+  // 竖线给竖排一个落点，避免字悬在画面右侧
+  const lineTop = top + (availableH - blockH) / 2 - 6
+  ctx.strokeStyle = AI_ACCENT
+  ctx.globalAlpha = 0.42
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(w - 16, lineTop)
+  ctx.lineTo(w - 16, lineTop + blockH + 12)
+  ctx.stroke()
+  ctx.globalAlpha = 1
+  return true
+}
+
+/** 作者/译者：两段时分两行（译者更小、右下），只有一段时居中 */
+function drawAiAuthor(
+  ctx: CanvasRenderingContext2D,
+  author: string | undefined,
+  w: number,
+  h: number
+): void {
+  const { primary, secondary } = splitAuthorParts(author)
+  if (!primary && !secondary) return
+  const bandTop = h - AI_BAND_H
+
+  if (primary && secondary) {
+    ctx.font = `500 11px ${AI_FONT_FAMILY}`
+    ctx.fillStyle = 'rgba(248, 244, 234, 0.92)'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(fitTextWidth(ctx, primary, w - 32), w / 2, bandTop + 18)
+
+    ctx.font = `400 9px ${AI_FONT_FAMILY}`
+    ctx.fillStyle = 'rgba(248, 244, 234, 0.6)'
+    ctx.textAlign = 'right'
+    ctx.fillText(fitTextWidth(ctx, secondary, w * 0.58), w - 14, bandTop + 37)
+    return
+  }
+
+  ctx.font = `400 12px ${AI_FONT_FAMILY}`
+  ctx.fillStyle = 'rgba(248, 244, 234, 0.88)'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(fitTextWidth(ctx, primary || secondary, w - 40), w / 2, bandTop + AI_BAND_H / 2)
 }
 
 /**
  * overlay 模式：AI 背景 + 程序叠字。
- * 版式参考 `batch_ocr` 的「AI 插画」版式：标题居中偏上、底部实色带承载作者与角标。
+ * 版式：自动压暗/暗角/颗粒 → 标题（竖排或横排，副标题分级）→ 渐变信息带 + 作者译者。
  */
 export async function generateAiCoverDataUrl(
   title: string,
@@ -516,68 +793,25 @@ export async function generateAiCoverDataUrl(
   const { canvas, ctx } = createAiCoverCanvas(w, h)
 
   drawImageCover(ctx, img, w, h)
-  drawAiScrim(ctx, w, h)
+  drawAiScrim(ctx, w, h, sampleAverageLuminance(canvas))
+  drawAiGrain(ctx, w, h)
 
-  const padX = 22
-  const titleMaxW = w - padX * 2
-  const titleAreaTop = 26
-  const titleAreaBottom = h - AI_BAND_H - 16
-  const titleAreaH = titleAreaBottom - titleAreaTop
+  const titleTop = 26
+  const titleBottom = h - AI_BAND_H - AI_TITLE_BOTTOM_PAD
+  const split = splitTitle(title)
+  const layout = resolveTitleLayout({
+    title: split ? split.main : title,
+    hasSubtitle: Boolean(split),
+    setting: options.titleLayout
+  })
+  const verticalDrawn =
+    layout === 'vertical' &&
+    !split &&
+    drawVerticalTitle(ctx, title, w, titleTop, titleBottom)
+  if (!verticalDrawn) drawHorizontalTitle(ctx, title, split, w, titleTop, titleBottom)
 
-  // 自动降号：放不下就缩，最小 11px 再截断（与程序化版式同一策略）
-  let fontSize = 11
-  let lines: string[] = []
-  for (let fs = 32; fs >= 11; fs -= 1) {
-    const candidate = wrapText(ctx, title, titleMaxW, 4, fs, AI_FONT_FAMILY)
-    if (candidate.length * fs * 1.22 <= titleAreaH) {
-      fontSize = fs
-      lines = candidate
-      break
-    }
-  }
-  if (lines.length === 0) {
-    fontSize = 11
-    lines = wrapText(ctx, title, titleMaxW, 4, 11, AI_FONT_FAMILY)
-  }
-
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.lineJoin = 'round'
-  const lineH = fontSize * 1.22
-  const blockH = lines.length * lineH
-  let y = titleAreaTop + (titleAreaH - blockH) / 2 + lineH / 2
-
-  for (const line of lines) {
-    // 先描边后填充：插画细节多，纯白字在浅色区域会糊
-    ctx.lineWidth = Math.max(2, Math.round(fontSize / 9))
-    ctx.strokeStyle = 'rgba(8, 10, 14, 0.45)'
-    ctx.strokeText(line, w / 2, y)
-    ctx.fillStyle = AI_INK
-    ctx.font = `600 ${fontSize}px ${AI_FONT_FAMILY}`
-    ctx.fillText(line, w / 2, y)
-    y += lineH
-  }
-
-  // 底部实色带（压水印 + 作者）
-  ctx.fillStyle = AI_BAND
-  ctx.fillRect(0, h - AI_BAND_H, w, AI_BAND_H)
-  ctx.fillStyle = AI_ACCENT
-  ctx.globalAlpha = 0.9
-  ctx.fillRect(0, h - AI_BAND_H, w, 1.5)
-  ctx.globalAlpha = 1
-
-  const authorText = (author || '').trim()
-  if (authorText) {
-    ctx.font = `400 12px ${AI_FONT_FAMILY}`
-    ctx.fillStyle = 'rgba(248, 244, 234, 0.88)'
-    let display = authorText
-    const maxW = w - 44
-    while (ctx.measureText(display).width > maxW && display.length > 1) {
-      display = display.slice(0, -1)
-    }
-    if (display !== authorText) display = display.slice(0, -1) + '…'
-    ctx.fillText(display, w / 2, h - AI_BAND_H / 2 + 1)
-  }
+  drawAiBand(ctx, w, h)
+  drawAiAuthor(ctx, author, w, h)
 
   // 左上角角标：说明这是 AI 插画封面（不盖厂商水印以外的信息）
   ctx.font = `600 9px ${AI_FONT_FAMILY}`
