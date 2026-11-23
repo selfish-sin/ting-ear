@@ -68,10 +68,13 @@ export function sanitizeCoverSubject(raw: string | undefined, max = 80): string 
     .slice(0, max)
 }
 
-/** 辅助模型探查书内容后给出的题材与配色（`resolveCoverConcept` 的产物） */
+/** 辅助模型当美术指导给出的设计决策（`resolveCoverConcept` 的产物） */
 export interface CoverPromptBrief {
   genre?: string
   palette?: string
+  subject?: string
+  composition?: string
+  lighting?: string
 }
 
 /**
@@ -100,9 +103,17 @@ export function buildCoverPrompt(
   const custom = (stylePrompt || '').trim()
   const genre = custom ? '' : sanitizeCoverSubject(brief?.genre, 12)
   const palette = custom ? '' : sanitizeCoverSubject(brief?.palette, 30)
-  const genreLine = genre
-    ? `题材气质（${genre}）${palette ? `，配色以${palette}为主` : ''}。`
-    : ''
+  const focus = custom ? '' : sanitizeCoverSubject(brief?.subject, 40)
+  const composition = custom ? '' : sanitizeCoverSubject(brief?.composition, 60)
+  const lighting = custom ? '' : sanitizeCoverSubject(brief?.lighting, 50)
+  const briefParts: string[] = []
+  if (genre) briefParts.push(`题材气质（${genre}）`)
+  // 意象句与主体相同时不重复描述一遍
+  if (focus && focus !== imagery) briefParts.push(`唯一焦点是${focus}`)
+  if (composition) briefParts.push(`构图：${composition}`)
+  if (lighting) briefParts.push(`光线：${lighting}`)
+  if (palette) briefParts.push(`配色以${palette}为主`)
+  const genreLine = briefParts.length > 0 ? `${briefParts.join('；')}。` : ''
 
   if (textMode === 'native') {
     const style = custom || DEFAULT_COVER_NATIVE_STYLE
@@ -132,11 +143,13 @@ export function coverBackgroundCacheKey(
   cfg: Pick<AiCoverImageSettings, 'model' | 'size' | 'stylePrompt' | 'textMode'>,
   title: string,
   author: string,
-  concept = ''
+  concept = '',
+  briefKey = ''
 ): string {
   // textMode 与 concept 都必须参与：同一本书的两种策略、以及书内容变化后重算的意象，
   // 都对应完全不同的图；不参与会让旧图一直命中、用户以为「内容意象没生效」。
   // 版本号也参与：改了提示词模板/拼装方式后，旧缓存必须自然失效。
+  // briefKey 让美术指导的主体/构图/光线变化时也换图（换 aux 模型会重写简报）。
   const seed = [
     COVER_PROMPT_VERSION,
     cfg.model,
@@ -145,7 +158,8 @@ export function coverBackgroundCacheKey(
     cfg.textMode,
     title,
     author,
-    sanitizeCoverSubject(concept, 100)
+    sanitizeCoverSubject(concept, 100),
+    briefKey
   ].join('|')
   return createHash('sha1').update(seed, 'utf8').digest('hex').slice(0, 16)
 }
@@ -295,8 +309,15 @@ export function buildRequestBody(
     // 尺寸字段名按源区分（硅基流动是 image_size）——写错不报错，只会拿到方图
     [meta.sizeField]: cfg.size
   }
+  // GPT Image 2.x：response_format 是退役参数（模型总是返回 b64），发了可能 400；
+  // quality 默认 auto 会按模型自动降档，封面要显式要 high 才有细节。
+  const isGptImage = /^gpt-image/i.test(cfg.model)
   // 不支持的源带上 response_format 会 400，按源声明而不是一律带
-  if (meta.supportsB64) body.response_format = 'b64_json'
+  if (meta.supportsB64 && !isGptImage) body.response_format = 'b64_json'
+  if (isGptImage) {
+    body.quality = 'high'
+    body.output_format = 'png'
+  }
   // 负向约束只发给官方声明支持 negative_prompt 字段的源；单 prompt 模型把否定词
   // 写进去可能 400，或者干脆出反效果（Runway 文档明确警告过）。
   if (meta.supportsNegativePrompt) body.negative_prompt = COVER_NEGATIVE_PROMPT
@@ -358,15 +379,18 @@ const inflight = new Map<string, Promise<CoverBackgroundResult>>()
  */
 export async function generateCoverBackground(
   cfg: AiCoverImageSettings,
-  subject: { title: string; author?: string; concept?: string; genre?: string; palette?: string },
+  subject: { title: string; author?: string; concept?: string; brief?: CoverPromptBrief },
   options: { cacheDir: string; ignoreCache?: boolean }
 ): Promise<CoverBackgroundResult> {
   validateConfig(cfg)
   const title = sanitizeCoverSubject(subject.title) || '未命名'
   const author = sanitizeCoverSubject(subject.author, 40)
   const concept = sanitizeCoverSubject(subject.concept, 100)
-  const brief: CoverPromptBrief = { genre: subject.genre, palette: subject.palette }
-  const key = coverBackgroundCacheKey(cfg, title, author, concept)
+  const brief = subject.brief
+  const briefKey = brief
+    ? [brief.genre, brief.subject, brief.composition, brief.lighting, brief.palette].join('|')
+    : ''
+  const key = coverBackgroundCacheKey(cfg, title, author, concept, briefKey)
   const cacheFile = `${key}.png`
   const cachePath = join(options.cacheDir, 'ai-bg', cacheFile)
 

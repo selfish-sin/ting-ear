@@ -25,6 +25,11 @@
 
 - 尺寸字段名写错**不会报错**，服务端会忽略并给方图 → 封面比例错。新增源必须填对 `sizeField`。
 - 不支持 `response_format: b64_json` 的源带上会 400 → 由 `supportsB64` 决定发不发。
+- GPT Image 2.x（按模型名 `gpt-image-*` 识别，不按源）：`response_format` 是退役参数
+  （模型总是返回 b64），发了可能 400，必须跳过；`quality` 默认 `auto` 会按模型降档，
+  封面要显式发 `quality: 'high'`（否则细节与字形明显更差）。
+- 老用户的 `stylePrompt` 已把旧默认值存进 settings.json，改默认模板对他们无效。`LEGACY_COVER_STYLE_PROMPTS`
+  原样命中时在 `normalizeCoverImageSettings` 里升级为当前默认（按 textMode 选 overlay/native 模板）。
 - 只返回 url 的源必须立刻下载转存（临时链接会过期）。
 - 解析层统一容错：`data[].b64_json` → `data[].url` → `images[].url`；落盘前用 magic 校验，
   绝不把 JSON 错误体写成 `.png`。
@@ -52,9 +57,10 @@
   `COVER_POSITIVE_SURFACE_HINT`（Runway/Google/xAI 官方均指出否定描述可能出反效果）。
 - 书没有简介字段，内容线索取 **章节标题（过滤「第N章」后均匀抽 8 个）+ 全书多点抽样正文**（开头/1/4/1/2/3/4 各 5 句、每段 ≤140 字）。
   只读开头会让版权页/序言/致谢带偏题材判断，这是刻意修掉的短板。
-- `electron/services/ai/cover-concept.ts` 用 **aux 引擎 + `collectStreamText`** 一次输出三行：
-  `题材：`（一个词）/ `意象：`（20–45 字画面描述）/ `配色：`（两三个颜色词）。
-  **题材/配色必须由 aux 探查书内容得出，禁止用书名关键词表穷举**（用户 2026-11-23 明确否掉）。
+- `electron/services/ai/cover-concept.ts` 用 **aux 引擎 + `collectStreamText`** 一次输出**六行美术指导简报**：
+  `题材：`（一个词）/ `概念：`（视觉隐喻，只做判断，不进 prompt）/ `主体：`（唯一焦点，具体物件或场景）/
+  `构图：`（主体位置 + 标题安全区）/ `光线：` / `配色：`（两三个颜色词）。
+  **题材、主体、构图必须由 aux 探查书内容得出，禁止用书名关键词表穷举**（用户 2026-11-23 明确否掉）。
 - 按书缓存到 `covers/ai-concept/<bookId>.txt`：首行内容指纹，正文是 JSON；指纹含 `CONCEPT_FORMAT_VERSION`，
   改输出结构时 +1，旧缓存自动重算。模型没按三行格式时，退化为「取最长一行当意象」。
 - aux 未配置/失败 → 规则降级（章节标题拼线索，无题材/配色），**绝不因此让 AI 封面失败**。

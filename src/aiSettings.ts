@@ -11,7 +11,9 @@ import type {
 
 import {
   COVER_PROVIDERS,
+  DEFAULT_COVER_NATIVE_STYLE,
   DEFAULT_COVER_STYLE_PROMPT,
+  LEGACY_COVER_STYLE_PROMPTS,
   coverProviderMeta,
   isCoverProviderId,
   normalizeCoverTextMode
@@ -530,10 +532,13 @@ export function normalizeCoverImageSettings(
     typeof input?.model === 'string' && input.model.trim() ? input.model.trim() : meta.defaultModel
   const size =
     typeof input?.size === 'string' && input.size.trim() ? input.size.trim() : meta.sizePresets[0]
-  const stylePrompt =
-    typeof input?.stylePrompt === 'string' && input.stylePrompt.trim()
-      ? input.stylePrompt.trim()
-      : DEFAULT_COVER_STYLE_PROMPT
+  const textMode = normalizeCoverTextMode(input?.textMode)
+  const rawStyle = typeof input?.stylePrompt === 'string' ? input.stylePrompt.trim() : ''
+  // 历史默认值原样命中时升级为当前默认：否则改了模板，老配置永远停在旧禁令串上。
+  const isLegacyStyle = LEGACY_COVER_STYLE_PROMPTS.some((legacy) => legacy === rawStyle)
+  const fallbackStyle =
+    textMode === 'native' ? DEFAULT_COVER_NATIVE_STYLE : DEFAULT_COVER_STYLE_PROMPT
+  const stylePrompt = rawStyle && !isLegacyStyle ? rawStyle : fallbackStyle
   return {
     enabled:
       typeof input?.enabled === 'boolean'
@@ -544,7 +549,7 @@ export function normalizeCoverImageSettings(
     model,
     size,
     stylePrompt,
-    textMode: normalizeCoverTextMode(input?.textMode),
+    textMode,
     apiKey: typeof input?.apiKey === 'string' ? input.apiKey.trim() : ''
   }
 }

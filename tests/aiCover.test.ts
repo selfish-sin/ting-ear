@@ -10,7 +10,9 @@ import {
   COVER_PROVIDERS,
   COVER_PROVIDER_IDS,
   COVER_TEXT_MODES,
+  DEFAULT_COVER_NATIVE_STYLE,
   DEFAULT_COVER_STYLE_PROMPT,
+  LEGACY_COVER_STYLE_PROMPTS,
   coverProviderMeta,
   describeCoverReadiness
 } from '../src/coverProviders'
@@ -109,6 +111,29 @@ assert.equal(normalizeCoverImageSettings({ textMode: 'NATIVE' as never }).textMo
 // Key 去首尾空白
 assert.equal(normalizeCoverImageSettings({ apiKey: '  k-123  ' }).apiKey, 'k-123')
 
+// 历史默认提示词自动升级：老配置里存的禁令串不能继续生效
+assert.equal(
+  normalizeCoverImageSettings({ stylePrompt: LEGACY_COVER_STYLE_PROMPTS[0] }).stylePrompt,
+  DEFAULT_COVER_STYLE_PROMPT
+)
+assert.equal(
+  normalizeCoverImageSettings({
+    textMode: 'native',
+    stylePrompt: LEGACY_COVER_STYLE_PROMPTS[0]
+  }).stylePrompt,
+  DEFAULT_COVER_NATIVE_STYLE
+)
+// 空提示词按文字策略给默认（native 不能再套「纯背景」模板）
+assert.equal(
+  normalizeCoverImageSettings({ textMode: 'native' }).stylePrompt,
+  DEFAULT_COVER_NATIVE_STYLE
+)
+// 用户自己写的提示词必须原样保留
+assert.equal(
+  normalizeCoverImageSettings({ stylePrompt: '  水墨山水  ' }).stylePrompt,
+  '水墨山水'
+)
+
 // === 两种文字策略的 prompt ===
 const overlayPrompt = buildCoverPrompt('三体', '刘慈欣', undefined, 'overlay')
 assert.ok(overlayPrompt.includes('三体'))
@@ -154,6 +179,22 @@ for (const id of ['sensenova', 'zhipu', 'custom'] as const) {
 assert.equal(buildRequestBody(coverCfg('sensenova'), 'p').response_format, 'b64_json')
 assert.equal(buildRequestBody(coverCfg('zhipu'), 'p').response_format, undefined)
 
+// GPT Image 2.x：quality 显式 high；response_format 是退役参数，不能发
+const gptBody = buildRequestBody(
+  normalizeCoverImageSettings({
+    provider: 'custom',
+    model: 'gpt-image-2.6-flare',
+    size: '1024x1536',
+    apiKey: 'k',
+    baseUrl: 'https://x/v1'
+  }),
+  'p'
+)
+assert.equal(gptBody.quality, 'high')
+assert.equal(gptBody.output_format, 'png')
+assert.ok(!('response_format' in gptBody))
+assert.equal(gptBody.size, '1024x1536')
+
 // === 题材/配色由辅助模型探查书内容得出，不是关键词穷举 ===
 const brief = parseCoverBrief(
   '题材：历史\n意象：雨夜旧书店里一盏未熄的灯，暖黄光落在木地板上\n配色：墨黑、旧金与朱砂'
@@ -168,6 +209,17 @@ assert.equal(freeform.palette, '')
 assert.equal(freeform.concept, '戈壁夜色里孤寂的红色灯塔')
 assert.equal(parseCoverBrief('').concept, '')
 
+// 六行美术指导简报：概念只做判断，视觉字段进 prompt
+const design = parseCoverBrief(
+  '题材：历史\n概念：一盏没熄的灯，守着被遗忘的店\n主体：木柜台上的一盏煤油灯\n' +
+    '构图：灯在画面上三分之一偏左，下方留白做标题区\n光线：灯罩透出的暖黄单光源，四周冷暗\n配色：墨黑、旧金与暗红'
+)
+assert.equal(design.genre, '历史')
+assert.equal(design.subject, '木柜台上的一盏煤油灯')
+assert.ok(design.composition.includes('标题'))
+assert.ok(design.lighting.includes('暖黄'))
+assert.ok(design.concept.includes('灯'))
+
 // 默认模板叠加题材与配色；用户自填风格时完全不叠
 const briefed = buildCoverPrompt('某书', '', undefined, 'overlay', '雨夜旧书店', {
   genre: '历史',
@@ -175,6 +227,17 @@ const briefed = buildCoverPrompt('某书', '', undefined, 'overlay', '雨夜旧�
 })
 assert.ok(briefed.includes('题材气质（历史）'))
 assert.ok(briefed.includes('配色以墨黑、旧金与朱砂为主'))
+// 主体/构图/光线也要进 prompt（美术指导简报的核心价值）
+const fullBriefed = buildCoverPrompt('某书', '', undefined, 'overlay', '雨夜旧书店', {
+  genre: '历史',
+  subject: '一盏煤油灯',
+  composition: '灯在画面上部偏左，下方留白',
+  lighting: '暖黄单光源',
+  palette: '墨黑、旧金'
+})
+assert.ok(fullBriefed.includes('唯一焦点是一盏煤油灯'))
+assert.ok(fullBriefed.includes('构图：灯在画面上部偏左'))
+assert.ok(fullBriefed.includes('光线：暖黄单光源'))
 const briefedNative = buildCoverPrompt('某书', '', undefined, 'native', '雨夜旧书店', {
   genre: '历史'
 })

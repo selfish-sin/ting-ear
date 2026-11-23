@@ -83,8 +83,13 @@ export function registerCoverAiHandlers(
             title,
             author,
             concept: concept.concept,
-            genre: concept.genre,
-            palette: concept.palette
+            brief: {
+              genre: concept.genre,
+              palette: concept.palette,
+              subject: concept.subject,
+              composition: concept.composition,
+              lighting: concept.lighting
+            }
           },
           {
             cacheDir: join(getDataDir(), 'covers'),

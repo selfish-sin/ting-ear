@@ -21,20 +21,33 @@ import { LibraryStorage } from '../library-storage'
 import { collectStreamText } from './llm-caller'
 
 export interface CoverConceptResult {
+  /** 给 UI 展示的一句话视觉概念 */
   concept: string
   /** 辅助模型判定的题材（一个词）；规则降级时为空 */
   genre: string
   /** 辅助模型给出的两三个主色；规则降级时为空 */
   palette: string
+  /** 唯一焦点主体（具体物件/场景） */
+  subject: string
+  /** 构图：主体位置与标题安全区 */
+  composition: string
+  /** 光线：光源方向与色温 */
+  lighting: string
   /** cache=复用已生成；aux=辅助模型生成；rules=规则降级 */
   source: 'cache' | 'aux' | 'rules'
 }
 
-/** aux 一次输出三行：题材 / 意象 / 配色 */
+/**
+ * 美术指导简报：不是「一句意象」，而是把专业封面设计的决策拆成可执行的视觉指令。
+ * 概念句只用于判断与展示（隐喻会被生图模型字面画出来），进 prompt 的是下面几个视觉字段。
+ */
 export interface CoverConceptBrief {
   concept: string
   genre: string
   palette: string
+  subject: string
+  composition: string
+  lighting: string
 }
 
 export interface CoverClues {
@@ -130,7 +143,7 @@ export function sanitizeCoverConcept(raw: string | undefined | null): string {
 }
 
 /** 缓存格式版本：改 aux 输出结构、线索抽样方式或解析规则时 +1，旧缓存自动重算 */
-const CONCEPT_FORMAT_VERSION = 3
+const CONCEPT_FORMAT_VERSION = 4
 
 function conceptFingerprint(clues: CoverClues, title: string, author: string): string {
   return createHash('sha1')
@@ -140,17 +153,22 @@ function conceptFingerprint(clues: CoverClues, title: string, author: string): s
 }
 
 /**
- * 让辅助模型**自己探查书的内容**，而不是用关键词表猜题材：
- * 它读章节标题与正文开头，同时给出题材、画面意象与配色，三者一次请求产出。
+ * 让辅助模型当**美术指导**，而不是描述员：
+ * 先定一个视觉概念（单一隐喻），再给出可执行的画面指令（主体/构图/光线/配色）。
+ * 依据是专业封面设计的方法论：一个想法、一个焦点、封面是问题不是答案、
+ * 标题区从一开始就要留出来。
  */
 const CONCEPT_SYSTEM_PROMPT =
-  '你是中文书籍封面的美术指导。根据给出的书名、作者、章节标题与开头片段，用三行给出封面视觉方案，' +
-  '每行以标签开头：\n' +
-  '题材：一个词概括（如 历史、科幻、悬疑、情感、哲学、心理、商业、文学、科普；拿不准就写「文学」）\n' +
-  '意象：20–45 字的画面描述，必须落到具体的物件、场景与动作，写清时间、地点、光线与氛围；' +
-  '不要抽象大词（命运、时光、人生、灵魂）\n' +
+  '你是资深中文书籍封面美术指导。先读给出的书名、作者、章节标题与原文抽样，理解这本书的气质，' +
+  '再用下面六行给出一个封面设计决策，每行以标签开头：\n' +
+  '题材：一个词（历史、科幻、悬疑、情感、哲学、心理、商业、文学、科普等）\n' +
+  '概念：一句话说出这本书的视觉隐喻（它只指导选择，不会被画出来）\n' +
+  '主体：画面唯一焦点，必须是具体的物件或场景，不许抽象概念\n' +
+  '构图：主体在画面中的位置，并明确哪一块留给标题\n' +
+  '光线：光源方向、色温、明暗关系\n' +
   '配色：两到三个颜色词，如「墨黑、旧金与朱砂」\n' +
-  '三行都不要出现书名、作者或任何文字，不要写「封面」「插画」「设计」这类词，不要解释。'
+  '要求：只用一个想法，不拼贴多个元素；这个封面缩到 120px 宽时主体与标题区仍要成立。' +
+  '六行都不要出现书名、作者或任何文字，不要写「封面」「插画」「设计」这类词，不要解释。'
 
 /** 清洗单个标签字段：去装饰符号、句末标点，限长 */
 function sanitizeBriefField(raw: string, max: number): string {
@@ -164,8 +182,9 @@ function sanitizeBriefField(raw: string, max: number): string {
 }
 
 /**
- * 解析 aux 的三行输出。模型没按格式时退化为「取最长的一行当意象」——
- * 宁可用一句能画的描述，也不要因为格式不对把整张封面判死。
+ * 解析美术指导简报。兼容上一版三行格式（题材/意象/配色）；
+ * 模型完全没按格式时，退化为「取最长一行当概念」——
+ * 宁可用一句能画的描述，也不因为格式不对把整张封面判死。
  */
 export function parseCoverBrief(raw: string | undefined | null): CoverConceptBrief {
   const text = String(raw ?? '').replace(/\r/g, '')
@@ -173,16 +192,22 @@ export function parseCoverBrief(raw: string | undefined | null): CoverConceptBri
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
-  const labeled = (label: RegExp): string => {
+  const take = (label: RegExp, max: number): string => {
     const line = lines.find((item) => label.test(item))
-    return line ? line.replace(label, '') : ''
+    return line ? sanitizeBriefField(line.replace(label, ''), max) : ''
   }
-  const genre = sanitizeBriefField(labeled(/^题材\s*[:：]\s*/), 12)
-  const palette = sanitizeBriefField(labeled(/^配色\s*[:：]\s*/), 30)
-  const imagery = labeled(/^意象\s*[:：]\s*/)
+  const genre = take(/^题材\s*[:：]\s*/, 12)
+  const idea = take(/^概念\s*[:：]\s*/, 60)
+  const imagery = take(/^意象\s*[:：]\s*/, 80)
+  const subject = take(/^主体\s*[:：]\s*/, 40)
+  const composition = take(/^构图\s*[:：]\s*/, 60)
+  const lighting = take(/^光线\s*[:：]\s*/, 50)
+  const palette = take(/^配色\s*[:：]\s*/, 30)
   const longest = lines.reduce((best, line) => (line.length > best.length ? line : best), '')
-  const concept = sanitizeCoverConcept(imagery || (genre || palette ? '' : longest))
-  return { concept, genre, palette }
+  const structured = genre || palette || subject || composition || lighting || idea
+  const fallback = structured ? '' : longest
+  const concept = sanitizeCoverConcept(idea || imagery || subject || fallback)
+  return { concept, genre, palette, subject, composition, lighting }
 }
 
 function writeConceptCache(
@@ -197,19 +222,26 @@ function writeConceptCache(
   renameSync(tmp, path)
 }
 
-/** 读缓存：新格式是 JSON，升级前写的纯文本仍当「只有意象」的命中 */
+function readBriefField(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+/** 读缓存：新格式是 JSON；旧格式（更早的纯文本 / 上一版三行）缺的字段按空处理 */
 function parseConceptCache(body: string): CoverConceptBrief | null {
   try {
     const parsed = JSON.parse(body) as Partial<CoverConceptBrief>
-    const concept = typeof parsed.concept === 'string' ? parsed.concept.trim() : ''
+    const concept = readBriefField(parsed.concept)
     if (!concept) return null
     return {
       concept,
-      genre: typeof parsed.genre === 'string' ? parsed.genre : '',
-      palette: typeof parsed.palette === 'string' ? parsed.palette : ''
+      genre: readBriefField(parsed.genre),
+      palette: readBriefField(parsed.palette),
+      subject: readBriefField(parsed.subject),
+      composition: readBriefField(parsed.composition),
+      lighting: readBriefField(parsed.lighting)
     }
   } catch {
-    return { concept: body, genre: '', palette: '' }
+    return { concept: body, genre: '', palette: '', subject: '', composition: '', lighting: '' }
   }
 }
 
@@ -246,11 +278,19 @@ export async function resolveCoverConcept(
   const fallback = buildRuleConcept(clues)
   const config = resolveEngine(mergeAiSettings(deps.settingsService.get().ai), 'aux')
   if (!config.baseUrl?.trim() || !config.model?.trim()) {
-    return { concept: fallback, genre: '', palette: '', source: 'rules' }
+    return {
+      concept: fallback,
+      genre: '',
+      palette: '',
+      subject: '',
+      composition: '',
+      lighting: '',
+      source: 'rules'
+    }
   }
 
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 12_000)
+  const timer = setTimeout(() => controller.abort(), 15_000)
   try {
     const user = [
       `书名：${input.title}`,
@@ -267,13 +307,21 @@ export async function resolveCoverConcept(
         { role: 'user', content: user }
       ],
       controller.signal,
-      // 三行方案比一句意象长，给足余量；超了也只是少一行，不影响主流程
-      { maxTokens: 220 }
+      // 六行简报比一句意象长，给足余量；超了只是少一行，不影响主流程
+      { maxTokens: 380 }
     )
     const brief = parseCoverBrief(raw)
     if (!brief.concept) {
       deps.log('warn', `AI 封面意象为空，降级到章节标题线索 book=${input.bookId}`)
-      return { concept: fallback, genre: '', palette: '', source: 'rules' }
+      return {
+      concept: fallback,
+      genre: '',
+      palette: '',
+      subject: '',
+      composition: '',
+      lighting: '',
+      source: 'rules'
+    }
     }
     try {
       writeConceptCache(cachePath, fingerprint, brief)
@@ -284,7 +332,15 @@ export async function resolveCoverConcept(
     return { ...brief, source: 'aux' }
   } catch (error) {
     deps.log('warn', `AI 封面意象生成失败，降级到章节标题线索 book=${input.bookId}：${String(error)}`)
-    return { concept: fallback, genre: '', palette: '', source: 'rules' }
+    return {
+      concept: fallback,
+      genre: '',
+      palette: '',
+      subject: '',
+      composition: '',
+      lighting: '',
+      source: 'rules'
+    }
   } finally {
     clearTimeout(timer)
   }
