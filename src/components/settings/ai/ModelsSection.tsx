@@ -150,6 +150,8 @@ export default function ModelsSection({ value, onChange }: Props) {
   const [editingEngineId, setEditingEngineId] = useState<string | null>(null)
   /** 正在编辑的嵌入引擎 id；null = 只显示卡片 */
   const [editingEmbeddingId, setEditingEmbeddingId] = useState<string | null>(null)
+  /** 封面插画：默认折叠成摘要（与引擎卡片一致，未编辑时不暴露 Key 输入框） */
+  const [editingCover, setEditingCover] = useState(false)
   /** 封面插画：Key 明文显示、测试生成状态与预览图 */
   const [showCoverKey, setShowCoverKey] = useState(false)
   const [coverTest, setCoverTest] = useState<AsyncState>({ status: 'idle' })
@@ -1245,17 +1247,45 @@ export default function ModelsSection({ value, onChange }: Props) {
                 书架右键「AI 生成封面」用这里的配置；与对话模型无关，走 /images/generations。
               </p>
             </div>
-            <button
-              type="button"
-              disabled={coverTest.status === 'loading' || !coverReady.ready}
-              onClick={() => void handleTestCover()}
-              className={`${settingsBtnClass} shrink-0 border border-line bg-surface-muted text-fg hover:bg-surface-muted disabled:opacity-50`}
-              title={coverReady.ready ? '用当前配置生成一张示例图' : coverReady.reason}
-            >
-              <Zap className={`h-3.5 w-3.5 ${coverTest.status === 'loading' ? 'animate-pulse' : ''}`} />
-              {coverTest.status === 'loading' ? '生成中…' : '测试生成'}
-            </button>
+            {editingCover ? (
+              <button
+                type="button"
+                disabled={coverTest.status === 'loading' || !coverReady.ready}
+                onClick={() => void handleTestCover()}
+                className={`${settingsBtnClass} shrink-0 border border-line bg-surface-muted text-fg hover:bg-surface-muted disabled:opacity-50`}
+                title={coverReady.ready ? '用当前配置生成一张示例图' : coverReady.reason}
+              >
+                <Zap className={`h-3.5 w-3.5 ${coverTest.status === 'loading' ? 'animate-pulse' : ''}`} />
+                {coverTest.status === 'loading' ? '生成中…' : '测试生成'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEditingCover(true)}
+                className={`${settingsBtnClass} shrink-0 border border-line bg-surface-muted text-fg hover:bg-surface-muted`}
+                title="编辑封面插画配置"
+              >
+                <Pencil className="h-3 w-3" />
+                编辑
+              </button>
+            )}
           </div>
+
+          {!editingCover && (
+            <div className="rounded-xl border border-line/80 bg-surface/50 px-3 py-2">
+              <div className="truncate text-sm font-medium text-fg">
+                {coverMeta.name} · {cover.model || '未配置模型'}
+              </div>
+              <div className="mt-0.5 truncate text-[11px] text-fg-subtle">
+                {cover.apiKey ? maskKey(cover.apiKey) : '未填 Key'} · {cover.size} ·{' '}
+                {COVER_TEXT_MODES.find((m) => m.id === cover.textMode)?.name} ·{' '}
+                {cover.enabled ? '已启用' : '未启用'}
+              </div>
+            </div>
+          )}
+
+          {editingCover && (
+            <>
 
           <label className="flex items-center justify-between gap-3 rounded-xl border border-line/80 bg-surface/50 px-3 py-2">
             <span className="min-w-0">
@@ -1412,6 +1442,16 @@ export default function ModelsSection({ value, onChange }: Props) {
               )}
               <span className="text-xs text-fg-muted">{statusDot(coverTest)}</span>
             </div>
+          )}
+
+              <button
+                type="button"
+                onClick={() => setEditingCover(false)}
+                className="btn-primary w-full"
+              >
+                完成编辑
+              </button>
+            </>
           )}
         </div>
       </div>
