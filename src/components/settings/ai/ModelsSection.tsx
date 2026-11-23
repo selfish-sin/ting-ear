@@ -32,6 +32,10 @@ import {
   type CoverProviderId
 } from '../../../coverProviders'
 import {
+  COVER_ART_DIRECTIONS,
+  normalizeCoverArtDirection
+} from '../../../coverArtDirections'
+import {
   generateAiCoverDataUrl,
   generateNativeCoverDataUrl
 } from '../../../utils/coverGenerator'
@@ -215,7 +219,8 @@ export default function ModelsSection({ value, onChange }: Props) {
         // 空 = 自动，不预填模板
         stylePrompt: '',
         textMode: 'overlay',
-        titleLayout: 'auto'
+        titleLayout: 'auto',
+        artDirection: 'auto'
       }
     ])
     setCoverPreview(null)
@@ -261,7 +266,8 @@ export default function ModelsSection({ value, onChange }: Props) {
         size: cover.size,
         stylePrompt: cover.stylePrompt,
         textMode: cover.textMode,
-        titleLayout: cover.titleLayout
+        titleLayout: cover.titleLayout,
+        artDirection: cover.artDirection
       })
       if (!res?.ok || !res.backgroundDataUrl) {
         setCoverTest({ status: 'fail', error: res?.error || '生成失败' })
@@ -1706,6 +1712,29 @@ export default function ModelsSection({ value, onChange }: Props) {
               </span>
             </label>
           )}
+          <label className="block">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-fg-muted">艺术方向</span>
+              <span className="text-[10px] text-fg-subtle">自动 = 每本书换表现物</span>
+            </div>
+            <select
+              value={cover.artDirection}
+              onChange={(e) => updateCover({ artDirection: normalizeCoverArtDirection(e.target.value) })}
+              className="field-input"
+            >
+              <option value="auto">自动（按书稳定轮换，重新生成时随机）</option>
+              {COVER_ART_DIRECTIONS.map((direction) => (
+                <option key={direction.id} value={direction.id}>
+                  {direction.name}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-[10px] leading-relaxed text-fg-subtle">
+              {cover.artDirection === 'auto'
+                ? '人物、静物、场景、符号、拼贴、框景等轮换，避免每本书都在相似位置放人物肖像'
+                : COVER_ART_DIRECTIONS.find((d) => d.id === cover.artDirection)?.description}
+            </span>
+          </label>
           {cover.textMode === 'native' && coverTextRendering === 'basic' && (
             <p className="text-[11px] leading-relaxed text-amber-600 dark:text-amber-400">
               当前源：{coverMeta.textRenderingNote}。中文书名可能糊字或错字 —— 建议改回「背景 + 程序叠字」，

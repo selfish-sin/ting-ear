@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { AiCoverImageSettings } from '../../../src/global'
+import type { CoverArtDirection, CoverFraming } from '../../../src/coverArtDirections'
 import {
   COVER_NEGATIVE_PROMPT,
   COVER_POSITIVE_SURFACE_HINT,
@@ -88,6 +89,10 @@ export interface CoverPromptBrief {
   mood?: string
   /** 媒介/技法（铜版、木刻、油画等） */
   medium?: string
+  /** 艺术方向：决定表现物（人物/静物/场景/符号）与取景气质 */
+  artDirection?: CoverArtDirection
+  /** 取景：与方向正交，避免所有封面把主体放在同一位置 */
+  framing?: CoverFraming
   composition?: string
   lighting?: string
 }
@@ -116,23 +121,63 @@ export function buildCoverPrompt(
   const by = sanitizeCoverSubject(preprocessCoverAuthor(author), 40)
   const imagery = sanitizeCoverSubject(concept, 100)
   const custom = (stylePrompt || '').trim()
+  // 艺术方向只在不填画风时生效：用户自填画风 = 以用户为准
+  const direction = custom ? undefined : brief?.artDirection
   const genre = custom ? '' : sanitizeCoverSubject(brief?.genre, 12)
-  const palette = custom ? '' : sanitizeCoverSubject(brief?.palette, 30)
+  const palette =
+    (custom ? '' : sanitizeCoverSubject(brief?.palette, 30)) || direction?.palette || ''
   const focus = custom ? '' : sanitizeCoverSubject(brief?.subject, 40)
   const figures = custom ? '' : sanitizeCoverSubject(brief?.figures, 60)
   const motifs = custom ? '' : sanitizeCoverSubject(brief?.motifs, 60)
   const scene = custom ? '' : sanitizeCoverSubject(brief?.scene, 60)
   const mood = custom ? '' : sanitizeCoverSubject(brief?.mood, 40)
-  const medium = custom ? '' : sanitizeCoverSubject(brief?.medium, 30)
-  const composition = custom ? '' : sanitizeCoverSubject(brief?.composition, 60)
-  const lighting = custom ? '' : sanitizeCoverSubject(brief?.lighting, 50)
+  // 方向自带媒介/光线/结构：优先于简报，避免每本书都落在同一种画法与明暗里
+  const medium = direction ? direction.medium : custom ? '' : sanitizeCoverSubject(brief?.medium, 30)
+  const composition = direction
+    ? [brief?.framing?.phrase, direction.composition].filter(Boolean).join('；')
+    : custom
+      ? ''
+      : sanitizeCoverSubject(brief?.composition, 60)
+  const lighting = direction ? direction.lighting : custom ? '' : sanitizeCoverSubject(brief?.lighting, 50)
+  const directionHint = direction ? sanitizeCoverSubject(direction.promptHint, 80) : ''
+  // 表现物必须跟着方向走：非人物方向不再把人物写进 prompt，也不拿人物当意象
+  const sourceText =
+    direction?.source === 'figures'
+      ? figures
+      : direction?.source === 'motifs'
+        ? motifs
+        : direction?.source === 'scene'
+          ? scene
+          : direction?.source === 'subject'
+            ? focus
+            : ''
+  const renderImagery = direction ? sourceText || focus || imagery : imagery
   const commonParts: string[] = []
   if (genre) commonParts.push(`题材气质（${genre}）`)
-  if (figures) commonParts.push(`画面人物：${figures}`)
-  // 意象句与主体相同时不重复描述一遍
-  if (focus && focus !== imagery) commonParts.push(`唯一焦点是${focus}`)
-  if (motifs) commonParts.push(`辅助意象：${motifs}`)
-  if (scene) commonParts.push(`场景：${scene}`)
+  if (directionHint) commonParts.push(directionHint)
+  if (direction) {
+    if (direction.source === 'figures' && figures) commonParts.push(`画面人物：${figures}`)
+    if (direction.source === 'motifs' && (motifs || focus)) {
+      commonParts.push(`画面主体：${motifs || focus}`)
+    }
+    if (direction.source === 'scene' && (scene || focus)) {
+      commonParts.push(`场景主体：${scene || focus}`)
+    }
+    if (direction.source === 'subject' && (focus || motifs)) {
+      commonParts.push(`唯一焦点是${focus || motifs}`)
+    }
+    // 辅助意象只在人物/场景方向补一层，避免符号/局部方向被塞满
+    if ((direction.source === 'figures' || direction.source === 'scene') && motifs) {
+      commonParts.push(`辅助意象：${motifs}`)
+    }
+    if (direction.source !== 'scene' && scene) commonParts.push(`场景：${scene}`)
+  } else {
+    if (figures) commonParts.push(`画面人物：${figures}`)
+    // 意象句与主体相同时不重复描述一遍
+    if (focus && focus !== imagery) commonParts.push(`唯一焦点是${focus}`)
+    if (motifs) commonParts.push(`辅助意象：${motifs}`)
+    if (scene) commonParts.push(`场景：${scene}`)
+  }
   if (mood) commonParts.push(`氛围：${mood}`)
   if (medium) commonParts.push(`绘画媒介：${medium}`)
   if (lighting) commonParts.push(`光线：${lighting}`)
@@ -146,7 +191,7 @@ export function buildCoverPrompt(
     const style = custom || DEFAULT_COVER_NATIVE_STYLE
     return (
       `${style}。${commonLine}书名：「${subject}」${by ? `；作者：「${by}」` : ''}。` +
-      `${imagery ? `画面意象：${imagery}。` : ''}` +
+      `${renderImagery ? `画面意象：${renderImagery}。` : ''}` +
       `${shouldSplitCoverTitle(subject) ? '书名超过八个字时按语义断成两行，不要截断。' : ''}` +
       '画面中只出现书名与作者行这两处文字（作者行可能带译者），不得出现错字、缺笔、乱码、副标题、出版社、印章或任何其他文字。'
     )
@@ -158,7 +203,7 @@ export function buildCoverPrompt(
   // 其余源（单 prompt 模型）只能靠这条纯正向描述把画面引向「图形/光影/材质」。
   return (
     `${style}。${commonLine}${compositionLine}为「${subject}」${by ? `（${by}）` : ''}创作封面背景：` +
-    `${imagery || '以这本书的题材与气质为画面主题'}。` +
+    `${renderImagery || '以这本书的题材与气质为画面主题'}。` +
     COVER_POSITIVE_SURFACE_HINT
   )
 }
@@ -424,6 +469,8 @@ export async function generateCoverBackground(
         brief.scene,
         brief.mood,
         brief.medium,
+        brief.artDirection?.id,
+        brief.framing?.id,
         brief.composition,
         brief.lighting,
         brief.palette

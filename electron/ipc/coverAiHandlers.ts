@@ -9,9 +9,10 @@
  */
 import { ipcMain } from 'electron'
 import { join } from 'node:path'
-import type { AiCoverGenerateResult, AiCoverImageSettings } from '../../src/global'
+import type { AiCoverEngine, AiCoverGenerateResult, AiCoverImageSettings } from '../../src/global'
 import { describeCoverReadiness } from '../../src/coverProviders'
 import { normalizeCoverImageSettings, resolveCoverEngine } from '../../src/aiSettings'
+import { pickCoverArtPlan } from '../../src/coverArtDirections'
 import { resolveCoverConcept } from '../services/ai/cover-concept'
 import type { LogService } from '../services/log-service'
 import type { SettingsService } from '../services/settings-service'
@@ -42,7 +43,7 @@ export function registerCoverAiHandlers(
   logService: LogService
 ): void {
   /** 每次调用都重读配置：设置页保存/切默认后立即生效，不需要传快照 */
-  const currentConfig = (): AiCoverImageSettings =>
+  const currentConfig = (): AiCoverEngine =>
     resolveCoverEngine(mergeAiSettings(settingsService.get().ai))
 
   ipcMain.handle(
@@ -77,43 +78,78 @@ export function registerCoverAiHandlers(
           },
           { bookId, title, author }
         )
-        const result = await generateCoverBackground(
-          cfg,
-          {
-            // 闸门后的最终书名/作者：AI 只能纠错，不能换书
-            title: concept.coverTitle || title,
-            author: concept.coverAuthor,
-            // 只传进图用的具体画面；展示用的隐喻概念不进 prompt
-            concept: concept.imagery || concept.concept,
-            brief: {
-              genre: concept.genre,
-              palette: concept.palette,
-              subject: concept.subject,
-              figures: concept.figures,
-              motifs: concept.motifs,
-              scene: concept.scene,
-              mood: concept.mood,
-              medium: concept.medium,
-              composition: concept.composition,
-              lighting: concept.lighting
-            }
-          },
-          {
-            cacheDir: join(getDataDir(), 'covers'),
-            ignoreCache: Boolean(input?.ignoreCache)
-          }
+        // 艺术方向 + 取景：stable 按书固定（缓存可命中），重新生成时随机换一种，
+        // 避免「每本书都在相似位置放一张人物肖像」。
+        const plan = pickCoverArtPlan({
+          setting: cfg.artDirection,
+          figures: concept.figures,
+          motifs: concept.motifs,
+          scene: concept.scene,
+          subject: concept.subject,
+          variation: input?.ignoreCache ? 'random' : 'stable',
+          seed: `${bookId}|${concept.coverTitle || title}|${concept.coverAuthor}`
+        })
+        const requestBrief = {
+          genre: concept.genre,
+          palette: concept.palette,
+          subject: concept.subject,
+          figures: concept.figures,
+          motifs: concept.motifs,
+          scene: concept.scene,
+          mood: concept.mood,
+          medium: concept.medium,
+          composition: concept.composition,
+          lighting: concept.lighting,
+          artDirection: plan.direction,
+          framing: plan.framing
+        }
+        const requestSubject = {
+          // 闸门后的最终书名/作者：AI 只能纠错，不能换书
+          title: concept.coverTitle || title,
+          author: concept.coverAuthor,
+          // 只传进图用的具体画面；展示用的隐喻概念不进 prompt
+          concept: concept.imagery || concept.concept,
+          brief: requestBrief
+        }
+        // 预案：当前生图卡失败时，自动尝试其他已启用且就绪的卡（最多再试 2 张）。
+        // 不静默成功：日志记录实际生效的卡，全失败时回传最后一次可读错误。
+        const engines = mergeAiSettings(settingsService.get().ai).coverEngines || []
+        const others = engines.filter(
+          (engine) => engine.id !== cfg.id && engine.enabled && describeCoverReadiness(engine).ready
         )
+        const attempts = [cfg, ...others.slice(0, 2)]
+        let result: Awaited<ReturnType<typeof generateCoverBackground>> | null = null
+        let used = cfg
+        let lastError: unknown = null
+        for (const engine of attempts) {
+          try {
+            result = await generateCoverBackground(engine, requestSubject, {
+              cacheDir: join(getDataDir(), 'covers'),
+              ignoreCache: Boolean(input?.ignoreCache)
+            })
+            used = engine
+            break
+          } catch (error) {
+            lastError = error
+            logService.warn(
+              'Cover',
+              `生图卡失败 provider=${engine.provider} model=${engine.model}：${errorMessage(error)}`
+            )
+          }
+        }
+        if (!result) throw lastError
         logService.info(
           'Cover',
-          `AI 背景${result.cached ? '命中缓存' : '已生成'} book=${bookId} mode=${cfg.textMode} layout=${cfg.titleLayout} concept=${concept.source} title=${concept.coverTitle || title} author=${concept.coverAuthor || '—'} genre=${concept.genre || '—'} file=${result.cacheFile} size=${Math.round(result.blob.length / 1024)}KB`
+          `AI 背景${result.cached ? '命中缓存' : '已生成'} book=${bookId} mode=${used.textMode} layout=${used.titleLayout} focus=${plan.direction.id}/${plan.framing.id} engine=${used.name} concept=${concept.source} title=${concept.coverTitle || title} author=${concept.coverAuthor || '—'} genre=${concept.genre || '—'} file=${result.cacheFile} size=${Math.round(result.blob.length / 1024)}KB`
         )
         return {
           ok: true,
           backgroundDataUrl: toImageDataUrl(result.blob),
           cached: result.cached,
           cacheFile: result.cacheFile,
-          textMode: cfg.textMode,
-          titleLayout: cfg.titleLayout,
+          textMode: used.textMode,
+          titleLayout: used.titleLayout,
+          artDirection: plan.direction.id,
           concept: concept.concept,
           conceptSource: concept.source,
           displayTitle: concept.coverTitle || title,

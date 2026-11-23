@@ -32,6 +32,12 @@ import {
 } from '../electron/services/ai/cover-image'
 import { shouldAutoManageCover } from '../src/utils/coverSource'
 import {
+  COVER_ART_DIRECTIONS,
+  COVER_FRAMINGS,
+  normalizeCoverArtDirection,
+  pickCoverArtPlan
+} from '../src/coverArtDirections'
+import {
   avoidOrphanLine,
   resolveTitleLayout,
   splitAuthorParts,
@@ -374,6 +380,101 @@ assert.equal(normalizeCoverImageSettings({}).titleLayout, 'auto')
 assert.equal(normalizeCoverImageSettings({ titleLayout: 'vertical' }).titleLayout, 'vertical')
 assert.equal(defaults.titleLayout, 'auto')
 assert.equal(COVER_TITLE_LAYOUTS.length, 3)
+
+// === 艺术方向：表现物轮换，避免每本书都在相似位置放人物肖像 ===
+const artInput = {
+  figures: '黑格尔，19 世纪学者装束的铜版肖像',
+  motifs: '摊开的手稿、烛台、德文书的书脊',
+  scene: '19 世纪海德堡的旧书房，木地板与高窗',
+  subject: '对谈中的两位思想家'
+}
+
+// 自动模式按 seed 稳定：同一本书反复生成拿到同一套方向/取景（缓存可命中）
+const planA = pickCoverArtPlan({ ...artInput, seed: 'book-1' })
+const planB = pickCoverArtPlan({ ...artInput, seed: 'book-1' })
+assert.equal(planA.direction.id, planB.direction.id)
+assert.equal(planA.framing.id, planB.framing.id)
+// 不同书会落到不同方向/取景（至少不是所有书同一个）
+const planVariants = new Set(
+  Array.from({ length: 24 }, (_, i) =>
+    pickCoverArtPlan({ ...artInput, seed: `book-${i}` }).direction.id
+  )
+)
+assert.ok(planVariants.size > 1, '不同书应轮换出不同表现物')
+// 显式选择且当前简报有对应素材时，尊重用户
+assert.equal(
+  pickCoverArtPlan({ ...artInput, setting: 'silhouette', seed: 'x' }).direction.id,
+  'silhouette'
+)
+assert.equal(
+  pickCoverArtPlan({ ...artInput, setting: 'object', seed: 'x' }).direction.id,
+  'object'
+)
+// 显式选了但简报没有对应素材（没有人物）→ 不强行用人物方向
+const noFigurePlan = pickCoverArtPlan({
+  motifs: '一盏煤油灯',
+  setting: 'portrait',
+  seed: 'x'
+})
+assert.notEqual(noFigurePlan.direction.source, 'figures')
+// 什么素材都没有时回落到静物特写，不崩
+assert.equal(pickCoverArtPlan({ seed: 'empty' }).direction.id, 'object')
+// 方向库覆盖多种表现物，而不是只有人物
+assert.ok(COVER_ART_DIRECTIONS.length >= 8)
+assert.ok(COVER_ART_DIRECTIONS.some((d) => d.source === 'motifs'))
+assert.ok(COVER_ART_DIRECTIONS.some((d) => d.source === 'scene'))
+assert.equal(COVER_FRAMINGS.length, 6)
+
+// 配置归一化：非法值回落 auto
+assert.equal(normalizeCoverArtDirection(undefined), 'auto')
+assert.equal(normalizeCoverArtDirection('PICASSO'), 'auto')
+assert.equal(normalizeCoverArtDirection('collage'), 'collage')
+assert.equal(normalizeCoverImageSettings({}).artDirection, 'auto')
+assert.equal(
+  normalizeCoverImageSettings({ artDirection: 'silhouette' }).artDirection,
+  'silhouette'
+)
+assert.equal(defaults.artDirection, 'auto')
+
+// 方向决定表现物：静物方向不写人物，也不拿人物当意象
+const objectPlan = pickCoverArtPlan({ ...artInput, setting: 'object', seed: 'o' })
+const objectPrompt = buildCoverPrompt('精神现象学', '黑格尔', undefined, 'overlay', '两位思想家的对谈', {
+  genre: '哲学',
+  figures: artInput.figures,
+  motifs: artInput.motifs,
+  scene: artInput.scene,
+  subject: artInput.subject,
+  artDirection: objectPlan.direction,
+  framing: objectPlan.framing
+})
+assert.ok(objectPrompt.includes('静物特写'))
+assert.ok(objectPrompt.includes('画面主体：摊开的手稿'))
+assert.ok(!objectPrompt.includes('画面人物'))
+assert.ok(!objectPrompt.includes('两位思想家的对谈'), '非人物方向不该把人物意象写回画面')
+assert.ok(objectPrompt.includes('取景：'))
+// 人物方向则明确写人物，并用方向自带的构图/光线/媒介制造差异
+const portraitPlan = pickCoverArtPlan({ ...artInput, setting: 'portrait', seed: 'p' })
+const portraitPrompt = buildCoverPrompt('精神现象学', '黑格尔', undefined, 'overlay', '两位思想家', {
+  figures: artInput.figures,
+  motifs: artInput.motifs,
+  composition: '人物在上部偏左，下方留白',
+  lighting: '单侧冷光',
+  medium: '古典油画',
+  artDirection: portraitPlan.direction,
+  framing: portraitPlan.framing
+})
+assert.ok(portraitPrompt.includes('画面人物：黑格尔'))
+assert.ok(portraitPrompt.includes(portraitPlan.direction.lighting))
+assert.ok(portraitPrompt.includes(portraitPlan.direction.medium))
+assert.ok(!portraitPrompt.includes('人物在上部偏左'), '方向应覆盖简报里重复的构图')
+// 用户自填画风时，艺术方向完全不叠加
+assert.ok(
+  !buildCoverPrompt('书', '', '极简线描', 'overlay', '意象', {
+    figures: artInput.figures,
+    artDirection: portraitPlan.direction,
+    framing: portraitPlan.framing
+  }).includes('取景：')
+)
 
 // === 主题清洗：换行/模板噪音/超长 ===
 assert.equal(sanitizeCoverSubject('三\n体\t二'), '三 体 二')

@@ -8,6 +8,7 @@ import type {
   SearchProviderId
 } from './searchProviders'
 import type { AiCoverTitleLayout, CoverProviderId, CoverTextMode } from './coverProviders'
+import type { CoverArtDirectionId } from './coverArtDirections'
 import type { WebSearchChannelBundle } from './searchChannelBundle'
 
 /** 音色描述（与后端 adapter.TTSVoice 对齐，仅渲染层使用） */
@@ -2009,6 +2010,11 @@ export interface AiCoverImageSettings {
    * `horizontal` / `vertical` 为显式选项。native 模式不生效（文字由模型排）。
    */
   titleLayout: AiCoverTitleLayout
+  /**
+   * 艺术方向：决定画面用什么表现物（人物肖像 / 双人 / 静物 / 场景 / 符号）。
+   * `auto` = 按书稳定轮换，重新生成时随机换一种；也可固定为某个方向。
+   */
+  artDirection: CoverArtDirectionId
 }
 
 /** 单次 AI 封面生成的返回（IPC 不抛异常，失败走 ok/error） */
@@ -2028,6 +2034,8 @@ export interface AiCoverGenerateResult {
   textMode?: CoverTextMode
   /** overlay 叠字时实际使用的标题排法（主进程按配置解析，渲染层照此绘制） */
   titleLayout?: AiCoverTitleLayout
+  /** 本次实际使用的艺术方向（auto 也会解析成具体方向，便于排查与展示） */
+  artDirection?: CoverArtDirectionId
   /** 根据本书章节/正文生成的画面意象（让生图结果与内容相关） */
   concept?: string
   /** 意象来源：cache=复用 / aux=小任务引擎生成 / rules=规则降级 */
