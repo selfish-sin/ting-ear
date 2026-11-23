@@ -28,8 +28,8 @@ import {
   type CoverTextMode
 } from '../../../src/coverProviders'
 import {
-  refineCoverAuthor,
-  refineCoverTitle,
+  preprocessCoverAuthor,
+  preprocessCoverTitle,
   shouldSplitCoverTitle
 } from '../../../src/coverTitle'
 import {
@@ -102,8 +102,8 @@ export function buildCoverPrompt(
   concept?: string,
   brief?: CoverPromptBrief
 ): string {
-  const subject = sanitizeCoverSubject(refineCoverTitle(title).title) || '一本中文书'
-  const by = sanitizeCoverSubject(refineCoverAuthor(author), 40)
+  const subject = sanitizeCoverSubject(preprocessCoverTitle(title)) || '一本中文书'
+  const by = sanitizeCoverSubject(preprocessCoverAuthor(author), 40)
   const imagery = sanitizeCoverSubject(concept, 100)
   const custom = (stylePrompt || '').trim()
   const genre = custom ? '' : sanitizeCoverSubject(brief?.genre, 12)
@@ -391,8 +391,8 @@ export async function generateCoverBackground(
   options: { cacheDir: string; ignoreCache?: boolean }
 ): Promise<CoverBackgroundResult> {
   validateConfig(cfg)
-  const title = sanitizeCoverSubject(refineCoverTitle(subject.title).title) || '未命名'
-  const author = sanitizeCoverSubject(refineCoverAuthor(subject.author), 40)
+  const title = sanitizeCoverSubject(preprocessCoverTitle(subject.title)) || '未命名'
+  const author = sanitizeCoverSubject(preprocessCoverAuthor(subject.author), 40)
   const concept = sanitizeCoverSubject(subject.concept, 100)
   const brief = subject.brief
   const briefKey = brief

@@ -16,12 +16,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path'
 import type { BookData } from '../../../src/global'
 import { mergeAiSettings, resolveEngine } from '../../../src/aiSettings'
-import {
-  pickCoverAuthor,
-  pickCoverTitle,
-  refineCoverAuthor,
-  refineCoverTitle
-} from '../../../src/coverTitle'
+import { fallbackCoverText, pickCoverAuthor, pickCoverTitle } from '../../../src/coverTitle'
 import type { SettingsService } from '../settings-service'
 import { LibraryStorage } from '../library-storage'
 import { collectStreamText } from './llm-caller'
@@ -166,7 +161,7 @@ export function sanitizeCoverConcept(raw: string | undefined | null): string {
 }
 
 /** 缓存格式版本：改 aux 输出结构、线索抽样方式或解析规则时 +1，旧缓存自动重算 */
-const CONCEPT_FORMAT_VERSION = 8
+const CONCEPT_FORMAT_VERSION = 9
 
 function conceptFingerprint(clues: CoverClues, title: string, author: string): string {
   return createHash('sha1')
@@ -181,21 +176,21 @@ function conceptFingerprint(clues: CoverClues, title: string, author: string): s
  * 依据是专业封面设计的方法论：一个想法、一个焦点、封面是问题不是答案、
  * 标题区从一开始就要留出来。
  */
-const CONCEPT_SYSTEM_PROMPT =
-  '你是资深中文书籍封面美术指导。先读给出的书名、作者、章节标题与原文抽样，理解这本书的气质，' +
-  '再用下面六行给出一个封面设计决策，每行以标签开头：\n' +
+export const CONCEPT_SYSTEM_PROMPT =
+  '你是资深中文书籍封面美术指导。先读输入的书名、作者、章节标题、版权页与原文抽样，' +
+  '判断这本书真正的书名与作者，再给出封面设计决策。严格输出八行，每行以标签开头，顺序如下：\n' +
+  '书名：封面要用的书名。输入可能是文件名「标题_作者_译者_扫描版」或带 (z-library) 后缀，' +
+  '只输出真正的书名（副标题可用「：」连上），去掉作者、译者、网站与版本；不超过 16 字，不得编造新书\n' +
+  '作者：封面作者行。作者名可能就在书名的下划线分段里，也可能在版权页；可写「黑格尔 著，先刚 译」，' +
+  '拿不准就留空，不要编造出版社\n' +
   '题材：一个词（历史、科幻、悬疑、情感、哲学、心理、商业、文学、科普等）\n' +
-  '概念：一句话说出这本书的视觉隐喻（它只指导选择，不会被画出来）\n' +
-  '主体：画面唯一焦点，必须是具体的物件或场景，不许抽象概念\n' +
-  '构图：主体在画面中的位置，并明确哪一块留给标题\n' +
+  '概念：一句话说出视觉隐喻（只指导选择，不会被画出来）\n' +
+  '主体：画面唯一焦点，具体物件或场景，不许抽象概念\n' +
+  '构图：主体位置，并明确哪一块留给标题\n' +
   '光线：光源方向、色温、明暗关系\n' +
   '配色：两到三个颜色词，如「墨黑、旧金与朱砂」\n' +
-  '书名：封面要用的书名。默认原样照抄输入的书名；只有当原标题是文件名、乱码、错字或明显与内容无关时，' +
-  '才给出修正（不超过 16 字，不得编造一本新书）\n' +
-  '作者：封面作者行。优先从开头版权页/介绍页的署名照抄，完整的「黑格尔 著，先刚 译」可以写；' +
-  '版权页没有时，只有你确信是公认作者才补（例：《法哲学原理》→ 黑格尔），拿不准就留空；不要编造出版社\n' +
-  '要求：只用一个想法，不拼贴多个元素；这个封面缩到 120px 宽时主体与标题区仍要成立。' +
-  '画面相关的六行不要出现书名、作者或任何文字，不要写「封面」「插画」「设计」这类词，不要解释。'
+  '要求：只用一个想法，不拼贴；缩到 120px 宽时主体与标题区仍要成立。' +
+  '画面相关各行不要出现书名、作者或任何文字，不要写「封面」「插画」「设计」这类词，不要解释。'
 
 /** 清洗单个标签字段：去装饰符号、句末标点，限长 */
 function sanitizeBriefField(raw: string, max: number): string {
@@ -317,8 +312,11 @@ export async function resolveCoverConcept(
   const author = String(input.author ?? book?.author ?? '').trim()
   const fingerprint = conceptFingerprint(clues, input.title, author)
   const cachePath = join(deps.getDataDir(), 'covers', 'ai-concept', `${input.bookId}.txt`)
-  const ruleTitle = refineCoverTitle(input.title).title || input.title.trim()
-  const ruleAuthor = refineCoverAuthor(author)
+  // 兜底值只用最简解析（首个下划线前当书名、第二段像人名当作者）；
+  // 真正的书名/作者判断交给 aux，规则不做语义猜测。
+  const fallbackText = fallbackCoverText(input.title, author)
+  const ruleTitle = fallbackText.title || input.title.trim()
+  const ruleAuthor = fallbackText.author
   /** 把 AI 建议过一遍安全闸门：允许纠错，不允许换书 */
   const finalize = (
     brief: CoverConceptBrief,
@@ -362,8 +360,9 @@ export async function resolveCoverConcept(
   }
 
   const controller = new AbortController()
-  // 25s：本地小模型（Ollama 4B）冷启动 + 八行输出的实际耗时可能超过 15s
-  const timer = setTimeout(() => controller.abort(), 25_000)
+  // 本地引擎冷启动要加载权重：7B 实测首次 48s、热缓存 8s；云端 25s 足够
+  const isLocalEngine = /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(config.baseUrl || '')
+  const timer = setTimeout(() => controller.abort(), isLocalEngine ? 60_000 : 25_000)
   try {
     const user = [
       `书名：${input.title}`,

@@ -36,11 +36,12 @@ import {
   sanitizeCoverConcept
 } from '../electron/services/ai/cover-concept'
 import {
+  fallbackCoverText,
   looksLikeJunkTitle,
   pickCoverAuthor,
   pickCoverTitle,
-  refineCoverAuthor,
-  refineCoverTitle,
+  preprocessCoverAuthor,
+  preprocessCoverTitle,
   shouldSplitCoverTitle,
   titleSimilarity
 } from '../src/coverTitle'
@@ -453,48 +454,52 @@ assert.equal(sanitizeCoverConcept('「雪原上的孤独旅人」'), '雪原上�
 assert.equal(sanitizeCoverConcept(''), '')
 assert.ok(sanitizeCoverConcept('景'.repeat(200)).length <= 80)
 
-// === 封面文字策划：去掉「不是书名」的部分，AI 只能纠错不能换书 ===
-assert.equal(refineCoverTitle('三体(1).txt').title, '三体')
-assert.equal(refineCoverTitle('【精校】活着 精校版').title, '活着')
-assert.equal(refineCoverTitle('01_万历十五年').title, '万历十五年')
-assert.equal(refineCoverTitle('《白鹿原》').title, '白鹿原')
-assert.equal(refineCoverTitle('沙丘（第一部）').title, '沙丘')
-assert.equal(refineCoverTitle('三体（典藏版）').title, '三体')
-assert.equal(refineCoverTitle('法哲学原理 -- 黑格尔').title, '法哲学原理')
-assert.equal(refineCoverTitle('法哲学原理 -- 黑格尔 著，先刚 译').title, '法哲学原理')
-assert.equal(
-  refineCoverTitle('资本主义的危机 (z-library.sk, 1lib.sk, z-lib.sk)').title,
-  '资本主义的危机'
-)
-assert.equal(refineCoverTitle('The Three-Body Problem').title, 'The Three-Body Problem')
-assert.equal(refineCoverTitle('1984').title, '1984')
-assert.equal(refineCoverTitle('解忧杂货店').changed, false)
-assert.equal(refineCoverAuthor('佚名'), '')
-assert.equal(refineCoverAuthor('未知作者'), '')
-assert.equal(refineCoverAuthor('Administrator'), '')
-assert.equal(refineCoverAuthor('—'), '')
-assert.equal(refineCoverAuthor('作者：刘慈欣'), '刘慈欣')
+// === 封面文字：规则只做预处理与闸门，语义交给 AI ===
+assert.equal(preprocessCoverTitle('三体(1).txt'), '三体(1)') // 只去扩展名，括号留给 AI
+assert.equal(preprocessCoverTitle('《白鹿原》'), '白鹿原')
+assert.equal(preprocessCoverTitle('The Three-Body Problem'), 'The Three-Body Problem')
+assert.equal(preprocessCoverAuthor('佚名'), '')
+assert.equal(preprocessCoverAuthor('未知作者'), '')
+assert.equal(preprocessCoverAuthor('Administrator'), '')
+assert.equal(preprocessCoverAuthor('—'), '')
+assert.equal(preprocessCoverAuthor('作者：刘慈欣'), '刘慈欣')
 // 完整署名保留：作者还是作者+译者由 aux 读版权页决定
-assert.equal(refineCoverAuthor('黑格尔 著，先刚 译'), '黑格尔 著，先刚 译')
-assert.equal(refineCoverAuthor('康德 著 邓晓芒 译'), '康德 著 邓晓芒 译')
-assert.equal(refineCoverAuthor('黑格尔著'), '黑格尔著')
-assert.equal(refineCoverAuthor('  '), '')
+assert.equal(preprocessCoverAuthor('黑格尔 著，先刚 译'), '黑格尔 著，先刚 译')
+
+// AI 不可用时的兜底：从「标题_作者_译者_扫描版」拆出书名与作者
+assert.deepEqual(
+  fallbackCoverText('资本主义的危机_萨米尔阿明_彭姝祎_贾瑞坤译_扫描版', '未知作者'),
+  { title: '资本主义的危机', author: '萨米尔阿明' }
+)
+assert.deepEqual(
+  fallbackCoverText('自由主义病毒_欧洲中心论批判_萨米尔阿明_王麟进译_扫描版', '未知作者'),
+  { title: '自由主义病毒', author: '萨米尔阿明' }
+)
+assert.deepEqual(fallbackCoverText('三体', '刘慈欣'), { title: '三体', author: '刘慈欣' })
 
 // 闸门：正常书名不接受换书；垃圾标题接受 AI 建议；错字级接受
 assert.equal(pickCoverTitle('三体', '星际往事'), '三体')
 assert.equal(pickCoverTitle('三休', '三体'), '三体')
 assert.equal(pickCoverTitle('book_2024_final', '活着'), '活着')
 assert.equal(pickCoverTitle('三体', ''), '三体')
-assert.equal(pickCoverTitle('三体', '三体（典藏版）'), '三体')
-// 作者：原名缺失/未知时允许 AI 补公认作者，但拒绝句子式乱写
+assert.equal(
+  pickCoverTitle('资本主义的危机 (z-library.sk, 1lib.sk, z-lib.sk)', '资本主义的危机'),
+  '资本主义的危机'
+)
+// 作者：原名缺失/占位时允许 AI 补编号；拒绝句子式乱写
 assert.equal(pickCoverAuthor('', '刘慈欣'), '刘慈欣')
-assert.equal(pickCoverAuthor('未知作者', '黑格尔'), '黑格尔')
+assert.equal(pickCoverAuthor('未知作者', '萨米尔阿明'), '萨米尔阿明')
 assert.equal(pickCoverAuthor('', '一位不愿透露姓名的作者。'), '')
 assert.equal(pickCoverAuthor('', '黑格尔 著，先刚 译'), '黑格尔 著，先刚 译')
 assert.equal(pickCoverAuthor('刘慈新', '刘慈欣'), '刘慈欣')
 assert.equal(pickCoverAuthor('刘慈欣', '余华'), '刘慈欣')
 // AI 补上译者但保留原作者：接受完整署名
 assert.equal(pickCoverAuthor('黑格尔', '黑格尔 著，先刚 译'), '黑格尔 著，先刚 译')
+// 带国籍与间隔号的写法也认（本地模型实测输出）
+assert.equal(
+  pickCoverAuthor('萨米尔阿明', '[埃及] 萨米尔·阿明 著 彭姝祎 贾瑞坤 译'),
+  '[埃及] 萨米尔·阿明 著 彭姝祎 贾瑞坤 译'
+)
 assert.equal(shouldSplitCoverTitle('活着'), false)
 assert.equal(shouldSplitCoverTitle('百年孤独的一百种读法'), true)
 assert.equal(titleSimilarity('三体', '三体'), 1)
