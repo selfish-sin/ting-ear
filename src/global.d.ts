@@ -7,6 +7,7 @@ import type {
   SearchProviderConfigs,
   SearchProviderId
 } from './searchProviders'
+import type { CoverProviderId } from './coverProviders'
 import type { WebSearchChannelBundle } from './searchChannelBundle'
 
 /** 音色描述（与后端 adapter.TTSVoice 对齐，仅渲染层使用） */
@@ -1287,6 +1288,17 @@ export interface Api {
   ) => Promise<{ success: boolean; coverPath?: string; error?: string }>
   uploadCover: (bookId: string) => Promise<{ success: boolean; coverPath?: string; error?: string }>
   getCoverDataUrl: (bookId: string) => Promise<string | null>
+  /**
+   * AI 生成封面**背景**（不含文字）：主进程调生图端点 + 磁盘缓存，
+   * 渲染层拿到 data URL 后叠字并走 `saveCover`。
+   * 失败不抛异常，返回 `{ ok:false, error }`。
+   */
+  generateAiCover: (
+    bookId: string,
+    input: { title: string; author?: string; ignoreCache?: boolean }
+  ) => Promise<AiCoverGenerateResult>
+  /** 用（可未保存的）草稿配置试生成一张示例图，供设置页预览 */
+  testAiCover: (draft?: Partial<AiCoverImageSettings>) => Promise<AiCoverGenerateResult>
 
   // === 桌面字幕 ===
   /** 显示字幕窗口 */
@@ -1541,7 +1553,7 @@ export interface ShelfBook {
   title: string
   author: string
   coverPath?: string
-  coverSource?: 'auto' | 'custom'
+  coverSource?: 'auto' | 'custom' | 'ai'
   filePath: string
   format: string
   sentenceCount: number
@@ -1571,8 +1583,8 @@ export interface BookData {
   originalTitle?: string
   author: string
   coverPath?: string
-  /** auto=自动生成(随生成器升级自动更新), custom=用户手动上传 */
-  coverSource?: 'auto' | 'custom'
+  /** auto=程序化生成(随生成器升级自动更新), custom=用户手动上传, ai=AI 插画生成 */
+  coverSource?: 'auto' | 'custom' | 'ai'
   filePath: string
   format: string
   sentences: string[]
@@ -1935,6 +1947,37 @@ export interface AiEmbeddingEngine extends AiEmbeddingSettings {
   provider?: AiProvider
 }
 
+/**
+ * AI 生成书籍封面的生图配置。
+ * 与对话/嵌入引擎完全解耦：生图端点、模型名与 chat 模型无关，
+ * 混用会让人误以为改对话模型会影响封面。
+ * 源元数据（默认地址/模型/尺寸字段/价格）单点在 `src/coverProviders.ts`。
+ */
+export interface AiCoverImageSettings {
+  enabled: boolean
+  /** 生图源；`custom` = 任意 OpenAI 兼容端点 */
+  provider: CoverProviderId
+  baseUrl: string
+  apiKey: string
+  model: string
+  /** 传尺寸参数的值，字段名由源的 `sizeField` 决定 */
+  size: string
+  /** 风格提示词（画面描述）；书名/作者由主进程追加为主题线索 */
+  stylePrompt: string
+}
+
+/** 单次 AI 封面生成的返回（IPC 不抛异常，失败走 ok/error） */
+export interface AiCoverGenerateResult {
+  ok: boolean
+  error?: string
+  /** 纯背景插画 data URL（文字由渲染层叠加，避免模型画糊字） */
+  backgroundDataUrl?: string
+  /** 命中磁盘背景缓存（未发起请求） */
+  cached?: boolean
+  /** 背景缓存文件名（排查用） */
+  cacheFile?: string
+}
+
 export interface AiSettings {
   nmem: AiNmemSettings
   embedding: AiEmbeddingSettings
@@ -1953,6 +1996,8 @@ export interface AiSettings {
   mcp: AiMcpSettings
   /** 工具调用 agent */
   agent: AiAgentSettings
+  /** AI 生成书籍封面（生图源，与对话/嵌入引擎解耦） */
+  coverImage: AiCoverImageSettings
   webSearch: {
     enabled: boolean
     /** 联网搜索系统提示词（可在高级设置编辑） */

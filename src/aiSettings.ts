@@ -1,4 +1,5 @@
 import type {
+  AiCoverImageSettings,
   AiEmbeddingEngine,
   AiEmbeddingSettings,
   AiEngine,
@@ -6,6 +7,13 @@ import type {
   AiMcpServerConfig,
   AiSettings
 } from './global'
+
+import {
+  COVER_PROVIDERS,
+  DEFAULT_COVER_STYLE_PROMPT,
+  coverProviderMeta,
+  isCoverProviderId
+} from './coverProviders'
 
 import {
   normalizeCustomChannels,
@@ -177,6 +185,16 @@ export const AI_DEFAULTS: AiSettings = {
     mode: 'auto',
     maxToolRounds: 4
   },
+  coverImage: {
+    // 默认关闭：没配 Key 时入口点了只会报错，不如让用户先明确开启
+    enabled: false,
+    provider: 'sensenova',
+    baseUrl: COVER_PROVIDERS.sensenova.defaultBaseUrl,
+    apiKey: '',
+    model: COVER_PROVIDERS.sensenova.defaultModel,
+    size: COVER_PROVIDERS.sensenova.sizePresets[0],
+    stylePrompt: DEFAULT_COVER_STYLE_PROMPT
+  },
   webSearch: {
     enabled: false,
     /** 默认自动：有哪个 Key 用哪个，限额可切 */
@@ -255,6 +273,7 @@ type AiSettingsInput = {
   taskAssignment?: Partial<AiSettings['taskAssignment']>
   mcp?: Partial<AiSettings['mcp']> & { servers?: AiMcpServerConfig[] }
   agent?: Partial<AiSettings['agent']>
+  coverImage?: Partial<AiCoverImageSettings>
   webSearch?: Partial<AiSettings['webSearch']> & { prompt?: string }
   retrieval?: Partial<AiSettings['retrieval']>
   chat?: Partial<AiSettings['chat']>
@@ -478,6 +497,43 @@ export function embeddingEngineToSettings(engine: AiEmbeddingEngine): AiEmbeddin
   return sanitizeEmbeddingFields(engine)
 }
 
+/**
+ * AI 封面生图配置归一化（加载 settings 时的**唯一出口**）。
+ *
+ * 规则：
+ * - `provider` 非法（旧值被删/手改坏）→ 回落首个源，不让整块配置失效；
+ * - `baseUrl` / `model` / `size` 留空 → 回落**该源**的注册表默认值：
+ *   用户想「恢复默认」的语义就是清空字段，而不是去猜别的源；
+ * - `enabled` 只认 boolean，`apiKey`/`stylePrompt` 去首尾空白。
+ */
+export function normalizeCoverImageSettings(
+  input?: Partial<AiCoverImageSettings> | null
+): AiCoverImageSettings {
+  const provider = isCoverProviderId(input?.provider)
+    ? input.provider
+    : AI_DEFAULTS.coverImage.provider
+  const meta = coverProviderMeta(provider)
+  const baseUrl = sanitizeLlmBaseUrl(input?.baseUrl) || meta.defaultBaseUrl
+  const model =
+    typeof input?.model === 'string' && input.model.trim() ? input.model.trim() : meta.defaultModel
+  const size =
+    typeof input?.size === 'string' && input.size.trim() ? input.size.trim() : meta.sizePresets[0]
+  const stylePrompt =
+    typeof input?.stylePrompt === 'string' && input.stylePrompt.trim()
+      ? input.stylePrompt.trim()
+      : DEFAULT_COVER_STYLE_PROMPT
+  return {
+    enabled:
+      typeof input?.enabled === 'boolean' ? input.enabled : AI_DEFAULTS.coverImage.enabled,
+    provider,
+    baseUrl,
+    model,
+    size,
+    stylePrompt,
+    apiKey: typeof input?.apiKey === 'string' ? input.apiKey.trim() : ''
+  }
+}
+
 export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
   // 迁移：旧配置只有 llm 没有 engines → 自动生成一个 default 引擎
   let engines = input?.engines
@@ -535,6 +591,7 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
           : AI_DEFAULTS.mcp.enabled,
       servers: normalizeMcpServers(input?.mcp?.servers)
     },
+    coverImage: normalizeCoverImageSettings(input?.coverImage),
     agent: {
       mode: (() => {
         const m = input?.agent?.mode
