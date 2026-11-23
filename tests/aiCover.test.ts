@@ -31,6 +31,7 @@ import { shouldAutoManageCover } from '../src/utils/coverSource'
 import {
   buildRuleConcept,
   collectCoverClues,
+  parseCoverBrief,
   sanitizeCoverConcept
 } from '../electron/services/ai/cover-concept'
 
@@ -152,6 +153,38 @@ for (const id of ['sensenova', 'zhipu', 'custom'] as const) {
 // b64 同样按源分流（不支持的源带上会 400）
 assert.equal(buildRequestBody(coverCfg('sensenova'), 'p').response_format, 'b64_json')
 assert.equal(buildRequestBody(coverCfg('zhipu'), 'p').response_format, undefined)
+
+// === 题材/配色由辅助模型探查书内容得出，不是关键词穷举 ===
+const brief = parseCoverBrief(
+  '题材：历史\n意象：雨夜旧书店里一盏未熄的灯，暖黄光落在木地板上\n配色：墨黑、旧金与朱砂'
+)
+assert.equal(brief.genre, '历史')
+assert.equal(brief.palette, '墨黑、旧金与朱砂')
+assert.ok(brief.concept.includes('旧书店'))
+// 模型没按格式（只给一句）时：整句仍是可用的意象，题材/配色留空
+const freeform = parseCoverBrief('戈壁夜色里孤寂的红色灯塔')
+assert.equal(freeform.genre, '')
+assert.equal(freeform.palette, '')
+assert.equal(freeform.concept, '戈壁夜色里孤寂的红色灯塔')
+assert.equal(parseCoverBrief('').concept, '')
+
+// 默认模板叠加题材与配色；用户自填风格时完全不叠
+const briefed = buildCoverPrompt('某书', '', undefined, 'overlay', '雨夜旧书店', {
+  genre: '历史',
+  palette: '墨黑、旧金与朱砂'
+})
+assert.ok(briefed.includes('题材气质（历史）'))
+assert.ok(briefed.includes('配色以墨黑、旧金与朱砂为主'))
+const briefedNative = buildCoverPrompt('某书', '', undefined, 'native', '雨夜旧书店', {
+  genre: '历史'
+})
+assert.ok(briefedNative.includes('题材气质（历史）'))
+assert.ok(!briefedNative.includes('配色以'))
+assert.ok(
+  !buildCoverPrompt('某书', '', '水墨山水', 'overlay', '雨夜', { genre: '历史' }).includes('题材气质')
+)
+// 没有 brief 时不硬加
+assert.ok(!buildCoverPrompt('三体', '刘慈欣', undefined, 'overlay').includes('题材气质'))
 
 // === 主题清洗：换行/模板噪音/超长 ===
 assert.equal(sanitizeCoverSubject('三\n体\t二'), '三 体 二')

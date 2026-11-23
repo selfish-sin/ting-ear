@@ -79,7 +79,13 @@ export function registerCoverAiHandlers(
         )
         const result = await generateCoverBackground(
           cfg,
-          { title, author, concept: concept.concept },
+          {
+            title,
+            author,
+            concept: concept.concept,
+            genre: concept.genre,
+            palette: concept.palette
+          },
           {
             cacheDir: join(getDataDir(), 'covers'),
             ignoreCache: Boolean(input?.ignoreCache)
@@ -87,7 +93,7 @@ export function registerCoverAiHandlers(
         )
         logService.info(
           'Cover',
-          `AI 背景${result.cached ? '命中缓存' : '已生成'} book=${bookId} mode=${cfg.textMode} concept=${concept.source} file=${result.cacheFile} size=${Math.round(result.blob.length / 1024)}KB`
+          `AI 背景${result.cached ? '命中缓存' : '已生成'} book=${bookId} mode=${cfg.textMode} concept=${concept.source} genre=${concept.genre || '—'} file=${result.cacheFile} size=${Math.round(result.blob.length / 1024)}KB`
         )
         return {
           ok: true,

@@ -1556,8 +1556,8 @@ export default function ModelsSection({ value, onChange }: Props) {
           </label>
           <p className="text-[10px] leading-relaxed text-fg-subtle">
             {cover.textMode === 'native'
-              ? '留空用内置默认。只写画面风格与排版气质；书名、作者及本书内容意象由程序补入，禁错字等硬约束也在代码里统一追加。'
-              : '留空用内置默认。只写你想要的画面风格；书名、作者和根据本书章节/正文提炼的内容意象由程序补入，文字一律由程序叠加。'}
+              ? '留空用内置默认。只写画面风格与排版气质；题材、画面意象与配色由辅助模型读本书章节和正文后给出，禁错字等硬约束也在代码里统一追加。'
+              : '留空用内置默认：辅助模型会读本书章节标题与正文开头，自动定题材、画面意象与配色；自填风格时完全以你为准。书名、作者由程序补入，文字一律由程序叠加。'}
           </p>
 
           {(coverTest.status !== 'idle' || coverPreview) && (

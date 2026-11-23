@@ -21,6 +21,7 @@ import type { AiCoverImageSettings } from '../../../src/global'
 import {
   COVER_NEGATIVE_PROMPT,
   COVER_POSITIVE_SURFACE_HINT,
+  COVER_PROMPT_VERSION,
   DEFAULT_COVER_NATIVE_STYLE,
   DEFAULT_COVER_STYLE_PROMPT,
   coverProviderMeta,
@@ -67,43 +68,57 @@ export function sanitizeCoverSubject(raw: string | undefined, max = 80): string 
     .slice(0, max)
 }
 
+/** 辅助模型探查书内容后给出的题材与配色（`resolveCoverConcept` 的产物） */
+export interface CoverPromptBrief {
+  genre?: string
+  palette?: string
+}
+
 /**
  * 拼生图 prompt。两种文字策略：
  *
- * - `overlay`（默认）：书名/作者 + **内容意象**组成创作主题，并明确要求画面无任何文字——
+ * - `overlay`（默认）：书名/作者 + **内容意象**组成创作主题，并要求画面只有图形与光影——
  *   文字一律由渲染层 canvas 叠加，模型只负责画；
  * - `native`：书名/作者用「」显式标注并限定「只出现这两处文字」，靠模型自身的
  *   中文渲染能力排版（CogView-4 / Qwen-Image 这类）。错字风险由用户验收。
  *
- * 「不含文字/水印」这类机械约束在这里统一追加：用户在设置页看到的是一句
- * 能改能懂的风格描述，而不是一串检查清单。
+ * 切题：`brief` 来自辅助模型读章节标题与正文开头后的判断（题材 + 配色），
+ * 拼进 prompt 让画面落在正确的视觉语境里。用户自填风格时完全不叠加，
+ * 免得「水墨山水」和「科幻冷调金属」互相打架。
  */
 export function buildCoverPrompt(
   title: string,
   author: string | undefined,
   stylePrompt: string | undefined,
   textMode: CoverTextMode = 'overlay',
-  concept?: string
+  concept?: string,
+  brief?: CoverPromptBrief
 ): string {
   const subject = sanitizeCoverSubject(title) || '一本中文书'
   const by = sanitizeCoverSubject(author, 40)
   const imagery = sanitizeCoverSubject(concept, 100)
+  const custom = (stylePrompt || '').trim()
+  const genre = custom ? '' : sanitizeCoverSubject(brief?.genre, 12)
+  const palette = custom ? '' : sanitizeCoverSubject(brief?.palette, 30)
+  const genreLine = genre
+    ? `题材气质（${genre}）${palette ? `，配色以${palette}为主` : ''}。`
+    : ''
 
   if (textMode === 'native') {
-    const style = (stylePrompt || '').trim() || DEFAULT_COVER_NATIVE_STYLE
+    const style = custom || DEFAULT_COVER_NATIVE_STYLE
     return (
-      `${style}。书名：「${subject}」${by ? `；作者：「${by}」` : ''}。` +
+      `${style}。${genreLine}书名：「${subject}」${by ? `；作者：「${by}」` : ''}。` +
       `${imagery ? `画面意象：${imagery}。` : ''}` +
       '画面中只出现书名与作者这两处文字，不得出现错字、缺笔、乱码、副标题、出版社、印章或任何其他文字。'
     )
   }
 
-  const style = (stylePrompt || '').trim() || DEFAULT_COVER_STYLE_PROMPT
+  const style = custom || DEFAULT_COVER_STYLE_PROMPT
   // 否定词不进正向 prompt：Runway 明说写了负向描述可能反着来，Google / xAI 也建议
   // 用正向描述替代 avoid 清单。支持 negative_prompt 字段的源由 buildRequestBody 单独发送，
   // 其余源（单 prompt 模型）只能靠这条纯正向描述把画面引向「图形/光影/材质」。
   return (
-    `${style}。为「${subject}」${by ? `（${by}）` : ''}创作封面背景：` +
+    `${style}。${genreLine}为「${subject}」${by ? `（${by}）` : ''}创作封面背景：` +
     `${imagery || '以这本书的题材与气质为画面主题'}。` +
     COVER_POSITIVE_SURFACE_HINT
   )
@@ -121,7 +136,9 @@ export function coverBackgroundCacheKey(
 ): string {
   // textMode 与 concept 都必须参与：同一本书的两种策略、以及书内容变化后重算的意象，
   // 都对应完全不同的图；不参与会让旧图一直命中、用户以为「内容意象没生效」。
+  // 版本号也参与：改了提示词模板/拼装方式后，旧缓存必须自然失效。
   const seed = [
+    COVER_PROMPT_VERSION,
     cfg.model,
     cfg.size,
     cfg.stylePrompt,
@@ -341,13 +358,14 @@ const inflight = new Map<string, Promise<CoverBackgroundResult>>()
  */
 export async function generateCoverBackground(
   cfg: AiCoverImageSettings,
-  subject: { title: string; author?: string; concept?: string },
+  subject: { title: string; author?: string; concept?: string; genre?: string; palette?: string },
   options: { cacheDir: string; ignoreCache?: boolean }
 ): Promise<CoverBackgroundResult> {
   validateConfig(cfg)
   const title = sanitizeCoverSubject(subject.title) || '未命名'
   const author = sanitizeCoverSubject(subject.author, 40)
   const concept = sanitizeCoverSubject(subject.concept, 100)
+  const brief: CoverPromptBrief = { genre: subject.genre, palette: subject.palette }
   const key = coverBackgroundCacheKey(cfg, title, author, concept)
   const cacheFile = `${key}.png`
   const cachePath = join(options.cacheDir, 'ai-bg', cacheFile)
@@ -367,7 +385,7 @@ export async function generateCoverBackground(
   const task = (async (): Promise<CoverBackgroundResult> => {
     const blob = await requestCoverImage(
       cfg,
-      buildCoverPrompt(title, author, cfg.stylePrompt, cfg.textMode, concept)
+      buildCoverPrompt(title, author, cfg.stylePrompt, cfg.textMode, concept, brief)
     )
     writeFileAtomic(cachePath, blob)
     return { blob, cached: false, cacheFile }
