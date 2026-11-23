@@ -16,6 +16,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path'
 import type { BookData } from '../../../src/global'
 import { mergeAiSettings, resolveEngine } from '../../../src/aiSettings'
+import {
+  pickCoverAuthor,
+  pickCoverTitle,
+  refineCoverAuthor,
+  refineCoverTitle
+} from '../../../src/coverTitle'
 import type { SettingsService } from '../settings-service'
 import { LibraryStorage } from '../library-storage'
 import { collectStreamText } from './llm-caller'
@@ -35,6 +41,10 @@ export interface CoverConceptResult {
   composition: string
   /** 光线：光源方向与色温 */
   lighting: string
+  /** 最终用于封面的书名（规则清洗 + AI 纠错的安全闸门） */
+  coverTitle: string
+  /** 最终用于封面的作者；空串表示不画作者 */
+  coverAuthor: string
   /** cache=复用已生成；aux=辅助模型生成；rules=规则降级 */
   source: 'cache' | 'aux' | 'rules'
 }
@@ -53,6 +63,10 @@ export interface CoverConceptBrief {
   subject: string
   composition: string
   lighting: string
+  /** aux 建议的封面书名（空 = 没建议，沿用原标题） */
+  suggestedTitle: string
+  /** aux 建议的封面作者（空 = 没建议） */
+  suggestedAuthor: string
 }
 
 export interface CoverClues {
@@ -148,7 +162,7 @@ export function sanitizeCoverConcept(raw: string | undefined | null): string {
 }
 
 /** 缓存格式版本：改 aux 输出结构、线索抽样方式或解析规则时 +1，旧缓存自动重算 */
-const CONCEPT_FORMAT_VERSION = 5
+const CONCEPT_FORMAT_VERSION = 6
 
 function conceptFingerprint(clues: CoverClues, title: string, author: string): string {
   return createHash('sha1')
@@ -172,8 +186,11 @@ const CONCEPT_SYSTEM_PROMPT =
   '构图：主体在画面中的位置，并明确哪一块留给标题\n' +
   '光线：光源方向、色温、明暗关系\n' +
   '配色：两到三个颜色词，如「墨黑、旧金与朱砂」\n' +
+  '书名：封面要用的书名。默认原样照抄输入的书名；只有当原标题是文件名、乱码、错字或明显与内容无关时，' +
+  '才给出修正（不超过 16 字，不得编造一本新书）\n' +
+  '作者：封面要用的作者。输入缺失或明显是「佚名/未知」就留空；只在明显错字时才修正\n' +
   '要求：只用一个想法，不拼贴多个元素；这个封面缩到 120px 宽时主体与标题区仍要成立。' +
-  '六行都不要出现书名、作者或任何文字，不要写「封面」「插画」「设计」这类词，不要解释。'
+  '画面相关的六行不要出现书名、作者或任何文字，不要写「封面」「插画」「设计」这类词，不要解释。'
 
 /** 清洗单个标签字段：去装饰符号、句末标点，限长 */
 function sanitizeBriefField(raw: string, max: number): string {
@@ -208,13 +225,26 @@ export function parseCoverBrief(raw: string | undefined | null): CoverConceptBri
   const composition = take(/^构图\s*[:：]\s*/, 60)
   const lighting = take(/^光线\s*[:：]\s*/, 50)
   const palette = take(/^配色\s*[:：]\s*/, 30)
+  const suggestedTitle = take(/^书名\s*[:：]\s*/, 30)
+  const suggestedAuthor = take(/^作者\s*[:：]\s*/, 40)
   const longest = lines.reduce((best, line) => (line.length > best.length ? line : best), '')
-  const structured = genre || palette || subject || composition || lighting || idea
+  const structured =
+    genre || palette || subject || composition || lighting || idea || suggestedTitle
   const fallback = structured ? '' : longest
   const concept = sanitizeCoverConcept(idea || imageryLine || subject || fallback)
   // 进 prompt 用具体画面，绝不回落到隐喻概念句（隐喻会被生图模型字面画出来）
   const imagery = sanitizeCoverConcept(imageryLine || subject || fallback)
-  return { concept, imagery, genre, palette, subject, composition, lighting }
+  return {
+    concept,
+    imagery,
+    genre,
+    palette,
+    subject,
+    composition,
+    lighting,
+    suggestedTitle,
+    suggestedAuthor
+  }
 }
 
 function writeConceptCache(
@@ -247,7 +277,9 @@ function parseConceptCache(body: string): CoverConceptBrief | null {
       palette: readBriefField(parsed.palette),
       subject: readBriefField(parsed.subject),
       composition: readBriefField(parsed.composition),
-      lighting: readBriefField(parsed.lighting)
+      lighting: readBriefField(parsed.lighting),
+      suggestedTitle: readBriefField(parsed.suggestedTitle),
+      suggestedAuthor: readBriefField(parsed.suggestedAuthor)
     }
   } catch {
     return {
@@ -257,7 +289,9 @@ function parseConceptCache(body: string): CoverConceptBrief | null {
       palette: '',
       subject: '',
       composition: '',
-      lighting: ''
+      lighting: '',
+      suggestedTitle: '',
+      suggestedAuthor: ''
     }
   }
 }
@@ -278,6 +312,18 @@ export async function resolveCoverConcept(
   const author = String(input.author ?? book?.author ?? '').trim()
   const fingerprint = conceptFingerprint(clues, input.title, author)
   const cachePath = join(deps.getDataDir(), 'covers', 'ai-concept', `${input.bookId}.txt`)
+  const ruleTitle = refineCoverTitle(input.title).title || input.title.trim()
+  const ruleAuthor = refineCoverAuthor(author)
+  /** 把 AI 建议过一遍安全闸门：允许纠错，不允许换书 */
+  const finalize = (
+    brief: CoverConceptBrief,
+    source: CoverConceptResult['source']
+  ): CoverConceptResult => ({
+    ...brief,
+    coverTitle: pickCoverTitle(ruleTitle, brief.suggestedTitle),
+    coverAuthor: pickCoverAuthor(ruleAuthor, brief.suggestedAuthor),
+    source
+  })
 
   if (existsSync(cachePath)) {
     try {
@@ -285,7 +331,7 @@ export async function resolveCoverConcept(
       const body = lines.join('\n').trim()
       if (cachedHash === fingerprint && body) {
         const cached = parseConceptCache(body)
-        if (cached) return { ...cached, source: 'cache' }
+        if (cached) return finalize(cached, 'cache')
       }
     } catch {
       // 坏缓存当 miss 重算，不让一本坏文件卡住封面
@@ -293,18 +339,21 @@ export async function resolveCoverConcept(
   }
 
   const fallback = buildRuleConcept(clues)
+  const rulesResult = (): CoverConceptResult => ({
+    concept: fallback,
+    imagery: fallback,
+    genre: '',
+    palette: '',
+    subject: '',
+    composition: '',
+    lighting: '',
+    coverTitle: ruleTitle,
+    coverAuthor: ruleAuthor,
+    source: 'rules'
+  })
   const config = resolveEngine(mergeAiSettings(deps.settingsService.get().ai), 'aux')
   if (!config.baseUrl?.trim() || !config.model?.trim()) {
-    return {
-      concept: fallback,
-      imagery: fallback,
-      genre: '',
-      palette: '',
-      subject: '',
-      composition: '',
-      lighting: '',
-      source: 'rules'
-    }
+    return rulesResult()
   }
 
   const controller = new AbortController()
@@ -331,16 +380,7 @@ export async function resolveCoverConcept(
     const brief = parseCoverBrief(raw)
     if (!brief.concept) {
       deps.log('warn', `AI 封面意象为空，降级到章节标题线索 book=${input.bookId}`)
-      return {
-        concept: fallback,
-        imagery: fallback,
-        genre: '',
-        palette: '',
-        subject: '',
-        composition: '',
-        lighting: '',
-        source: 'rules'
-      }
+      return rulesResult()
     }
     try {
       writeConceptCache(cachePath, fingerprint, brief)
@@ -348,19 +388,10 @@ export async function resolveCoverConcept(
       // 缓存写失败不影响本次生成；下次会重新调 aux，可接受
       deps.log('warn', `AI 封面意象缓存写入失败 book=${input.bookId}：${String(error)}`)
     }
-    return { ...brief, source: 'aux' }
+    return finalize(brief, 'aux')
   } catch (error) {
     deps.log('warn', `AI 封面意象生成失败，降级到章节标题线索 book=${input.bookId}：${String(error)}`)
-    return {
-      concept: fallback,
-      imagery: fallback,
-      genre: '',
-      palette: '',
-      subject: '',
-      composition: '',
-      lighting: '',
-      source: 'rules'
-    }
+    return rulesResult()
   } finally {
     clearTimeout(timer)
   }

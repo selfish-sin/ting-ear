@@ -28,6 +28,11 @@ import {
   type CoverTextMode
 } from '../../../src/coverProviders'
 import {
+  refineCoverAuthor,
+  refineCoverTitle,
+  shouldSplitCoverTitle
+} from '../../../src/coverTitle'
+import {
   AiServiceError,
   axiosDirectOption,
   axiosProxyOption,
@@ -97,8 +102,8 @@ export function buildCoverPrompt(
   concept?: string,
   brief?: CoverPromptBrief
 ): string {
-  const subject = sanitizeCoverSubject(title) || '一本中文书'
-  const by = sanitizeCoverSubject(author, 40)
+  const subject = sanitizeCoverSubject(refineCoverTitle(title).title) || '一本中文书'
+  const by = sanitizeCoverSubject(refineCoverAuthor(author), 40)
   const imagery = sanitizeCoverSubject(concept, 100)
   const custom = (stylePrompt || '').trim()
   const genre = custom ? '' : sanitizeCoverSubject(brief?.genre, 12)
@@ -122,6 +127,7 @@ export function buildCoverPrompt(
     return (
       `${style}。${commonLine}书名：「${subject}」${by ? `；作者：「${by}」` : ''}。` +
       `${imagery ? `画面意象：${imagery}。` : ''}` +
+      `${shouldSplitCoverTitle(subject) ? '书名超过八个字时按语义断成两行，不要截断。' : ''}` +
       '画面中只出现书名与作者这两处文字，不得出现错字、缺笔、乱码、副标题、出版社、印章或任何其他文字。'
     )
   }
@@ -385,8 +391,8 @@ export async function generateCoverBackground(
   options: { cacheDir: string; ignoreCache?: boolean }
 ): Promise<CoverBackgroundResult> {
   validateConfig(cfg)
-  const title = sanitizeCoverSubject(subject.title) || '未命名'
-  const author = sanitizeCoverSubject(subject.author, 40)
+  const title = sanitizeCoverSubject(refineCoverTitle(subject.title).title) || '未命名'
+  const author = sanitizeCoverSubject(refineCoverAuthor(subject.author), 40)
   const concept = sanitizeCoverSubject(subject.concept, 100)
   const brief = subject.brief
   const briefKey = brief

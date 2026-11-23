@@ -35,6 +35,15 @@ import {
   parseCoverBrief,
   sanitizeCoverConcept
 } from '../electron/services/ai/cover-concept'
+import {
+  looksLikeJunkTitle,
+  pickCoverAuthor,
+  pickCoverTitle,
+  refineCoverAuthor,
+  refineCoverTitle,
+  shouldSplitCoverTitle,
+  titleSimilarity
+} from '../src/coverTitle'
 
 console.log('\nAI cover')
 
@@ -433,5 +442,35 @@ assert.equal(
 assert.equal(sanitizeCoverConcept('「雪原上的孤独旅人」'), '雪原上的孤独旅人')
 assert.equal(sanitizeCoverConcept(''), '')
 assert.ok(sanitizeCoverConcept('景'.repeat(200)).length <= 80)
+
+// === 封面文字策划：去掉「不是书名」的部分，AI 只能纠错不能换书 ===
+assert.equal(refineCoverTitle('三体(1).txt').title, '三体')
+assert.equal(refineCoverTitle('【精校】活着 精校版').title, '活着')
+assert.equal(refineCoverTitle('01_万历十五年').title, '万历十五年')
+assert.equal(refineCoverTitle('《白鹿原》').title, '白鹿原')
+assert.equal(refineCoverTitle('沙丘（第一部）').title, '沙丘')
+assert.equal(refineCoverTitle('三体（典藏版）').title, '三体')
+assert.equal(refineCoverTitle('The Three-Body Problem').title, 'The Three-Body Problem')
+assert.equal(refineCoverTitle('1984').title, '1984')
+assert.equal(refineCoverTitle('解忧杂货店').changed, false)
+assert.equal(refineCoverAuthor('佚名'), '')
+assert.equal(refineCoverAuthor('作者：刘慈欣'), '刘慈欣')
+assert.equal(refineCoverAuthor('  '), '')
+
+// 闸门：正常书名不接受换书；垃圾标题接受 AI 建议；错字级接受
+assert.equal(pickCoverTitle('三体', '星际往事'), '三体')
+assert.equal(pickCoverTitle('三休', '三体'), '三体')
+assert.equal(pickCoverTitle('book_2024_final', '活着'), '活着')
+assert.equal(pickCoverTitle('三体', ''), '三体')
+assert.equal(pickCoverTitle('三体', '三体（典藏版）'), '三体')
+// 作者：原名缺失时不让 AI 编造
+assert.equal(pickCoverAuthor('', '刘慈欣'), '')
+assert.equal(pickCoverAuthor('刘慈新', '刘慈欣'), '刘慈欣')
+assert.equal(pickCoverAuthor('刘慈欣', '余华'), '刘慈欣')
+assert.equal(shouldSplitCoverTitle('活着'), false)
+assert.equal(shouldSplitCoverTitle('百年孤独的一百种读法'), true)
+assert.equal(titleSimilarity('三体', '三体'), 1)
+assert.ok(looksLikeJunkTitle('book_2024_final'))
+assert.ok(!looksLikeJunkTitle('1984'))
 
 console.log('AI cover ok')

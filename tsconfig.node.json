@@ -19,6 +19,7 @@
     "src/aiSettings.ts",
     "src/aiProvider.ts",
     "src/backgroundPresets.ts",
+    "src/coverTitle.ts",
     "src/webSearch.ts",
     "src/shortcuts.ts",
     "src/ttsPresets.ts",

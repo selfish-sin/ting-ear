@@ -1574,7 +1574,7 @@ export default function ModelsSection({ value, onChange }: Props) {
           </label>
           <p className="text-[10px] leading-relaxed text-fg-subtle">
             不填最好。留空时由辅助模型读本书章节与正文，自动给出题材、主体、构图、光线与配色；
-            这里只负责画风，填了就以你为准。书名、作者与文字一律由程序处理。
+            这里只负责画风，填了就以你为准。书名与作者会先去掉文件名/版本标注，明显错字由 AI 纠错，但不会换成别的书。
           </p>
 
           {(coverTest.status !== 'idle' || coverPreview) && (

@@ -1994,6 +1994,10 @@ export interface AiCoverGenerateResult {
   concept?: string
   /** 意象来源：cache=复用 / aux=辅助模型生成 / rules=规则降级 */
   conceptSource?: 'cache' | 'aux' | 'rules'
+  /** 实际用于封面的书名（已去文件名/版本噪音，并经 AI 纠错闸门）；缺失时渲染层退回本地清洗 */
+  displayTitle?: string
+  /** 实际用于封面的作者；空串表示不画作者 */
+  displayAuthor?: string
 }
 
 /** AI 封面生图引擎卡片（与对话 AiEngine / 嵌入 AiEmbeddingEngine 同一形态） */

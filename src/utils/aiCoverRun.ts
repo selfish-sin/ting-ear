@@ -15,6 +15,7 @@ import {
   setStoredCoverHash
 } from './coverGenerator'
 import { useBookStore } from '../stores/bookStore'
+import { refineCoverAuthor, refineCoverTitle } from '../coverTitle'
 
 /**
  * 封面变更广播：单本入口自己就能 `setCoverUrls`，但**设置页批量**拿不到书架的
@@ -62,11 +63,18 @@ export async function runAiCoverForBook(
   }
 
   try {
+    // 主进程已按「规则清洗 + AI 纠错闸门」给出最终书名/作者；缺失时本地再清洗一次
+    const coverTitle =
+      generated.displayTitle || refineCoverTitle(book.title).title || book.title
+    const coverAuthor =
+      generated.displayAuthor !== undefined
+        ? generated.displayAuthor
+        : refineCoverAuthor(book.author)
     const dataUrl =
       generated.textMode === 'native'
         ? // native：模型已把书名排进画面，这里只缩放裁切，绝不重复叠字
           await generateNativeCoverDataUrl(generated.backgroundDataUrl)
-        : await generateAiCoverDataUrl(book.title, book.author, generated.backgroundDataUrl)
+        : await generateAiCoverDataUrl(coverTitle, coverAuthor, generated.backgroundDataUrl)
 
     const saved = await api.saveCover(book.id, dataUrl, 'ai')
     if (!saved?.success) {

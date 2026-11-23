@@ -80,8 +80,9 @@ export function registerCoverAiHandlers(
         const result = await generateCoverBackground(
           cfg,
           {
-            title,
-            author,
+            // 闸门后的最终书名/作者：AI 只能纠错，不能换书
+            title: concept.coverTitle || title,
+            author: concept.coverAuthor,
             // 只传进图用的具体画面；展示用的隐喻概念不进 prompt
             concept: concept.imagery || concept.concept,
             brief: {
@@ -99,7 +100,7 @@ export function registerCoverAiHandlers(
         )
         logService.info(
           'Cover',
-          `AI 背景${result.cached ? '命中缓存' : '已生成'} book=${bookId} mode=${cfg.textMode} concept=${concept.source} genre=${concept.genre || '—'} file=${result.cacheFile} size=${Math.round(result.blob.length / 1024)}KB`
+          `AI 背景${result.cached ? '命中缓存' : '已生成'} book=${bookId} mode=${cfg.textMode} concept=${concept.source} title=${concept.coverTitle || title} genre=${concept.genre || '—'} file=${result.cacheFile} size=${Math.round(result.blob.length / 1024)}KB`
         )
         return {
           ok: true,
@@ -108,7 +109,9 @@ export function registerCoverAiHandlers(
           cacheFile: result.cacheFile,
           textMode: cfg.textMode,
           concept: concept.concept,
-          conceptSource: concept.source
+          conceptSource: concept.source,
+          displayTitle: concept.coverTitle || title,
+          displayAuthor: concept.coverAuthor
         }
       } catch (error) {
         const message = errorMessage(error)
