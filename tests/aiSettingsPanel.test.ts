@@ -51,9 +51,13 @@ async function run(): Promise<void> {
   assert.match(markup, /当前/)
   assert.match(markup, /当前嵌入模型（知识库检索使用这一台）/)
   assert.doesNotMatch(markup, /向量维度/)
-  // 辅助任务引擎选择器 + 免费档提示 + 标题精修开关
-  assert.match(markup, /辅助任务使用/)
+  // 三档任务引擎选择器（对话 / 小任务 / 深度任务）+ 免费档提示 + 标题精修开关
+  assert.match(markup, /小任务使用/)
+  assert.match(markup, /深度任务使用/)
+  assert.doesNotMatch(markup, /辅助任务使用/)
   assert.match(markup, /跟随对话引擎（自动）/)
+  assert.match(markup, /跟随小任务（自动）/)
+  assert.match(markup, /固定关思考/)
   assert.match(markup, /glm-4-flash/)
   assert.match(chatMarkup, /对话标题自动精修/)
   assert.match(chatMarkup, /工具调用模式/)

@@ -17,7 +17,7 @@ export default function ModelsSettingsPage({ showToast }: Props) {
     <div>
       <SettingsPageHeader
         title="模型"
-        description="对话/辅助引擎、嵌入模型、朗读与语音识别。大纲生成走辅助引擎；嵌入只负责把书变成向量，不要填对话模型名。"
+        description="对话/小任务/深度任务三档引擎、嵌入模型、朗读与语音识别。大纲与索引走深度任务引擎；嵌入只负责把书变成向量，不要填对话模型名。"
       />
       <AiSettingsPanel
         section="models"

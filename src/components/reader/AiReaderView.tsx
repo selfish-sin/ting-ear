@@ -2916,7 +2916,7 @@ export function AiReaderContent({
       <ConfirmDialog
         open={forceMemoryConfirm}
         title="重新整理并强制更新本书记忆"
-        description="将重新生成本次小结，并再次调用辅助任务引擎强制整合本书记忆（不做幂等跳过），可能产生额外费用。跨书洞见由后台做梦生成，这里不会改动它。"
+        description="将重新生成本次小结，并再次调用深度任务引擎强制整合本书记忆（不做幂等跳过），可能产生额外费用。跨书洞见由后台做梦生成，这里不会改动它。"
         confirmLabel="重新整理并整合"
         onConfirm={() => {
           setForceMemoryConfirm(false)
@@ -2954,7 +2954,7 @@ export function AiReaderContent({
       <ConfirmDialog
         open={chapterTitleConfirm !== null}
         title="AI 生成章节名"
-        description={`将为 ${chapterTitleConfirm?.count ?? 0} 个章节根据内容生成标题（2-16 字）。仅处理「未命名 / 合并拼接 / 硬切分段」章节；原章标题与纯编号（第N部分）保持不变。走辅助任务引擎，命名后可随时恢复原名。`}
+        description={`将为 ${chapterTitleConfirm?.count ?? 0} 个章节根据内容生成标题（2-16 字）。仅处理「未命名 / 合并拼接 / 硬切分段」章节；原章标题与纯编号（第N部分）保持不变。走小任务引擎，命名后可随时恢复原名。`}
         confirmLabel="开始生成"
         onConfirm={() => {
           const items = chapterTitleConfirm?.items

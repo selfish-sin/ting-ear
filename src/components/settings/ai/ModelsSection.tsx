@@ -318,11 +318,16 @@ export default function ModelsSection({ value, onChange }: Props) {
     const taskAssignment = { ...value.taskAssignment }
     if (taskAssignment.chat === id) taskAssignment.chat = remaining[0].id
     if (taskAssignment.aux === id) taskAssignment.aux = 'auto'
+    // 深度任务同样归零到 auto（跟随小任务），避免指向已删引擎
+    if (taskAssignment.deep === id) taskAssignment.deep = 'auto'
     onChange({ ...value, engines: remaining, llm: remaining[0], taskAssignment })
     if (editingEngineId === id) setEditingEngineId(null)
   }
 
-  const updateTaskAssignment = (task: 'chat' | 'aux' | 'embedding', engineId: string) => {
+  const updateTaskAssignment = (
+    task: 'chat' | 'aux' | 'deep' | 'embedding',
+    engineId: string
+  ) => {
     if (task === 'embedding') {
       const engines = value.embeddingEngines?.length
         ? value.embeddingEngines
@@ -535,11 +540,15 @@ export default function ModelsSection({ value, onChange }: Props) {
   }
 
   const chatEngineId = value.taskAssignment?.chat || engines[0]?.id
-  // aux='auto'（默认）跟随对话引擎；大纲生成等辅助任务共用这一台
+  // aux='auto'（默认）跟随对话引擎（小任务：追问 / 章节名 / 标题精修 / 网页综合 / 封面意象）
   const auxRawId = value.taskAssignment?.aux
   const auxEngineId = !auxRawId || auxRawId === 'auto' ? chatEngineId : auxRawId
+  // deep='auto'（默认）跟随小任务（深度：大纲 / 索引 / 转写分析 / 记忆整理）
+  const deepRawId = value.taskAssignment?.deep
+  const deepEngineId = !deepRawId || deepRawId === 'auto' ? auxEngineId : deepRawId
   const chatEngineName = engineBaseName(engines.find((e) => e.id === chatEngineId) || engines[0])
   const auxEngineName = engineBaseName(engines.find((e) => e.id === auxEngineId) || engines[0])
+  const deepEngineName = engineBaseName(engines.find((e) => e.id === deepEngineId) || engines[0])
 
   return (
     <section className="space-y-2.5" data-settings-anchor="ai-engines">
@@ -547,7 +556,7 @@ export default function ModelsSection({ value, onChange }: Props) {
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <h3 className="text-sm font-semibold text-fg">AI 引擎</h3>
           <span className="truncate text-[11px] text-fg-subtle">
-            {engines.length} 个 · 对话 {chatEngineName} · 辅助 {auxEngineName}
+            {engines.length} 个 · 对话 {chatEngineName} · 小任务 {auxEngineName} · 深度 {deepEngineName}
           </span>
         </div>
         <button
@@ -568,7 +577,8 @@ export default function ModelsSection({ value, onChange }: Props) {
               const tState = testState[engine.id]
               const roles: string[] = []
               if (chatEngineId === engine.id) roles.push('对话')
-              if (auxEngineId === engine.id) roles.push('辅助')
+              if (auxEngineId === engine.id) roles.push('小任务')
+              if (deepEngineId === engine.id) roles.push('深度')
               return (
                 <div key={engine.id} className={cardClass}>
                   <div className="flex items-start justify-between gap-2">
@@ -848,9 +858,9 @@ export default function ModelsSection({ value, onChange }: Props) {
                     <div className="min-w-0">
                       <span className="text-xs font-medium text-fg">关闭模型思考（thinking）</span>
                       <p className="mt-0.5 text-[10px] leading-relaxed text-fg-subtle">
-                        只影响这台引擎。思考型模型的推理也计入 max_tokens：封面意象、AI 章节名、推荐追问
-                        这类小预算任务会「请求成功但正文为空」。已适配厂商（智谱 / 火山 / 通义 / 书生等）
-                        自动下发禁思考参数；其他厂商先点上面「检测思考」确认生效再打开。
+                        对这台引擎的<b>对话与深度任务</b>生效（小任务档本来就固定关思考，不受此开关影响）。
+                        已适配厂商（智谱 / 火山 / 通义 / 书生等）自动下发禁用参数；其他厂商先点上面「检测思考」
+                        确认生效再打开。
                       </p>
                     </div>
                     <button
@@ -935,8 +945,8 @@ export default function ModelsSection({ value, onChange }: Props) {
           </div>
         )}
 
-        {/* 任务分配：始终紧凑一行 */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {/* 任务分配：三档（对话 / 小任务 / 深度任务）。思考策略随档位：小任务固定关，深度保留 */}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <label className="block">
             <span className="mb-1 block text-[11px] font-medium text-fg-muted">AI 对话使用</span>
             <select
@@ -950,11 +960,10 @@ export default function ModelsSection({ value, onChange }: Props) {
                 </option>
               ))}
             </select>
+            <span className="mt-1 block text-[10px] text-fg-subtle">对话与工具调用，思考由会话开关决定</span>
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11px] font-medium text-fg-muted">
-              辅助任务使用（大纲生成 / AI 章节名 / 推荐追问）
-            </span>
+            <span className="mb-1 block text-[11px] font-medium text-fg-muted">小任务使用</span>
             <select
               value={value.taskAssignment?.aux || 'auto'}
               onChange={(e) => updateTaskAssignment('aux', e.target.value)}
@@ -967,10 +976,33 @@ export default function ModelsSection({ value, onChange }: Props) {
                 </option>
               ))}
             </select>
+            <span className="mt-1 block text-[10px] text-fg-subtle">
+              追问 / 章节名 / 标题精修 / 网页综合 / 封面意象 · 固定关思考
+            </span>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-medium text-fg-muted">深度任务使用</span>
+            <select
+              value={value.taskAssignment?.deep || 'auto'}
+              onChange={(e) => updateTaskAssignment('deep', e.target.value)}
+              className="field-input"
+            >
+              <option value="auto">跟随小任务（自动）</option>
+              {engines.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {engineDisplayName(e)}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-[10px] text-fg-subtle">
+              大纲 / 书籍索引 / 转写分析 / 记忆整理 · 保留思考
+            </span>
           </label>
         </div>
         <p className="text-[10px] text-fg-subtle">
-          辅助任务建议选免费或便宜档（如 glm-4-flash、deepseek-v4-flash），省 token 也够用；大纲生成按此引擎执行。
+          小任务建议选免费或便宜档（如 glm-4-flash、deepseek-v4-flash）：输出只有几十~几百 token，思考会吃光预算
+          （表现为「成功但正文为空」），所以固定关思考；深度任务输出上千 token 且本来就要等，思考可能有帮助，
+          可单独指一台更强的模型。
         </p>
 
         {/* 嵌入模型：多台卡片 + 新增，ingest 用下面选中的那一台 */}
@@ -1676,7 +1708,7 @@ export default function ModelsSection({ value, onChange }: Props) {
             />
           </label>
           <p className="text-[10px] leading-relaxed text-fg-subtle">
-            不填最好。留空时由辅助模型读书名、版权页与正文，判断真正的书名/作者，
+            不填最好。留空时由小任务引擎读书名、版权页与正文，判断真正的书名/作者，
             并给出题材、主体、构图、光线与配色；这里只负责画风，填了就以你为准。
           </p>
 

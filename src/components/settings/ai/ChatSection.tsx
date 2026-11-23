@@ -152,7 +152,7 @@ export default function ChatSection({ value, onChange }: Props) {
               对话标题自动精修
             </span>
             <p className="text-[10px] text-fg-subtle">
-              新对话时用「辅助任务」引擎把首问加工成更凝练的标题（规则标题即时兜底，精修失败不影响）。
+              新对话时用小任务引擎把首问加工成更凝练的标题（规则标题即时兜底，精修失败不影响）。
             </p>
           </div>
           <SettingsSwitch
