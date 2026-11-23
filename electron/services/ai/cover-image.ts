@@ -1,0 +1,355 @@
+/**
+ * AI 书籍封面：**只生成背景插画**，文字由渲染层 canvas 叠加。
+ *
+ * 设计依据（`D:/projects/batch_ocr/core/generation/cover.py` 实测结论）：
+ * 1. prompt 不把书名当正文文字，明确要求「纯背景、无任何文字」——模型见到书名字符
+ *    容易把字画进画面（中文尤甚），而文字必须由程序排才可控；
+ * 2. 背景按书名/作者/模型/风格哈希缓存，重跑只重新叠字，不重复烧额度；
+ * 3. 免费档有长读超时，超过 90s 视为不可用。
+ *
+ * 与参考实现的**刻意差异**：失败不静默退回程序化模板。这里的触发点是用户主动点击，
+ * 静默换成程序化封面等于骗人，必须把失败原因返回给界面。
+ *
+ * 请求走 `llm-caller` 的传输自动路由（代理↔直连），与嵌入请求同一套规则：
+ * 用户开着失效代理时，生图请求也要能落到直连，否则整条链路直接死。
+ */
+import axios from 'axios'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import type { AiCoverImageSettings } from '../../../src/global'
+import {
+  DEFAULT_COVER_NATIVE_STYLE,
+  DEFAULT_COVER_STYLE_PROMPT,
+  coverProviderMeta,
+  type CoverTextMode
+} from '../../../src/coverProviders'
+import {
+  AiServiceError,
+  axiosDirectOption,
+  axiosProxyOption,
+  errorCodeForStatus,
+  normalizeBaseUrl,
+  resolveTransportOrder,
+  runWithTransportFallback,
+  type ModelTransport
+} from './llm-caller'
+
+/** 免费档偶发长读超时（batch_ocr demo 遇过 180s×2），超过这个等待就该报错 */
+export const COVER_IMAGE_TIMEOUT_MS = 90_000
+/** 下载服务商返回的临时图片 URL 的超时 */
+const COVER_DOWNLOAD_TIMEOUT_MS = 30_000
+
+export interface CoverBackgroundResult {
+  blob: Buffer
+  cached: boolean
+  /** 背景缓存文件名（不含目录），排查与日志用 */
+  cacheFile: string
+}
+
+/** 生图相关的可展示错误（message 直接给用户看，不包内部堆栈） */
+export class CoverImageError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'CoverImageError'
+  }
+}
+
+/** 书名/作者进 prompt 前的清洗：去换行、模板噪音、控制长度（防 prompt 注入与超长） */
+export function sanitizeCoverSubject(raw: string | undefined, max = 80): string {
+  return String(raw ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[`${}<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max)
+}
+
+/**
+ * 拼生图 prompt。两种文字策略：
+ *
+ * - `overlay`（默认）：书名只作**主题线索**放句尾，并明确要求画面无任何文字——
+ *   书名出现在开头会被模型当成「要写的字」，这正是糊字的来源；
+ * - `native`：书名/作者用「」显式标注并限定「只出现这两处文字」，靠模型自身的
+ *   中文渲染能力排版（CogView-4 / Qwen-Image 这类）。错字风险由用户验收。
+ */
+export function buildCoverPrompt(
+  title: string,
+  author: string | undefined,
+  stylePrompt: string | undefined,
+  textMode: CoverTextMode = 'overlay'
+): string {
+  const subject = sanitizeCoverSubject(title) || '一本中文书'
+  const by = sanitizeCoverSubject(author, 40)
+
+  if (textMode === 'native') {
+    const style = (stylePrompt || '').trim() || DEFAULT_COVER_NATIVE_STYLE
+    return (
+      `${style}。书名：「${subject}」${by ? `；作者：「${by}」` : ''}。` +
+      '画面中只出现书名与作者这两处文字，不要添加副标题、出版社、英文、数字、印章或任何其他文字。'
+    )
+  }
+
+  const style = (stylePrompt || '').trim() || DEFAULT_COVER_STYLE_PROMPT
+  return `${style}。主题线索：${subject}${by ? `（${by}）` : ''}。画面中不要出现任何文字。`
+}
+
+/**
+ * 背景缓存键（内容寻址）：模型/尺寸/风格/书名/作者任一变化即视为不同封面。
+ * 换风格提示词后旧缓存自然失效，不需要手动清目录。
+ */
+export function coverBackgroundCacheKey(
+  cfg: Pick<AiCoverImageSettings, 'model' | 'size' | 'stylePrompt' | 'textMode'>,
+  title: string,
+  author: string
+): string {
+  // textMode 必须参与：同一本书的「纯背景」与「含字封面」是两张完全不同的图
+  const seed = [cfg.model, cfg.size, cfg.stylePrompt, cfg.textMode, title, author].join('|')
+  return createHash('sha1').update(seed, 'utf8').digest('hex').slice(0, 16)
+}
+
+/** 只认真正的图片字节：防把 JSON 错误体当 png 写进缓存 */
+function isImageBuffer(buf: Buffer): boolean {
+  if (buf.length < 12) return false
+  const png = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47
+  const jpg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff
+  const webp = buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP'
+  return png || jpg || webp
+}
+
+function writeFileAtomic(path: string, blob: Buffer): void {
+  const dir = dirname(path)
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`
+  writeFileSync(tmp, blob)
+  renameSync(tmp, path)
+}
+
+/** 从各家响应里取出图片：b64 优先，其次 url（硅基流动是 `images[].url`） */
+export function extractCoverImagePayload(data: unknown): { b64?: string; url?: string } {
+  const root = data as
+    | {
+        data?: Array<{ b64_json?: string; b64?: string; url?: string }>
+        images?: Array<{ b64_json?: string; b64?: string; url?: string }>
+      }
+    | undefined
+  const first = root?.data?.[0] ?? root?.images?.[0]
+  if (!first) return {}
+  const b64 =
+    typeof first.b64_json === 'string' ? first.b64_json : typeof first.b64 === 'string' ? first.b64 : ''
+  const url = typeof first.url === 'string' ? first.url : ''
+  return { ...(b64 ? { b64 } : {}), ...(url ? { url } : {}) }
+}
+
+/** HTTP 失败 → 可读中文（Key/额度/地址三类最常见，单独给建议） */
+function describeHttpFailure(status: number, body: unknown): string {
+  let detail = ''
+  if (typeof body === 'string') detail = body.slice(0, 200)
+  else if (body && typeof body === 'object') {
+    try {
+      detail = JSON.stringify(body).slice(0, 200)
+    } catch {
+      detail = ''
+    }
+  }
+  if (status === 401 || status === 403) {
+    return `生图服务鉴权失败（HTTP ${status}）：API Key 无效或无该模型权限${detail ? `｜${detail}` : ''}`
+  }
+  if (status === 429) return '生图服务额度或频率受限（HTTP 429），稍后再试或换一个生图源'
+  if (status === 404) {
+    return `生图端点不存在（HTTP 404）：检查 API 地址是否需要带 /v1 或 /v4${detail ? `｜${detail}` : ''}`
+  }
+  return `生图服务返回 HTTP ${status}${detail ? `：${detail}` : ''}`
+}
+
+function toCoverError(error: unknown): CoverImageError {
+  if (error instanceof CoverImageError) return error
+  if (error instanceof AiServiceError) {
+    if (error.code === 'network_error') {
+      return new CoverImageError('生图服务网络不可达（已尝试本机代理与直连）')
+    }
+    if (error.code === 'auth_failed') {
+      return new CoverImageError('生图服务鉴权失败：API Key 无效或无权限')
+    }
+    if (error.code === 'rate_limited') {
+      return new CoverImageError('生图服务额度或频率受限，稍后再试')
+    }
+    return new CoverImageError(error.message)
+  }
+  if (axios.isAxiosError(error)) {
+    if (error.code === 'ECONNABORTED' || /timeout/i.test(error.message)) {
+      return new CoverImageError(
+        `生图请求超时（>${Math.round(COVER_IMAGE_TIMEOUT_MS / 1000)}s），免费档偶发长读超时，可重试或换源`
+      )
+    }
+    if (error.response) {
+      return new CoverImageError(describeHttpFailure(error.response.status, error.response.data))
+    }
+    const reason = error.cause ? String((error.cause as { message?: string }).message || '') : ''
+    return new CoverImageError(`生图服务网络不可达（已尝试本机代理与直连）${reason ? `：${reason}` : ''}`)
+  }
+  if (error instanceof Error) return new CoverImageError(error.message)
+  return new CoverImageError(String(error))
+}
+
+/** 一次 POST（按传输通道分派；axios 隐式读 env 代理被显式关掉） */
+async function postImagesOnce(
+  transport: ModelTransport,
+  url: string,
+  body: Record<string, unknown>,
+  headers: Record<string, string>
+): Promise<unknown> {
+  try {
+    const resp = await axios.post(url, body, {
+      headers,
+      timeout: COVER_IMAGE_TIMEOUT_MS,
+      ...(transport === 'proxy' ? axiosProxyOption() : axiosDirectOption())
+    })
+    return resp.data
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response) {
+      throw new AiServiceError(
+        errorCodeForStatus(error.response.status),
+        describeHttpFailure(error.response.status, error.response.data),
+        error.response.status
+      )
+    }
+    // 网络层失败归一成 AiServiceError，传输编排才会换另一条通道重试
+    if (error instanceof AiServiceError) throw error
+    throw new AiServiceError('network_error', toCoverError(error).message)
+  }
+}
+
+/** 下载服务商返回的临时 URL（硅基流动 url 只有 1 小时有效，必须立刻转存） */
+async function downloadImageOnce(transport: ModelTransport, url: string): Promise<Buffer> {
+  try {
+    const resp = await axios.get(url, {
+      responseType: 'arraybuffer',
+      timeout: COVER_DOWNLOAD_TIMEOUT_MS,
+      maxRedirects: 3,
+      ...(transport === 'proxy' ? axiosProxyOption() : axiosDirectOption())
+    })
+    return Buffer.from(resp.data as ArrayBuffer)
+  } catch (error) {
+    throw new AiServiceError('network_error', `下载生成的图片失败：${toCoverError(error).message}`)
+  }
+}
+
+function validateConfig(cfg: AiCoverImageSettings): void {
+  if (!cfg.apiKey?.trim()) throw new CoverImageError('未填写生图 API Key（设置 → 模型 → 封面插画）')
+  if (!cfg.baseUrl?.trim()) throw new CoverImageError('未填写生图 API 地址')
+  if (!cfg.model?.trim()) throw new CoverImageError('未填写生图模型名')
+}
+
+function buildRequestBody(cfg: AiCoverImageSettings, prompt: string): Record<string, unknown> {
+  const meta = coverProviderMeta(cfg.provider)
+  const body: Record<string, unknown> = {
+    model: cfg.model,
+    prompt,
+    // 尺寸字段名按源区分（硅基流动是 image_size）——写错不报错，只会拿到方图
+    [meta.sizeField]: cfg.size
+  }
+  // 不支持的源带上 response_format 会 400，按源声明而不是一律带
+  if (meta.supportsB64) body.response_format = 'b64_json'
+  return body
+}
+
+/** 发一次生图请求并拿到图片字节（不含缓存逻辑） */
+async function requestCoverImage(cfg: AiCoverImageSettings, prompt: string): Promise<Buffer> {
+  const url = `${normalizeBaseUrl(cfg.baseUrl)}/images/generations`
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${cfg.apiKey}`,
+    'Content-Type': 'application/json'
+  }
+  // 硅基流动默认给图打显式「AI 生成」水印；传 0 关闭（本应用会自行叠字，属下游加工）
+  if (cfg.provider === 'siliconflow') headers['X-Enable-Watermark'] = '0'
+
+  try {
+    const order = resolveTransportOrder(cfg.baseUrl)
+    const payload = await runWithTransportFallback(
+      order,
+      cfg.baseUrl,
+      new AbortController().signal,
+      (kind) => postImagesOnce(kind, url, buildRequestBody(cfg, prompt), headers)
+    )
+
+    const { b64, url: imageUrl } = extractCoverImagePayload(payload)
+    let blob: Buffer
+    if (b64) {
+      blob = Buffer.from(b64, 'base64')
+    } else if (imageUrl) {
+      // 临时 URL 可能在另一个 host 上，按它自己的传输记忆选通道
+      blob = await runWithTransportFallback(
+        resolveTransportOrder(imageUrl),
+        imageUrl,
+        new AbortController().signal,
+        (kind) => downloadImageOnce(kind, imageUrl)
+      )
+    } else {
+      throw new CoverImageError('生图服务返回里没有图片（既无 b64_json 也无 url），检查模型是否为生图模型')
+    }
+
+    if (!isImageBuffer(blob)) {
+      throw new CoverImageError('生图服务返回的内容不是图片，已丢弃（未写入缓存）')
+    }
+    return blob
+  } catch (error) {
+    throw toCoverError(error)
+  }
+}
+
+/** 同一份缓存键的并发请求只发一次（批量里同一本书被连点两次不重复烧额度） */
+const inflight = new Map<string, Promise<CoverBackgroundResult>>()
+
+/**
+ * 取 AI 背景图（先查缓存）。失败抛 `CoverImageError`，由 IPC 层转成 `{ok:false, error}`。
+ *
+ * `cacheDir` = 数据目录下的 `covers/`：背景落 `covers/ai-bg/<key>.png`，
+ * 与最终封面 `<bookId>.png` 分开，换书/换书名不会互相覆盖。
+ */
+export async function generateCoverBackground(
+  cfg: AiCoverImageSettings,
+  subject: { title: string; author?: string },
+  options: { cacheDir: string; ignoreCache?: boolean }
+): Promise<CoverBackgroundResult> {
+  validateConfig(cfg)
+  const title = sanitizeCoverSubject(subject.title) || '未命名'
+  const author = sanitizeCoverSubject(subject.author, 40)
+  const key = coverBackgroundCacheKey(cfg, title, author)
+  const cacheFile = `${key}.png`
+  const cachePath = join(options.cacheDir, 'ai-bg', cacheFile)
+
+  if (!options.ignoreCache && existsSync(cachePath)) {
+    const blob = readFileSync(cachePath)
+    // 半截/损坏缓存当 miss 重生成，不让坏文件永久卡住这本书
+    if (blob.length > 0 && isImageBuffer(blob)) return { blob, cached: true, cacheFile }
+  }
+
+  const running = inflight.get(cachePath)
+  if (running) {
+    const shared = await running
+    return { ...shared, cached: true }
+  }
+
+  const task = (async (): Promise<CoverBackgroundResult> => {
+    const blob = await requestCoverImage(
+      cfg,
+      buildCoverPrompt(title, author, cfg.stylePrompt, cfg.textMode)
+    )
+    writeFileAtomic(cachePath, blob)
+    return { blob, cached: false, cacheFile }
+  })()
+
+  inflight.set(cachePath, task)
+  try {
+    return await task
+  } finally {
+    inflight.delete(cachePath)
+  }
+}
+
+/** 设置页「测试生成」：不写缓存、用固定示例书名 */
+export async function testCoverBackground(cfg: AiCoverImageSettings): Promise<Buffer> {
+  validateConfig(cfg)
+  return requestCoverImage(cfg, buildCoverPrompt('示例书名', '', cfg.stylePrompt, cfg.textMode))
+}

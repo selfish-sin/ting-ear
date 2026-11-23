@@ -12,7 +12,8 @@ import {
   COVER_PROVIDERS,
   DEFAULT_COVER_STYLE_PROMPT,
   coverProviderMeta,
-  isCoverProviderId
+  isCoverProviderId,
+  normalizeCoverTextMode
 } from './coverProviders'
 
 import {
@@ -193,7 +194,9 @@ export const AI_DEFAULTS: AiSettings = {
     apiKey: '',
     model: COVER_PROVIDERS.sensenova.defaultModel,
     size: COVER_PROVIDERS.sensenova.sizePresets[0],
-    stylePrompt: DEFAULT_COVER_STYLE_PROMPT
+    stylePrompt: DEFAULT_COVER_STYLE_PROMPT,
+    // 默认背景 + 叠字：文字一定正确，不赌模型的中文渲染能力
+    textMode: 'overlay'
   },
   webSearch: {
     enabled: false,
@@ -530,6 +533,7 @@ export function normalizeCoverImageSettings(
     model,
     size,
     stylePrompt,
+    textMode: normalizeCoverTextMode(input?.textMode),
     apiKey: typeof input?.apiKey === 'string' ? input.apiKey.trim() : ''
   }
 }

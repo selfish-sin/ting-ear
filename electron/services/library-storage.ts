@@ -282,6 +282,30 @@ export class LibraryStorage {
     }
   }
 
+  /**
+   * 只更新索引里的封面字段（不读/不写单书全文）。
+   *
+   * 为什么必须写索引：书架里的书多数是**未加载的 stub**，渲染层 `updateBook` 对
+   * `!sentences.length` 的书只改内存不落盘。若不写索引，重启后 `coverSource`
+   * 丢失 → `ai`/`custom` 封面会被「重新生成全部封面」当成 `auto` 覆盖掉。
+   * 各加载路径都以 entry 字段优先（`entry.coverSource ?? file.coverSource`），
+   * 所以只改索引即可生效。
+   */
+  updateBookCover(
+    bookId: string,
+    coverPath: string,
+    coverSource: BookData['coverSource']
+  ): boolean {
+    assertSafeBookId(bookId)
+    const index = this.loadIndex()
+    const entry = index.find((e) => e.id === bookId)
+    if (!entry) return false
+    entry.coverPath = coverPath
+    entry.coverSource = coverSource
+    this.saveIndex(index)
+    return true
+  }
+
   /** 轻量读章数（只走索引，不读全文）：全书会话大纲缺口占比判定用 */
   getChapterCount(bookId: string): number {
     return this.loadIndex().find((e) => e.id === bookId)?.chapterCount ?? 0

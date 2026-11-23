@@ -31,6 +31,16 @@ export interface CoverProviderMeta {
    * 不支持的源带上它会 400，所以按源声明而不是一律带。
    */
   supportsB64: boolean
+  /**
+   * 该源**默认模型**的中文文字渲染能力。
+   * - `strong`：官方明确支持画面内文字生成（如智谱 CogView-4 宣称首个可生成汉字），
+   *   可用「AI 直接出含书名封面」模式；
+   * - `basic`：无文字渲染保证，画中文极易糊字/错字，建议只用背景 + 程序叠字。
+   * 用户手填更强模型（如硅基 Qwen-Image）时可无视该建议，UI 只作提示不拦截。
+   */
+  textRendering: 'strong' | 'basic'
+  /** 文字能力的一句话说明（UI 提示用，写清默认模型与可换模型） */
+  textRenderingNote: string
   /** 设置页尺寸下拉候选（第一个为默认） */
   sizePresets: string[]
   /** 额度/价格说明（写「以服务商价格页为准」，别把易变价格写成硬承诺） */
@@ -50,6 +60,8 @@ export const COVER_PROVIDERS: Record<CoverProviderId, CoverProviderMeta> = {
     defaultModel: 'sensenova-u1.5-lite',
     sizeField: 'size',
     supportsB64: true,
+    textRendering: 'basic',
+    textRenderingNote: 'u1.5-lite 无中文文字渲染保证，建议用「背景 + 程序叠字」',
     sizePresets: ['1024x1536', '1024x1024', '768x1344'],
     pricing: 'u1.5-lite 免费档有较高频次额度，以服务商价格页为准',
     applyUrl: 'https://platform.sensenova.cn/',
@@ -63,6 +75,8 @@ export const COVER_PROVIDERS: Record<CoverProviderId, CoverProviderMeta> = {
     defaultModel: 'Kwai-Kolors/Kolors',
     sizeField: 'image_size',
     supportsB64: false,
+    textRendering: 'basic',
+    textRenderingNote: '默认 Kolors 无文字渲染保证；手填 Qwen/Qwen-Image 可显著提升中文文字准确度',
     sizePresets: ['960x1280', '1024x1024', '1056x1584'],
     pricing: 'Kwai-Kolors/Kolors 免费；Z-Image-Turbo 等按张计费，以价格页为准',
     applyUrl: 'https://cloud.siliconflow.cn/account/ak',
@@ -76,6 +90,8 @@ export const COVER_PROVIDERS: Record<CoverProviderId, CoverProviderMeta> = {
     defaultModel: 'cogview-4-250304',
     sizeField: 'size',
     supportsB64: false,
+    textRendering: 'strong',
+    textRenderingNote: 'CogView-4 官方支持画面内汉字生成，适合「AI 直接出含书名封面」',
     sizePresets: ['864x1152', '1024x1024', '768x1344'],
     pricing: 'cogview-4 约 0.06 元/张；cogview-3-flash 为免费模型，以价格页为准',
     applyUrl: 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys',
@@ -89,6 +105,8 @@ export const COVER_PROVIDERS: Record<CoverProviderId, CoverProviderMeta> = {
     defaultModel: '',
     sizeField: 'size',
     supportsB64: true,
+    textRendering: 'basic',
+    textRenderingNote: '无法预知所接模型能力：文字模式请先「测试生成」确认书名没糊',
     sizePresets: ['1024x1536', '1024x1024', '768x1344'],
     pricing: '按所用服务计费',
     applyUrl: '',
@@ -103,6 +121,41 @@ export const COVER_PROVIDERS: Record<CoverProviderId, CoverProviderMeta> = {
 export const DEFAULT_COVER_STYLE_PROMPT =
   '极简书籍封面背景插画，纯背景，不含任何文字、字母、数字、水印、印章、logo，' +
   '低饱和古典配色，大量留白，竖版构图，画面满铺到边缘，四周无留白边框'
+
+/**
+ * native 模式的风格模板：此时**要求**模型把书名画进画面，所以必须写清排版与
+ * 「不得错字/缺笔/多余文字」。能力弱的模型会在这一步暴露（糊字、错字、多字），
+ * UI 只提示不拦截——用户自己看结果决定。
+ */
+export const DEFAULT_COVER_NATIVE_STYLE =
+  '专业中文书籍封面设计，竖版构图，画面完整包含书名与作者排版；' +
+  '书名竖排居中偏上，字体清晰、笔画完整，不得出现错字、缺笔、乱码或多余文字；' +
+  '作者名置于书名左下方，字号明显小于书名；' +
+  '低饱和高级配色，留白克制，画面铺满边缘，四周无边框'
+
+/** 封面文字策略：背景 + 程序叠字（稳） / AI 直接出完整封面（可能错字） */
+export type CoverTextMode = 'overlay' | 'native'
+
+export const COVER_TEXT_MODES: Array<{
+  id: CoverTextMode
+  name: string
+  description: string
+}> = [
+  {
+    id: 'overlay',
+    name: '背景 + 程序叠字',
+    description: 'AI 只画插画，书名/作者由程序排版：文字 100% 正确，所有模型都适用'
+  },
+  {
+    id: 'native',
+    name: 'AI 直接出完整封面',
+    description: '书名交给模型画进画面，视觉更一体；需文字能力强的模型，可能出现错字'
+  }
+]
+
+export function normalizeCoverTextMode(value: unknown): CoverTextMode {
+  return value === 'native' ? 'native' : 'overlay'
+}
 
 export const COVER_PROVIDER_IDS: CoverProviderId[] = ['sensenova', 'siliconflow', 'zhipu', 'custom']
 

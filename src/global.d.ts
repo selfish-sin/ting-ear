@@ -7,7 +7,7 @@ import type {
   SearchProviderConfigs,
   SearchProviderId
 } from './searchProviders'
-import type { CoverProviderId } from './coverProviders'
+import type { CoverProviderId, CoverTextMode } from './coverProviders'
 import type { WebSearchChannelBundle } from './searchChannelBundle'
 
 /** 音色描述（与后端 adapter.TTSVoice 对齐，仅渲染层使用） */
@@ -1282,9 +1282,11 @@ export interface Api {
   }>
 
   // Cover operations
+  /** source 决定封面来源：ai/custom 不会被「重新生成全部封面」覆盖（缺省 auto） */
   saveCover: (
     bookId: string,
-    dataUrl: string
+    dataUrl: string,
+    source?: 'auto' | 'custom' | 'ai'
   ) => Promise<{ success: boolean; coverPath?: string; error?: string }>
   uploadCover: (bookId: string) => Promise<{ success: boolean; coverPath?: string; error?: string }>
   getCoverDataUrl: (bookId: string) => Promise<string | null>
@@ -1964,6 +1966,13 @@ export interface AiCoverImageSettings {
   size: string
   /** 风格提示词（画面描述）；书名/作者由主进程追加为主题线索 */
   stylePrompt: string
+  /**
+   * 文字策略：
+   * - `overlay`（默认）：AI 只画背景，书名/作者由渲染层 canvas 叠加，文字一定正确；
+   * - `native`：书名交给生图模型直接画进画面，视觉更一体，但可能错字/糊字，
+   *   只建议配 CogView-4 / Qwen-Image 这类有文字渲染能力的模型。
+   */
+  textMode: CoverTextMode
 }
 
 /** 单次 AI 封面生成的返回（IPC 不抛异常，失败走 ok/error） */
@@ -1976,6 +1985,11 @@ export interface AiCoverGenerateResult {
   cached?: boolean
   /** 背景缓存文件名（排查用） */
   cacheFile?: string
+  /**
+   * 本次实际使用的文字策略（由主进程配置决定，渲染层据此决定是否叠字）。
+   * 不让渲染层自己读配置：设置可能刚改未保存，两边判断会不一致。
+   */
+  textMode?: CoverTextMode
 }
 
 export interface AiSettings {

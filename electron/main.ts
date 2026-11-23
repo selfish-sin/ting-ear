@@ -72,6 +72,7 @@ import { SettingsService } from './services/settings-service'
 import { EngineManager } from './services/tts-engines/engine-manager'
 import { EdgeAdapter } from './services/tts-engines/edge-adapter'
 import { registerOcrHandlers, preheatOcr } from './ipc/ocrHandlers'
+import { registerCoverAiHandlers } from './ipc/coverAiHandlers'
 import { registerTextCleanHandlers } from './ipc/textCleanHandlers'
 import { registerSubtitleHandlers } from './ipc/subtitleHandlers'
 import { SHORTCUT_ACTION_LIST, normalizeShortcuts } from '../src/shortcuts'
@@ -513,6 +514,7 @@ app.whenReady().then(async () => {
   registerWikiHandlers(settingsService, logService)
   registerFloatingBallHandlers(logService)
   registerOcrHandlers(logService)
+  registerCoverAiHandlers(settingsService, logService)
   registerTextCleanHandlers(settingsService, logService)
   registerSubtitleHandlers(logService)
 

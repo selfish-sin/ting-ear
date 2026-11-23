@@ -1,7 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { BookDeleteResult } from '../src/global'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { AtlasProgress, PlayerSnapshot, SubtitleStyle } from '../src/global'
+import type {
+  AiCoverImageSettings,
+  AtlasProgress,
+  PlayerSnapshot,
+  SubtitleStyle
+} from '../src/global'
 import { MEMORY_DREAM_CHANNELS } from './services/ai/memory-dream-contract'
 
 // Custom APIs for renderer
@@ -59,9 +64,16 @@ const api = {
     ipcRenderer.invoke('file:importProofread', bookId, filePath),
 
   // === Cover operations ===
-  saveCover: (bookId: string, dataUrl: string) => ipcRenderer.invoke('cover:save', bookId, dataUrl),
+  saveCover: (bookId: string, dataUrl: string, source?: 'auto' | 'custom' | 'ai') =>
+    ipcRenderer.invoke('cover:save', bookId, dataUrl, source),
   uploadCover: (bookId: string) => ipcRenderer.invoke('cover:upload', bookId),
   getCoverDataUrl: (bookId: string) => ipcRenderer.invoke('cover:getDataUrl', bookId),
+  /** AI 生成封面**背景**（不含文字）；渲染层叠字后走 saveCover */
+  generateAiCover: (bookId: string, input: { title: string; author?: string; ignoreCache?: boolean }) =>
+    ipcRenderer.invoke('cover:aiGenerate', bookId, input),
+  /** 用（可未保存的）草稿配置试生成示例图，供设置页预览 */
+  testAiCover: (draft?: Partial<AiCoverImageSettings>) =>
+    ipcRenderer.invoke('cover:aiTest', draft),
 
   // === TTS operations ===
   ttsSynthesize: (text: string, voice: string, speed: number, volume: number, engineId?: string) =>

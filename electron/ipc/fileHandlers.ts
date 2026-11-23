@@ -803,13 +803,18 @@ export function registerFileHandlers(
   }
 
   // Save a cover image (base64 data URL or file path) for a book
-  ipcMain.handle('cover:save', async (_event, bookId: string, dataUrl: string) => {
+  ipcMain.handle('cover:save', async (_event, bookId: string, dataUrl: string, source?: string) => {
     if (!isBookId(bookId)) return { success: false, error: '无效书籍 ID' }
+    // 来源决定「重新生成全部封面」会不会覆盖它：ai/custom 都不该被程序化批量重画
+    const coverSource: 'auto' | 'custom' | 'ai' =
+      source === 'ai' ? 'ai' : source === 'custom' ? 'custom' : 'auto'
     try {
       const base64Data = dataUrl.replace(/^data:image\/\w+;base64,/, '')
       const buf = Buffer.from(base64Data, 'base64')
       const coverPath = join(getCoversDir(), `${bookId}.png`)
       writeFileSync(coverPath, buf)
+      // 书架里多数是未加载的 stub，渲染层 updateBook 不会落盘 → 必须写索引
+      libraryStorage.updateBookCover(bookId, coverPath, coverSource)
       return { success: true, coverPath }
     } catch (error) {
       return { success: false, error: String(error) }
@@ -836,6 +841,8 @@ export function registerFileHandlers(
       const coverPath = join(getCoversDir(), `${bookId}.png`)
       const imgBuf = readFileSync(srcPath)
       writeFileSync(coverPath, imgBuf)
+      // 用户上传的封面不能被「重新生成全部封面」覆盖
+      libraryStorage.updateBookCover(bookId, coverPath, 'custom')
       return { success: true, coverPath }
     } catch (error) {
       return { success: false, error: String(error) }
