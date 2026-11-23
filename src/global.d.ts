@@ -1093,6 +1093,8 @@ export interface Api {
     models?: string[]
     error?: string
   }>
+  /** 检测思考模式：先判断是否思考型，再试禁用参数是否生效（真实小请求，max_tokens=64） */
+  aiThinkingProbe: (config: AiLlmSettings) => Promise<AiThinkingProbeResult>
   aiOutlineGenerate: (request: ChapterOutlineGenerateRequest) => Promise<{
     success: boolean
     record?: ChapterOutlineRecord
@@ -1908,6 +1910,34 @@ export interface AiLlmSettings {
   fallbackModel: string
   temperature: number
   timeoutMs: number
+  /**
+   * 运行期注入（不是用户手填字段）：由 `resolveEngine` 从 `AiSettings.disableThinking`
+   * 带下来。true = 对已适配厂商下发「禁用思考」参数，避免 reasoning 吃掉输出预算。
+   */
+  disableThinking?: boolean
+}
+
+/** 「检测思考」的分类结论 */
+export type AiThinkingProbeKind = 'not-thinking' | 'off-ok' | 'ignored' | 'refused' | 'error'
+
+/**
+ * 「检测思考」结果。会真实打 1~2 次极小的对话请求（max_tokens=64），用于回答两个问题：
+ * 1. 这个模型是不是思考型（不带参数时 reasoning_tokens > 0）
+ * 2. 若是，厂商认不认 `thinking:{type:'disabled'}`（生效 / 被忽略 / 直接拒绝）
+ */
+export interface AiThinkingProbeResult {
+  ok: boolean
+  kind: AiThinkingProbeKind
+  /** 给用户看的一句话结论 */
+  message: string
+  /** 探测耗时（所有请求合计） */
+  latencyMs: number
+  /** 是否思考型 */
+  thinking?: boolean
+  /** 带禁用参数后的 reasoning_tokens；refused 时为空 */
+  reasoningTokens?: number
+  /** 失败时的原始错误片段 */
+  detail?: string
 }
 
 export type AiProvider = 'openai' | 'zhipu' | 'volcengine' | 'deepseek' | 'siliconflow' | 'dashscope' | 'moonshot' | 'spark' | 'other'
@@ -2020,6 +2050,15 @@ export interface AiSettings {
     /** 辅助任务（大纲生成 / AI 章节名 / 推荐追问 / 标题精修 / 网页综合）引擎；'auto' = 跟随对话引擎 */
     aux: string
   }
+  /**
+   * 全局「关闭模型思考（thinking）」开关（默认关）。
+   *
+   * 思考型模型的 reasoning 也计入 max_tokens 输出预算：封面意象（2000）、推荐追问（200）、
+   * AI 章节名（48）这类小预算任务会被推理吃光，表现为「返回成功但正文为空」。
+   * 开启后对已适配厂商（智谱/火山/通义/书生等）下发禁用参数；未适配厂商用设置页
+   * 「检测思考」按钮先探测再决定，不会盲目下发导致 400。
+   */
+  disableThinking?: boolean
   /** 真 MCP 宿主（stdio/HTTP） */
   mcp: AiMcpSettings
   /** 工具调用 agent */

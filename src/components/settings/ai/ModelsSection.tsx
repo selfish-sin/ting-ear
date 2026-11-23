@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import {
+  BrainCircuit,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -17,7 +18,8 @@ import type {
   AiEmbeddingEngine,
   AiEngine,
   AiProvider,
-  AiSettings
+  AiSettings,
+  AiThinkingProbeResult
 } from '../../../global'
 import { AI_DEFAULTS, embeddingEngineToSettings, resolveCoverEngine } from '../../../aiSettings'
 import {
@@ -55,6 +57,15 @@ import type { AsyncState } from './shared'
 interface Props {
   value: AiSettings
   onChange: (value: AiSettings) => void
+}
+
+/** 「检测思考」结果的配色：能用=绿，需要人工处理=琥珀，失败=红 */
+function thinkingTone(result: AiThinkingProbeResult): string {
+  if (!result.ok || result.kind === 'error') return 'text-red-500'
+  if (result.kind === 'off-ok' || result.kind === 'not-thinking') {
+    return 'text-emerald-600 dark:text-emerald-400'
+  }
+  return 'text-amber-600 dark:text-amber-400'
 }
 
 interface ModelComboInputProps {
@@ -141,6 +152,10 @@ export default function ModelsSection({ value, onChange }: Props) {
   const [modelsMap, setModelsMap] = useState<Record<string, string[]>>({})
   const [modelsState, setModelsState] = useState<Record<string, AsyncState>>({})
   const [testState, setTestState] = useState<Record<string, AsyncState>>({})
+  /** 「检测思考」结果：按引擎 id 缓存（点一次探一次，含 is-thinking / 禁用参数是否生效） */
+  const [thinkingState, setThinkingState] = useState<Record<string, AiThinkingProbeResult>>({})
+  /** 正在检测的引擎 id（null = 没有在跑） */
+  const [thinkingBusy, setThinkingBusy] = useState<string | null>(null)
   const [embedTest, setEmbedTest] = useState<AsyncState>({ status: 'idle' })
   const [embedModels, setEmbedModels] = useState<string[]>([])
   const [embedModelsState, setEmbedModelsState] = useState<AsyncState>({ status: 'idle' })
@@ -420,6 +435,30 @@ export default function ModelsSection({ value, onChange }: Props) {
         ...prev,
         [engine.id]: { status: 'fail', error: error instanceof Error ? error.message : String(error) }
       }))
+    }
+  }
+
+  /**
+   * 检测思考：真实打 1~2 次极小请求（max_tokens=64）。
+   * 目的不是"能不能连"，而是回答两件事：是不是思考型、禁用参数在这个平台上生效吗。
+   */
+  const probeThinking = async (engine: AiEngine) => {
+    setThinkingBusy(engine.id)
+    try {
+      const result = await window.api.aiThinkingProbe(engine)
+      setThinkingState((prev) => ({ ...prev, [engine.id]: result }))
+    } catch (error) {
+      setThinkingState((prev) => ({
+        ...prev,
+        [engine.id]: {
+          ok: false,
+          kind: 'error',
+          message: error instanceof Error ? error.message : String(error),
+          latencyMs: 0
+        }
+      }))
+    } finally {
+      setThinkingBusy(null)
     }
   }
 
@@ -755,10 +794,32 @@ export default function ModelsSection({ value, onChange }: Props) {
                       <Zap className="h-3.5 w-3.5" />
                       测试连接
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => void probeThinking(editingEngine)}
+                      disabled={thinkingBusy === editingEngine.id}
+                      className={settingsFieldBtnClass}
+                      title="真实发一次极小请求，判断是否思考型、以及能否关闭思考"
+                    >
+                      <BrainCircuit
+                        className={`h-3.5 w-3.5 ${
+                          thinkingBusy === editingEngine.id ? 'animate-pulse' : ''
+                        }`}
+                      />
+                      检测思考
+                    </button>
                   </div>
                   <p className="text-[10px] text-fg-subtle">
                     可直接输入任意模型名，不限于下拉列表
                   </p>
+                  {thinkingState[editingEngine.id] && (
+                    <p className={`text-[10px] ${thinkingTone(thinkingState[editingEngine.id])}`}>
+                      思考模式：{thinkingState[editingEngine.id].message}
+                      {thinkingState[editingEngine.id].latencyMs > 0
+                        ? `（${thinkingState[editingEngine.id].latencyMs}ms）`
+                        : ''}
+                    </p>
+                  )}
 
                   {(mState?.status === 'fail' ||
                     tState?.status === 'fail' ||
@@ -869,6 +930,35 @@ export default function ModelsSection({ value, onChange }: Props) {
         <p className="text-[10px] text-fg-subtle">
           辅助任务建议选免费或便宜档（如 glm-4-flash、deepseek-v4-flash），省 token 也够用；大纲生成按此引擎执行。
         </p>
+
+        {/* 思考模式：思考型模型的 reasoning 也占输出预算，小任务会「成功但正文为空」 */}
+        <div className="rounded-lg border border-line/60 p-2.5" data-settings-anchor="ai-thinking">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <span className="text-xs font-medium text-fg">关闭模型思考（thinking）</span>
+              <p className="mt-0.5 text-[10px] leading-relaxed text-fg-subtle">
+                思考型模型的推理也会算进 max_tokens：封面意象、推荐追问、AI 章节名这类小预算任务会
+                「请求成功但正文为空」。打开后对已适配厂商（智谱 / 火山 / 通义 / 书生等）自动下发禁思考参数；
+                其他厂商先在引擎卡里点「检测思考」确认，别盲开。
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={value.disableThinking === true}
+              onClick={() => onChange({ ...value, disableThinking: !value.disableThinking })}
+              className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${
+                value.disableThinking ? 'bg-primary' : 'bg-surface-muted dark:bg-surface/20'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 h-4 w-4 rounded-full bg-canvas shadow transition-all ${
+                  value.disableThinking ? 'left-[18px]' : 'left-0.5'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
 
         {/* 嵌入模型：多台卡片 + 新增，ingest 用下面选中的那一台 */}
         <div data-settings-anchor="embedding" className="space-y-2">

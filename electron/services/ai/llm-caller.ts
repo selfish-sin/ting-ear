@@ -1,4 +1,4 @@
-import type { AiLlmSettings, AiPromptMessage } from '../../../src/global'
+import type { AiLlmSettings, AiPromptMessage, AiThinkingProbeResult } from '../../../src/global'
 import axios from 'axios'
 import { detectProvider } from '../../../src/aiProvider'
 
@@ -132,7 +132,117 @@ export function thinkingDisabledParams(
   if (provider === 'dashscope') return { enable_thinking: false }
   if (provider === 'zhipu' || provider === 'volcengine') return { thinking: { type: 'disabled' } }
   if (provider === 'other' && /qwen3|qwq/i.test(model)) return { enable_thinking: false }
+  // 书生（intern-ai）网关：thinking:{type:'disabled'} 实测生效——deepseek-v4.1-flash-1017
+  // 在 480 预算下 reasoning=0、2.8s 出完整正文；enable_thinking:false 会被忽略（不要用）。
+  if (/intern-ai\.org\.cn/i.test(baseUrl)) return { thinking: { type: 'disabled' } }
   return null
+}
+
+/**
+ * 检测模型是否思考型、以及厂商认不认「禁用思考」参数（设置页「检测思考」按钮调它）。
+ *
+ * 为什么需要它：`thinkingDisabledParams` 是按厂商硬编码的白名单，没列到的厂一律不下发
+ * （怕 400 打断请求）。但「没列到」不等于「不支持」——书生的代理网关就认
+ * `thinking:{type:'disabled'}`。让用户点一下探测，比在代码里替所有厂商赌命靠谱。
+ *
+ * 省额度：先打一次不带参数的极小请求判断是否思考型；确认是思考型才打第二次。
+ * 非思考型模型只花 1 次请求（max_tokens=64）。
+ */
+export async function probeThinkingSupport(
+  config: AiLlmSettings
+): Promise<AiThinkingProbeResult> {
+  const started = Date.now()
+  const url = endpoint(config.baseUrl)
+  const timeout = Math.min(30_000, Math.max(5_000, config.timeoutMs || 15_000))
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (config.apiKey) headers.authorization = `Bearer ${config.apiKey}`
+
+  const call = async (extra?: Record<string, unknown>) => {
+    const response = await axios.post(
+      url,
+      {
+        model: config.model,
+        messages: [{ role: 'user', content: '只回复两个字母：ok' }],
+        max_tokens: 64,
+        temperature: 0,
+        stream: false,
+        ...(extra ?? {})
+      },
+      { headers, timeout, validateStatus: () => true }
+    )
+    const data = response.data as {
+      usage?: { completion_tokens_details?: { reasoning_tokens?: number } }
+      choices?: Array<{ message?: { content?: string } }>
+      error?: { message?: string }
+    }
+    return {
+      status: Number(response.status) || 0,
+      reasoning: Number(data?.usage?.completion_tokens_details?.reasoning_tokens) || 0,
+      content: String(data?.choices?.[0]?.message?.content ?? ''),
+      errorText: String(data?.error?.message ?? '')
+    }
+  }
+
+  try {
+    const baseline = await call()
+    if (baseline.status >= 400) {
+      return {
+        ok: false,
+        kind: 'error',
+        message: `请求失败（HTTP ${baseline.status}）：${baseline.errorText || '模型或地址不可用'}`,
+        latencyMs: Date.now() - started,
+        detail: baseline.errorText
+      }
+    }
+    if (baseline.reasoning <= 0) {
+      return {
+        ok: true,
+        kind: 'not-thinking',
+        message: '非思考型模型，不占推理预算，直接用即可',
+        latencyMs: Date.now() - started,
+        thinking: false
+      }
+    }
+
+    const disabled = await call({ thinking: { type: 'disabled' } })
+    if (disabled.status >= 400) {
+      return {
+        ok: true,
+        kind: 'refused',
+        message: `思考型；平台拒绝禁用参数（HTTP ${disabled.status}），只能保留思考或换模型`,
+        latencyMs: Date.now() - started,
+        thinking: true,
+        detail: disabled.errorText
+      }
+    }
+    if (disabled.reasoning > 0) {
+      return {
+        ok: true,
+        kind: 'ignored',
+        message: `思考型；禁用参数被忽略（仍有 ${disabled.reasoning} 推理 token），需放大 max_tokens 或换模型`,
+        latencyMs: Date.now() - started,
+        thinking: true,
+        reasoningTokens: disabled.reasoning
+      }
+    }
+    return {
+      ok: true,
+      kind: 'off-ok',
+      message: '思考型；禁用参数生效，可打开「关闭模型思考」',
+      latencyMs: Date.now() - started,
+      thinking: true,
+      reasoningTokens: 0
+    }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    return {
+      ok: false,
+      kind: 'error',
+      message: `检测失败：${detail}`,
+      latencyMs: Date.now() - started,
+      detail
+    }
+  }
 }
 
 /**
@@ -790,9 +900,12 @@ async function* requestModel(
   const tools = options?.tools
   const maxTokens = options?.maxTokens
   const toolChoice = options?.toolChoice
-  const thinkingOff = options?.disableThinking
-    ? thinkingDisabledParams(config.baseUrl, model)
-    : null
+  // 两个开关取并集：会话级（聊天页「思考 关」按钮）或全局（设置 → 模型）任一开启都关思考。
+  // 不用 ?? 让会话的 false 覆盖全局 true——否则用户在设置里打开的开关对聊天不生效。
+  const thinkingOff =
+    options?.disableThinking === true || config.disableThinking === true
+      ? thinkingDisabledParams(config.baseUrl, model)
+      : null
 
   const controller = new AbortController()
   const onAbort = () => controller.abort()
@@ -947,9 +1060,12 @@ async function* requestModelViaAxios(
   const tools = options?.tools
   const maxTokens = options?.maxTokens
   const toolChoice = options?.toolChoice
-  const thinkingOff = options?.disableThinking
-    ? thinkingDisabledParams(config.baseUrl, model)
-    : null
+  // 两个开关取并集：会话级（聊天页「思考 关」按钮）或全局（设置 → 模型）任一开启都关思考。
+  // 不用 ?? 让会话的 false 覆盖全局 true——否则用户在设置里打开的开关对聊天不生效。
+  const thinkingOff =
+    options?.disableThinking === true || config.disableThinking === true
+      ? thinkingDisabledParams(config.baseUrl, model)
+      : null
   const controller = new AbortController()
   const onAbort = () => controller.abort()
   if (signal.aborted) controller.abort()

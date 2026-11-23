@@ -343,6 +343,8 @@ const api = {
   },
   aiListModels: (config: unknown) => ipcRenderer.invoke('ai:models:list', config),
   aiTestModel: (config: unknown) => ipcRenderer.invoke('ai:model:test', config),
+  /** 检测思考模式（是思考型？禁用参数生效/被忽略/被拒）——真实小请求 */
+  aiThinkingProbe: (config: unknown) => ipcRenderer.invoke('ai:thinking:probe', config),
   aiOutlineGenerate: (request: unknown) => ipcRenderer.invoke('ai:outline:generate', request),
   aiChapterTitleGenerate: (request: unknown) => ipcRenderer.invoke('ai:chapter-title:generate', request),
   aiOutlineGet: (request: unknown) => ipcRenderer.invoke('ai:outline:get', request),

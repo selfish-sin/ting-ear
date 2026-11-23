@@ -112,4 +112,20 @@ const auxBroken = mergeAiSettings({
 })
 assert.equal(resolveEngine(auxBroken, 'aux').id, 'ready', 'aux 引擎不存在时降级到可用引擎')
 console.log('  ok aux engine default/custom/resolution/fallback')
-console.log('AI settings result: 2 passed')
+
+// 全局「关闭思考」开关：默认关、可持久化、经 resolveEngine 注入到引擎配置
+assert.equal(merged.disableThinking, false, '旧配置没有该键时默认关闭思考=关')
+const thinkingOn = mergeAiSettings({
+  disableThinking: true,
+  taskAssignment: { chat: 'chat-engine' },
+  engines: [{ id: 'chat-engine', name: '主对话', baseUrl: 'https://a.example', apiKey: 'k', model: 'm' }]
+})
+assert.equal(thinkingOn.disableThinking, true, '开关写入后保留')
+assert.equal(resolveEngine(thinkingOn, 'chat').disableThinking, true, '开关经 resolveEngine 注入引擎配置')
+assert.equal(
+  resolveEngine(merged, 'chat').disableThinking,
+  undefined,
+  '开关关闭时不注入，老行为不变'
+)
+console.log('  ok disableThinking default/persist/inject')
+console.log('AI settings result: 3 passed')

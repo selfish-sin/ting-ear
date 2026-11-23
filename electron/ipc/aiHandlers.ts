@@ -13,7 +13,7 @@ import { OutlineGenerator } from '../services/ai/outline-generator'
 import { ChapterOutlineRepository } from '../services/ai/outline-repository'
 import { normalizeBookData } from '../../src/utils/bookData'
 import { hashSentences } from '../../src/utils/contentHash'
-import { extractErrorDetails, listModels } from '../services/ai/llm-caller'
+import { extractErrorDetails, listModels, probeThinkingSupport } from '../services/ai/llm-caller'
 import { generateChapterTitles, normalizeChapterTitleItems } from '../services/ai/chapter-title'
 import { resolveCanonicalOutlineInput } from '../services/ai/outline-input'
 import {
@@ -515,6 +515,14 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
 
   ipcMain.handle('ai:models:list', (_event, config: AiLlmSettings) => fetchModels(config))
   ipcMain.handle('ai:model:test', (_event, config: AiLlmSettings) => fetchModels(config))
+  /**
+   * 检测思考模式（设置页「检测思考」）。
+   * 与「测试连接」不同：测试连接只拉 /models（证明 Key 与地址可用），
+   * 这里要真实发 1~2 次极小对话，才能判断「思考型」「禁用参数是否生效」。
+   */
+  ipcMain.handle('ai:thinking:probe', (_event, config: AiLlmSettings) =>
+    probeThinkingSupport(config)
+  )
 
   ipcMain.handle('ai:nmem:ingest', async (event, value: BookData, options?: { force?: boolean }) => {
     const book = normalizeBookData(value)

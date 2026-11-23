@@ -178,6 +178,8 @@ export const AI_DEFAULTS: AiSettings = {
     embedding: 'default-embed',
     aux: 'auto'
   },
+  /** 默认不主动关思考：老用户行为不变；需要时在设置 → 模型里打开 */
+  disableThinking: false,
   mcp: {
     enabled: false,
     /** 预置模板已移除（Zotero 不再内置）；用户自定义服务从设置页添加 */
@@ -281,6 +283,8 @@ type AiSettingsInput = {
   llm?: Partial<AiSettings['llm']>
   engines?: AiEngine[]
   taskAssignment?: Partial<AiSettings['taskAssignment']>
+  /** 全局「关闭模型思考」开关；旧配置没有该键 → 按 false 处理 */
+  disableThinking?: boolean
   mcp?: Partial<AiSettings['mcp']> & { servers?: AiMcpServerConfig[] }
   agent?: Partial<AiSettings['agent']>
   coverEngines?: Array<Partial<AiCoverEngine>>
@@ -451,15 +455,26 @@ export function resolveEngine(settings: AiSettings, task: 'chat' | 'aux'): AiLlm
       ? settings.taskAssignment?.chat || 'default'
       : rawId || 'default'
   const assigned = settings.engines?.find((e) => e.id === engineId)
-  if (assigned && isEngineReady(assigned)) return assigned
+  if (assigned && isEngineReady(assigned)) return withThinkingFlag(settings, assigned)
 
   const firstReady = settings.engines?.find((e) => isEngineReady(e))
-  if (firstReady) return firstReady
+  if (firstReady) return withThinkingFlag(settings, firstReady)
 
-  if (isEngineReady(settings.llm)) return settings.llm
+  if (isEngineReady(settings.llm)) return withThinkingFlag(settings, settings.llm)
 
   // 都不可用时仍返回最相关的对象，由调用方给出明确错误
-  return assigned || settings.engines?.[0] || settings.llm
+  return withThinkingFlag(settings, assigned || settings.engines?.[0] || settings.llm)
+}
+
+/**
+ * 把全局「关闭思考」开关带进引擎配置。
+ *
+ * 为什么放在这里：`streamChat` 只拿得到 `AiLlmSettings`，没有 settings；
+ * 而 chat / aux / 封面 / 章节名 / 追问全都经 `resolveEngine` 取引擎，
+ * 在这里注入一次，所有调用点自动继承，不用在 N 个调用处各传一遍。
+ */
+function withThinkingFlag(settings: AiSettings, engine: AiLlmSettings): AiLlmSettings {
+  return settings.disableThinking ? { ...engine, disableThinking: true } : engine
 }
 
 /** 清洗 baseUrl：去掉误粘贴的引号、零宽字符、空白（与 llm-caller 逻辑一致） */
@@ -660,6 +675,7 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
       embedding: activeEmbed.id,
       aux: typeof input?.taskAssignment?.aux === 'string' ? input.taskAssignment.aux : 'auto'
     },
+    disableThinking: input?.disableThinking === true,
     mcp: {
       enabled:
         typeof input?.mcp?.enabled === 'boolean'

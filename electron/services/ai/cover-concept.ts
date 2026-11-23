@@ -360,8 +360,9 @@ export async function resolveCoverConcept(
   }
 
   const controller = new AbortController()
-  // aux 走云端：25s 足够；超时则降级规则线索，不阻断封面
-  const timer = setTimeout(() => controller.abort(), 25_000)
+  // aux 走云端：非思考型 25s 足够；思考型模型要先想几秒到几十秒，放宽到 40s。
+  // 超时仍降级规则线索，不阻断封面。
+  const timer = setTimeout(() => controller.abort(), 40_000)
   try {
     const user = [
       `书名：${input.title}`,
@@ -379,8 +380,12 @@ export async function resolveCoverConcept(
         { role: 'user', content: user }
       ],
       controller.signal,
-      // 八行（画面六行 + 书名 + 作者），作者在最末，留足余量避免被截断
-      { maxTokens: 480 }
+      // 八行（画面六行 + 书名 + 作者）约 300 token；上限放到 2000，
+      // 是为了让思考型模型（reasoning 也算 max_tokens）不把预算吃光导致正文为空。
+      // 非思考型模型出完八行就 stop，不受这个上限影响。
+      // disableThinking：能关思考的厂商一律关掉——实测书生 deepseek-v4.1-flash-1017
+      // 关闭后 2.8s 出完整八行，不关则要 9s 且 480 预算下直接空。
+      { maxTokens: 2000, disableThinking: true }
     )
     const brief = parseCoverBrief(raw)
     if (!brief.concept) {
