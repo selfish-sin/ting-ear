@@ -121,6 +121,30 @@
   设置页下拉（仅 overlay 模式显示）→ `cover:aiGenerate` 返回 `titleLayout` → 渲染层绘制。
   native 模式不叠字，该设置不生效。
 
+## 艺术方向与取景（2026-11-23 追加）
+
+**要解决的问题**：只靠 aux 给一个主体，结果几乎所有封面都在相似位置放一张人物肖像。
+
+- `src/coverArtDirections.ts`（纯函数）提供两个正交维度：
+  1. **艺术方向** 10 种：人物肖像 / 双人对谈 / 剪影负空间 / 静物特写 / 场景叙事 /
+     符号图形 / 档案拼贴 / 框景门廊 / 局部特写 / 光影剧场。每种声明表现物来源
+     `source`（figures / motifs / scene / subject）、叙事指令、光线、媒介、配色。
+  2. **取景** 6 种：左侧三分 / 右侧三分 / 下方居中 / 中心特写 / 远景小主体 / 对角线。
+- 选择规则 `pickCoverArtPlan`：
+  - `artDirection: 'auto'`（默认）+ 普通生成 = 按 `bookId|书名|作者|简报素材` 哈希**稳定**选择，
+    同一本书缓存可命中，不同书自然轮换出不同表现物；
+  - 用户点「重新生成」（`ignoreCache`）= `variation: 'random'`，随机换方向与取景；
+  - 用户显式指定且当前简报有对应素材 → 尊重指定；素材不匹配则回到稳定轮换，不强行套用。
+- **人物不再默认出现**：方向来源不是 figures 时，prompt 不写人物、意象也改用
+  motifs/scene/subject，不再把 aux 的人物意象写回画面。
+- 方向自带构图/光线/媒介，**覆盖**简报里容易重复的同类字段；取景短语与方向结构拼成
+  新的构图行。这样同一本书重新生成也能得到明显不同的版式，而不是只换配色。
+- `artDirection` 贯通 `AiCoverImageSettings` → 设置页「艺术方向」下拉 → `brief.artDirection`
+  + `brief.framing`；两者都参与 `briefKey`，换方向/取景即换背景缓存。
+- **生图失败换源**：`cover:aiGenerate` 在活动卡失败后，自动尝试其他「已启用且就绪」的卡
+  （最多再试 2 张）；每张失败都写 warn 日志，全部失败才回传最后一次可读错误。
+  返回的 `textMode/titleLayout` 取实际成功的卡，避免两卡配置不同时渲染层判断错。
+
 ## 缓存与成本
 
 - 背景缓存：`covers/ai-bg/<sha1(model|size|style|textMode|title|author)[0:16]>.png`，原子写。
