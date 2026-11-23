@@ -47,19 +47,24 @@
 **不要**把「不含任何文字、水印、logo…」这类禁令堆进用户看到的默认风格提示词——
 那既不优雅，也和书的内容无关。约定：
 
-- `DEFAULT_COVER_STYLE_PROMPT` / `DEFAULT_COVER_NATIVE_STYLE` 只写**想要什么画面**（题材呼应、光影、构图、气质）；
-  禁令由 `buildCoverPrompt` 在代码里统一追加。
+- `DEFAULT_COVER_STYLE_PROMPT` / `DEFAULT_COVER_NATIVE_STYLE` 只写**想要什么画面**（题材呼应、光影、构图、气质）。
+  负向约束不进正向 prompt，按源分流：支持 `negative_prompt` 字段的源发字段，其余源用纯正向描述
+  `COVER_POSITIVE_SURFACE_HINT`（Runway/Google/xAI 官方均指出否定描述可能出反效果）。
 - 书没有简介字段，内容线索取 **章节标题（过滤「第N章」这类流水号）+ 正文开头 500 字**。
-- `electron/services/ai/cover-concept.ts` 用 **aux 引擎 + `collectStreamText`** 把线索压成一句 20–45 字画面意象；
-  按书缓存到 `covers/ai-concept/<bookId>.txt`，缓存带内容指纹，书内容变了自动重算。
-- aux 未配置/失败 → 规则降级（章节标题拼线索），**绝不因此让 AI 封面失败**。
-- 意象必须参与背景缓存键，否则书内容变了旧图仍命中，用户会以为意象没生效。
+- `electron/services/ai/cover-concept.ts` 用 **aux 引擎 + `collectStreamText`** 一次输出三行：
+  `题材：`（一个词）/ `意象：`（20–45 字画面描述）/ `配色：`（两三个颜色词）。
+  **题材/配色必须由 aux 探查书内容得出，禁止用书名关键词表穷举**（用户 2026-11-23 明确否掉）。
+- 按书缓存到 `covers/ai-concept/<bookId>.txt`：首行内容指纹，正文是 JSON；指纹含 `CONCEPT_FORMAT_VERSION`，
+  改输出结构时 +1，旧缓存自动重算。模型没按三行格式时，退化为「取最长一行当意象」。
+- aux 未配置/失败 → 规则降级（章节标题拼线索，无题材/配色），**绝不因此让 AI 封面失败**。
+- 意象必须参与背景缓存键；`COVER_PROMPT_VERSION` 也参与 `covers/ai-bg/` 键，改模板/拼装后旧图自动失效。
 - 意象抽取 prompt 明确禁止输出书名/作者/「封面插画」等元词；文字仍由程序叠加。
+- 题材与配色只在**用户未自填风格提示词**时叠加进 prompt；用户自填时完全以用户为准。
 
 ## 两种文字策略（`AiCoverImageSettings.textMode`）
 
-- `overlay`（默认）：AI 只画背景。prompt 把书名当**主题线索放句尾**并强调「画面无任何文字」——
-  书名放开头会被模型当成要写的字，这是糊字的直接来源。文字由 `generateAiCoverDataUrl` 叠加。
+- `overlay`（默认）：AI 只画背景。书名以**主题线索**出现（`为「X」创作封面背景`），
+  画面约束用纯正向描述，否定词只走 `negative_prompt` 字段（按源支持情况）。文字由 `generateAiCoverDataUrl` 叠加。
 - `native`：书名交给模型画。prompt 必须显式给 `书名：「X」；作者：「Y」` + 「只出现这两处文字、不得错字缺笔」；
   渲染层用 `generateNativeCoverDataUrl` **只裁切不叠字**。
 - `native` 只建议配文字能力强的源/模型（注册表 `textRendering: 'strong'`，如 CogView-4、Qwen-Image）。
