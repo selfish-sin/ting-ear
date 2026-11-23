@@ -176,7 +176,7 @@ function conceptFingerprint(clues: CoverClues, title: string, author: string): s
  * 依据是专业封面设计的方法论：一个想法、一个焦点、封面是问题不是答案、
  * 标题区从一开始就要留出来。
  */
-export const CONCEPT_SYSTEM_PROMPT =
+const CONCEPT_SYSTEM_PROMPT =
   '你是资深中文书籍封面美术指导。先读输入的书名、作者、章节标题、版权页与原文抽样，' +
   '判断这本书真正的书名与作者，再给出封面设计决策。严格输出八行，每行以标签开头，顺序如下：\n' +
   '书名：封面要用的书名。输入可能是文件名「标题_作者_译者_扫描版」或带 (z-library) 后缀，' +
@@ -360,9 +360,8 @@ export async function resolveCoverConcept(
   }
 
   const controller = new AbortController()
-  // 本地引擎冷启动要加载权重：7B 实测首次 48s、热缓存 8s；云端 25s 足够
-  const isLocalEngine = /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(config.baseUrl || '')
-  const timer = setTimeout(() => controller.abort(), isLocalEngine ? 60_000 : 25_000)
+  // aux 走云端：25s 足够；超时则降级规则线索，不阻断封面
+  const timer = setTimeout(() => controller.abort(), 25_000)
   try {
     const user = [
       `书名：${input.title}`,
