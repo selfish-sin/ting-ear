@@ -1403,6 +1403,9 @@ export default function ModelsSection({ value, onChange }: Props) {
                   {coverTest.status === 'loading' ? '生成中…' : '测试生成'}
                 </button>
               </div>
+              <p className="text-[10px] leading-relaxed text-fg-subtle">
+                测试用这张正在编辑的卡；书架「AI 生成封面」用列表里标了「默认」的那张。两者可以不是同一张。
+              </p>
 
               <label className="block">
                 <span className="mb-1 block text-[11px] text-fg-muted">引擎名称</span>
