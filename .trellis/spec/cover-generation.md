@@ -29,6 +29,19 @@
 - 解析层统一容错：`data[].b64_json` → `data[].url` → `images[].url`；落盘前用 magic 校验，
   绝不把 JSON 错误体写成 `.png`。
 
+## 多引擎卡片（2026-11-23 追加）
+
+封面配置与对话/嵌入引擎**同形态**：`ai.coverEngines: AiCoverEngine[]` + `ai.coverActiveId`。
+每张卡是一份完整的 `AiCoverImageSettings` 加 `id/name`，可添加、编辑、删除、设为默认。
+
+- `resolveCoverEngine(ai)` 是「当前生效卡」的**唯一解析点**：按 activeId 找 → 找不到回落第一张 → 再找不到回落默认卡。
+  主进程 `cover:aiGenerate`、系统页批量校验都必须走它，禁止直接读 `settings.ai.coverImage`。
+- 旧单卡 `ai.coverImage`（上一版已发布到日常版，可能存着用户填的 Key）由 `normalizeCoverEngines` **懒迁移**成第一张卡：
+  新列表非空时一律以新列表为准，旧字段只填空缺，绝不覆盖多卡里的 Key。
+- 默认卡的 `enabled` 决定书架 AI 封面入口是否可用；`testAiCover(draft)` 用**当前编辑卡**的草稿，
+  不要求先设为默认。删默认卡时自动落到剩余第一张，至少保留一张卡。
+- 新增生图源 = `coverProviders.ts` 加一条元数据；新增一张生图引擎卡 = 用户填不同 Key/模型，两者是不同维度。
+
 ## 两种文字策略（`AiCoverImageSettings.textMode`）
 
 - `overlay`（默认）：AI 只画背景。prompt 把书名当**主题线索放句尾**并强调「画面无任何文字」——
