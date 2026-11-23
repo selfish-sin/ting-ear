@@ -145,6 +145,25 @@
   （最多再试 2 张）；每张失败都写 warn 日志，全部失败才回传最后一次可读错误。
   返回的 `textMode/titleLayout` 取实际成功的卡，避免两卡配置不同时渲染层判断错。
 
+## 成品设计语言（2026-11-24 追加）
+
+`src/coverRenderStyles.ts`（纯函数）负责「怎么呈现」，与艺术方向（画什么）正交。
+`ai.coverEngines[]` 新增 `finish` / `titleStyle` / `seriesDesign` 三个字段，均参与
+`cover:aiGenerate` 返回，渲染层照返回值绘制，不二次读配置。
+
+- **双色孔版** `finish: 'duotone'`：背景绘制后按像素亮度映射到一组双色
+  （`DUOTONE_PALETTES`，8 组），再叠 4px 细网点（multiply）。默认 `natural`。
+- **系列化配色** `seriesDesign: true`（默认）：双色种子用 `coverSeriesKey(author, title)`，
+  同作者/同丛书前缀共用一套颜色；关闭后按书名取色。
+- **文字即图形** `titleStyle: 'artistic'`：书名放大到 76→26px，用离屏 canvas 以文字做
+  `destination-in` 遮罩，字内透出 AI 插画纹理，再描暗边；长标题放不下自动回落经典叠字。
+- **程序化生成**：`artDirection: 'generative'` 是特殊值（不在 `COVER_ART_DIRECTIONS` 里，
+  auto 永不选中）。`cover:aiGenerate` 直接返回 `{ generative: true }`，**不检查 Key/不调生图**；
+  `aiCoverRun` 改调 `generateGenerativeCoverDataUrl`，用书名/作者种子画章节柱、句子波形、
+  弧线再叠字。零 API 成本，也是无 Key 时的兜底方案。
+- 新增设置项在「封面插画」卡片：成品质感 / 标题风格 / 系列化配色；艺术方向下拉额外提供
+  「程序化生成（不调用生图服务）」。
+
 ## 缓存与成本
 
 - 背景缓存：`covers/ai-bg/<sha1(model|size|style|textMode|title|author)[0:16]>.png`，原子写。
