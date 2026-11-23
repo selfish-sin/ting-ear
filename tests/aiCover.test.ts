@@ -334,7 +334,26 @@ const clues = collectCoverClues({
   sentences: ['开头第一句。', '开头第二句。', '']
 })
 assert.deepEqual(clues.chapterTitles, ['雨夜来客', '旧书店的灯', '远方的信'])
-assert.equal(clues.opening, '开头第一句。 开头第二句。')
+// 短文整段取，不重复喂开头
+assert.equal(clues.excerpts, '开头第一句。开头第二句。')
+assert.deepEqual(clues.sampledAt, [0])
+
+// 长书多点抽样：开头 / 四分之一 / 一半 / 四分之三
+const longBook = collectCoverClues({
+  sentences: Array.from({ length: 200 }, (_, i) => `第${i + 1}句内容。`)
+})
+assert.deepEqual(longBook.sampledAt, [0, 50, 100, 150])
+assert.ok(longBook.excerpts.includes('第1句内容'))
+assert.ok(longBook.excerpts.includes('第51句内容'))
+assert.ok(longBook.excerpts.includes('第101句内容'))
+assert.ok(longBook.excerpts.includes('第151句内容'))
+
+// 章节多时均匀抽样，首尾都保留
+const manyTitles = Array.from({ length: 10 }, (_, i) => ({ title: `第${i + 1}夜的梦` }))
+const evenly = collectCoverClues({ chapters: manyTitles })
+assert.equal(evenly.chapterTitles.length, 8)
+assert.equal(evenly.chapterTitles[0], '第1夜的梦')
+assert.equal(evenly.chapterTitles[7], '第10夜的梦')
 // 全是流水章号时退回原样，至少给模型一点线索
 const numberedOnly = collectCoverClues({ chapters: [{ title: '第一章' }, { title: '第二章' }] })
 assert.deepEqual(numberedOnly.chapterTitles, ['第一章', '第二章'])

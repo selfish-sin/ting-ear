@@ -39,7 +39,10 @@ export interface CoverConceptBrief {
 
 export interface CoverClues {
   chapterTitles: string[]
-  opening: string
+  /** 全书多点抽样（开头 / 四分之一 / 一半 / 四分之三），每段截断后用「…」连接 */
+  excerpts: string
+  /** 每段抽样的起句下标，测试与排查用 */
+  sampledAt: number[]
 }
 
 /** 「第X章 / Chapter 3」这类无信息量标题，不该当题材线索 */
@@ -49,23 +52,63 @@ function isGenericChapterTitle(title: string): boolean {
   )
 }
 
-/** 从章节标题 + 开头正文取内容线索（纯函数，便于测试） */
+/** 均匀取 count 个（首尾都取到），避免只看见开头几章 */
+function sampleEvenly<T>(items: T[], count: number): T[] {
+  if (items.length <= count) return items
+  const out: T[] = []
+  for (let i = 0; i < count; i++) {
+    const item = items[Math.round((i * (items.length - 1)) / (count - 1))]
+    if (item !== undefined) out.push(item)
+  }
+  return out
+}
+
+/** 抽样窗口：太短的书整段取，不做多点（否则四个窗口全是开头那几句） */
+const SAMPLE_RATIOS = [0, 0.25, 0.5, 0.75]
+const SAMPLE_SENTENCES = 5
+const SAMPLE_CHARS = 140
+
+function sampleSentences(sentences: string[]): { excerpts: string; sampledAt: number[] } {
+  if (sentences.length === 0) return { excerpts: '', sampledAt: [] }
+  const ratios = sentences.length > SAMPLE_SENTENCES * 2 ? SAMPLE_RATIOS : [0]
+  const parts: string[] = []
+  const sampledAt: number[] = []
+  const seen = new Set<string>()
+  for (const ratio of ratios) {
+    const start = Math.min(Math.max(0, sentences.length - 1), Math.floor(sentences.length * ratio))
+    const text = sentences
+      .slice(start, start + SAMPLE_SENTENCES)
+      .join('')
+      .slice(0, SAMPLE_CHARS)
+      .trim()
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    parts.push(text)
+    sampledAt.push(start)
+  }
+  return { excerpts: parts.join(' … '), sampledAt }
+}
+
+/**
+ * 从章节标题 + **全书多点抽样**取内容线索（纯函数，便于测试）。
+ *
+ * 只读开头是之前最大的短板：很多书的开头是版权页、序言或致谢，
+ * 模型据此判断题材会跑偏。现在开头/四分之一/一半/四分之三各取几段，
+ * 章节标题也均匀抽取，让辅助模型看到书的中后段在讲什么。
+ */
 export function collectCoverClues(book: Partial<BookData> | null | undefined): CoverClues {
   const allTitles = (book?.chapters || [])
     .map((chapter) => String(chapter?.title ?? '').trim())
     .filter(Boolean)
   const meaningful = allTitles.filter((title) => !isGenericChapterTitle(title))
   // 有意义的标题优先；整本都是「第N章」时才退回原样，至少给模型一点线索
-  const chapterTitles = (meaningful.length > 0 ? meaningful : allTitles).slice(0, 8)
+  const chapterTitles = sampleEvenly(meaningful.length > 0 ? meaningful : allTitles, 8)
 
-  const sentences = book?.sentences || []
-  let opening = ''
-  for (let i = 0; i < Math.min(sentences.length, 40) && opening.length < 500; i++) {
-    const sentence = String(sentences[i] ?? '').trim()
-    if (!sentence) continue
-    opening += (opening ? ' ' : '') + sentence
-  }
-  return { chapterTitles, opening: opening.slice(0, 500) }
+  const sentences = (book?.sentences || [])
+    .map((sentence) => String(sentence ?? '').trim())
+    .filter(Boolean)
+  const { excerpts, sampledAt } = sampleSentences(sentences)
+  return { chapterTitles, excerpts, sampledAt }
 }
 
 /** 规则降级：没有 aux 时也能从标题里提炼一点题材线索 */
@@ -86,8 +129,8 @@ export function sanitizeCoverConcept(raw: string | undefined | null): string {
     .slice(0, 80)
 }
 
-/** 缓存格式版本：改 aux 输出结构或解析规则时 +1，旧缓存自动重算 */
-const CONCEPT_FORMAT_VERSION = 2
+/** 缓存格式版本：改 aux 输出结构、线索抽样方式或解析规则时 +1，旧缓存自动重算 */
+const CONCEPT_FORMAT_VERSION = 3
 
 function conceptFingerprint(clues: CoverClues, title: string, author: string): string {
   return createHash('sha1')
@@ -104,7 +147,8 @@ const CONCEPT_SYSTEM_PROMPT =
   '你是中文书籍封面的美术指导。根据给出的书名、作者、章节标题与开头片段，用三行给出封面视觉方案，' +
   '每行以标签开头：\n' +
   '题材：一个词概括（如 历史、科幻、悬疑、情感、哲学、心理、商业、文学、科普；拿不准就写「文学」）\n' +
-  '意象：20–45 字的画面描述，只写时间、地点、光线、核心物件与氛围\n' +
+  '意象：20–45 字的画面描述，必须落到具体的物件、场景与动作，写清时间、地点、光线与氛围；' +
+  '不要抽象大词（命运、时光、人生、灵魂）\n' +
   '配色：两到三个颜色词，如「墨黑、旧金与朱砂」\n' +
   '三行都不要出现书名、作者或任何文字，不要写「封面」「插画」「设计」这类词，不要解释。'
 
@@ -212,7 +256,7 @@ export async function resolveCoverConcept(
       `书名：${input.title}`,
       author ? `作者：${author}` : '',
       `章节标题：${clues.chapterTitles.join('、') || '（无）'}`,
-      `开头片段：${clues.opening || '（无）'}`
+      `原文抽样（开头/中段/后段）：${clues.excerpts || '（无）'}`
     ]
       .filter(Boolean)
       .join('\n')
