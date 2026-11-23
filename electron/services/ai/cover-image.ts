@@ -78,6 +78,10 @@ export interface CoverPromptBrief {
   genre?: string
   palette?: string
   subject?: string
+  /** 画面中要出现的历史/文化人物（姓名 + 时代装束或肖像形式） */
+  figures?: string
+  /** 服务于主体的两三个具体辅助意象（物件/符号） */
+  motifs?: string
   composition?: string
   lighting?: string
 }
@@ -109,12 +113,16 @@ export function buildCoverPrompt(
   const genre = custom ? '' : sanitizeCoverSubject(brief?.genre, 12)
   const palette = custom ? '' : sanitizeCoverSubject(brief?.palette, 30)
   const focus = custom ? '' : sanitizeCoverSubject(brief?.subject, 40)
+  const figures = custom ? '' : sanitizeCoverSubject(brief?.figures, 60)
+  const motifs = custom ? '' : sanitizeCoverSubject(brief?.motifs, 60)
   const composition = custom ? '' : sanitizeCoverSubject(brief?.composition, 60)
   const lighting = custom ? '' : sanitizeCoverSubject(brief?.lighting, 50)
   const commonParts: string[] = []
   if (genre) commonParts.push(`题材气质（${genre}）`)
+  if (figures) commonParts.push(`画面人物：${figures}`)
   // 意象句与主体相同时不重复描述一遍
   if (focus && focus !== imagery) commonParts.push(`唯一焦点是${focus}`)
+  if (motifs) commonParts.push(`辅助意象：${motifs}`)
   if (lighting) commonParts.push(`光线：${lighting}`)
   if (palette) commonParts.push(`配色以${palette}为主`)
   const commonLine = commonParts.length > 0 ? `${commonParts.join('；')}。` : ''
@@ -396,7 +404,7 @@ export async function generateCoverBackground(
   const concept = sanitizeCoverSubject(subject.concept, 100)
   const brief = subject.brief
   const briefKey = brief
-    ? [brief.genre, brief.subject, brief.composition, brief.lighting, brief.palette].join('|')
+    ? [brief.genre, brief.subject, brief.figures, brief.motifs, brief.composition, brief.lighting, brief.palette].join('|')
     : ''
   const key = coverBackgroundCacheKey(cfg, title, author, concept, briefKey)
   const cacheFile = `${key}.png`

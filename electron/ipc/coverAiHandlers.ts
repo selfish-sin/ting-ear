@@ -89,6 +89,8 @@ export function registerCoverAiHandlers(
               genre: concept.genre,
               palette: concept.palette,
               subject: concept.subject,
+              figures: concept.figures,
+              motifs: concept.motifs,
               composition: concept.composition,
               lighting: concept.lighting
             }

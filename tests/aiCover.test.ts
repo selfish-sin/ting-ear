@@ -212,7 +212,7 @@ assert.equal(freeform.palette, '')
 assert.equal(freeform.concept, '戈壁夜色里孤寂的红色灯塔')
 assert.equal(parseCoverBrief('').concept, '')
 
-// 六行美术指导简报：概念只做判断，视觉字段进 prompt
+// 美术指导简报：概念只做判断，视觉字段进 prompt
 const design = parseCoverBrief(
   '题材：历史\n概念：一盏没熄的灯，守着被遗忘的店\n主体：木柜台上的一盏煤油灯\n' +
     '构图：灯在画面上三分之一偏左，下方留白做标题区\n光线：灯罩透出的暖黄单光源，四周冷暗\n配色：墨黑、旧金与暗红'
@@ -259,6 +259,32 @@ assert.ok(
 )
 // 没有 brief 时不硬加
 assert.ok(!buildCoverPrompt('三体', '刘慈欣', undefined, 'overlay').includes('题材气质'))
+
+// 人物与辅助意象：内容更丰富，但仍保持一个主焦点
+const richBrief = parseCoverBrief(
+  '题材：哲学\n概念：思想在黑夜中相互照亮\n人物：黑格尔，19世纪学者装束的铜版肖像\n' +
+    '主体：黑格尔的侧脸铜版肖像\n辅助元素：摊开的手稿、烛台、德文书的书脊\n' +
+    '构图：人物在上部偏左，下方留白\n光线：单侧冷光\n配色：墨黑、旧金与暗红'
+)
+assert.ok(richBrief.figures.includes('黑格尔'))
+assert.ok(richBrief.motifs.includes('手稿'))
+assert.ok(richBrief.motifs.includes('烛台'))
+const richPrompt = buildCoverPrompt('精神现象学', '黑格尔', undefined, 'overlay', '铜版肖像', {
+  genre: '哲学',
+  figures: richBrief.figures,
+  motifs: richBrief.motifs,
+  subject: richBrief.subject
+})
+assert.ok(richPrompt.includes('画面人物：黑格尔'))
+assert.ok(richPrompt.includes('辅助意象：摊开的手稿'))
+assert.ok(richPrompt.includes('唯一焦点是'))
+// 用户自填画风时，人物与辅助意象不叠加，避免内容与风格打架
+assert.ok(
+  !buildCoverPrompt('精神现象学', '黑格尔', '极简线描', 'overlay', '铜版肖像', {
+    figures: '黑格尔的铜版肖像',
+    motifs: '手稿'
+  }).includes('画面人物')
+)
 
 // === 主题清洗：换行/模板噪音/超长 ===
 assert.equal(sanitizeCoverSubject('三\n体\t二'), '三 体 二')

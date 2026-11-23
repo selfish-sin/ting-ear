@@ -138,8 +138,9 @@ export const COVER_PROVIDERS: Record<CoverProviderId, CoverProviderMeta> = {
  * 画面主题由内容意象（章节标题 + 正文开头）补入，不写死在这里。
  */
 export const DEFAULT_COVER_STYLE_PROMPT =
-  '画面只有一个明确的主体与至多两个环境元素；主体位于画面上部，' +
-  '下方三分之一留出安静的低对比空面；自然光影，两三个主色的克制配色，' +
+  '画面只有一个明确的主体，辅以少量呼应主题的辅助元素；主体位于画面上部，' +
+  '下方三分之一留出安静的低对比空面；电影感侧逆光与柔和空气透视，主体有可辨的材质层次' +
+  '（布纹、木纹、石刻或油画笔触），两三个主色的克制配色与细腻色阶，' +
   '有叙事感但不繁复；竖版 2:3 构图，满版无边框，缩略图仍能一眼看清主体'
 
 /**
@@ -151,7 +152,8 @@ export const DEFAULT_COVER_STYLE_PROMPT =
 export const DEFAULT_COVER_NATIVE_STYLE =
   '专业中文书籍封面设计，竖版 2:3；书名横排居中偏上、是画面上最大的视觉块，' +
   '与背景保持明度对比；作者署名置于书名下方且字号明显更小；' +
-  '画面只有一个焦点，留出三成以上的安静空间；字形清晰完整、笔画饱满，' +
+  '画面只有一个焦点，辅以少量与内容呼应的元素，留出三成以上的安静空间；' +
+  '电影感侧光与可辨的材质层次，字形清晰完整、笔画饱满，' +
   '两三个主色的克制配色，缩略图仍能读清书名'
 
 /**
@@ -190,7 +192,7 @@ export const COVER_POSITIVE_SURFACE_HINT = '画面中只有图形、光影与材
  * 不加这一步，老用户手里缓存过的封面会一直命中旧提示词的产物，
  * 改了模板也看不到变化（bookId/书名/意象都没变，哈希不变）。
  */
-export const COVER_PROMPT_VERSION = 4
+export const COVER_PROMPT_VERSION = 5
 
 /** 封面文字策略：背景 + 程序叠字（稳） / AI 直接出完整封面（可能错字） */
 export type CoverTextMode = 'overlay' | 'native'

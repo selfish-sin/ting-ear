@@ -3,7 +3,7 @@
  *
  * 为什么需要它：书没有简介字段，直接把书名塞进 prompt，模型只能画一张
  * 「和任何书都无关的通用插画」。这里取章节标题、全书多点抽样与开头版权页，
- * 让 aux 输出：题材 / 概念 / 主体 / 构图 / 光线 / 配色 + 书名 / 作者（八行）。
+ * 让 aux 输出：题材 / 概念 / 人物 / 主体 / 辅助元素 / 构图 / 光线 / 配色 + 书名 / 作者（十行）。
  * 画面字段由 `buildCoverPrompt` 拼进生图 prompt；书名/作者过安全闸门后再用。
  *
  * 三层保障：
@@ -30,7 +30,11 @@ export interface CoverConceptResult {
   genre: string
   /** 辅助模型给出的两三个主色；规则降级时为空 */
   palette: string
-  /** 唯一焦点主体（具体物件/场景） */
+  /** 画面中要出现的历史/文化人物（姓名 + 时代装束或肖像形式）；空表示不画人物 */
+  figures: string
+  /** 服务于主体的两三个具体辅助意象（物件/符号） */
+  motifs: string
+  /** 唯一焦点主体（具体人物、物件或场景） */
   subject: string
   /** 构图：主体位置与标题安全区 */
   composition: string
@@ -56,6 +60,10 @@ export interface CoverConceptBrief {
   genre: string
   palette: string
   subject: string
+  /** 画面中要出现的历史/文化人物（姓名 + 时代装束或肖像形式） */
+  figures: string
+  /** 服务于主体的两三个具体辅助意象（物件/符号） */
+  motifs: string
   composition: string
   lighting: string
   /** aux 建议的封面书名（空 = 没建议，沿用原标题） */
@@ -161,7 +169,7 @@ export function sanitizeCoverConcept(raw: string | undefined | null): string {
 }
 
 /** 缓存格式版本：改 aux 输出结构、线索抽样方式或解析规则时 +1，旧缓存自动重算 */
-const CONCEPT_FORMAT_VERSION = 9
+const CONCEPT_FORMAT_VERSION = 10
 
 function conceptFingerprint(clues: CoverClues, title: string, author: string): string {
   return createHash('sha1')
@@ -178,18 +186,24 @@ function conceptFingerprint(clues: CoverClues, title: string, author: string): s
  */
 const CONCEPT_SYSTEM_PROMPT =
   '你是资深中文书籍封面美术指导。先读输入的书名、作者、章节标题、版权页与原文抽样，' +
-  '判断这本书真正的书名与作者，再给出封面设计决策。严格输出八行，每行以标签开头，顺序如下：\n' +
+  '判断这本书真正的书名与作者，再给出封面设计决策。严格输出十行，每行以标签开头，顺序如下：\n' +
   '书名：封面要用的书名。输入可能是文件名「标题_作者_译者_扫描版」或带 (z-library) 后缀，' +
   '只输出真正的书名（副标题可用「：」连上），去掉作者、译者、网站与版本；不超过 16 字，不得编造新书\n' +
   '作者：封面作者行。作者名可能就在书名的下划线分段里，也可能在版权页；可写「黑格尔 著，先刚 译」，' +
   '拿不准就留空，不要编造出版社\n' +
   '题材：一个词（历史、科幻、悬疑、情感、哲学、心理、商业、文学、科普等）\n' +
   '概念：一句话说出视觉隐喻（只指导选择，不会被画出来）\n' +
-  '主体：画面唯一焦点，具体物件或场景，不许抽象概念\n' +
+  '人物：画面中要出现的历史/思想/文化人物，写「姓名 + 时代装束或肖像形式」，' +
+  '如「黑格尔，19世纪学者装束的铜版肖像」「斯大林，军大衣侧影的石版画」；' +
+  '只画书中核心的公共领域历史人物或家喻户晓的经典角色，不画当代在世名人，没有就留空\n' +
+  '主体：画面唯一主焦点，具体人物、物件或场景，不许抽象概念\n' +
+  '辅助元素：两到三个与本书内容强相关的具体意象（如手稿、烛台、书脊、铁轨、地图），' +
+  '烘托主体、形成层次，不喧宾夺主\n' +
   '构图：主体位置，并明确哪一块留给标题\n' +
   '光线：光源方向、色温、明暗关系\n' +
   '配色：两到三个颜色词，如「墨黑、旧金与朱砂」\n' +
-  '要求：只用一个想法，不拼贴；缩到 120px 宽时主体与标题区仍要成立。' +
+  '要求：一个主焦点加少量辅助元素，形成有层次的叙事，不要随机拼贴；' +
+  '缩到 120px 宽时主体与标题区仍要成立。' +
   '画面相关各行不要出现书名、作者或任何文字，不要写「封面」「插画」「设计」这类词，不要解释。'
 
 /** 清洗单个标签字段：去装饰符号、句末标点，限长 */
@@ -222,6 +236,8 @@ export function parseCoverBrief(raw: string | undefined | null): CoverConceptBri
   const idea = take(/^概念\s*[:：]\s*/, 60)
   const imageryLine = take(/^意象\s*[:：]\s*/, 80)
   const subject = take(/^主体\s*[:：]\s*/, 40)
+  const figures = take(/^人物\s*[:：]\s*/, 60)
+  const motifs = take(/^辅助元素\s*[:：]\s*/, 60)
   const composition = take(/^构图\s*[:：]\s*/, 60)
   const lighting = take(/^光线\s*[:：]\s*/, 50)
   const palette = take(/^配色\s*[:：]\s*/, 30)
@@ -229,7 +245,8 @@ export function parseCoverBrief(raw: string | undefined | null): CoverConceptBri
   const suggestedAuthor = take(/^作者\s*[:：]\s*/, 40)
   const longest = lines.reduce((best, line) => (line.length > best.length ? line : best), '')
   const structured =
-    genre || palette || subject || composition || lighting || idea || suggestedTitle
+    genre || palette || subject || composition || lighting || idea || suggestedTitle ||
+    figures || motifs
   const fallback = structured ? '' : longest
   const concept = sanitizeCoverConcept(idea || imageryLine || subject || fallback)
   // 进 prompt 用具体画面，绝不回落到隐喻概念句（隐喻会被生图模型字面画出来）
@@ -240,6 +257,8 @@ export function parseCoverBrief(raw: string | undefined | null): CoverConceptBri
     genre,
     palette,
     subject,
+    figures,
+    motifs,
     composition,
     lighting,
     suggestedTitle,
@@ -276,6 +295,8 @@ function parseConceptCache(body: string): CoverConceptBrief | null {
       genre: readBriefField(parsed.genre),
       palette: readBriefField(parsed.palette),
       subject: readBriefField(parsed.subject),
+      figures: readBriefField(parsed.figures),
+      motifs: readBriefField(parsed.motifs),
       composition: readBriefField(parsed.composition),
       lighting: readBriefField(parsed.lighting),
       suggestedTitle: readBriefField(parsed.suggestedTitle),
@@ -288,6 +309,8 @@ function parseConceptCache(body: string): CoverConceptBrief | null {
       genre: '',
       palette: '',
       subject: '',
+      figures: '',
+      motifs: '',
       composition: '',
       lighting: '',
       suggestedTitle: '',
@@ -348,6 +371,8 @@ export async function resolveCoverConcept(
     genre: '',
     palette: '',
     subject: '',
+    figures: '',
+    motifs: '',
     composition: '',
     lighting: '',
     coverTitle: ruleTitle,
@@ -380,11 +405,11 @@ export async function resolveCoverConcept(
         { role: 'user', content: user }
       ],
       controller.signal,
-      // 八行（画面六行 + 书名 + 作者）约 300 token；上限放到 2000，
+      // 十行（画面八行 + 书名 + 作者）约 400 token；上限放到 2000，
       // 是为了让思考型模型（reasoning 也算 max_tokens）不把预算吃光导致正文为空。
-      // 非思考型模型出完八行就 stop，不受这个上限影响。
+      // 非思考型模型出完十行就 stop，不受这个上限影响。
       // disableThinking：能关思考的厂商一律关掉——实测书生 deepseek-v4.1-flash-1017
-      // 关闭后 2.8s 出完整八行，不关则要 9s 且 480 预算下直接空。
+      // 关闭后 2.8s 出完整十行，不关则要 9s 且 480 预算下直接空。
       { maxTokens: 2000, disableThinking: true }
     )
     const brief = parseCoverBrief(raw)
