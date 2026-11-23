@@ -2043,6 +2043,8 @@ export interface AiCoverGenerateResult {
   titleLayout?: AiCoverTitleLayout
   /** 本次实际使用的艺术方向（auto 也会解析成具体方向，便于排查与展示） */
   artDirection?: CoverArtDirectionId
+  /** 标题纵向位置：顶部 / 中部 / 底部 */
+  titlePlacement?: 'top' | 'middle' | 'bottom'
   /** 实际生效的成品质感 / 标题风格 / 系列配色（渲染层照此绘制，避免两层各读配置） */
   finish?: CoverFinish
   titleStyle?: CoverTitleStyle

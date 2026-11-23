@@ -79,7 +79,8 @@ export async function runAiCoverForBook(
     const dataUrl =
       generated.generative
         ? generateGenerativeCoverDataUrl(coverTitle, coverAuthor, {
-            paletteSeed: `${coverTitle}|${coverAuthor}`
+            paletteSeed: `${coverTitle}|${coverAuthor}`,
+            titlePlacement: generated.titlePlacement
           })
         : generated.textMode === 'native'
         ? // native：模型已把书名排进画面，这里只缩放裁切，绝不重复叠字
@@ -88,6 +89,7 @@ export async function runAiCoverForBook(
             titleLayout: generated.titleLayout,
             finish: generated.finish,
             titleStyle: generated.titleStyle,
+            titlePlacement: generated.titlePlacement,
             seriesDesign: generated.seriesDesign
           })
 

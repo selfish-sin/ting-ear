@@ -405,6 +405,16 @@ const planA = pickCoverArtPlan({ ...artInput, seed: 'book-1' })
 const planB = pickCoverArtPlan({ ...artInput, seed: 'book-1' })
 assert.equal(planA.direction.id, planB.direction.id)
 assert.equal(planA.framing.id, planB.framing.id)
+assert.equal(planA.titlePlacement, planB.titlePlacement)
+assert.ok(['top', 'middle', 'bottom'].includes(planA.titlePlacement))
+// 标题位置也会跨书轮换，不再全部贴顶
+assert.ok(
+  new Set(
+    Array.from({ length: 24 }, (_, i) =>
+      pickCoverArtPlan({ ...artInput, seed: `title-${i}` }).titlePlacement
+    )
+  ).size > 1
+)
 // 不同书会落到不同方向/取景（至少不是所有书同一个）
 const planVariants = new Set(
   Array.from({ length: 24 }, (_, i) =>

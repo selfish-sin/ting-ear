@@ -174,6 +174,7 @@ export function registerCoverAiHandlers(
           textMode: used.textMode,
           titleLayout: used.titleLayout,
           artDirection: plan.direction.id,
+          titlePlacement: plan.titlePlacement,
           finish: used.finish,
           titleStyle: used.titleStyle,
           seriesDesign: used.seriesDesign,

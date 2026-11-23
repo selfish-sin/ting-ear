@@ -171,6 +171,9 @@ export const COVER_ART_DIRECTIONS: CoverArtDirection[] = [
   }
 ]
 
+/** 标题在画面里的纵向位置：避免所有封面都顶着上沿 */
+export type CoverTitlePlacement = 'top' | 'middle' | 'bottom'
+
 /** 取景：与艺术方向正交，专门解决「每本都在同一位置放主体」 */
 export interface CoverFraming {
   id: 'left-third' | 'right-third' | 'lower-center' | 'centered-close' | 'small-vista' | 'diagonal'
@@ -214,6 +217,7 @@ export const COVER_FRAMINGS: CoverFraming[] = [
 export interface CoverArtPlan {
   direction: CoverArtDirection
   framing: CoverFraming
+  titlePlacement: CoverTitlePlacement
 }
 
 /** 显式设置是否合法（`auto` 永远合法） */
@@ -292,7 +296,8 @@ export function pickCoverArtPlan(
   if (!hasAnyMaterial(input)) {
     return {
       direction: coverArtDirection('object'),
-      framing: COVER_FRAMINGS[random ? Math.floor(Math.random() * COVER_FRAMINGS.length) : 0]
+      framing: COVER_FRAMINGS[random ? Math.floor(Math.random() * COVER_FRAMINGS.length) : 0],
+      titlePlacement: pickPlacement(seed, random)
     }
   }
 
@@ -317,5 +322,16 @@ export function pickCoverArtPlan(
       ? Math.floor(Math.random() * COVER_FRAMINGS.length)
       : hashString(`${seed}|framing`) % COVER_FRAMINGS.length
   ]
-  return { direction, framing }
+  return { direction, framing, titlePlacement: pickPlacement(seed, random) }
+}
+
+const TITLE_PLACEMENTS: CoverTitlePlacement[] = ['top', 'middle', 'bottom']
+
+/** 标题位置与方向/取景独立轮换，避免所有封面标题都贴顶 */
+function pickPlacement(seed: string, random: boolean): CoverTitlePlacement {
+  return TITLE_PLACEMENTS[
+    random
+      ? Math.floor(Math.random() * TITLE_PLACEMENTS.length)
+      : hashString(`${seed}|title`) % TITLE_PLACEMENTS.length
+  ]
 }

@@ -9,6 +9,7 @@
 
 import { avoidOrphanLine, resolveTitleLayout, splitAuthorParts, splitTitle } from './coverLayout'
 import type { AiCoverTitleLayout } from '../coverProviders'
+import type { CoverTitlePlacement } from '../coverArtDirections'
 import {
   coverSeriesKey,
   pickDuotonePalette,
@@ -453,6 +454,8 @@ export interface AiCoverOptions {
   finish?: CoverFinish
   /** 标题呈现：经典叠字 / 文字即图形 */
   titleStyle?: CoverTitleStyle
+  /** 标题纵向位置：顶部 / 中部 / 底部 */
+  titlePlacement?: CoverTitlePlacement
   /** 系列化配色：同作者共用一套双色 */
   seriesDesign?: boolean
   /** 双色配色的种子；缺省用书名 */
@@ -791,6 +794,19 @@ function drawAiAuthor(
   ctx.fillText(fitTextWidth(ctx, primary || secondary, w - 40), w / 2, bandTop + AI_BAND_H / 2)
 }
 
+/** 标题纵向区域：顶部/中部/底部三档，避免所有封面标题都贴顶 */
+function titleRegion(
+  h: number,
+  placement: CoverTitlePlacement | undefined
+): { top: number; bottom: number } {
+  const top = 26
+  const fullBottom = h - AI_BAND_H - AI_TITLE_BOTTOM_PAD
+  if (placement === 'top') return { top, bottom: Math.round(h * 0.52) }
+  if (placement === 'middle') return { top: Math.round(h * 0.24), bottom: Math.round(h * 0.74) }
+  if (placement === 'bottom') return { top: Math.round(h * 0.5), bottom: fullBottom }
+  return { top, bottom: fullBottom }
+}
+
 /**
  * overlay 模式：AI 背景 + 程序叠字。
  * 版式：自动压暗/暗角/颗粒 → 标题（竖排或横排，副标题分级）→ 渐变信息带 + 作者译者。
@@ -932,8 +948,9 @@ export async function generateAiCoverDataUrl(
   drawAiScrim(ctx, w, h, luminance)
   drawAiGrain(ctx, w, h)
 
-  const titleTop = 26
-  const titleBottom = h - AI_BAND_H - AI_TITLE_BOTTOM_PAD
+  const region = titleRegion(h, options.titlePlacement)
+  const titleTop = region.top
+  const titleBottom = region.bottom
   const split = splitTitle(title)
   const artistic =
     options.titleStyle === 'artistic' &&
@@ -1064,8 +1081,9 @@ export function generateGenerativeCoverDataUrl(
   }
   ctx.globalAlpha = 1
 
-  const titleTop = 26
-  const titleBottom = h - AI_BAND_H - AI_TITLE_BOTTOM_PAD
+  const region = titleRegion(h, options.titlePlacement)
+  const titleTop = region.top
+  const titleBottom = region.bottom
   drawHorizontalTitle(ctx, title, splitTitle(title), w, titleTop, titleBottom)
   drawAiBand(ctx, w, h)
   drawAiAuthor(ctx, author, w, h)
