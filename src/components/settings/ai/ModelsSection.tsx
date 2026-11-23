@@ -13,13 +13,13 @@ import {
 } from 'lucide-react'
 import AnchoredDropdown, { type DropdownAnchor } from '../../ui/AnchoredDropdown'
 import type {
-  AiCoverImageSettings,
+  AiCoverEngine,
   AiEmbeddingEngine,
   AiEngine,
   AiProvider,
   AiSettings
 } from '../../../global'
-import { embeddingEngineToSettings } from '../../../aiSettings'
+import { AI_DEFAULTS, embeddingEngineToSettings, resolveCoverEngine } from '../../../aiSettings'
 import {
   COVER_PROVIDERS,
   COVER_PROVIDER_IDS,
@@ -150,22 +150,68 @@ export default function ModelsSection({ value, onChange }: Props) {
   const [editingEngineId, setEditingEngineId] = useState<string | null>(null)
   /** 正在编辑的嵌入引擎 id；null = 只显示卡片 */
   const [editingEmbeddingId, setEditingEmbeddingId] = useState<string | null>(null)
-  /** 封面插画：默认折叠成摘要（与引擎卡片一致，未编辑时不暴露 Key 输入框） */
-  const [editingCover, setEditingCover] = useState(false)
+  /** 封面插画：当前展开编辑的生图引擎 id；null = 显示卡片列表 */
+  const [editingCoverId, setEditingCoverId] = useState<string | null>(null)
   /** 封面插画：Key 明文显示、测试生成状态与预览图 */
   const [showCoverKey, setShowCoverKey] = useState(false)
   const [coverTest, setCoverTest] = useState<AsyncState>({ status: 'idle' })
   const [coverPreview, setCoverPreview] = useState<string | null>(null)
 
-  // ── 封面插画（AI 封面）：与对话/嵌入引擎完全解耦的一套配置 ──
-  const cover = value.coverImage
+  // ── 封面插画：多张生图引擎卡 + 一张默认卡（与对话/嵌入引擎同一形态）──
+  const coverEngines: AiCoverEngine[] = value.coverEngines?.length
+    ? value.coverEngines
+    : AI_DEFAULTS.coverEngines
+  const editingCover = coverEngines.find((e) => e.id === editingCoverId) || null
+  // 编辑态看正在编辑的卡；列表态看默认卡
+  const cover = editingCover || resolveCoverEngine(value)
   const coverMeta = coverProviderMeta(cover.provider)
   const coverReady = describeCoverReadiness(cover)
   // 当前尺寸可能手填过，不在预设里时也要能选回来
   const coverSizeOptions = Array.from(new Set([cover.size, ...coverMeta.sizePresets])).filter(Boolean)
 
-  const updateCover = (patch: Partial<AiCoverImageSettings>) => {
-    onChange({ ...value, coverImage: { ...cover, ...patch } })
+  const commitCoverEngines = (next: AiCoverEngine[], activeId = value.coverActiveId) => {
+    const active = next.find((e) => e.id === activeId) || next[0]
+    onChange({ ...value, coverEngines: next, coverActiveId: active?.id || '' })
+  }
+
+  const updateCover = (patch: Partial<AiCoverEngine>) => {
+    if (!editingCover) return
+    commitCoverEngines(coverEngines.map((e) => (e.id === editingCover.id ? { ...e, ...patch } : e)))
+  }
+
+  const addCoverEngine = () => {
+    const id = newEngineId('cover')
+    const meta = COVER_PROVIDERS.sensenova
+    commitCoverEngines([
+      ...coverEngines,
+      {
+        id,
+        name: '',
+        enabled: false,
+        provider: 'sensenova',
+        baseUrl: meta.defaultBaseUrl,
+        apiKey: '',
+        model: meta.defaultModel,
+        size: meta.sizePresets[0],
+        stylePrompt: DEFAULT_COVER_STYLE_PROMPT,
+        textMode: 'overlay'
+      }
+    ])
+    setCoverPreview(null)
+    setCoverTest({ status: 'idle' })
+    setEditingCoverId(id)
+  }
+
+  const removeCoverEngine = (id: string) => {
+    if (coverEngines.length <= 1) return
+    const remaining = coverEngines.filter((e) => e.id !== id)
+    // 删掉默认卡时自动落到剩余第一张，不让 activeId 指向空
+    commitCoverEngines(remaining, value.coverActiveId === id ? remaining[0].id : value.coverActiveId)
+    if (editingCoverId === id) setEditingCoverId(null)
+  }
+
+  const setDefaultCoverEngine = (id: string) => {
+    onChange({ ...value, coverActiveId: id })
   }
 
   /** 切源时把地址/模型/尺寸换成该源默认值；自定义源保留已填地址便于改成中转站 */
@@ -185,6 +231,7 @@ export default function ModelsSection({ value, onChange }: Props) {
     setCoverTest({ status: 'loading' })
     setCoverPreview(null)
     try {
+      // 用**当前编辑的卡**做草稿，不要求它已经是默认卡
       const res = await window.api?.testAiCover?.({
         provider: cover.provider,
         baseUrl: cover.baseUrl,
@@ -1244,48 +1291,130 @@ export default function ModelsSection({ value, onChange }: Props) {
             <div className="min-w-0">
               <h3 className="text-sm font-semibold text-fg">封面插画（AI 封面）</h3>
               <p className="mt-0.5 text-[11px] leading-relaxed text-fg-subtle">
-                书架右键「AI 生成封面」用这里的配置；与对话模型无关，走 /images/generations。
+                {coverEngines.length} 个生图引擎 · 默认「{resolveCoverEngine(value).name || '默认生图'}」；
+                书架 AI 封面只用默认卡的配置。
               </p>
             </div>
-            {editingCover ? (
+            {!editingCover && (
               <button
                 type="button"
-                disabled={coverTest.status === 'loading' || !coverReady.ready}
-                onClick={() => void handleTestCover()}
-                className={`${settingsBtnClass} shrink-0 border border-line bg-surface-muted text-fg hover:bg-surface-muted disabled:opacity-50`}
-                title={coverReady.ready ? '用当前配置生成一张示例图' : coverReady.reason}
+                onClick={addCoverEngine}
+                className={`${settingsBtnClass} shrink-0 text-primary hover:bg-primary/10`}
               >
-                <Zap className={`h-3.5 w-3.5 ${coverTest.status === 'loading' ? 'animate-pulse' : ''}`} />
-                {coverTest.status === 'loading' ? '生成中…' : '测试生成'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setEditingCover(true)}
-                className={`${settingsBtnClass} shrink-0 border border-line bg-surface-muted text-fg hover:bg-surface-muted`}
-                title="编辑封面插画配置"
-              >
-                <Pencil className="h-3 w-3" />
-                编辑
+                <Plus className="h-3.5 w-3.5" />
+                添加生图引擎
               </button>
             )}
           </div>
 
           {!editingCover && (
-            <div className="rounded-xl border border-line/80 bg-surface/50 px-3 py-2">
-              <div className="truncate text-sm font-medium text-fg">
-                {coverMeta.name} · {cover.model || '未配置模型'}
-              </div>
-              <div className="mt-0.5 truncate text-[11px] text-fg-subtle">
-                {cover.apiKey ? maskKey(cover.apiKey) : '未填 Key'} · {cover.size} ·{' '}
-                {COVER_TEXT_MODES.find((m) => m.id === cover.textMode)?.name} ·{' '}
-                {cover.enabled ? '已启用' : '未启用'}
-              </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {coverEngines.map((engine) => {
+                const meta = coverProviderMeta(engine.provider)
+                const isDefault = engine.id === value.coverActiveId
+                return (
+                  <div key={engine.id} className={cardClass}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium text-fg">
+                          {engine.name || `生图 ${coverEngines.indexOf(engine) + 1}`}
+                        </div>
+                        <div className="mt-0.5 truncate text-[11px] text-fg-subtle">
+                          {meta.name} · {engine.model || '未填模型'} · {maskKey(engine.apiKey)}
+                        </div>
+                        <div className="mt-0.5 truncate text-[10px] text-fg-subtle">
+                          {engine.size} · {COVER_TEXT_MODES.find((m) => m.id === engine.textMode)?.name}
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {isDefault && (
+                            <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                              默认
+                            </span>
+                          )}
+                          <span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] text-fg-muted">
+                            {engine.enabled ? '已启用' : '未启用'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 flex-col gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCoverPreview(null)
+                            setCoverTest({ status: 'idle' })
+                            setEditingCoverId(engine.id)
+                          }}
+                          className={`${settingsBtnClass} border border-line bg-surface-muted text-fg hover:bg-surface-muted`}
+                          title="编辑生图引擎"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          编辑
+                        </button>
+                        {!isDefault && (
+                          <button
+                            type="button"
+                            onClick={() => setDefaultCoverEngine(engine.id)}
+                            className={`${settingsBtnClass} border border-line text-fg-muted hover:text-primary`}
+                            title="设为默认：书架 AI 封面改用这张卡"
+                          >
+                            <Check className="h-3 w-3" />
+                            默认
+                          </button>
+                        )}
+                        {coverEngines.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeCoverEngine(engine.id)}
+                            className="flex h-7 w-full items-center justify-center rounded-lg text-fg-subtle hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20"
+                            title="删除生图引擎"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           )}
 
           {editingCover && (
             <>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingCoverId(null)}
+                  className={`${settingsBtnClass} text-fg-muted hover:bg-surface-muted dark:hover:bg-surface-raised`}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  返回列表
+                </button>
+                <span className="truncate text-xs text-fg-subtle">
+                  编辑生图引擎{cover.id === value.coverActiveId ? ' · 默认' : ''}
+                </span>
+                <button
+                  type="button"
+                  disabled={coverTest.status === 'loading' || !coverReady.ready}
+                  onClick={() => void handleTestCover()}
+                  className={`${settingsBtnClass} ml-auto shrink-0 border border-line bg-surface-muted text-fg hover:bg-surface-muted disabled:opacity-50`}
+                  title={coverReady.ready ? '用当前这张卡生成一张示例图' : coverReady.reason}
+                >
+                  <Zap className={`h-3.5 w-3.5 ${coverTest.status === 'loading' ? 'animate-pulse' : ''}`} />
+                  {coverTest.status === 'loading' ? '生成中…' : '测试生成'}
+                </button>
+              </div>
+
+              <label className="block">
+                <span className="mb-1 block text-[11px] text-fg-muted">引擎名称</span>
+                <input
+                  type="text"
+                  value={cover.name}
+                  onChange={(e) => updateCover({ name: e.target.value })}
+                  placeholder="如：硅基 Kolors 免费"
+                  className="field-input"
+                />
+              </label>
 
           <label className="flex items-center justify-between gap-3 rounded-xl border border-line/80 bg-surface/50 px-3 py-2">
             <span className="min-w-0">
@@ -1446,7 +1575,7 @@ export default function ModelsSection({ value, onChange }: Props) {
 
               <button
                 type="button"
-                onClick={() => setEditingCover(false)}
+                onClick={() => setEditingCoverId(null)}
                 className="btn-primary w-full"
               >
                 完成编辑

@@ -12,7 +12,12 @@ import {
   coverProviderMeta,
   describeCoverReadiness
 } from '../src/coverProviders'
-import { normalizeCoverImageSettings } from '../src/aiSettings'
+import {
+  mergeAiSettings,
+  normalizeCoverEngines,
+  normalizeCoverImageSettings,
+  resolveCoverEngine
+} from '../src/aiSettings'
 import {
   buildCoverPrompt,
   coverBackgroundCacheKey,
@@ -156,5 +161,75 @@ assert.equal(shouldAutoManageCover('ai'), false)
 // === 文字策略文案齐全（设置页下拉依赖） ===
 assert.equal(COVER_TEXT_MODES.length, 2)
 assert.ok(COVER_TEXT_MODES.every((m) => m.name && m.description))
+
+// === 多生图引擎：旧单卡迁移、新列表优先、默认卡回落 ===
+
+// 上一版日常版可能已填 Key：迁移成第一张卡，字段原样保留
+const migrated = mergeAiSettings({
+  coverImage: {
+    enabled: true,
+    provider: 'siliconflow',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    apiKey: 'sk-legacy-123',
+    model: 'Kwai-Kolors/Kolors',
+    size: '960x1280',
+    stylePrompt: '水墨',
+    textMode: 'native'
+  }
+})
+assert.equal(migrated.coverEngines.length, 1)
+assert.equal(migrated.coverEngines[0].apiKey, 'sk-legacy-123')
+assert.equal(migrated.coverEngines[0].provider, 'siliconflow')
+assert.equal(migrated.coverEngines[0].model, 'Kwai-Kolors/Kolors')
+assert.equal(migrated.coverEngines[0].size, '960x1280')
+assert.equal(migrated.coverEngines[0].stylePrompt, '水墨')
+assert.equal(migrated.coverEngines[0].textMode, 'native')
+assert.equal(migrated.coverActiveId, migrated.coverEngines[0].id)
+
+// 新列表优先：旧字段只填空缺，绝不覆盖多卡里已保存的 Key
+const multi = mergeAiSettings({
+  coverImage: { apiKey: 'legacy-should-not-win' },
+  coverEngines: [
+    { id: 'a', name: 'A', provider: 'sensenova', apiKey: 'key-a', enabled: true },
+    { id: 'b', name: 'B', provider: 'zhipu', apiKey: 'key-b', enabled: true }
+  ],
+  coverActiveId: 'b'
+})
+assert.equal(multi.coverEngines.length, 2)
+assert.equal(multi.coverEngines[0].apiKey, 'key-a')
+assert.equal(multi.coverEngines[1].apiKey, 'key-b')
+assert.equal(multi.coverActiveId, 'b')
+assert.equal(resolveCoverEngine(multi).name, 'B')
+assert.equal(resolveCoverEngine(multi).apiKey, 'key-b')
+
+// 默认 id 指向已删卡 / 写错值 → 回落第一张，不让书架发空请求
+const badActive = mergeAiSettings({
+  coverEngines: [
+    { id: 'x', name: 'X', apiKey: 'kx' },
+    { id: 'y', name: 'Y', apiKey: 'ky' }
+  ],
+  coverActiveId: 'deleted'
+})
+assert.equal(badActive.coverActiveId, 'x')
+assert.equal(resolveCoverEngine(badActive).id, 'x')
+const afterDelete = mergeAiSettings({
+  coverEngines: [{ id: 'y', name: 'Y', apiKey: 'ky' }],
+  coverActiveId: 'deleted'
+})
+assert.equal(resolveCoverEngine(afterDelete).id, 'y')
+
+// 手改坏/复制出来的重复 id 强制加后缀，避免「设为默认」指向错卡
+const dup = normalizeCoverEngines({ coverEngines: [{ id: 'same' }, { id: 'same' }] })
+assert.notEqual(dup[0].id, dup[1].id)
+
+// 空输入给一张可用的默认卡
+const empty = mergeAiSettings(undefined)
+assert.equal(empty.coverEngines.length, 1)
+assert.equal(empty.coverEngines[0].provider, 'sensenova')
+assert.equal(empty.coverActiveId, 'cover-default')
+
+// 编辑一张卡不串配置到另一张（设置页 updateCover 的语义）
+const edited = multi.coverEngines.map((e) => (e.id === 'a' ? { ...e, model: 'changed' } : e))
+assert.equal(edited.find((e) => e.id === 'b')?.model, multi.coverEngines[1].model)
 
 console.log('AI cover ok')
