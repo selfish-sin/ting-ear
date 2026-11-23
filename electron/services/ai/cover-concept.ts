@@ -162,7 +162,7 @@ export function sanitizeCoverConcept(raw: string | undefined | null): string {
 }
 
 /** 缓存格式版本：改 aux 输出结构、线索抽样方式或解析规则时 +1，旧缓存自动重算 */
-const CONCEPT_FORMAT_VERSION = 6
+const CONCEPT_FORMAT_VERSION = 7
 
 function conceptFingerprint(clues: CoverClues, title: string, author: string): string {
   return createHash('sha1')
@@ -188,7 +188,8 @@ const CONCEPT_SYSTEM_PROMPT =
   '配色：两到三个颜色词，如「墨黑、旧金与朱砂」\n' +
   '书名：封面要用的书名。默认原样照抄输入的书名；只有当原标题是文件名、乱码、错字或明显与内容无关时，' +
   '才给出修正（不超过 16 字，不得编造一本新书）\n' +
-  '作者：封面要用的作者。输入缺失或明显是「佚名/未知」就留空；只在明显错字时才修正\n' +
+  '作者：封面要用的作者。优先照抄输入值；输入为空或「未知作者/佚名」时，只有你确信是公认作者才补上' +
+  '（例：《法哲学原理》→ 黑格尔），拿不准就留空；不要写译者，不要写「著/译」\n' +
   '要求：只用一个想法，不拼贴多个元素；这个封面缩到 120px 宽时主体与标题区仍要成立。' +
   '画面相关的六行不要出现书名、作者或任何文字，不要写「封面」「插画」「设计」这类词，不要解释。'
 

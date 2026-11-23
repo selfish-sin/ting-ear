@@ -29,6 +29,9 @@ const LEAD_SEQ = /^\s*(?:\d{1,3}|[ivxlcdm]{1,5})\s*[.、_\-|)\]]\s*/i
 const BRACKET = /[(（[【]([^)）\]】]{1,24})[)）\]】]/g
 const EXT = /\s*\.(?:txt|epub|pdf|mobi|azw3|docx?|md)\s*$/i
 
+/** 「法哲学原理 -- 黑格尔」这类把作者拼进书名的：双横线后 2–8 个字视为作者段 */
+const DASH_AUTHOR_TAIL = /\s+--\s*[^\s，,。;；:：]{2,8}$/
+
 export function refineCoverTitle(raw: string | undefined | null): CoverTitleRefine {
   const original = String(raw ?? '')
     .replace(/\s+/g, ' ')
@@ -77,6 +80,13 @@ export function refineCoverTitle(raw: string | undefined | null): CoverTitleRefi
     notes.push('尾部标注')
   }
 
+  // 「书名 -- 作者」：只认双横线，单横线/破折号可能真是副标题
+  const dashed = text.replace(DASH_AUTHOR_TAIL, '').trim()
+  if (dashed && dashed !== text) {
+    text = dashed
+    notes.push('作者后缀')
+  }
+
   text = text
     .replace(/^[\s\-_·|/、]+/, '')
     .replace(/[\s\-_·|/、]+$/, '')
@@ -89,14 +99,23 @@ export function refineCoverTitle(raw: string | undefined | null): CoverTitleRefi
 }
 
 const NOISE_AUTHOR =
-  /^(?:佚名|无名|未知|不详|不明|作者|著者|编者|admin|user|anonymous|unknown|n\/a|none|-+)$/i
+  /^(?:佚名|无名|未知(?:作者)?|不详(?:作者)?|不明|无作者|作者|著者|编者|admin|user|anonymous|unknown(?:\s*author)?|n\/a|none|-+)$/i
 
+/**
+ * 作者清洗：去掉「作者：」前缀、译者段（「黑格尔 著，先刚 译」只留黑格尔）、
+ * 角色后缀（著/译/编/主编/校注/等），以及「未知作者」这类占位。
+ */
 export function refineCoverAuthor(raw: string | undefined | null): string {
   let text = String(raw ?? '')
     .replace(/\s+/g, ' ')
     .trim()
   if (!text || NOISE_AUTHOR.test(text)) return ''
   text = text.replace(/^(?:作者|著者|by)\s*[:：]?\s*/i, '').trim()
+  // 译者段：「，先刚 译」「 邓晓芒 译」
+  text = text.replace(/(?:[，,、;；]|\s)\s*[^，,、;；\s]{1,16}\s*译\s*$/, '')
+  // 角色后缀：「黑格尔著」「康德 主编」
+  text = text.replace(/\s*(?:著|译|编著|编|主编|校注|注释|等)\s*$/g, '').trim()
+  if (!text || NOISE_AUTHOR.test(text)) return ''
   return text.slice(0, 40)
 }
 
@@ -165,9 +184,15 @@ export function pickCoverTitle(ruleTitle: string, suggested: string | undefined 
  * 作者比书名更保守：原名缺失时**不让 AI 编造**；原名存在时只接受错字级修正。
  */
 export function pickCoverAuthor(ruleAuthor: string, suggested: string | undefined | null): string {
-  const base = String(ruleAuthor ?? '').trim()
-  if (!base) return ''
+  // 允许传入原始值或已清洗值：这里再清洗一次，避免「未知作者」被当成真作者比较
+  const base = refineCoverAuthor(ruleAuthor)
   const advice = refineCoverAuthor(suggested)
+  if (!base) {
+    // 原名缺失或是「未知作者/佚名」：允许 AI 从正文推断，但必须是干净的人名，不能是一句话
+    if (!advice || advice.length > 20) return ''
+    if (/[。！？；，,]/.test(advice)) return ''
+    return advice
+  }
   if (!advice || advice === base) return base
   return titleSimilarity(base, advice) >= 0.5 ? advice : base
 }
