@@ -74,6 +74,13 @@ export function sanitizeCoverSubject(raw: string | undefined, max = 80): string 
     .slice(0, max)
 }
 
+/** 轻量哈希：给环境轮换用，保证同一本书每次选到同一环境 */
+function hashText(text: string): number {
+  let hash = 0
+  for (let i = 0; i < text.length; i++) hash = ((hash << 5) - hash + text.charCodeAt(i)) | 0
+  return Math.abs(hash)
+}
+
 /** 辅助模型当美术指导给出的设计决策（`resolveCoverConcept` 的产物） */
 export interface CoverPromptBrief {
   genre?: string
@@ -152,6 +159,15 @@ export function buildCoverPrompt(
             ? focus
             : ''
   const renderImagery = direction ? sourceText || focus || imagery : imagery
+  // 环境轮换：非场景方向不再照搬 aux 的「旧书房」，改用方向自带的环境库；
+  // 场景方向才以书里的现场为主，环境库只做兜底。
+  const environment = direction
+    ? direction.source === 'scene'
+      ? scene || direction.environments[hashText(`${title}|${author || ''}`) % direction.environments.length]
+      : direction.environments[
+          hashText(`${title}|${author || ''}|${direction.id}`) % direction.environments.length
+        ]
+    : ''
   const commonParts: string[] = []
   if (genre) commonParts.push(`题材气质（${genre}）`)
   if (directionHint) commonParts.push(directionHint)
@@ -170,7 +186,7 @@ export function buildCoverPrompt(
     if ((direction.source === 'figures' || direction.source === 'scene') && motifs) {
       commonParts.push(`辅助意象：${motifs}`)
     }
-    if (direction.source !== 'scene' && scene) commonParts.push(`场景：${scene}`)
+    if (direction.source !== 'scene' && environment) commonParts.push(`环境：${environment}`)
   } else {
     if (figures) commonParts.push(`画面人物：${figures}`)
     // 意象句与主体相同时不重复描述一遍

@@ -463,6 +463,8 @@ assert.ok(objectPrompt.includes('画面主体：摊开的手稿'))
 assert.ok(!objectPrompt.includes('画面人物'))
 assert.ok(!objectPrompt.includes('两位思想家的对谈'), '非人物方向不该把人物意象写回画面')
 assert.ok(objectPrompt.includes('取景：'))
+assert.ok(!objectPrompt.includes('旧书房'), '非场景方向不再照搬 aux 的书房场景')
+assert.ok(objectPrompt.includes('环境：'), '非场景方向改用方向自带环境库')
 // 人物方向则明确写人物，并用方向自带的构图/光线/媒介制造差异
 const portraitPlan = pickCoverArtPlan({ ...artInput, setting: 'portrait', seed: 'p' })
 const portraitPrompt = buildCoverPrompt('精神现象学', '黑格尔', undefined, 'overlay', '两位思想家', {

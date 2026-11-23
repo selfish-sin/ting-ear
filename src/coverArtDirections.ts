@@ -44,6 +44,8 @@ export interface CoverArtDirection {
   medium: string
   /** 配色建议：简报没给配色时使用 */
   palette: string
+  /** 该方向可轮换的环境：避免每本书都落在同一间书房 */
+  environments: string[]
 }
 
 export const COVER_ART_DIRECTIONS: CoverArtDirection[] = [
@@ -56,7 +58,8 @@ export const COVER_ART_DIRECTIONS: CoverArtDirection[] = [
     composition: '人物是画面唯一焦点，边缘留出呼吸空间，标题区独立于人物轮廓',
     lighting: '单侧硬光，面部明暗对比明确',
     medium: '铜版画',
-    palette: '墨黑、旧金与深褐'
+    palette: '墨黑、旧金与深褐',
+    environments: ['旧式讲堂的讲台前', '高窗下的书桌旁', '街垒与印刷所之间', '博物馆展厅的射灯下']
   },
   {
     id: 'duo',
@@ -67,7 +70,8 @@ export const COVER_ART_DIRECTIONS: CoverArtDirection[] = [
     composition: '两人形成对话关系，中间留出负空间，标题放在人物之外',
     lighting: '侧逆光勾出轮廓，背景沉入暗部',
     medium: '石版画',
-    palette: '炭黑、灰蓝与暗金'
+    palette: '炭黑、灰蓝与暗金',
+    environments: ['长桌两端的对坐', '讲堂台阶上的并肩', '咖啡馆角落的争论', '工厂门口的对峙']
   },
   {
     id: 'silhouette',
@@ -78,7 +82,8 @@ export const COVER_ART_DIRECTIONS: CoverArtDirection[] = [
     composition: '剪影占据画面一隅，其余留白或雾面，标题落在负空间里',
     lighting: '逆光，剪影边缘有一圈亮边',
     medium: '丝网版画',
-    palette: '墨黑、雾灰与一点暖橙'
+    palette: '墨黑、雾灰与一点暖橙',
+    environments: ['雾中的城门口', '逆光的走廊尽头', '空旷的月台', '海边的堤岸']
   },
   {
     id: 'object',
@@ -89,7 +94,8 @@ export const COVER_ART_DIRECTIONS: CoverArtDirection[] = [
     composition: '物件是唯一焦点，四周留出大面积暗部与标题区',
     lighting: '柔和侧光，物件边缘有高光',
     medium: '古典油画',
-    palette: '墨黑、旧金与暖褐'
+    palette: '墨黑、旧金与暖褐',
+    environments: ['深色实验台上', '木工房的工作台', '暗房的红灯下', '博物馆的玻璃柜中']
   },
   {
     id: 'scene',
@@ -100,7 +106,8 @@ export const COVER_ART_DIRECTIONS: CoverArtDirection[] = [
     composition: '环境铺满画面，地平线方向明确，标题放在天空或暗部',
     lighting: '晨昏低角度光，长阴影拉出纵深',
     medium: '油画',
-    palette: '灰蓝、赭石与暖黄'
+    palette: '灰蓝、赭石与暖黄',
+    environments: ['旷野与天际线', '港口码头', '城市街区', '山谷与河流']
   },
   {
     id: 'symbol',
@@ -111,7 +118,8 @@ export const COVER_ART_DIRECTIONS: CoverArtDirection[] = [
     composition: '符号居中，四周大面积留白，标题与符号保持距离',
     lighting: '正面均匀光，符号边缘清晰',
     medium: '木刻版画',
-    palette: '墨黑、米白与一点朱红'
+    palette: '墨黑、米白与一点朱红',
+    environments: ['纯色墙面中央', '石质基座上', '暗场中的射灯下']
   },
   {
     id: 'collage',
@@ -122,7 +130,8 @@ export const COVER_ART_DIRECTIONS: CoverArtDirection[] = [
     composition: '多个纸片层叠错落，重心偏向一侧，标题压在一块干净纸面上',
     lighting: '平光扫描质感，局部有纸张阴影',
     medium: '拼贴与孔版印刷',
-    palette: '泛黄纸色、褪色蓝与暗红'
+    palette: '泛黄纸色、褪色蓝与暗红',
+    environments: ['档案桌面的俯视', '贴满便签的墙面', '地图与票据的层叠']
   },
   {
     id: 'frame',
@@ -133,7 +142,8 @@ export const COVER_ART_DIRECTIONS: CoverArtDirection[] = [
     composition: '框体占据画面边缘，主体在框内深处，标题放在框外暗部',
     lighting: '框内明亮、框外深暗，形成明暗套层',
     medium: '铜版画',
-    palette: '深褐、暖黄与冷灰'
+    palette: '深褐、暖黄与冷灰',
+    environments: ['拱窗内望出去', '门廊尽头的庭院', '镜框中的倒影', '地道出口']
   },
   {
     id: 'detail',
@@ -144,7 +154,8 @@ export const COVER_ART_DIRECTIONS: CoverArtDirection[] = [
     composition: '局部放大到接近满幅，标题压在柔和的虚化区域',
     lighting: '浅景深侧光，焦点落在纹理上',
     medium: '银盐摄影',
-    palette: '黑、白与一抹暖褐'
+    palette: '黑、白与一抹暖褐',
+    environments: ['织物与木纹的表面', '金属与皮革的接缝', '书页边缘与指节', '墙面剥落的漆层']
   },
   {
     id: 'lightplay',
@@ -155,7 +166,8 @@ export const COVER_ART_DIRECTIONS: CoverArtDirection[] = [
     composition: '光斑与投影形成对角结构，标题落在安静暗部',
     lighting: '一束斜射光穿过尘埃，边缘柔和衰减',
     medium: '极简摄影',
-    palette: '墨黑、烟灰与暖白'
+    palette: '墨黑、烟灰与暖白',
+    environments: ['空房间的一束斜光', '尘埃漂浮的楼梯间', '百叶窗投下的条纹', '暗室的天窗下']
   }
 ]
 
