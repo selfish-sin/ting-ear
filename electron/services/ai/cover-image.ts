@@ -19,6 +19,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path'
 import type { AiCoverImageSettings } from '../../../src/global'
 import {
+  COVER_NEGATIVE_PROMPT,
+  COVER_POSITIVE_SURFACE_HINT,
   DEFAULT_COVER_NATIVE_STYLE,
   DEFAULT_COVER_STYLE_PROMPT,
   coverProviderMeta,
@@ -97,10 +99,13 @@ export function buildCoverPrompt(
   }
 
   const style = (stylePrompt || '').trim() || DEFAULT_COVER_STYLE_PROMPT
+  // 否定词不进正向 prompt：Runway 明说写了负向描述可能反着来，Google / xAI 也建议
+  // 用正向描述替代 avoid 清单。支持 negative_prompt 字段的源由 buildRequestBody 单独发送，
+  // 其余源（单 prompt 模型）只能靠这条纯正向描述把画面引向「图形/光影/材质」。
   return (
     `${style}。为「${subject}」${by ? `（${by}）` : ''}创作封面背景：` +
     `${imagery || '以这本书的题材与气质为画面主题'}。` +
-    '画面中不要出现任何文字、字母、数字、水印、印章或 logo。'
+    COVER_POSITIVE_SURFACE_HINT
   )
 }
 
@@ -261,7 +266,11 @@ function validateConfig(cfg: AiCoverImageSettings): void {
   if (!cfg.model?.trim()) throw new CoverImageError('未填写生图模型名')
 }
 
-function buildRequestBody(cfg: AiCoverImageSettings, prompt: string): Record<string, unknown> {
+/** 组装 /images/generations 请求体（导出供测试验证按源分流） */
+export function buildRequestBody(
+  cfg: AiCoverImageSettings,
+  prompt: string
+): Record<string, unknown> {
   const meta = coverProviderMeta(cfg.provider)
   const body: Record<string, unknown> = {
     model: cfg.model,
@@ -271,6 +280,9 @@ function buildRequestBody(cfg: AiCoverImageSettings, prompt: string): Record<str
   }
   // 不支持的源带上 response_format 会 400，按源声明而不是一律带
   if (meta.supportsB64) body.response_format = 'b64_json'
+  // 负向约束只发给官方声明支持 negative_prompt 字段的源；单 prompt 模型把否定词
+  // 写进去可能 400，或者干脆出反效果（Runway 文档明确警告过）。
+  if (meta.supportsNegativePrompt) body.negative_prompt = COVER_NEGATIVE_PROMPT
   return body
 }
 

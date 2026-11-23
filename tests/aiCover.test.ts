@@ -5,6 +5,8 @@
  */
 import assert from 'node:assert/strict'
 import {
+  COVER_NEGATIVE_PROMPT,
+  COVER_POSITIVE_SURFACE_HINT,
   COVER_PROVIDERS,
   COVER_PROVIDER_IDS,
   COVER_TEXT_MODES,
@@ -20,6 +22,7 @@ import {
 } from '../src/aiSettings'
 import {
   buildCoverPrompt,
+  buildRequestBody,
   coverBackgroundCacheKey,
   extractCoverImagePayload,
   sanitizeCoverSubject
@@ -109,7 +112,11 @@ assert.equal(normalizeCoverImageSettings({ apiKey: '  k-123  ' }).apiKey, 'k-123
 const overlayPrompt = buildCoverPrompt('三体', '刘慈欣', undefined, 'overlay')
 assert.ok(overlayPrompt.includes('三体'))
 assert.ok(overlayPrompt.includes('刘慈欣'))
-assert.ok(overlayPrompt.includes('不要出现任何文字'))
+// 否定词不进正向 prompt（Runway/Google/xAI 官方依据：写了可能反着来），
+// 只保留纯正向画面描述；「不要文字」交给支持 negative_prompt 的源走字段。
+assert.ok(overlayPrompt.includes(COVER_POSITIVE_SURFACE_HINT))
+assert.ok(!overlayPrompt.includes('不要出现'))
+assert.ok(!overlayPrompt.includes('文字'))
 // overlay 里书名只作主题线索，不能被包成「书名：」让模型照抄
 assert.ok(!overlayPrompt.includes('书名：'))
 
@@ -122,6 +129,29 @@ assert.ok(nativePrompt.includes('不得出现错字'))
 // 自定义风格提示词优先；未填回落内置模板
 assert.ok(buildCoverPrompt('书', '', '水墨山水', 'overlay').startsWith('水墨山水'))
 assert.ok(buildCoverPrompt('书', '', '   ', 'overlay').includes(DEFAULT_COVER_STYLE_PROMPT))
+
+// === 负向约束按源分流：只有声明支持 negative_prompt 的源才发字段 ===
+const coverCfg = (provider: (typeof COVER_PROVIDER_IDS)[number]) =>
+  normalizeCoverImageSettings({
+    provider,
+    model: 'm',
+    size: '1024x1536',
+    apiKey: 'k',
+    baseUrl: 'https://x/v1'
+  })
+
+const sfBody = buildRequestBody(coverCfg('siliconflow'), 'p')
+assert.equal(sfBody.negative_prompt, COVER_NEGATIVE_PROMPT)
+assert.equal(sfBody.image_size, '1024x1536')
+for (const id of ['sensenova', 'zhipu', 'custom'] as const) {
+  assert.ok(
+    !('negative_prompt' in buildRequestBody(coverCfg(id), 'p')),
+    `${id} 不该发 negative_prompt`
+  )
+}
+// b64 同样按源分流（不支持的源带上会 400）
+assert.equal(buildRequestBody(coverCfg('sensenova'), 'p').response_format, 'b64_json')
+assert.equal(buildRequestBody(coverCfg('zhipu'), 'p').response_format, undefined)
 
 // === 主题清洗：换行/模板噪音/超长 ===
 assert.equal(sanitizeCoverSubject('三\n体\t二'), '三 体 二')
@@ -239,13 +269,13 @@ assert.equal(edited.find((e) => e.id === 'b')?.model, multi.coverEngines[1].mode
 
 // === 内容意象：从章节/正文提炼画面描述，让封面与书的内容相关 ===
 
-// prompt 必须把意象写进去，且禁令由代码追加（用户看到的默认提示词只是创作描述）
+// prompt 必须把意象写进去；用户看到的默认提示词只是创作描述，不含否定清单
 const withConcept = buildCoverPrompt('三体', '刘慈欣', undefined, 'overlay', '戈壁夜色里孤寂的红色灯塔')
 assert.ok(withConcept.includes('戈壁夜色里孤寂的红色灯塔'))
 assert.ok(withConcept.includes('为「三体」'))
-assert.ok(withConcept.includes('不要出现任何文字'))
+assert.ok(withConcept.includes(COVER_POSITIVE_SURFACE_HINT))
 assert.ok(!withConcept.includes('主题线索：'))
-assert.ok(DEFAULT_COVER_STYLE_PROMPT.startsWith('中文书籍封面插画'))
+assert.ok(DEFAULT_COVER_STYLE_PROMPT.startsWith('画面只有一个明确的主体'))
 assert.ok(!DEFAULT_COVER_STYLE_PROMPT.includes('不含任何文字'))
 
 // 换意象 = 换图：内容意象必须参与背景缓存键

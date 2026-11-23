@@ -32,6 +32,17 @@ export interface CoverProviderMeta {
    */
   supportsB64: boolean
   /**
+   * 是否接受独立的 `negative_prompt` 字段。
+   *
+   * 有据可查：CFG 类模型（SD / Kolors / Qwen-Image / FLUX）的负向条件有效，
+   * 硅基流动文档明确列出 `negative_prompt`；而 DALL·E / GPT-Image / Gemini 这类
+   * 单 prompt 模型没有该字段，且官方明说负向描述可能出反效果
+   * （Runway：「Including a negative prompt may result in the opposite happening」）。
+   * 所以「不要文字/水印」必须按源分流：能走字段就走字段，不能就改成**正面描述**，
+   * 绝不把否定词写进正向 prompt。
+   */
+  supportsNegativePrompt: boolean
+  /**
    * 该源**默认模型**的中文文字渲染能力。
    * - `strong`：官方明确支持画面内文字生成（如智谱 CogView-4 宣称首个可生成汉字），
    *   可用「AI 直接出含书名封面」模式；
@@ -60,6 +71,7 @@ export const COVER_PROVIDERS: Record<CoverProviderId, CoverProviderMeta> = {
     defaultModel: 'sensenova-u1.5-lite',
     sizeField: 'size',
     supportsB64: true,
+    supportsNegativePrompt: false,
     textRendering: 'basic',
     textRenderingNote: 'u1.5-lite 无中文文字渲染保证，建议用「背景 + 程序叠字」',
     sizePresets: ['1024x1536', '1024x1024', '768x1344'],
@@ -75,6 +87,7 @@ export const COVER_PROVIDERS: Record<CoverProviderId, CoverProviderMeta> = {
     defaultModel: 'Kwai-Kolors/Kolors',
     sizeField: 'image_size',
     supportsB64: false,
+    supportsNegativePrompt: true,
     textRendering: 'basic',
     textRenderingNote: '默认 Kolors 无文字渲染保证；手填 Qwen/Qwen-Image 可显著提升中文文字准确度',
     sizePresets: ['960x1280', '1024x1024', '1056x1584'],
@@ -90,6 +103,7 @@ export const COVER_PROVIDERS: Record<CoverProviderId, CoverProviderMeta> = {
     defaultModel: 'cogview-4-250304',
     sizeField: 'size',
     supportsB64: false,
+    supportsNegativePrompt: false,
     textRendering: 'strong',
     textRenderingNote: 'CogView-4 官方支持画面内汉字生成，适合「AI 直接出含书名封面」',
     sizePresets: ['864x1152', '1024x1024', '768x1344'],
@@ -105,6 +119,8 @@ export const COVER_PROVIDERS: Record<CoverProviderId, CoverProviderMeta> = {
     defaultModel: '',
     sizeField: 'size',
     supportsB64: true,
+    // 自定义端点能力未知：保守不发 negative_prompt（多数服务会忽略，但严格的会 400）
+    supportsNegativePrompt: false,
     textRendering: 'basic',
     textRenderingNote: '无法预知所接模型能力：文字模式请先「测试生成」确认书名没糊',
     sizePresets: ['1024x1536', '1024x1024', '768x1344'],
@@ -122,18 +138,41 @@ export const COVER_PROVIDERS: Record<CoverProviderId, CoverProviderMeta> = {
  * 画面主题由内容意象（章节标题 + 正文开头）补入，不写死在这里。
  */
 export const DEFAULT_COVER_STYLE_PROMPT =
-  '中文书籍封面插画，以这本书的题材与气质为画面主题；' +
-  '有叙事感的场景与自然光影，克制的配色，留白与主体互相呼应，' +
-  '竖版构图，画面铺满边缘'
+  '画面只有一个明确的主体与至多两个环境元素；主体位于画面上部，' +
+  '下方三分之一留出安静的低对比空面；自然光影，克制的高级配色，' +
+  '有叙事感但不繁复；竖版 2:3 构图，满版无边框，缩略图仍能一眼看清主体'
 
 /**
- * native 模式的风格模板：此时**要求**模型把书名画进画面，所以这里写排版与气质；
- * 「不得错字/缺笔」的硬约束同样由代码追加，不占用户输入框。
- * 能力弱的模型会在这一步暴露（糊字、错字、多字），UI 只提示不拦截。
+ * native 模式的风格模板：此时**要求**模型把书名画进画面，所以这里写排版与气质。
+ * 依据来源：书籍封面设计的缩略图测试（100–160px 下标题仍可读）、单一焦点、
+ * 标题负空间要一开始就留；「不得错字/缺笔」的硬约束由代码追加。
  */
 export const DEFAULT_COVER_NATIVE_STYLE =
-  '专业中文书籍封面设计，竖版构图；书名竖排居中偏上，作者署名置于其下且字号更小；' +
-  '字形清晰完整，配色克制有质感，画面意象与书的题材呼应，四周无边框'
+  '专业中文书籍封面设计，竖版 2:3；书名竖排居中偏上，作者署名置于其下且字号更小；' +
+  '画面只有一个焦点与少量元素，下方留出安静的呼吸空间；' +
+  '字形清晰完整、笔画饱满，克制的配色与高级质感，缩略图仍可辨'
+
+/**
+ * 负向词：**只在源支持 `negative_prompt` 字段时发送**。
+ *
+ * 依据（都来自官方文档，不是经验之谈）：
+ * - Runway Gen-4：「Negative prompts... are not supported... Including a negative prompt
+ *   may result in the opposite happening.」❌"a man with no hair" → ✅"a bald man"
+ * - Google：「Instead of saying 'no cars,' describe the desired scene positively」
+ * - xAI：「A long avoid list is easy to ignore, and it spends the prompt on objects
+ *   that then show up anyway.」
+ * - Diffusers 官方示例负向词只有三个：`blurry, low quality, distorted`（保持简短）
+ *
+ * 因此这里只列最必要的几项，且绝不成段堆砌。
+ */
+export const COVER_NEGATIVE_PROMPT =
+  'text, letters, numbers, typography, watermark, stamp, logo, signature'
+
+/**
+ * 不支持负向字段的源用**正面描述**占位：只描述画面里有什么，完全不提「文字」——
+ * 提到就会被画出来（"no softbox" 出两个柔光箱是官方文档里的实例）。
+ */
+export const COVER_POSITIVE_SURFACE_HINT = '画面中只有图形、光影与材质。'
 
 /** 封面文字策略：背景 + 程序叠字（稳） / AI 直接出完整封面（可能错字） */
 export type CoverTextMode = 'overlay' | 'native'
