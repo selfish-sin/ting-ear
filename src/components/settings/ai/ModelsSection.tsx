@@ -12,8 +12,28 @@ import {
   Zap
 } from 'lucide-react'
 import AnchoredDropdown, { type DropdownAnchor } from '../../ui/AnchoredDropdown'
-import type { AiEmbeddingEngine, AiEngine, AiProvider, AiSettings } from '../../../global'
+import type {
+  AiCoverImageSettings,
+  AiEmbeddingEngine,
+  AiEngine,
+  AiProvider,
+  AiSettings
+} from '../../../global'
 import { embeddingEngineToSettings } from '../../../aiSettings'
+import {
+  COVER_PROVIDERS,
+  COVER_PROVIDER_IDS,
+  COVER_TEXT_MODES,
+  DEFAULT_COVER_NATIVE_STYLE,
+  DEFAULT_COVER_STYLE_PROMPT,
+  coverProviderMeta,
+  describeCoverReadiness,
+  type CoverProviderId
+} from '../../../coverProviders'
+import {
+  generateAiCoverDataUrl,
+  generateNativeCoverDataUrl
+} from '../../../utils/coverGenerator'
 import {
   EMBEDDING_MODEL_PRESETS,
   PROVIDER_PRESETS,
@@ -130,6 +150,69 @@ export default function ModelsSection({ value, onChange }: Props) {
   const [editingEngineId, setEditingEngineId] = useState<string | null>(null)
   /** 正在编辑的嵌入引擎 id；null = 只显示卡片 */
   const [editingEmbeddingId, setEditingEmbeddingId] = useState<string | null>(null)
+  /** 封面插画：Key 明文显示、测试生成状态与预览图 */
+  const [showCoverKey, setShowCoverKey] = useState(false)
+  const [coverTest, setCoverTest] = useState<AsyncState>({ status: 'idle' })
+  const [coverPreview, setCoverPreview] = useState<string | null>(null)
+
+  // ── 封面插画（AI 封面）：与对话/嵌入引擎完全解耦的一套配置 ──
+  const cover = value.coverImage
+  const coverMeta = coverProviderMeta(cover.provider)
+  const coverReady = describeCoverReadiness(cover)
+  // 当前尺寸可能手填过，不在预设里时也要能选回来
+  const coverSizeOptions = Array.from(new Set([cover.size, ...coverMeta.sizePresets])).filter(Boolean)
+
+  const updateCover = (patch: Partial<AiCoverImageSettings>) => {
+    onChange({ ...value, coverImage: { ...cover, ...patch } })
+  }
+
+  /** 切源时把地址/模型/尺寸换成该源默认值；自定义源保留已填地址便于改成中转站 */
+  const switchCoverProvider = (id: CoverProviderId) => {
+    const meta = COVER_PROVIDERS[id]
+    updateCover({
+      provider: id,
+      baseUrl: meta.defaultBaseUrl || cover.baseUrl,
+      model: meta.defaultModel,
+      size: meta.sizePresets[0]
+    })
+    setCoverPreview(null)
+    setCoverTest({ status: 'idle' })
+  }
+
+  const handleTestCover = async () => {
+    setCoverTest({ status: 'loading' })
+    setCoverPreview(null)
+    try {
+      const res = await window.api?.testAiCover?.({
+        provider: cover.provider,
+        baseUrl: cover.baseUrl,
+        apiKey: cover.apiKey,
+        model: cover.model,
+        size: cover.size,
+        stylePrompt: cover.stylePrompt,
+        textMode: cover.textMode
+      })
+      if (!res?.ok || !res.backgroundDataUrl) {
+        setCoverTest({ status: 'fail', error: res?.error || '生成失败' })
+        return
+      }
+      // 预览按最终形态渲染：overlay 叠示例书名，native 直接看模型自己排的版
+      const preview =
+        res.textMode === 'native'
+          ? await generateNativeCoverDataUrl(res.backgroundDataUrl, { width: 180, height: 240 })
+          : await generateAiCoverDataUrl('示例书名', '示例作者', res.backgroundDataUrl, {
+              width: 180,
+              height: 240
+            })
+      setCoverPreview(preview)
+      setCoverTest({ status: 'ok' })
+    } catch (error) {
+      setCoverTest({
+        status: 'fail',
+        error: error instanceof Error ? error.message : String(error)
+      })
+    }
+  }
 
   const engines = value.engines?.length ? value.engines : [{ id: 'default', name: '默认引擎', ...value.llm }]
   const editingEngine = engines.find((e) => e.id === editingEngineId) || null
@@ -1151,6 +1234,185 @@ export default function ModelsSection({ value, onChange }: Props) {
               </button>
             </div>
           ) : null}
+        </div>
+
+        {/* 封面插画：AI 生图源（与对话/嵌入引擎解耦，走 /images/generations） */}
+        <div data-settings-anchor="cover-image" className="space-y-2 border-t border-line pt-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-fg">封面插画（AI 封面）</h3>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-fg-subtle">
+                书架右键「AI 生成封面」用这里的配置；与对话模型无关，走 /images/generations。
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={coverTest.status === 'loading' || !coverReady.ready}
+              onClick={() => void handleTestCover()}
+              className={`${settingsBtnClass} shrink-0 border border-line bg-surface-muted text-fg hover:bg-surface-muted disabled:opacity-50`}
+              title={coverReady.ready ? '用当前配置生成一张示例图' : coverReady.reason}
+            >
+              <Zap className={`h-3.5 w-3.5 ${coverTest.status === 'loading' ? 'animate-pulse' : ''}`} />
+              {coverTest.status === 'loading' ? '生成中…' : '测试生成'}
+            </button>
+          </div>
+
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-line/80 bg-surface/50 px-3 py-2">
+            <span className="min-w-0">
+              <span className="block text-xs font-medium text-fg">启用 AI 封面</span>
+              <span className="mt-0.5 block text-[10px] text-fg-subtle">
+                关闭后书架入口会直接提示去配置，不发请求
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={cover.enabled}
+              onChange={(e) => updateCover({ enabled: e.target.checked })}
+              className="h-4 w-4 shrink-0 accent-primary"
+            />
+          </label>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-[11px] text-fg-muted">生图源</span>
+              <select
+                value={cover.provider}
+                onChange={(e) => switchCoverProvider(e.target.value as CoverProviderId)}
+                className="field-input"
+              >
+                {COVER_PROVIDER_IDS.map((id) => (
+                  <option key={id} value={id}>
+                    {COVER_PROVIDERS[id].name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] text-fg-muted">尺寸</span>
+              <select
+                value={cover.size}
+                onChange={(e) => updateCover({ size: e.target.value })}
+                className="field-input"
+              >
+                {coverSizeOptions.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <p className="text-[10px] leading-relaxed text-fg-subtle">
+            {coverMeta.description}；{coverMeta.pricing}。
+            {coverMeta.note ? ` ${coverMeta.note}。` : ''}
+          </p>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-[11px] text-fg-muted">API 地址</span>
+              <input
+                type="text"
+                value={cover.baseUrl}
+                onChange={(e) => updateCover({ baseUrl: e.target.value })}
+                placeholder={coverMeta.defaultBaseUrl || 'https://example.com/v1'}
+                className="field-input"
+                spellCheck={false}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] text-fg-muted">模型名</span>
+              <input
+                type="text"
+                value={cover.model}
+                onChange={(e) => updateCover({ model: e.target.value })}
+                placeholder={coverMeta.defaultModel || '生图模型名'}
+                className="field-input"
+                spellCheck={false}
+              />
+            </label>
+          </div>
+
+          <label className="block">
+            <span className="mb-1 block text-[11px] text-fg-muted">API Key</span>
+            <div className="relative">
+              <input
+                type={showCoverKey ? 'text' : 'password'}
+                value={cover.apiKey}
+                onChange={(e) => updateCover({ apiKey: e.target.value })}
+                placeholder="仅保存在本机 settings.json"
+                className="field-input pr-9"
+                spellCheck={false}
+                autoComplete="off"
+              />
+              <button
+                type="button"
+                onClick={() => setShowCoverKey((v) => !v)}
+                className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-fg-subtle hover:bg-surface-muted"
+                title={showCoverKey ? '隐藏 Key' : '显示 Key'}
+              >
+                {showCoverKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </label>
+
+          <label className="block">
+            <span className="mb-1 block text-[11px] text-fg-muted">文字策略</span>
+            <select
+              value={cover.textMode}
+              onChange={(e) =>
+                updateCover({ textMode: e.target.value === 'native' ? 'native' : 'overlay' })
+              }
+              className="field-input"
+            >
+              {COVER_TEXT_MODES.map((mode) => (
+                <option key={mode.id} value={mode.id}>
+                  {mode.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="text-[10px] leading-relaxed text-fg-subtle">
+            {COVER_TEXT_MODES.find((m) => m.id === cover.textMode)?.description}
+          </p>
+          {cover.textMode === 'native' && coverMeta.textRendering === 'basic' && (
+            <p className="text-[11px] leading-relaxed text-amber-600 dark:text-amber-400">
+              当前源：{coverMeta.textRenderingNote}。中文书名可能糊字或错字 —— 建议改回「背景 + 程序叠字」，
+              或把模型名换成文字能力更强的生图模型。
+            </p>
+          )}
+
+          <label className="block">
+            <span className="mb-1 block text-[11px] text-fg-muted">风格提示词</span>
+            <textarea
+              rows={3}
+              value={cover.stylePrompt}
+              onChange={(e) => updateCover({ stylePrompt: e.target.value })}
+              placeholder={
+                cover.textMode === 'native' ? DEFAULT_COVER_NATIVE_STYLE : DEFAULT_COVER_STYLE_PROMPT
+              }
+              className="field-input resize-none"
+              spellCheck={false}
+            />
+          </label>
+          <p className="text-[10px] leading-relaxed text-fg-subtle">
+            {cover.textMode === 'native'
+              ? '留空用内置默认。这里负责画面风格；书名/作者由主进程自动追加，请写清排版要求的描述。'
+              : '留空用内置默认。不要在这里写书名 —— 书名只作主题线索，文字一律由程序叠加。'}
+          </p>
+
+          {(coverTest.status !== 'idle' || coverPreview) && (
+            <div className="flex items-center gap-3">
+              {coverPreview && (
+                <img
+                  src={coverPreview}
+                  alt="AI 封面预览"
+                  className="h-40 w-auto rounded-lg border border-line"
+                />
+              )}
+              <span className="text-xs text-fg-muted">{statusDot(coverTest)}</span>
+            </div>
+          )}
         </div>
       </div>
     </section>

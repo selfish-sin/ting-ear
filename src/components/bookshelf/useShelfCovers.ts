@@ -8,7 +8,7 @@ import {
   coverProtocolUrl
 } from '../../utils/coverGenerator'
 import { shouldAutoManageCover } from '../../utils/coverSource'
-import { runAiCoverForBook } from '../../utils/aiCoverRun'
+import { COVER_UPDATED_EVENT, runAiCoverForBook } from '../../utils/aiCoverRun'
 import type { BookData } from '../../global'
 
 interface UseShelfCoversParams {
@@ -207,6 +207,22 @@ export function useShelfCovers({ books, coverClickSafe, showToast }: UseShelfCov
     },
     [coverClickSafe]
   )
+
+  // 设置页批量生成后广播：从磁盘重读一次，避免协议 URL 相同被缓存挡住旧图
+  useEffect(() => {
+    const onUpdated = (event: Event) => {
+      const bookId = (event as CustomEvent<{ bookId?: string }>).detail?.bookId
+      if (!bookId) return
+      void window.api
+        ?.getCoverDataUrl(bookId)
+        .then((dataUrl) => {
+          if (dataUrl) setCoverUrls((prev) => ({ ...prev, [bookId]: dataUrl }))
+        })
+        .catch(() => undefined)
+    }
+    window.addEventListener(COVER_UPDATED_EVENT, onUpdated)
+    return () => window.removeEventListener(COVER_UPDATED_EVENT, onUpdated)
+  }, [])
 
   return {
     resolveCoverSrc,

@@ -16,6 +16,21 @@ import {
 } from './coverGenerator'
 import { useBookStore } from '../stores/bookStore'
 
+/**
+ * 封面变更广播：单本入口自己就能 `setCoverUrls`，但**设置页批量**拿不到书架的
+ * 局部状态。用一条窗口事件让书架重新从磁盘读一次（`cover:getDataUrl`），
+ * 避免协议 URL 相同而被浏览器缓存挡住、列表里还是旧图。
+ */
+export const COVER_UPDATED_EVENT = 'ting-ear:cover-updated'
+
+export function notifyCoverUpdated(bookId: string): void {
+  try {
+    window.dispatchEvent(new CustomEvent(COVER_UPDATED_EVENT, { detail: { bookId } }))
+  } catch {
+    // 自定义事件失败不影响封面已落盘的事实
+  }
+}
+
 export interface AiCoverRunResult {
   ok: boolean
   error?: string
@@ -66,6 +81,8 @@ export async function runAiCoverForBook(
         .getState()
         .updateBook({ ...current, coverPath: saved.coverPath, coverSource: 'ai' })
     }
+
+    notifyCoverUpdated(book.id)
 
     return {
       ok: true,

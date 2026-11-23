@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertCircle, Ban, Check, Database, FolderOpen, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
+import {
+  AlertCircle,
+  Ban,
+  Check,
+  Database,
+  FolderOpen,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Trash2
+} from 'lucide-react'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useBookStore } from '../../stores/bookStore'
 import { useHistoryStore } from '../../stores/historyStore'
@@ -7,6 +17,9 @@ import { useLogStore } from '../../stores/logStore'
 import { useBookmarkStore } from '../../stores/bookmarkStore'
 import { useOutlineBatchStore } from '../../stores/outlineBatchStore'
 import { generateCoverDataUrl, computeCoverHash, setStoredCoverHash } from '../../utils/coverGenerator'
+import { shouldAutoManageCover } from '../../utils/coverSource'
+import { runAiCoverForBook } from '../../utils/aiCoverRun'
+import { describeCoverReadiness } from '../../coverProviders'
 import {
   SHORTCUT_ACTION_LIST,
   keyToAccelerator,
@@ -57,6 +70,15 @@ export default function SystemSettingsPage({ showToast }: Props) {
     done: 0,
     total: 0
   })
+
+  /** AI 封面批量：串行、逐本计数，跳过用户上传与已 AI 生成的封面 */
+  const [aiCoverBatch, setAiCoverBatch] = useState<{
+    running: boolean
+    done: number
+    total: number
+    failed: number
+    skipped: number
+  }>({ running: false, done: 0, total: 0, failed: 0, skipped: 0 })
 
   /** 数据目录迁移确认：待迁移目标路径；null=未打开 */
   const [dirMigrateTarget, setDirMigrateTarget] = useState<string | null>(null)
@@ -680,49 +702,140 @@ export default function SystemSettingsPage({ showToast }: Props) {
           description={
             coverRegen.running
               ? `生成中 ${coverRegen.done}/${coverRegen.total}`
-              : coverRegen.done > 0
-                ? `上次完成 ${coverRegen.done} 本`
-                : '按最新样式重新生成所有封面'
+              : aiCoverBatch.running
+                ? `AI 生成中 ${aiCoverBatch.done}/${aiCoverBatch.total}（失败 ${aiCoverBatch.failed}）`
+                : coverRegen.done > 0
+                  ? `上次完成 ${coverRegen.done} 本`
+                  : '按最新样式重画；AI 封面与手动上传的不会被覆盖'
           }
         >
-          <button
-            type="button"
-            disabled={coverRegen.running}
-            onClick={async () => {
-              const books = useBookStore.getState().books
-              if (books.length === 0) {
-                showToast('info', '书架为空')
-                return
-              }
-              setCoverRegen({ running: true, done: 0, total: books.length })
-              let done = 0
-              for (const book of books) {
-                try {
-                  const dataUrl = generateCoverDataUrl(book.title, book.author)
-                  await window.api?.saveCover(book.id, dataUrl)
-                  setStoredCoverHash(book.id, computeCoverHash(book.title, book.author))
-                } catch {
-                  /* skip */
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={coverRegen.running || aiCoverBatch.running}
+              onClick={async () => {
+                const books = useBookStore.getState().books
+                if (books.length === 0) {
+                  showToast('info', '书架为空')
+                  return
                 }
-                done++
-                setCoverRegen({ running: true, done, total: books.length })
-                await new Promise((r) => setTimeout(r, 0))
-              }
-              setCoverRegen({ running: false, done, total: books.length })
-              showToast('success', `已重新生成 ${done} 本书的封面`)
-            }}
-            className={`${settingsBtnClass} border border-line disabled:opacity-50`}
-          >
-            <RefreshCw className={`h-3 w-3 ${coverRegen.running ? 'animate-spin' : ''}`} />
-            {coverRegen.running ? '生成中…' : '重新生成全部封面'}
-          </button>
+                // custom（用户上传）与 ai（花额度生成）不归程序化样式管理
+                const targets = books.filter((book) => shouldAutoManageCover(book.coverSource))
+                const skipped = books.length - targets.length
+                if (targets.length === 0) {
+                  showToast('info', '全部封面都是 AI 或手动上传的，已跳过')
+                  return
+                }
+                setCoverRegen({ running: true, done: 0, total: targets.length })
+                let done = 0
+                for (const book of targets) {
+                  try {
+                    const dataUrl = generateCoverDataUrl(book.title, book.author)
+                    await window.api?.saveCover(book.id, dataUrl, 'auto')
+                    setStoredCoverHash(book.id, computeCoverHash(book.title, book.author))
+                  } catch {
+                    /* skip */
+                  }
+                  done++
+                  setCoverRegen({ running: true, done, total: targets.length })
+                  await new Promise((r) => setTimeout(r, 0))
+                }
+                setCoverRegen({ running: false, done, total: targets.length })
+                showToast(
+                  'success',
+                  `已重新生成 ${done} 本书的封面${skipped > 0 ? `（跳过 ${skipped} 本 AI/自定义封面）` : ''}`
+                )
+              }}
+              className={`${settingsBtnClass} border border-line disabled:opacity-50`}
+            >
+              <RefreshCw className={`h-3 w-3 ${coverRegen.running ? 'animate-spin' : ''}`} />
+              {coverRegen.running ? '生成中…' : '重新生成全部封面'}
+            </button>
+            <button
+              type="button"
+              disabled={coverRegen.running || aiCoverBatch.running}
+              onClick={async () => {
+                const cfg = settings.ai?.coverImage
+                if (!cfg?.enabled) {
+                  showToast('info', '请先在「模型 → 封面插画」启用并填好 Key')
+                  return
+                }
+                const readiness = describeCoverReadiness(cfg)
+                if (!readiness.ready) {
+                  showToast('info', readiness.reason)
+                  return
+                }
+                const books = useBookStore.getState().books
+                if (books.length === 0) {
+                  showToast('info', '书架为空')
+                  return
+                }
+                const targets = books.filter((book) => shouldAutoManageCover(book.coverSource))
+                const skipped = books.length - targets.length
+                if (targets.length === 0) {
+                  showToast('info', '全部封面都是 AI 或手动上传的，已跳过')
+                  return
+                }
+                setAiCoverBatch({
+                  running: true,
+                  done: 0,
+                  total: targets.length,
+                  failed: 0,
+                  skipped
+                })
+                let done = 0
+                let failed = 0
+                for (const book of targets) {
+                  const result = await runAiCoverForBook({
+                    id: book.id,
+                    title: book.title,
+                    author: book.author
+                  })
+                  if (!result.ok) failed++
+                  done++
+                  setAiCoverBatch({
+                    running: true,
+                    done,
+                    total: targets.length,
+                    failed,
+                    skipped
+                  })
+                  // 让出事件循环：进度条与取消按钮都能响应，且不占满主线程
+                  await new Promise((r) => setTimeout(r, 0))
+                }
+                setAiCoverBatch({
+                  running: false,
+                  done,
+                  total: targets.length,
+                  failed,
+                  skipped
+                })
+                showToast(
+                  failed > 0 ? 'warning' : 'success',
+                  `AI 封面：成功 ${done - failed} / 失败 ${failed}${skipped > 0 ? ` / 跳过 ${skipped}` : ''}`
+                )
+              }}
+              className={`${settingsBtnClass} border border-line text-primary disabled:opacity-50`}
+              title="每本一次生图请求，完成后请检查书名与实际封面"
+            >
+              <Sparkles className={`h-3 w-3 ${aiCoverBatch.running ? 'animate-pulse' : ''}`} />
+              {aiCoverBatch.running ? 'AI 生成中…' : 'AI 生成全部封面'}
+            </button>
+          </div>
         </SettingsRow>
-        {coverRegen.running && (
+        {(coverRegen.running || aiCoverBatch.running) && (
           <div className="px-3.5 pb-3">
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-line">
               <div
                 className="h-full bg-primary transition-all"
-                style={{ width: `${coverRegen.total > 0 ? Math.round((coverRegen.done / coverRegen.total) * 100) : 0}%` }}
+                style={{
+                  width: `${
+                    (() => {
+                      const cur = coverRegen.running ? coverRegen : aiCoverBatch
+                      return cur.total > 0 ? Math.round((cur.done / cur.total) * 100) : 0
+                    })()
+                  }%`
+                }}
               />
             </div>
           </div>
