@@ -281,7 +281,9 @@ export default function BookShelf({
     ensureCover,
     handleCoverClick,
     handleUploadCover,
-    handleRegenerateCover
+    handleRegenerateCover,
+    handleAiCover,
+    aiCoverRunning
   } = useShelfCovers({ books, coverClickSafe, showToast })
 
   const {
@@ -623,6 +625,15 @@ export default function BookShelf({
                   label: 'AI 生成章节名',
                   icon: <Sparkles className="h-4 w-4" />,
                   onSelect: () => handleGenerateChapterTitles(contextMenu.book)
+                },
+                {
+                  id: 'cover-ai',
+                  label: aiCoverRunning[contextMenu.book?.id || '']
+                    ? 'AI 生成封面中…'
+                    : 'AI 生成封面',
+                  icon: <Sparkles className="h-4 w-4" />,
+                  disabled: Boolean(aiCoverRunning[contextMenu.book?.id || '']),
+                  onSelect: () => handleAiCover(contextMenu.book)
                 },
                 {
                   id: 'cover-regenerate',

@@ -437,3 +437,172 @@ export function generateCoverDataUrl(
 export function coverProtocolUrl(bookId: string): string {
   return `ting-cover://x/${encodeURIComponent(bookId)}`
 }
+
+// ── AI 封面（两种文字策略）─────────────────────────────────
+//
+// overlay：AI 只出背景，书名/作者由这里排版叠加 —— 文字一定正确；
+// native ：模型直接把书名画进画面，这里只做缩放裁切，**不再叠字**（否则重复）。
+//
+// 背景图是 data URL，画进 canvas 不会污染（不触发 tainted canvas）。
+
+const AI_FONT_FAMILY = '"Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif'
+const AI_INK = '#F8F4EA'
+const AI_BAND = '#141C28'
+const AI_ACCENT = '#C9B978'
+/** 底部实色信息带高度（逻辑像素）：压住免费档水印并承载作者 */
+const AI_BAND_H = 52
+
+export interface AiCoverOptions {
+  width?: number
+  height?: number
+}
+
+function loadCoverImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('封面背景图加载失败'))
+    img.src = src
+  })
+}
+
+function createAiCoverCanvas(width: number, height: number) {
+  const canvas = document.createElement('canvas')
+  const scale = 2
+  canvas.width = width * scale
+  canvas.height = height * scale
+  const ctx = canvas.getContext('2d')!
+  ctx.scale(scale, scale)
+  return { canvas, ctx }
+}
+
+/** 等比放大铺满（cover 语义），居中裁切多余部分 */
+function drawImageCover(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  w: number,
+  h: number
+): void {
+  const scale = Math.max(w / img.width, h / img.height)
+  const dw = img.width * scale
+  const dh = img.height * scale
+  ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh)
+}
+
+/** 上浅下深压暗：保证白字在任何插画上都能读清 */
+function drawAiScrim(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const grad = ctx.createLinearGradient(0, 0, 0, h)
+  grad.addColorStop(0, 'rgba(10, 12, 16, 0.10)')
+  grad.addColorStop(0.42, 'rgba(10, 12, 16, 0.26)')
+  grad.addColorStop(0.72, 'rgba(10, 12, 16, 0.50)')
+  grad.addColorStop(1, 'rgba(10, 12, 16, 0.72)')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, w, h)
+}
+
+/**
+ * overlay 模式：AI 背景 + 程序叠字。
+ * 版式参考 `batch_ocr` 的「AI 插画」版式：标题居中偏上、底部实色带承载作者与角标。
+ */
+export async function generateAiCoverDataUrl(
+  title: string,
+  author: string | undefined,
+  backgroundSrc: string,
+  options: AiCoverOptions = {}
+): Promise<string> {
+  const w = options.width ?? 300
+  const h = options.height ?? 400
+  const img = await loadCoverImage(backgroundSrc)
+  const { canvas, ctx } = createAiCoverCanvas(w, h)
+
+  drawImageCover(ctx, img, w, h)
+  drawAiScrim(ctx, w, h)
+
+  const padX = 22
+  const titleMaxW = w - padX * 2
+  const titleAreaTop = 26
+  const titleAreaBottom = h - AI_BAND_H - 16
+  const titleAreaH = titleAreaBottom - titleAreaTop
+
+  // 自动降号：放不下就缩，最小 11px 再截断（与程序化版式同一策略）
+  let fontSize = 11
+  let lines: string[] = []
+  for (let fs = 32; fs >= 11; fs -= 1) {
+    const candidate = wrapText(ctx, title, titleMaxW, 4, fs, AI_FONT_FAMILY)
+    if (candidate.length * fs * 1.22 <= titleAreaH) {
+      fontSize = fs
+      lines = candidate
+      break
+    }
+  }
+  if (lines.length === 0) {
+    fontSize = 11
+    lines = wrapText(ctx, title, titleMaxW, 4, 11, AI_FONT_FAMILY)
+  }
+
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+  const lineH = fontSize * 1.22
+  const blockH = lines.length * lineH
+  let y = titleAreaTop + (titleAreaH - blockH) / 2 + lineH / 2
+
+  for (const line of lines) {
+    // 先描边后填充：插画细节多，纯白字在浅色区域会糊
+    ctx.lineWidth = Math.max(2, Math.round(fontSize / 9))
+    ctx.strokeStyle = 'rgba(8, 10, 14, 0.45)'
+    ctx.strokeText(line, w / 2, y)
+    ctx.fillStyle = AI_INK
+    ctx.font = `600 ${fontSize}px ${AI_FONT_FAMILY}`
+    ctx.fillText(line, w / 2, y)
+    y += lineH
+  }
+
+  // 底部实色带（压水印 + 作者）
+  ctx.fillStyle = AI_BAND
+  ctx.fillRect(0, h - AI_BAND_H, w, AI_BAND_H)
+  ctx.fillStyle = AI_ACCENT
+  ctx.globalAlpha = 0.9
+  ctx.fillRect(0, h - AI_BAND_H, w, 1.5)
+  ctx.globalAlpha = 1
+
+  const authorText = (author || '').trim()
+  if (authorText) {
+    ctx.font = `400 12px ${AI_FONT_FAMILY}`
+    ctx.fillStyle = 'rgba(248, 244, 234, 0.88)'
+    let display = authorText
+    const maxW = w - 44
+    while (ctx.measureText(display).width > maxW && display.length > 1) {
+      display = display.slice(0, -1)
+    }
+    if (display !== authorText) display = display.slice(0, -1) + '…'
+    ctx.fillText(display, w / 2, h - AI_BAND_H / 2 + 1)
+  }
+
+  // 左上角角标：说明这是 AI 插画封面（不盖厂商水印以外的信息）
+  ctx.font = `600 9px ${AI_FONT_FAMILY}`
+  ctx.fillStyle = AI_ACCENT
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'top'
+  ctx.globalAlpha = 0.85
+  ctx.fillText('AI 插画', 12, 11)
+  ctx.globalAlpha = 1
+
+  return canvas.toDataURL('image/png')
+}
+
+/**
+ * native 模式：模型已把书名/作者排进画面，这里只缩放裁切到封面比例。
+ * **不再叠任何文字**——重复叠字会盖住模型排版，也违背这个模式的意义。
+ */
+export async function generateNativeCoverDataUrl(
+  backgroundSrc: string,
+  options: AiCoverOptions = {}
+): Promise<string> {
+  const w = options.width ?? 300
+  const h = options.height ?? 400
+  const img = await loadCoverImage(backgroundSrc)
+  const { canvas, ctx } = createAiCoverCanvas(w, h)
+  drawImageCover(ctx, img, w, h)
+  return canvas.toDataURL('image/png')
+}

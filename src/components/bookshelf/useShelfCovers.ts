@@ -7,6 +7,8 @@ import {
   setStoredCoverHash,
   coverProtocolUrl
 } from '../../utils/coverGenerator'
+import { shouldAutoManageCover } from '../../utils/coverSource'
+import { runAiCoverForBook } from '../../utils/aiCoverRun'
 import type { BookData } from '../../global'
 
 interface UseShelfCoversParams {
@@ -82,7 +84,8 @@ export function useShelfCovers({ books, coverClickSafe, showToast }: UseShelfCov
     const run = () => {
       if (cancelled) return
       const needRegen = books.filter((book) => {
-        if (book.coverSource === 'custom') return false
+        // custom（用户上传）与 ai（花额度生成）都不归程序化样式管理
+        if (!shouldAutoManageCover(book.coverSource)) return false
         const currentHash = computeCoverHash(book.title, book.author)
         const stored = getStoredCoverHash(book.id)
         // 无历史哈希：沿用磁盘协议图，只记哈希
@@ -155,6 +158,47 @@ export function useShelfCovers({ books, coverClickSafe, showToast }: UseShelfCov
   // handleUploadCover 在上方定义；用 ref 避免与 handleCoverClick 的顺序问题
   const uploadCoverRef = useRef<(book: BookData) => void | Promise<void>>(() => {})
   uploadCoverRef.current = handleUploadCover
+
+  /** 正在 AI 生成封面的书（右键菜单文案与防连点） */
+  const [aiCoverRunning, setAiCoverRunning] = useState<Record<string, boolean>>({})
+
+  const handleAiCover = useCallback(
+    async (book: BookData) => {
+      if (aiCoverRunning[book.id]) return
+      setAiCoverRunning((prev) => ({ ...prev, [book.id]: true }))
+      try {
+        const result = await runAiCoverForBook({
+          id: book.id,
+          title: book.title,
+          author: book.author
+        })
+        if (!result.ok) {
+          showToast('error', result.error || 'AI 封面生成失败')
+          return
+        }
+        if (result.dataUrl) {
+          setCoverUrls((prev) => ({ ...prev, [book.id]: result.dataUrl as string }))
+        }
+        showToast(
+          'success',
+          result.textMode === 'native'
+            ? 'AI 封面已生成，请检查书名是否写对（错字可再点一次重新生成）'
+            : result.cached
+              ? '已用缓存的插画生成封面'
+              : 'AI 封面已生成'
+        )
+      } catch (error) {
+        showToast('error', `AI 封面生成失败: ${String(error)}`)
+      } finally {
+        setAiCoverRunning((prev) => {
+          const next = { ...prev }
+          delete next[book.id]
+          return next
+        })
+      }
+    },
+    [aiCoverRunning, showToast]
+  )
   const handleCoverClick = useCallback(
     (book: BookData) => {
       coverClickSafe(book, (b) => {
@@ -169,6 +213,8 @@ export function useShelfCovers({ books, coverClickSafe, showToast }: UseShelfCov
     ensureCover,
     handleCoverClick,
     handleUploadCover,
-    handleRegenerateCover
+    handleRegenerateCover,
+    handleAiCover,
+    aiCoverRunning
   }
 }

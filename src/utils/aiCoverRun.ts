@@ -1,0 +1,80 @@
+/**
+ * AI 封面「单本」编排（书架右键与设置页批量共用同一份）。
+ *
+ * 三步：主进程取背景图 → 渲染层按文字策略出整图 → `cover:save` 落盘（source='ai'）。
+ *
+ * 刻意不做的事：
+ * - 不弹 Toast：同一逻辑被单本点击与批量循环复用，提示语要由调用方决定；
+ * - 不依赖内存态持久化：`cover:save` 已把 coverPath/coverSource 写进图书馆索引，
+ *   书架里的 stub 书即使 `updateBook` 不落盘，重启后来源标记也不会丢。
+ */
+import {
+  computeCoverHash,
+  generateAiCoverDataUrl,
+  generateNativeCoverDataUrl,
+  setStoredCoverHash
+} from './coverGenerator'
+import { useBookStore } from '../stores/bookStore'
+
+export interface AiCoverRunResult {
+  ok: boolean
+  error?: string
+  /** 命中背景缓存（没有发起生图请求） */
+  cached?: boolean
+  /** 主进程实际使用的文字策略 */
+  textMode?: 'overlay' | 'native'
+  coverPath?: string
+  /** 最终封面 data URL（调用方可直接用于就地刷新卡片） */
+  dataUrl?: string
+}
+
+export async function runAiCoverForBook(
+  book: { id: string; title: string; author?: string },
+  options: { ignoreCache?: boolean } = {}
+): Promise<AiCoverRunResult> {
+  const api = window.api
+  if (!api?.generateAiCover || !api?.saveCover) {
+    return { ok: false, error: '当前版本不支持 AI 封面' }
+  }
+
+  const generated = await api.generateAiCover(book.id, {
+    title: book.title,
+    author: book.author,
+    ignoreCache: options.ignoreCache
+  })
+  if (!generated?.ok || !generated.backgroundDataUrl) {
+    return { ok: false, error: generated?.error || 'AI 封面生成失败' }
+  }
+
+  try {
+    const dataUrl =
+      generated.textMode === 'native'
+        ? // native：模型已把书名排进画面，这里只缩放裁切，绝不重复叠字
+          await generateNativeCoverDataUrl(generated.backgroundDataUrl)
+        : await generateAiCoverDataUrl(book.title, book.author, generated.backgroundDataUrl)
+
+    const saved = await api.saveCover(book.id, dataUrl, 'ai')
+    if (!saved?.success) {
+      return { ok: false, error: saved?.error || '封面写入失败' }
+    }
+    setStoredCoverHash(book.id, computeCoverHash(book.title, book.author))
+
+    // 内存态同步（落盘已由 cover:save 写索引完成，不依赖这次 updateBook）
+    const current = useBookStore.getState().books.find((b) => b.id === book.id)
+    if (current) {
+      useBookStore
+        .getState()
+        .updateBook({ ...current, coverPath: saved.coverPath, coverSource: 'ai' })
+    }
+
+    return {
+      ok: true,
+      cached: generated.cached,
+      textMode: generated.textMode,
+      coverPath: saved.coverPath,
+      dataUrl
+    }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
