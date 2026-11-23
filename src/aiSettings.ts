@@ -11,8 +11,6 @@ import type {
 
 import {
   COVER_PROVIDERS,
-  DEFAULT_COVER_NATIVE_STYLE,
-  DEFAULT_COVER_STYLE_PROMPT,
   LEGACY_COVER_STYLE_PROMPTS,
   coverProviderMeta,
   isCoverProviderId,
@@ -200,7 +198,8 @@ export const AI_DEFAULTS: AiSettings = {
       apiKey: '',
       model: COVER_PROVIDERS.sensenova.defaultModel,
       size: COVER_PROVIDERS.sensenova.sizePresets[0],
-      stylePrompt: DEFAULT_COVER_STYLE_PROMPT,
+      // 空 = 自动：由辅助模型读本书后给简报，代码套默认模板
+      stylePrompt: '',
       // 默认背景 + 叠字：文字一定正确，不赌模型的中文渲染能力
       textMode: 'overlay'
     }
@@ -534,11 +533,10 @@ export function normalizeCoverImageSettings(
     typeof input?.size === 'string' && input.size.trim() ? input.size.trim() : meta.sizePresets[0]
   const textMode = normalizeCoverTextMode(input?.textMode)
   const rawStyle = typeof input?.stylePrompt === 'string' ? input.stylePrompt.trim() : ''
-  // 历史默认值原样命中时升级为当前默认：否则改了模板，老配置永远停在旧禁令串上。
+  // 留空 = 自动（辅助模型给简报，代码套默认模板）；历史默认值原样命中时也清空，
+  // 否则老配置会被旧禁令串永久锁住，改多少次默认模板都到不了用户这里。
   const isLegacyStyle = LEGACY_COVER_STYLE_PROMPTS.some((legacy) => legacy === rawStyle)
-  const fallbackStyle =
-    textMode === 'native' ? DEFAULT_COVER_NATIVE_STYLE : DEFAULT_COVER_STYLE_PROMPT
-  const stylePrompt = rawStyle && !isLegacyStyle ? rawStyle : fallbackStyle
+  const stylePrompt = rawStyle && !isLegacyStyle ? rawStyle : ''
   return {
     enabled:
       typeof input?.enabled === 'boolean'

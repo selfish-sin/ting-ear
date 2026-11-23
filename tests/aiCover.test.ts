@@ -10,7 +10,6 @@ import {
   COVER_PROVIDERS,
   COVER_PROVIDER_IDS,
   COVER_TEXT_MODES,
-  DEFAULT_COVER_NATIVE_STYLE,
   DEFAULT_COVER_STYLE_PROMPT,
   LEGACY_COVER_STYLE_PROMPTS,
   coverProviderMeta,
@@ -88,7 +87,8 @@ assert.equal(defaults.provider, 'sensenova')
 assert.equal(defaults.baseUrl, COVER_PROVIDERS.sensenova.defaultBaseUrl)
 assert.equal(defaults.model, COVER_PROVIDERS.sensenova.defaultModel)
 assert.equal(defaults.size, COVER_PROVIDERS.sensenova.sizePresets[0])
-assert.equal(defaults.stylePrompt, DEFAULT_COVER_STYLE_PROMPT)
+// 空 = 自动：不把默认模板写进配置，模板升级才能对所有人立即生效
+assert.equal(defaults.stylePrompt, '')
 // 默认不赌模型的中文渲染能力
 assert.equal(defaults.textMode, 'overlay')
 
@@ -111,24 +111,17 @@ assert.equal(normalizeCoverImageSettings({ textMode: 'NATIVE' as never }).textMo
 // Key 去首尾空白
 assert.equal(normalizeCoverImageSettings({ apiKey: '  k-123  ' }).apiKey, 'k-123')
 
-// 历史默认提示词自动升级：老配置里存的禁令串不能继续生效
+// 留空 = 自动；历史默认串也归为自动，老配置不被旧禁令锁住
 assert.equal(
   normalizeCoverImageSettings({ stylePrompt: LEGACY_COVER_STYLE_PROMPTS[0] }).stylePrompt,
-  DEFAULT_COVER_STYLE_PROMPT
+  ''
 )
-assert.equal(
-  normalizeCoverImageSettings({
-    textMode: 'native',
-    stylePrompt: LEGACY_COVER_STYLE_PROMPTS[0]
-  }).stylePrompt,
-  DEFAULT_COVER_NATIVE_STYLE
-)
-// 空提示词按文字策略给默认（native 不能再套「纯背景」模板）
 assert.equal(
   normalizeCoverImageSettings({ textMode: 'native' }).stylePrompt,
-  DEFAULT_COVER_NATIVE_STYLE
+  ''
 )
-// 用户自己写的提示词必须原样保留
+assert.equal(normalizeCoverImageSettings({ stylePrompt: '   ' }).stylePrompt, '')
+// 用户自己写的画风必须原样保留
 assert.equal(
   normalizeCoverImageSettings({ stylePrompt: '  水墨山水  ' }).stylePrompt,
   '水墨山水'

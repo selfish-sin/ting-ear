@@ -24,8 +24,6 @@ import {
   COVER_PROVIDERS,
   COVER_PROVIDER_IDS,
   COVER_TEXT_MODES,
-  DEFAULT_COVER_NATIVE_STYLE,
-  DEFAULT_COVER_STYLE_PROMPT,
   coverProviderMeta,
   describeCoverReadiness,
   type CoverProviderId
@@ -193,7 +191,8 @@ export default function ModelsSection({ value, onChange }: Props) {
         apiKey: '',
         model: meta.defaultModel,
         size: meta.sizePresets[0],
-        stylePrompt: DEFAULT_COVER_STYLE_PROMPT,
+        // 空 = 自动，不预填模板
+        stylePrompt: '',
         textMode: 'overlay'
       }
     ])
@@ -1542,22 +1541,32 @@ export default function ModelsSection({ value, onChange }: Props) {
           )}
 
           <label className="block">
-            <span className="mb-1 block text-[11px] text-fg-muted">风格提示词</span>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-fg-muted">画风（可选）</span>
+              {cover.stylePrompt.trim() ? (
+                <button
+                  type="button"
+                  onClick={() => updateCover({ stylePrompt: '' })}
+                  className="text-[10px] text-fg-subtle hover:text-fg-muted"
+                >
+                  恢复自动
+                </button>
+              ) : (
+                <span className="text-[10px] text-fg-subtle">当前：自动</span>
+              )}
+            </div>
             <textarea
-              rows={3}
+              rows={2}
               value={cover.stylePrompt}
               onChange={(e) => updateCover({ stylePrompt: e.target.value })}
-              placeholder={
-                cover.textMode === 'native' ? DEFAULT_COVER_NATIVE_STYLE : DEFAULT_COVER_STYLE_PROMPT
-              }
+              placeholder="留空即自动。想固定画风时才写，例如：水墨写意 / 复古印刷 / 极简摄影"
               className="field-input resize-none"
               spellCheck={false}
             />
           </label>
           <p className="text-[10px] leading-relaxed text-fg-subtle">
-            {cover.textMode === 'native'
-              ? '留空用内置默认。只写画面风格与排版气质；题材、画面意象与配色由辅助模型读本书章节和正文后给出，禁错字等硬约束也在代码里统一追加。'
-              : '留空用内置默认：辅助模型会读本书章节标题与正文开头，自动定题材、画面意象与配色；自填风格时完全以你为准。书名、作者由程序补入，文字一律由程序叠加。'}
+            不填最好。留空时由辅助模型读本书章节与正文，自动给出题材、主体、构图、光线与配色；
+            这里只负责画风，填了就以你为准。书名、作者与文字一律由程序处理。
           </p>
 
           {(coverTest.status !== 'idle' || coverPreview) && (

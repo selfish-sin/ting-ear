@@ -28,8 +28,12 @@
 - GPT Image 2.x（按模型名 `gpt-image-*` 识别，不按源）：`response_format` 是退役参数
   （模型总是返回 b64），发了可能 400，必须跳过；`quality` 默认 `auto` 会按模型降档，
   封面要显式发 `quality: 'high'`（否则细节与字形明显更差）。
-- 老用户的 `stylePrompt` 已把旧默认值存进 settings.json，改默认模板对他们无效。`LEGACY_COVER_STYLE_PROMPTS`
-  原样命中时在 `normalizeCoverImageSettings` 里升级为当前默认（按 textMode 选 overlay/native 模板）。
+- **`stylePrompt` 留空 = 自动**（2026-11-23 定稿）：配置里不预填默认模板，空值由
+  `buildCoverPrompt` 套 `DEFAULT_COVER_STYLE_PROMPT` / `DEFAULT_COVER_NATIVE_STYLE`。
+  预填会让模板升级永远到不了用户（旧禁令串实测卡死了 native 模式）。`LEGACY_COVER_STYLE_PROMPTS`
+  原样命中时在 `normalizeCoverImageSettings` 里清空，归为自动。
+- 设置页字段语义：**「画风（可选）」只负责画风**，题材/主体/构图/光线/配色由 aux 简报提供；
+  留空时简报全量拼入，填了画风则只保留书名与内容意象，简报视觉字段不叠加。
 - 只返回 url 的源必须立刻下载转存（临时链接会过期）。
 - 解析层统一容错：`data[].b64_json` → `data[].url` → `images[].url`；落盘前用 magic 校验，
   绝不把 JSON 错误体写成 `.png`。
