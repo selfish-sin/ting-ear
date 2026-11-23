@@ -417,9 +417,10 @@ export default function MemorySettingsPage({ showToast }: Props) {
       ? [lastRun]
       : []
   const statusLabel = dreamBusy ? '整理中' : enabled ? '已开启' : '已关闭'
-  const aux = resolveEngine(mergeAiSettings(settings?.ai), 'aux')
-  const auxEngine = settings?.ai?.engines.find(
-    (engine) => engine.baseUrl === aux.baseUrl && engine.model === aux.model
+  // 后台整理走「深度任务」档（大纲/索引/转写分析/记忆整理同一档）
+  const deep = resolveEngine(mergeAiSettings(settings?.ai), 'deep')
+  const deepEngine = settings?.ai?.engines.find(
+    (engine) => engine.baseUrl === deep.baseUrl && engine.model === deep.model
   )
 
   return (
@@ -768,7 +769,7 @@ export default function MemorySettingsPage({ showToast }: Props) {
             <span className="text-[10px] text-fg-subtle">秒</span>
           </div>
         </SettingsRow>
-        <SettingsRow label="单次最多会话" description="一次 Deep 阶段最多处理多少个会话，避免长时间占用辅助模型">
+        <SettingsRow label="单次最多会话" description="一次 Deep 阶段最多处理多少个会话，避免长时间占用深度模型">
           <div className="flex items-center gap-1.5">
             <input
               type="number"
@@ -948,8 +949,8 @@ export default function MemorySettingsPage({ showToast }: Props) {
       <div className="flex items-start gap-2 rounded-xl border border-line/70 bg-surface/40 px-3 py-2.5 text-[10px] leading-relaxed text-fg-subtle">
         <AlertTriangle size={12} className="mt-0.5 shrink-0 text-amber-500" />
         <span>
-          当前辅助模型：{auxEngine ? engineDisplayName(auxEngine) : aux.model || '未配置'}。辅助任务设为 auto
-          时跟随对话引擎；后台整理会消耗辅助模型调用，建议先确认模型可用。
+          当前深度模型：{deepEngine ? engineDisplayName(deepEngine) : deep.model || '未配置'}。深度任务设为 auto
+          时跟随小任务、小任务再跟随对话；后台整理会消耗深度模型调用，建议先确认模型可用。
         </span>
       </div>
 

@@ -340,21 +340,23 @@ app.whenReady().then(async () => {
   })
   registerFileHandlers(logService, settingsService, engineManager, memoryStore, dreamQueue)
   const bookTasks = getBookTaskService()
-  const callAuxText = async (
+  // 转写分析与记忆整理都是长输出、可等待的任务 → 深度任务档（默认跟随小任务，见设置 → 模型）
+  const callDeepText = async (
     messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
     signal: AbortSignal
   ): Promise<string> => {
-    const config = resolveEngine(mergeAiSettings(activeSettings.get().ai), 'aux')
-    return collectStreamText(config, messages, signal, { maxTokens: 2400 })
+    const config = resolveEngine(mergeAiSettings(activeSettings.get().ai), 'deep')
+    // 2400→3600：max_tokens 是上限不是计费，给思考型模型留出 reasoning 余量
+    return collectStreamText(config, messages, signal, { maxTokens: 3600 })
   }
   const transcriptAnalysis = new TranscriptAnalysisService({
     transcript: transcriptService,
     memoryStore,
-    callText: callAuxText,
+    callText: callDeepText,
     callConsolidationText: async (messages, signal) => {
-      const config = resolveEngine(mergeAiSettings(activeSettings.get().ai), 'aux')
+      const config = resolveEngine(mergeAiSettings(activeSettings.get().ai), 'deep')
       return collectStreamText({ ...config, fallbackModel: '' }, messages, signal, {
-        maxTokens: 2400
+        maxTokens: 3600
       })
     },
     loadBook: async (bookId) => (bookTasks ? bookTasks.load(bookId) : null),
@@ -399,7 +401,7 @@ app.whenReady().then(async () => {
     },
     consolidateSession: (bookId, session, options) =>
       transcriptAnalysis.consolidateSession(bookId, session, options),
-    callText: callAuxText,
+    callText: callDeepText,
     getLimits: () => {
       const config = normalizeDreamSettings(activeSettings.get().transcript)
       return {

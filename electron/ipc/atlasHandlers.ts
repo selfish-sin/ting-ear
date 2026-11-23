@@ -49,7 +49,7 @@ function parseRequest(raw: unknown): AtlasRequest | null {
 
 /**
  * 书籍索引（atlas）IPC。
- * 生成统一走辅助任务引擎（aux），与大纲/章节名同一台；结果落 `atlas/<bookId>.json`。
+ * 生成走「深度任务」档（默认跟随小任务；与大纲同一档）；结果落 `atlas/<bookId>.json`。
  */
 export function registerAtlasHandlers(deps: AtlasHandlerDeps): void {
   const { getDataDir, settingsService, logService } = deps
@@ -59,13 +59,15 @@ export function registerAtlasHandlers(deps: AtlasHandlerDeps): void {
 
   const generator = new AtlasGenerator({
     callText: async (messages, signal) => {
-      const config = resolveEngine(mergeAiSettings(settingsService.get().ai), 'aux')
+      // 索引抽取是长输出 + 结构理解 → 深度任务档（默认跟随小任务，可在设置里单独指一台更强的）
+      const config = resolveEngine(mergeAiSettings(settingsService.get().ai), 'deep')
       const controller = new AbortController()
       const onAbort = () => controller.abort()
       if (signal?.aborted) controller.abort()
       else signal?.addEventListener('abort', onAbort, { once: true })
       try {
-        return await collectStreamText(config, messages, controller.signal, { maxTokens: 1600 })
+        // 1600→3000：max_tokens 是上限不是计费；思考型模型的 reasoning 也占这份预算，留余量防截断
+        return await collectStreamText(config, messages, controller.signal, { maxTokens: 3000 })
       } finally {
         signal?.removeEventListener('abort', onAbort)
       }

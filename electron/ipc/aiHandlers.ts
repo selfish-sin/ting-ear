@@ -565,8 +565,8 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
 
   // === AI 大纲生成 ===
   const outlineGen = new OutlineGenerator({
-    // 大纲生成统一走辅助任务引擎（与 AI 章节名/推荐追问/网页综合同一台，见设置→AI→模型）
-    getSettings: () => resolveEngine(mergeAiSettings(settingsService.get().ai), 'aux'),
+    // 大纲生成长文、需要理解整章 → 走「深度任务」档（设置 → 模型 → 深度任务使用）
+    getSettings: () => resolveEngine(mergeAiSettings(settingsService.get().ai), 'deep'),
     getOutlineSystemPrompt: () => mergeAiSettings(settingsService.get().ai).chat.outlineSystemPrompt,
     getOutlineLengthTiers: () => mergeAiSettings(settingsService.get().ai).chat.outlineLengthTiers,
     getDataDir,
@@ -639,7 +639,7 @@ export function registerAiHandlers(settingsService: SettingsService, logService:
       }
       const engine = resolveEngine(mergeAiSettings(settingsService.get().ai), 'aux')
       if (!engine.baseUrl || !engine.model) {
-        return { success: false, error: '辅助任务引擎未配置，请先在设置 → AI → 模型中配置引擎' }
+        return { success: false, error: '小任务引擎未配置，请先在设置 → 模型 中配置引擎' }
       }
       const started = Date.now()
       const results = await generateChapterTitles(engine, bookTitle, items, new AbortController().signal)
