@@ -48,7 +48,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
     group: 'smart',
     keywords: ['模型', '引擎'],
     anchors: [
-      { id: 'ai-engines', label: '对话 / 辅助引擎', keywords: ['AI', '对话引擎', '辅助引擎', '大纲', 'API Key', '温度', '超时'] },
+      { id: 'ai-engines', label: '对话 / 辅助引擎', keywords: ['AI', '对话引擎', '辅助引擎', '大纲', 'API Key', '温度', '超时', '思考', 'thinking', '关闭思考'] },
       {
         id: 'embedding',
         label: '嵌入模型',

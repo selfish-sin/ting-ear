@@ -228,7 +228,7 @@ export async function probeThinkingSupport(
     return {
       ok: true,
       kind: 'off-ok',
-      message: '思考型；禁用参数生效，可打开「关闭模型思考」',
+      message: '思考型；禁用参数生效，可打开本引擎的「关闭模型思考」',
       latencyMs: Date.now() - started,
       thinking: true,
       reasoningTokens: 0
@@ -900,8 +900,8 @@ async function* requestModel(
   const tools = options?.tools
   const maxTokens = options?.maxTokens
   const toolChoice = options?.toolChoice
-  // 两个开关取并集：会话级（聊天页「思考 关」按钮）或全局（设置 → 模型）任一开启都关思考。
-  // 不用 ?? 让会话的 false 覆盖全局 true——否则用户在设置里打开的开关对聊天不生效。
+  // 两个开关取并集：会话级（聊天页「思考 关」按钮）或引擎级（设置 → 模型 → 引擎卡开关）
+  // 任一开启都关思考。不用 ?? 让会话的 false 覆盖引擎设置——否则设置里的开关对聊天不生效。
   const thinkingOff =
     options?.disableThinking === true || config.disableThinking === true
       ? thinkingDisabledParams(config.baseUrl, model)
@@ -1060,8 +1060,8 @@ async function* requestModelViaAxios(
   const tools = options?.tools
   const maxTokens = options?.maxTokens
   const toolChoice = options?.toolChoice
-  // 两个开关取并集：会话级（聊天页「思考 关」按钮）或全局（设置 → 模型）任一开启都关思考。
-  // 不用 ?? 让会话的 false 覆盖全局 true——否则用户在设置里打开的开关对聊天不生效。
+  // 两个开关取并集：会话级（聊天页「思考 关」按钮）或引擎级（设置 → 模型 → 引擎卡开关）
+  // 任一开启都关思考。不用 ?? 让会话的 false 覆盖引擎设置——否则设置里的开关对聊天不生效。
   const thinkingOff =
     options?.disableThinking === true || config.disableThinking === true
       ? thinkingDisabledParams(config.baseUrl, model)

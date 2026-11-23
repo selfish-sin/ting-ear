@@ -178,8 +178,6 @@ export const AI_DEFAULTS: AiSettings = {
     embedding: 'default-embed',
     aux: 'auto'
   },
-  /** 默认不主动关思考：老用户行为不变；需要时在设置 → 模型里打开 */
-  disableThinking: false,
   mcp: {
     enabled: false,
     /** 预置模板已移除（Zotero 不再内置）；用户自定义服务从设置页添加 */
@@ -283,7 +281,10 @@ type AiSettingsInput = {
   llm?: Partial<AiSettings['llm']>
   engines?: AiEngine[]
   taskAssignment?: Partial<AiSettings['taskAssignment']>
-  /** 全局「关闭模型思考」开关；旧配置没有该键 → 按 false 处理 */
+  /**
+   * @deprecated 旧版全局「关闭模型思考」键：读入时迁移到每台引擎（`AiEngine.disableThinking`），
+   * 此后不再回写。新代码直接读写引擎字段——能不能关思考是单台模型/厂商的能力。
+   */
   disableThinking?: boolean
   mcp?: Partial<AiSettings['mcp']> & { servers?: AiMcpServerConfig[] }
   agent?: Partial<AiSettings['agent']>
@@ -455,26 +456,15 @@ export function resolveEngine(settings: AiSettings, task: 'chat' | 'aux'): AiLlm
       ? settings.taskAssignment?.chat || 'default'
       : rawId || 'default'
   const assigned = settings.engines?.find((e) => e.id === engineId)
-  if (assigned && isEngineReady(assigned)) return withThinkingFlag(settings, assigned)
+  if (assigned && isEngineReady(assigned)) return assigned
 
   const firstReady = settings.engines?.find((e) => isEngineReady(e))
-  if (firstReady) return withThinkingFlag(settings, firstReady)
+  if (firstReady) return firstReady
 
-  if (isEngineReady(settings.llm)) return withThinkingFlag(settings, settings.llm)
+  if (isEngineReady(settings.llm)) return settings.llm
 
   // 都不可用时仍返回最相关的对象，由调用方给出明确错误
-  return withThinkingFlag(settings, assigned || settings.engines?.[0] || settings.llm)
-}
-
-/**
- * 把全局「关闭思考」开关带进引擎配置。
- *
- * 为什么放在这里：`streamChat` 只拿得到 `AiLlmSettings`，没有 settings；
- * 而 chat / aux / 封面 / 章节名 / 追问全都经 `resolveEngine` 取引擎，
- * 在这里注入一次，所有调用点自动继承，不用在 N 个调用处各传一遍。
- */
-function withThinkingFlag(settings: AiSettings, engine: AiLlmSettings): AiLlmSettings {
-  return settings.disableThinking ? { ...engine, disableThinking: true } : engine
+  return assigned || settings.engines?.[0] || settings.llm
 }
 
 /** 清洗 baseUrl：去掉误粘贴的引号、零宽字符、空白（与 llm-caller 逻辑一致） */
@@ -619,6 +609,8 @@ export function resolveCoverEngine(settings: AiSettings): AiCoverEngine {
 }
 
 export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
+  /** 旧版全局开关（已下沉到每台引擎）：读入时补到引擎上，见下方迁移 */
+  const legacyDisableThinking = input?.disableThinking === true
   // 迁移：旧配置只有 llm 没有 engines → 自动生成一个 default 引擎
   let engines = input?.engines
   if (!engines || engines.length === 0) {
@@ -627,8 +619,17 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
   } else {
     engines = engines.map((engine) => sanitizeLlmFields({ ...engine }))
   }
+  // 旧版全局键 → 每台引擎：只补没有显式设过该字段的引擎，已有的 per-engine 值不覆盖
+  if (legacyDisableThinking) {
+    engines = engines.map((engine) =>
+      typeof engine.disableThinking === 'boolean' ? engine : { ...engine, disableThinking: true }
+    )
+  }
 
   const llm = sanitizeLlmFields({ ...AI_DEFAULTS.llm, ...(input?.llm || {}) })
+  if (legacyDisableThinking && typeof llm.disableThinking !== 'boolean') {
+    llm.disableThinking = true
+  }
 
   const embeddingFallback = sanitizeEmbeddingFields({
     ...AI_DEFAULTS.embedding,
@@ -675,7 +676,6 @@ export function mergeAiSettings(input?: AiSettingsInput | null): AiSettings {
       embedding: activeEmbed.id,
       aux: typeof input?.taskAssignment?.aux === 'string' ? input.taskAssignment.aux : 'auto'
     },
-    disableThinking: input?.disableThinking === true,
     mcp: {
       enabled:
         typeof input?.mcp?.enabled === 'boolean'

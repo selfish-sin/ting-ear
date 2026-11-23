@@ -1911,8 +1911,9 @@ export interface AiLlmSettings {
   temperature: number
   timeoutMs: number
   /**
-   * 运行期注入（不是用户手填字段）：由 `resolveEngine` 从 `AiSettings.disableThinking`
-   * 带下来。true = 对已适配厂商下发「禁用思考」参数，避免 reasoning 吃掉输出预算。
+   * 关闭这台引擎的模型思考（设置 → 模型 → 引擎卡内开关，缺省=不干预）。
+   * true = 对已适配厂商下发「禁用思考」参数，避免 reasoning 吃掉小任务的输出预算。
+   * 按引擎存，因为能不能关是单台模型/厂商的能力（见引擎卡里的「检测思考」）。
    */
   disableThinking?: boolean
 }
@@ -2050,15 +2051,6 @@ export interface AiSettings {
     /** 辅助任务（大纲生成 / AI 章节名 / 推荐追问 / 标题精修 / 网页综合）引擎；'auto' = 跟随对话引擎 */
     aux: string
   }
-  /**
-   * 全局「关闭模型思考（thinking）」开关（默认关）。
-   *
-   * 思考型模型的 reasoning 也计入 max_tokens 输出预算：封面意象（2000）、推荐追问（200）、
-   * AI 章节名（48）这类小预算任务会被推理吃光，表现为「返回成功但正文为空」。
-   * 开启后对已适配厂商（智谱/火山/通义/书生等）下发禁用参数；未适配厂商用设置页
-   * 「检测思考」按钮先探测再决定，不会盲目下发导致 400。
-   */
-  disableThinking?: boolean
   /** 真 MCP 宿主（stdio/HTTP） */
   mcp: AiMcpSettings
   /** 工具调用 agent */

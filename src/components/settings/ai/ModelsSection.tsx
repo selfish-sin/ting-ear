@@ -591,6 +591,14 @@ export default function ModelsSection({ value, onChange }: Props) {
                           ))}
                         </div>
                       )}
+                      {engine.disableThinking === true && (
+                        <div className="mt-1.5">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-medium text-fg-muted">
+                            <BrainCircuit className="h-2.5 w-2.5" />
+                            已关思考
+                          </span>
+                        </div>
+                      )}
                       {tState && tState.status !== 'idle' && (
                         <div className="mt-1">{statusDot(tState)}</div>
                       )}
@@ -834,6 +842,40 @@ export default function ModelsSection({ value, onChange }: Props) {
                       )}
                     </div>
                   )}
+
+                  {/* 关闭思考：只对这台引擎生效。推理也算 max_tokens，小预算任务会「成功但正文为空」 */}
+                  <div className="flex items-start justify-between gap-3 rounded-lg bg-surface-muted/50 p-2.5 dark:bg-surface/10">
+                    <div className="min-w-0">
+                      <span className="text-xs font-medium text-fg">关闭模型思考（thinking）</span>
+                      <p className="mt-0.5 text-[10px] leading-relaxed text-fg-subtle">
+                        只影响这台引擎。思考型模型的推理也计入 max_tokens：封面意象、AI 章节名、推荐追问
+                        这类小预算任务会「请求成功但正文为空」。已适配厂商（智谱 / 火山 / 通义 / 书生等）
+                        自动下发禁思考参数；其他厂商先点上面「检测思考」确认生效再打开。
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={editingEngine.disableThinking === true}
+                      aria-label="关闭模型思考"
+                      onClick={() =>
+                        updateEngine(editingEngine.id, {
+                          disableThinking: !editingEngine.disableThinking
+                        })
+                      }
+                      className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${
+                        editingEngine.disableThinking
+                          ? 'bg-primary'
+                          : 'bg-surface-muted dark:bg-surface/20'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 h-4 w-4 rounded-full bg-canvas shadow transition-all ${
+                          editingEngine.disableThinking ? 'left-[18px]' : 'left-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
                 </>
               )
             })()}
@@ -930,35 +972,6 @@ export default function ModelsSection({ value, onChange }: Props) {
         <p className="text-[10px] text-fg-subtle">
           辅助任务建议选免费或便宜档（如 glm-4-flash、deepseek-v4-flash），省 token 也够用；大纲生成按此引擎执行。
         </p>
-
-        {/* 思考模式：思考型模型的 reasoning 也占输出预算，小任务会「成功但正文为空」 */}
-        <div className="rounded-lg border border-line/60 p-2.5" data-settings-anchor="ai-thinking">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <span className="text-xs font-medium text-fg">关闭模型思考（thinking）</span>
-              <p className="mt-0.5 text-[10px] leading-relaxed text-fg-subtle">
-                思考型模型的推理也会算进 max_tokens：封面意象、推荐追问、AI 章节名这类小预算任务会
-                「请求成功但正文为空」。打开后对已适配厂商（智谱 / 火山 / 通义 / 书生等）自动下发禁思考参数；
-                其他厂商先在引擎卡里点「检测思考」确认，别盲开。
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={value.disableThinking === true}
-              onClick={() => onChange({ ...value, disableThinking: !value.disableThinking })}
-              className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${
-                value.disableThinking ? 'bg-primary' : 'bg-surface-muted dark:bg-surface/20'
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 h-4 w-4 rounded-full bg-canvas shadow transition-all ${
-                  value.disableThinking ? 'left-[18px]' : 'left-0.5'
-                }`}
-              />
-            </button>
-          </div>
-        </div>
 
         {/* 嵌入模型：多台卡片 + 新增，ingest 用下面选中的那一台 */}
         <div data-settings-anchor="embedding" className="space-y-2">

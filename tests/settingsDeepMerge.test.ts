@@ -113,19 +113,37 @@ const auxBroken = mergeAiSettings({
 assert.equal(resolveEngine(auxBroken, 'aux').id, 'ready', 'aux 引擎不存在时降级到可用引擎')
 console.log('  ok aux engine default/custom/resolution/fallback')
 
-// 全局「关闭思考」开关：默认关、可持久化、经 resolveEngine 注入到引擎配置
-assert.equal(merged.disableThinking, false, '旧配置没有该键时默认关闭思考=关')
+// 「关闭思考」下沉到每台引擎：各自持有、互不影响；旧版全局键迁移到引擎
+assert.equal(resolveEngine(merged, 'chat').disableThinking, undefined, '默认不关思考，老行为不变')
 const thinkingOn = mergeAiSettings({
+  taskAssignment: { chat: 'chat-engine' },
+  engines: [
+    { id: 'chat-engine', name: '主对话', baseUrl: 'https://a.example', apiKey: 'k', model: 'm', disableThinking: true },
+    { id: 'plain-engine', name: '未关思考', baseUrl: 'https://b.example', apiKey: 'k', model: 'm' }
+  ]
+})
+assert.equal(resolveEngine(thinkingOn, 'chat').disableThinking, true, '引擎自己的开关经 resolveEngine 保留')
+const plainEngine = thinkingOn.engines.find((e) => e.id === 'plain-engine')
+assert.equal(plainEngine?.disableThinking, undefined, '另一台引擎不受影响（不再是全局开关）')
+// 旧配置存的是 AiSettings.disableThinking（全局）→ 读入时补到引擎，已有的 per-engine 值不覆盖
+const legacyThinking = mergeAiSettings({
   disableThinking: true,
   taskAssignment: { chat: 'chat-engine' },
-  engines: [{ id: 'chat-engine', name: '主对话', baseUrl: 'https://a.example', apiKey: 'k', model: 'm' }]
+  engines: [
+    { id: 'chat-engine', name: '主对话', baseUrl: 'https://a.example', apiKey: 'k', model: 'm' },
+    { id: 'plain-engine', name: '显式关闭', baseUrl: 'https://b.example', apiKey: 'k', model: 'm', disableThinking: false }
+  ]
 })
-assert.equal(thinkingOn.disableThinking, true, '开关写入后保留')
-assert.equal(resolveEngine(thinkingOn, 'chat').disableThinking, true, '开关经 resolveEngine 注入引擎配置')
+assert.equal(resolveEngine(legacyThinking, 'chat').disableThinking, true, '旧全局开关迁移到引擎')
 assert.equal(
-  resolveEngine(merged, 'chat').disableThinking,
-  undefined,
-  '开关关闭时不注入，老行为不变'
+  legacyThinking.engines.find((e) => e.id === 'plain-engine')?.disableThinking,
+  false,
+  '迁移不覆盖引擎上已显式写下的值'
 )
-console.log('  ok disableThinking default/persist/inject')
+assert.equal(
+  (legacyThinking as unknown as { disableThinking?: boolean }).disableThinking,
+  undefined,
+  '全局键不再回写，避免两套真理源'
+)
+console.log('  ok disableThinking per-engine/migration')
 console.log('AI settings result: 3 passed')
