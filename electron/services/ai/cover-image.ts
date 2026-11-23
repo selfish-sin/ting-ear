@@ -128,7 +128,7 @@ export function buildCoverPrompt(
       `${style}。${commonLine}书名：「${subject}」${by ? `；作者：「${by}」` : ''}。` +
       `${imagery ? `画面意象：${imagery}。` : ''}` +
       `${shouldSplitCoverTitle(subject) ? '书名超过八个字时按语义断成两行，不要截断。' : ''}` +
-      '画面中只出现书名与作者这两处文字，不得出现错字、缺笔、乱码、副标题、出版社、印章或任何其他文字。'
+      '画面中只出现书名与作者行这两处文字（作者行可能带译者），不得出现错字、缺笔、乱码、副标题、出版社、印章或任何其他文字。'
     )
   }
 

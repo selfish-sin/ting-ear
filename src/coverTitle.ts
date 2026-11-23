@@ -29,8 +29,8 @@ const LEAD_SEQ = /^\s*(?:\d{1,3}|[ivxlcdm]{1,5})\s*[.、_\-|)\]]\s*/i
 const BRACKET = /[(（[【]([^)）\]】]{1,24})[)）\]】]/g
 const EXT = /\s*\.(?:txt|epub|pdf|mobi|azw3|docx?|md)\s*$/i
 
-/** 「法哲学原理 -- 黑格尔」这类把作者拼进书名的：双横线后 2–8 个字视为作者段 */
-const DASH_AUTHOR_TAIL = /\s+--\s*[^\s，,。;；:：]{2,8}$/
+/** 「法哲学原理 -- 黑格尔 著，先刚 译」这类把作者拼进书名的：双横线后的署名段整体去掉 */
+const DASH_AUTHOR_TAIL = /\s+--\s*[^。！？；]{2,20}$/
 
 export function refineCoverTitle(raw: string | undefined | null): CoverTitleRefine {
   const original = String(raw ?? '')
@@ -102,21 +102,19 @@ const NOISE_AUTHOR =
   /^(?:佚名|无名|未知(?:作者)?|不详(?:作者)?|不明|无作者|作者|著者|编者|admin|user|anonymous|unknown(?:\s*author)?|n\/a|none|-+)$/i
 
 /**
- * 作者清洗：去掉「作者：」前缀、译者段（「黑格尔 著，先刚 译」只留黑格尔）、
- * 角色后缀（著/译/编/主编/校注/等），以及「未知作者」这类占位。
+ * 作者清洗：只去掉「作者：」前缀与占位（未知作者/佚名）。
+ *
+ * 「黑格尔 著，先刚 译」这种完整署名**保留**：用户明确说译者可以写，
+ * 该显示作者还是作者+译者，由 aux 读版权页/介绍页后决定，规则层不擅自删。
  */
 export function refineCoverAuthor(raw: string | undefined | null): string {
-  let text = String(raw ?? '')
+  const text = String(raw ?? '')
     .replace(/\s+/g, ' ')
     .trim()
   if (!text || NOISE_AUTHOR.test(text)) return ''
-  text = text.replace(/^(?:作者|著者|by)\s*[:：]?\s*/i, '').trim()
-  // 译者段：「，先刚 译」「 邓晓芒 译」
-  text = text.replace(/(?:[，,、;；]|\s)\s*[^，,、;；\s]{1,16}\s*译\s*$/, '')
-  // 角色后缀：「黑格尔著」「康德 主编」
-  text = text.replace(/\s*(?:著|译|编著|编|主编|校注|注释|等)\s*$/g, '').trim()
-  if (!text || NOISE_AUTHOR.test(text)) return ''
-  return text.slice(0, 40)
+  const cleaned = text.replace(/^(?:作者|著者|by)\s*[:：]?\s*/i, '').replace(/\s+/g, ' ').trim()
+  if (!cleaned || NOISE_AUTHOR.test(cleaned)) return ''
+  return cleaned.slice(0, 40)
 }
 
 /** native 模式的书名排版提示：超过八个字时让模型按语义断行，而不是硬缩或截断 */
@@ -188,11 +186,14 @@ export function pickCoverAuthor(ruleAuthor: string, suggested: string | undefine
   const base = refineCoverAuthor(ruleAuthor)
   const advice = refineCoverAuthor(suggested)
   if (!base) {
-    // 原名缺失或是「未知作者/佚名」：允许 AI 从正文推断，但必须是干净的人名，不能是一句话
+    // 原名缺失或是「未知作者/佚名」：允许 AI 从正文推断。
+    // 署名可以带逗号和译者（「黑格尔 著，先刚 译」），只拒绝句末标点与超长说明。
     if (!advice || advice.length > 20) return ''
-    if (/[。！？；，,]/.test(advice)) return ''
+    if (/[。！？；]/.test(advice)) return ''
     return advice
   }
   if (!advice || advice === base) return base
+  // AI 保留原作者、补充了译者或国籍信息（「黑格尔」→「黑格尔 著，先刚 译」）：接受
+  if (advice.includes(base)) return advice
   return titleSimilarity(base, advice) >= 0.5 ? advice : base
 }

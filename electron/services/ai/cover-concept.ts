@@ -1,15 +1,15 @@
 /**
- * AI 封面的**画面意象**：把书的内容压成一句可画的场景描述。
+ * AI 封面的**美术指导简报**：让 aux 读完书之后，像美术指导一样给出封面决策。
  *
  * 为什么需要它：书没有简介字段，直接把书名塞进 prompt，模型只能画一张
- * 「和任何书都无关的通用插画」。这里从章节标题与正文开头取线索，用现有
- * aux 引擎（与大纲/章节名同一台、通常很便宜）压成一句 20–45 字的意象，
- * 再由 `buildCoverPrompt` 拼进生图 prompt。
+ * 「和任何书都无关的通用插画」。这里取章节标题、全书多点抽样与开头版权页，
+ * 让 aux 输出：题材 / 概念 / 主体 / 构图 / 光线 / 配色 + 书名 / 作者（八行）。
+ * 画面字段由 `buildCoverPrompt` 拼进生图 prompt；书名/作者过安全闸门后再用。
  *
  * 三层保障：
  * 1. 按书缓存 + 内容指纹：同一本书只在书内容变化时重算；
  * 2. aux 未配置/失败 → 规则降级（章节标题拼线索），**不让 AI 封面失败**；
- * 3. 意象里禁止出现书名/作者/「封面插画」这类元词，避免模型把字画进画面。
+ * 3. 画面字段里禁止出现书名/作者/「封面插画」这类元词，避免模型把字画进画面。
  */
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -75,6 +75,8 @@ export interface CoverClues {
   excerpts: string
   /** 每段抽样的起句下标，测试与排查用 */
   sampledAt: number[]
+  /** 书首的版权/介绍页：作者、译者、出版社通常只在这里出现 */
+  frontMatter: string
 }
 
 /** 「第X章 / Chapter 3」这类无信息量标题，不该当题材线索 */
@@ -140,7 +142,9 @@ export function collectCoverClues(book: Partial<BookData> | null | undefined): C
     .map((sentence) => String(sentence ?? '').trim())
     .filter(Boolean)
   const { excerpts, sampledAt } = sampleSentences(sentences)
-  return { chapterTitles, excerpts, sampledAt }
+  // 版权页/介绍页在书首：作者、译者、出版社的署名基本只在前面这一段
+  const frontMatter = sentences.slice(0, 40).join('').slice(0, 800).trim()
+  return { chapterTitles, excerpts, sampledAt, frontMatter }
 }
 
 /** 规则降级：没有 aux 时也能从标题里提炼一点题材线索 */
@@ -162,7 +166,7 @@ export function sanitizeCoverConcept(raw: string | undefined | null): string {
 }
 
 /** 缓存格式版本：改 aux 输出结构、线索抽样方式或解析规则时 +1，旧缓存自动重算 */
-const CONCEPT_FORMAT_VERSION = 7
+const CONCEPT_FORMAT_VERSION = 8
 
 function conceptFingerprint(clues: CoverClues, title: string, author: string): string {
   return createHash('sha1')
@@ -188,8 +192,8 @@ const CONCEPT_SYSTEM_PROMPT =
   '配色：两到三个颜色词，如「墨黑、旧金与朱砂」\n' +
   '书名：封面要用的书名。默认原样照抄输入的书名；只有当原标题是文件名、乱码、错字或明显与内容无关时，' +
   '才给出修正（不超过 16 字，不得编造一本新书）\n' +
-  '作者：封面要用的作者。优先照抄输入值；输入为空或「未知作者/佚名」时，只有你确信是公认作者才补上' +
-  '（例：《法哲学原理》→ 黑格尔），拿不准就留空；不要写译者，不要写「著/译」\n' +
+  '作者：封面作者行。优先从开头版权页/介绍页的署名照抄，完整的「黑格尔 著，先刚 译」可以写；' +
+  '版权页没有时，只有你确信是公认作者才补（例：《法哲学原理》→ 黑格尔），拿不准就留空；不要编造出版社\n' +
   '要求：只用一个想法，不拼贴多个元素；这个封面缩到 120px 宽时主体与标题区仍要成立。' +
   '画面相关的六行不要出现书名、作者或任何文字，不要写「封面」「插画」「设计」这类词，不要解释。'
 
@@ -363,6 +367,7 @@ export async function resolveCoverConcept(
     const user = [
       `书名：${input.title}`,
       author ? `作者：${author}` : '',
+      `开头版权/介绍页：${clues.frontMatter || '（无）'}`,
       `章节标题：${clues.chapterTitles.join('、') || '（无）'}`,
       `原文抽样（开头/中段/后段）：${clues.excerpts || '（无）'}`
     ]
@@ -375,8 +380,8 @@ export async function resolveCoverConcept(
         { role: 'user', content: user }
       ],
       controller.signal,
-      // 六行简报比一句意象长，给足余量；超了只是少一行，不影响主流程
-      { maxTokens: 380 }
+      // 八行（画面六行 + 书名 + 作者），作者在最末，留足余量避免被截断
+      { maxTokens: 480 }
     )
     const brief = parseCoverBrief(raw)
     if (!brief.concept) {
