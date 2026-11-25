@@ -68,3 +68,13 @@ exportBooks(bookIds: string[], format?: BookExportFormatChoice): Promise<{
 ## 回滚
 
 删除 IPC 注册与入口即可恢复原状；无数据迁移、无设置变更。
+
+## 验证结果（2026-11-25，真实书 + Calibre）
+
+- 样本：《尼采》海德格尔，`epub` 源，15921 句 / 52 章；生成 `export-auto.epub` ≈898 KB。
+- `ebook-meta`：Title=尼采、Author=海德格尔、Language=zho。
+- `ebook-convert EPUB→TXT`：转换成功，检测到章节；开头为「尼采 / 作者：海德格尔 / 第一部分」。
+- `ebook-viewer`（Calibre 第三方阅读器）：书名页居中、中文正文/缩进/分页正常，目录面板可用。
+- 发现并修复：EPUB 初版只有章节、没有书名页 → 新增 `OEBPS/titlepage.xhtml` 并排在 `spine` 首位。
+- 未执行：官方 `epubcheck`（GitHub 发布包不可达，Maven 分发包缺运行时依赖）。
+

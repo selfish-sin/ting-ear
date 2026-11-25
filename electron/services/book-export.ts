@@ -365,6 +365,28 @@ ${body}
 `
 }
 
+/** EPUB 书名页：与 Markdown/TXT/HTML 一致，正文开头保留书名与作者 */
+function titlePageXhtml(book: BookData): string {
+  const title = escapeHtml(book.title || '未命名')
+  const author = book.author ? `<p class="book-author">作者：${escapeHtml(book.author)}</p>` : ''
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN" lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>${title}</title>
+<link rel="stylesheet" type="text/css" href="style.css"/>
+</head>
+<body>
+<section class="title-page">
+<h1>${title}</h1>
+${author}
+</section>
+</body>
+</html>
+`
+}
+
 function epubNav(bookTitle: string, chapters: ExportChapter[]): string {
   const items = chapters
     .map(
@@ -413,11 +435,13 @@ ${creator}
 <meta property="dcterms:modified">${modified}</meta>
 </metadata>
 <manifest>
+<item id="titlepage" href="titlepage.xhtml" media-type="application/xhtml+xml"/>
 <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
 <item id="style" href="style.css" media-type="text/css"/>
 ${manifestItems}
 </manifest>
 <spine>
+<itemref idref="titlepage"/>
 ${spineItems}
 </spine>
 </package>
@@ -436,6 +460,9 @@ const EPUB_STYLE = `body { font-family: serif; line-height: 1.8; margin: 1.2em; 
 h1, h2, h3 { line-height: 1.4; }
 h2 { font-size: 1.3em; border-bottom: 1px solid #ddd; padding-bottom: 0.3em; }
 p { text-indent: 2em; margin: 0 0 0.8em; }
+.title-page { margin-top: 28%; text-align: center; }
+.title-page h1 { font-size: 2.2em; margin: 0 0 1.2em; }
+.title-page .book-author { text-indent: 0; }
 blockquote { margin: 0.8em 0; padding-left: 1em; border-left: 2px solid #bbb; color: #555; }
 pre { background: #eee; padding: 0.6em; white-space: pre-wrap; }
 table { border-collapse: collapse; width: 100%; margin: 0.8em 0; }
@@ -449,6 +476,7 @@ export function buildEpubBuffer(book: BookData, chapters: ExportChapter[]): Buff
   zip.addFile('mimetype', Buffer.from('application/epub+zip', 'utf-8'))
   zip.addFile('META-INF/container.xml', Buffer.from(EPUB_CONTAINER, 'utf-8'))
   zip.addFile('OEBPS/content.opf', Buffer.from(epubOpf(book, chapters), 'utf-8'))
+  zip.addFile('OEBPS/titlepage.xhtml', Buffer.from(titlePageXhtml(book), 'utf-8'))
   zip.addFile('OEBPS/nav.xhtml', Buffer.from(epubNav(book.title || '未命名', chapters), 'utf-8'))
   zip.addFile('OEBPS/style.css', Buffer.from(EPUB_STYLE, 'utf-8'))
   chapters.forEach((chapter, index) => {
