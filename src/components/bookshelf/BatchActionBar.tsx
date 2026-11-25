@@ -14,7 +14,7 @@ import {
   Upload,
   X
 } from 'lucide-react'
-import type { BookData, CustomAlbum } from '../../global'
+import type { BookData, BookExportFormatChoice, CustomAlbum } from '../../global'
 import { isFavoritesAlbum, sortAlbumsForDisplay } from '../../utils/albumUtils'
 import AnchoredDropdown, { type DropdownAnchor } from '../ui/AnchoredDropdown'
 
@@ -48,6 +48,8 @@ interface Props {
   onBatchExportWiki: () => void
   /** 到全库对话中询问选中的书（设为指定书并跳转对话页） */
   onBatchAskInChat: () => void
+  /** 批量导出整本正文：auto=跟随原格式 / markdown / txt */
+  onBatchExportBooks: (format: BookExportFormatChoice) => void
   onBatchExportBookmarks: () => void
   onBatchExportAudio: () => void
   onBatchDelete: () => void
@@ -76,6 +78,7 @@ export default function BatchActionBar({
   onBatchKbSync,
   onBatchExportWiki,
   onBatchAskInChat,
+  onBatchExportBooks,
   onBatchExportBookmarks,
   onBatchExportAudio,
   onBatchDelete,
@@ -364,6 +367,40 @@ export default function BatchActionBar({
             {wikiExportProgress
               ? `${wikiExportProgress.phase === 'scan' ? '预检' : '导出'} Wiki ${wikiExportProgress.done}/${wikiExportProgress.total}`
               : '导出到 Wiki'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMoreMenuOpen(false)
+              onBatchExportBooks('auto')
+            }}
+            disabled={selectedCount === 0}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg hover:bg-surface-muted dark:hover:bg-surface/5 disabled:opacity-50 disabled:cursor-not-allowed"
+            title="按每本书的原格式导出正文（PDF/DOCX/MOBI 回退 Markdown）"
+          >
+            <Download className="w-3.5 h-3.5" /> 导出正文（原格式）
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMoreMenuOpen(false)
+              onBatchExportBooks('markdown')
+            }}
+            disabled={selectedCount === 0}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg hover:bg-surface-muted dark:hover:bg-surface/5 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Download className="w-3.5 h-3.5" /> 导出正文 Markdown
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMoreMenuOpen(false)
+              onBatchExportBooks('txt')
+            }}
+            disabled={selectedCount === 0}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-fg hover:bg-surface-muted dark:hover:bg-surface/5 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Download className="w-3.5 h-3.5" /> 导出正文 TXT
           </button>
           <button
             type="button"

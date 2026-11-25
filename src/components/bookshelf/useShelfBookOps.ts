@@ -4,7 +4,7 @@ import { useAlbumStore } from '../../stores/albumStore'
 import { useAiStore } from '../../stores/aiStore'
 import { BOOK_TITLE_MAX_LENGTH, normalizeBookTitle } from '../../utils/bookData'
 import { generateChapterTitlesForShelf } from '../../utils/aiChapterTitleRun'
-import type { BookData } from '../../global'
+import type { BookData, BookExportFormatChoice } from '../../global'
 
 /** 删除确认弹窗目标：单书或批量；null 表示未打开 */
 export type ShelfDeleteTarget =
@@ -20,7 +20,7 @@ interface UseShelfBookOpsParams {
   showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
 }
 
-/** 单书操作：改名/删除（含远程源清理勾选）/导出书签/导出音频/切除空格/打开所在文件夹/到对话询问 */
+/** 单书操作：改名/删除（含远程源清理勾选）/导出正文/导出书签/导出音频/切除空格/打开所在文件夹/到对话询问 */
 export function useShelfBookOps({
   removeBook,
   renameBook,
@@ -123,6 +123,23 @@ export function useShelfBookOps({
           showToast('success', '书签已导出')
         } else {
           showToast('warning', result?.error || '无书签可导出')
+        }
+      } catch (error) {
+        showToast('error', `导出失败: ${String(error)}`)
+      }
+    },
+    [showToast]
+  )
+
+  /** 导出整本正文：主进程弹保存框并写文件；取消不报错 */
+  const handleExportBook = useCallback(
+    async (book: BookData, format: BookExportFormatChoice = 'auto') => {
+      try {
+        const result = await window.api?.exportBook(book.id, format)
+        if (result?.success) {
+          showToast('success', `已导出《${book.title}》${result.format ? `（${result.format}）` : ''}`)
+        } else if (!result?.canceled) {
+          showToast('error', result?.error || '导出失败')
         }
       } catch (error) {
         showToast('error', `导出失败: ${String(error)}`)
@@ -238,6 +255,7 @@ export function useShelfBookOps({
     handleDeleteBook,
     handleDeleteConfirm,
     handleExportBookmarks,
+    handleExportBook,
     handleReprocessBook,
     handleShowInFolder,
     handleExportAudio,

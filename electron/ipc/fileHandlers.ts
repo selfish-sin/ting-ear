@@ -34,6 +34,7 @@ import { audioResultToBuffer } from '../utils/tts-audio-buffer'
 import { buildNotesMarkdown } from '../utils/notesMarkdown'
 import { isBookId, isSettingsPartial } from '../utils/ipcValidate'
 import { registerProofreadHandlers } from './proofreadHandlers'
+import { registerBookExportHandlers } from './bookExportHandlers'
 import { buildWebSearchChannelBundle, parseWebSearchChannels } from '../../src/searchChannelBundle'
 import { getCacheDir, getDataDir, getDefaultDataDir, setCustomDataDir } from '../utils/dataDir'
 
@@ -785,6 +786,9 @@ export function registerFileHandlers(
 
   // === 校对稿导出/导入（外部 Agent 校对通道）→ 独立模块 proofreadHandlers.ts ===
   registerProofreadHandlers({ libraryStorage, bookTasks, logService })
+
+  // === 书籍正文导出（Markdown / TXT / 跟随原格式）→ 独立模块 bookExportHandlers.ts ===
+  registerBookExportHandlers({ bookTasks, logService })
 
   function getCoversDir(): string {
     const coversDir = join(getDataDir(), 'covers')

@@ -585,6 +585,29 @@ export interface WikiSyncSnapshot {
   warning?: string
 }
 
+/** 书籍正文导出：用户可选方式；html/epub 仅由「跟随原格式」命中 */
+export type BookExportFormatChoice = 'auto' | 'markdown' | 'txt'
+export type BookExportFormat = 'markdown' | 'txt' | 'html' | 'epub'
+
+export interface BookExportResult {
+  success: boolean
+  filePath?: string
+  format?: BookExportFormat
+  /** 用户取消保存对话框 */
+  canceled?: boolean
+  error?: string
+}
+
+export interface BookBatchExportResult {
+  success: boolean
+  canceled?: boolean
+  exported: number
+  failed: number
+  dir?: string
+  results: Array<{ bookId: string; title: string; ok: boolean; filePath?: string; error?: string }>
+  error?: string
+}
+
 export interface Api {
   selectFile: () => Promise<string[] | null>
   importFile: (filePath: string) => Promise<ImportResult>
@@ -1238,6 +1261,10 @@ export interface Api {
     error?: string
   }>
   exportBookmarks: (bookId: string) => Promise<{ success: boolean; error?: string }>
+  /** 导出整本书的当前正文：Markdown / TXT / 跟随原格式 */
+  exportBook: (bookId: string, format?: BookExportFormatChoice) => Promise<BookExportResult>
+  /** 批量导出整本正文：选一次目录，逐本写文件（重名自动加序号） */
+  exportBooks: (bookIds: string[], format?: BookExportFormatChoice) => Promise<BookBatchExportResult>
   /** 导出全部笔记与书签为一个 Markdown（按书分组，含原文片段与批注） */
   exportAllNotes: () => Promise<{
     success: boolean

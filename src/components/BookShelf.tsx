@@ -337,6 +337,7 @@ export default function BookShelf({
     handleSubmitBookTitle,
     handleDeleteBook,
     handleDeleteConfirm,
+    handleExportBook,
     handleExportBookmarks,
     handleReprocessBook,
     handleShowInFolder,
@@ -353,6 +354,7 @@ export default function BookShelf({
     handleBatchReprocess,
     handleBatchKbSync,
     handleBatchWikiExport,
+    handleBatchExportBooks,
     handleBatchExportBookmarks,
     handleBatchAddToAlbum,
     handleCreateAlbumWithSelected,
@@ -500,6 +502,29 @@ export default function BookShelf({
               label: '在文件夹中打开',
               icon: <Folder className="h-4 w-4" />,
               onSelect: () => void handleShowInFolder(contextMenu.book)
+            },
+            {
+              id: 'export-book',
+              label: '导出书籍',
+              icon: <Download className="h-4 w-4" />,
+              onSelect: () => undefined,
+              submenu: [
+                {
+                  id: 'export-book-auto',
+                  label: '跟随原格式（推荐）',
+                  onSelect: () => void handleExportBook(contextMenu.book, 'auto')
+                },
+                {
+                  id: 'export-book-markdown',
+                  label: 'Markdown (.md)',
+                  onSelect: () => void handleExportBook(contextMenu.book, 'markdown')
+                },
+                {
+                  id: 'export-book-txt',
+                  label: 'TXT (.txt)',
+                  onSelect: () => void handleExportBook(contextMenu.book, 'txt')
+                }
+              ]
             }
           ]
         },
@@ -892,6 +917,7 @@ export default function BookShelf({
           handleAskInChat(ids)
         }}
         onBatchExportBookmarks={handleBatchExportBookmarks}
+        onBatchExportBooks={handleBatchExportBooks}
         onBatchExportAudio={handleBatchExportAudio}
         onBatchDelete={handleBatchDelete}
         onAddToAlbum={handleBatchAddToAlbum}

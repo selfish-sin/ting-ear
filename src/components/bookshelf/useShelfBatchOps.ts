@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { useBookStore } from '../../stores/bookStore'
 import type {
   BookData,
+  BookExportFormatChoice,
   CustomAlbum,
   WikiExportPreview,
   WikiExportResult,
@@ -25,7 +26,7 @@ interface UseShelfBatchOpsParams {
   showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
 }
 
-/** 批量操作：删除/切除空格/同步知识库/导出 Wiki/导出书签/导出音频/加入·新建·移出专辑 */
+/** 批量操作：删除/切除空格/同步知识库/导出 Wiki/导出正文/导出书签/导出音频/加入·新建·移出专辑 */
 export function useShelfBatchOps({
   books,
   albums,
@@ -248,8 +249,7 @@ export function useShelfBatchOps({
     if (removed > 0) showToast('success', `已从当前专辑移出 ${removed} 本`)
   }, [activeAlbum, selectedIds, removeItem, exitSelection, showToast])
 
-  const handleBatchExportAudio = useCallback(async () => {
-    const ids = [...selectedIds]
+  const handleBatchExportAudio = useCallback(async () => {    const ids = [...selectedIds]
     if (ids.length === 0) return
     // 用 sentenceCount 判断（兼容 stub），先选候选
     const candidates = books.filter(
@@ -292,6 +292,47 @@ export function useShelfBatchOps({
     } else showToast('warning', '所有导出均被取消或失败')
   }, [selectedIds, books, showToast, exitSelection])
 
+  /** 批量导出整本正文：主进程只选一次目录，逐本写文件 */
+  const handleBatchExportBooks = useCallback(
+    async (format: BookExportFormatChoice = 'auto') => {
+      const ids = [...selectedIds]
+      if (ids.length === 0) return
+      const candidates = books.filter(
+        (b) => ids.includes(b.id) && (b.sentenceCount || b.sentences.length) > 0
+      )
+      if (candidates.length === 0) {
+        showToast('warning', '所选书籍无正文内容')
+        return
+      }
+      showToast('info', `正在导出 ${candidates.length} 本书的正文...`)
+      try {
+        const result = await window.api?.exportBooks(
+          candidates.map((book) => book.id),
+          format
+        )
+        if (!result) {
+          showToast('error', '导出失败')
+          return
+        }
+        if (result.canceled) return
+        if (result.exported > 0) {
+          const tail = result.failed > 0 ? `，${result.failed} 本失败` : ''
+          const dir = result.dir ? `：${result.dir}` : ''
+          showToast(
+            result.failed > 0 ? 'warning' : 'success',
+            `已导出 ${result.exported}/${candidates.length} 本书${tail}${dir}`
+          )
+        } else {
+          showToast('error', result.error || '导出失败')
+        }
+        exitSelection()
+      } catch (error) {
+        showToast('error', `导出失败: ${String(error)}`)
+      }
+    },
+    [selectedIds, books, exitSelection, showToast]
+  )
+
   return {
     reprocessProgress,
     kbSyncProgress,
@@ -300,6 +341,7 @@ export function useShelfBatchOps({
     handleBatchReprocess,
     handleBatchKbSync,
     handleBatchWikiExport,
+    handleBatchExportBooks,
     handleBatchExportBookmarks,
     handleBatchAddToAlbum,
     handleCreateAlbumWithSelected,

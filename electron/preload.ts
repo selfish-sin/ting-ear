@@ -37,6 +37,10 @@ const api = {
   deleteBook: (bookId: string): Promise<BookDeleteResult> => ipcRenderer.invoke('file:deleteBook', bookId),
   reprocessBook: (bookId: string) => ipcRenderer.invoke('book:reprocess', bookId),
   exportBookmarks: (bookId: string) => ipcRenderer.invoke('file:exportBookmarks', bookId),
+  /** 导出整本书的当前正文：Markdown / TXT / 跟随原格式 */
+  exportBook: (bookId: string, format?: unknown) => ipcRenderer.invoke('file:exportBook', bookId, format),
+  /** 批量导出整本正文：选一次目录，逐本写文件 */
+  exportBooks: (bookIds: string[], format?: unknown) => ipcRenderer.invoke('file:exportBooks', bookIds, format),
   /** 导出全部笔记与书签为一个 Markdown（按书分组，含原文片段与批注） */
   exportAllNotes: () => ipcRenderer.invoke('file:exportAllNotes'),
 
