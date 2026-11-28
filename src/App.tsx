@@ -422,10 +422,14 @@ export default function App() {
     }
   }, [tts])
 
-  // === Playback keep-awake：播放状态同步到主进程 ===
+  // === Playback keep-awake：播放状态同步到主进程（只在 playState 真正变化时发） ===
   useEffect(() => {
+    let lastActive: boolean | null = null
     const sync = (state: ReturnType<typeof usePlayerStore.getState>) => {
-      window.api?.setPlaybackActive?.(state.playState === 'playing')
+      const active = state.playState === 'playing'
+      if (active === lastActive) return
+      lastActive = active
+      window.api?.setPlaybackActive?.(active)
     }
     sync(usePlayerStore.getState())
     const unsubscribe = usePlayerStore.subscribe(sync)

@@ -8,7 +8,7 @@ import { SegmentedControl } from './ui/SegmentedControl'
 import { AppSelect } from './ui/AppSelect'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { coverProtocolUrl, generateCoverDataUrl } from '../utils/coverGenerator'
-import type { BookData, HistoryEntry } from '../global'
+import type { BookData, DreamStatus, HistoryEntry } from '../global'
 
 interface HistoryViewProps {
   showToast: (type: 'success' | 'error' | 'warning' | 'info', message: string) => void
@@ -67,27 +67,29 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
     loadHistory()
   }, [loadHistory])
 
-  // 进入页面拉一次后台记忆状态，卸载后不再写 state
+  // 进入页面拉一次后台记忆状态，并订阅后台整理完成事件实时刷新；卸载后不再写 state
   useEffect(() => {
     let active = true
+    const applyStatus = (status: DreamStatus | null | undefined) => {
+      if (!active) return
+      if (!status || status.enabled === false) {
+        setDreamFootprint({ loading: false, enabled: false, error: null, byDate: new Map() })
+        return
+      }
+      const byDate = new Map<string, DreamDayFootprint>()
+      for (const run of status.recentRuns ?? []) {
+        const day = new Date(run.startedAt).toDateString()
+        const acc = byDate.get(day) ?? { applied: 0, crossBook: 0, count: 0 }
+        acc.applied += run.applied || 0
+        acc.crossBook += run.crossBook || 0
+        acc.count += 1
+        byDate.set(day, acc)
+      }
+      setDreamFootprint({ loading: false, enabled: true, error: null, byDate })
+    }
     const loadDreamFootprint = async () => {
       try {
-        const status = await window.api?.memoryDreamStatus()
-        if (!active) return
-        if (!status || status.enabled === false) {
-          setDreamFootprint({ loading: false, enabled: false, error: null, byDate: new Map() })
-          return
-        }
-        const byDate = new Map<string, DreamDayFootprint>()
-        for (const run of status.recentRuns ?? []) {
-          const day = new Date(run.startedAt).toDateString()
-          const acc = byDate.get(day) ?? { applied: 0, crossBook: 0, count: 0 }
-          acc.applied += run.applied || 0
-          acc.crossBook += run.crossBook || 0
-          acc.count += 1
-          byDate.set(day, acc)
-        }
-        setDreamFootprint({ loading: false, enabled: true, error: null, byDate })
+        applyStatus(await window.api?.memoryDreamStatus())
       } catch (error) {
         if (!active) return
         setDreamFootprint({
@@ -99,8 +101,10 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
       }
     }
     void loadDreamFootprint()
+    const unsubscribe = window.api?.onMemoryDreamChanged((status) => applyStatus(status))
     return () => {
       active = false
+      unsubscribe?.()
     }
   }, [loadHistory])
 
