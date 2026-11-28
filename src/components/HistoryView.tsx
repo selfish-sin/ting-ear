@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { History as HistoryIcon, Trash2, Play, BookOpen, FileText } from 'lucide-react'
+import { History as HistoryIcon, Trash2, Play, BookOpen, FileText, Sparkles } from 'lucide-react'
 import { useHistoryStore } from '../stores/historyStore'
 import { useBookStore } from '../stores/bookStore'
 import { PageToolbar } from './ui/PageToolbar'
@@ -21,6 +21,28 @@ interface HistoryViewProps {
 
 type TimeRange = 'all' | 'today' | '7days' | '30days'
 
+/** 某一天聚合后的后台记忆整理足迹 */
+interface DreamDayFootprint {
+  applied: number
+  crossBook: number
+  count: number
+}
+
+/** 记忆足迹读取结果：加载中 / 已启用 / 未启用或读取失败 */
+interface DreamFootprintState {
+  loading: boolean
+  enabled: boolean
+  error: string | null
+  byDate: Map<string, DreamDayFootprint>
+}
+
+const EMPTY_DREAM_FOOTPRINT: DreamFootprintState = {
+  loading: true,
+  enabled: false,
+  error: null,
+  byDate: new Map()
+}
+
 export default function HistoryView({ showToast, onContinueReading }: HistoryViewProps) {
   const {
     history,
@@ -28,17 +50,58 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
     clearHistory,
     deleteHistoryEntry,
     getTotalDurationSeconds,
-    getActiveDays
+    getActiveDays,
+    getWeeklyStats
   } = useHistoryStore()
   const { books, setCurrentView } = useBookStore()
   const [timeRange, setTimeRange] = useState<TimeRange>('all')
   const [filterFormat, setFilterFormat] = useState<string>('all')
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<HistoryEntry | null>(null)
+  const [dreamFootprint, setDreamFootprint] = useState<DreamFootprintState>(
+    EMPTY_DREAM_FOOTPRINT
+  )
 
   // Reload when navigating to this tab
   useEffect(() => {
     loadHistory()
+  }, [loadHistory])
+
+  // 进入页面拉一次后台记忆状态，卸载后不再写 state
+  useEffect(() => {
+    let active = true
+    const loadDreamFootprint = async () => {
+      try {
+        const status = await window.api?.memoryDreamStatus()
+        if (!active) return
+        if (!status || status.enabled === false) {
+          setDreamFootprint({ loading: false, enabled: false, error: null, byDate: new Map() })
+          return
+        }
+        const byDate = new Map<string, DreamDayFootprint>()
+        for (const run of status.recentRuns ?? []) {
+          const day = new Date(run.startedAt).toDateString()
+          const acc = byDate.get(day) ?? { applied: 0, crossBook: 0, count: 0 }
+          acc.applied += run.applied || 0
+          acc.crossBook += run.crossBook || 0
+          acc.count += 1
+          byDate.set(day, acc)
+        }
+        setDreamFootprint({ loading: false, enabled: true, error: null, byDate })
+      } catch (error) {
+        if (!active) return
+        setDreamFootprint({
+          loading: false,
+          enabled: false,
+          error: error instanceof Error ? error.message : String(error),
+          byDate: new Map()
+        })
+      }
+    }
+    void loadDreamFootprint()
+    return () => {
+      active = false
+    }
   }, [loadHistory])
 
   // Available formats from books with history
@@ -96,6 +159,26 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
   const totalSec = getTotalDurationSeconds()
   const activeDays = getActiveDays()
   const hasData = history.length > 0
+
+  // 近 7 日足迹：听书分钟柱 + 同日后台记忆整理汇总
+  const weeklyDays = useMemo(() => {
+    // history 变化（loadHistory 异步完成）时触发重算，getWeeklyStats 从 store 读取最新数据
+    void history
+    const stats = getWeeklyStats()
+    const maxDayMin = Math.max(10, ...stats.map((d) => d.minutes))
+    return stats.map((d) => {
+      const dt = new Date(d.date)
+      const label = `${dt.getMonth() + 1}/${dt.getDate()}`
+      const footprint = dreamFootprint.byDate.get(d.date)
+      return {
+        date: d.date,
+        label,
+        minutes: d.minutes,
+        heightPct: Math.round((d.minutes / maxDayMin) * 100),
+        footprint
+      }
+    })
+  }, [history, getWeeklyStats, dreamFootprint])
 
   const fmtDuration = (s: number) => {
     const h = Math.floor(s / 3600)
@@ -193,6 +276,63 @@ export default function HistoryView({ showToast, onContinueReading }: HistoryVie
           </button>
         }
       />
+
+      {/* 近 7 日足迹：听书分钟 + 后台记忆整理 */}
+      <div className="mx-4 mt-3 mb-1 panel-surface border border-line rounded-lg bg-surface/80 px-4 py-3">
+        <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <h2 className="text-sm font-medium text-fg">近 7 日足迹</h2>
+            <div className="flex items-center gap-3 text-[10px] text-fg-muted">
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-sm bg-primary" />
+                听书分钟
+              </span>
+              <span className="flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-primary" />
+                记忆整理
+              </span>
+            </div>
+          </div>
+          {dreamFootprint.loading ? (
+            <span className="text-[10px] text-fg-subtle">正在读取后台记忆足迹…</span>
+          ) : dreamFootprint.error ? (
+            <span className="text-[10px] text-fg-muted" title={dreamFootprint.error}>
+              记忆足迹读取失败：{dreamFootprint.error}
+            </span>
+          ) : !dreamFootprint.enabled ? (
+            <span className="text-[10px] text-fg-subtle">后台记忆未启用，暂无记忆足迹</span>
+          ) : null}
+        </div>
+        <div className="flex items-end gap-2">
+          {weeklyDays.map((d) => (
+            <div key={d.date} className="flex-1 min-w-0 flex flex-col items-center gap-1">
+              <span className="text-[10px] text-fg-subtle tabular-nums">{d.minutes}m</span>
+              <div className="w-full h-16 flex items-end bg-surface-muted/40 rounded">
+                <div
+                  className="w-full bg-primary rounded-t"
+                  style={{ height: `${d.heightPct}%` }}
+                  title={`${d.label} · 听书 ${d.minutes} 分钟`}
+                />
+              </div>
+              <span className="text-[10px] text-fg-muted whitespace-nowrap">{d.label}</span>
+              <span
+                className={`text-[10px] whitespace-nowrap ${
+                  d.footprint ? 'text-primary' : 'text-fg-subtle'
+                }`}
+                title={
+                  d.footprint
+                    ? `${d.footprint.count} 次整理 · 整合 ${d.footprint.applied} 条 · 跨书 ${d.footprint.crossBook} 条`
+                    : '当日无记忆整理足迹'
+                }
+              >
+                {d.footprint
+                  ? `整理${d.footprint.applied}·跨书${d.footprint.crossBook}`
+                  : '无足迹'}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-4">
