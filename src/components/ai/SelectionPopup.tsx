@@ -8,6 +8,7 @@ import {
   Play,
   Quote,
   Search,
+  Sparkles,
   Volume2
 } from 'lucide-react'
 import { useAiStore } from '../../stores/aiStore'
@@ -57,6 +58,38 @@ interface SelectionAiActions {
   addQuote: (text: string) => void
   setReaderMode: (mode: 'ai-reading') => void
   requestChatFocus: () => void
+}
+
+/** 划选快捷问：只生成问题草稿，交由用户确认后发送（不自动调用 AI） */
+export type QuickAskAction = 'explain' | 'translate' | 'thesis' | 'critique'
+
+export const QUICK_ASK_ACTIONS: Array<{ id: QuickAskAction; label: string; hint: string }> = [
+  { id: 'explain', label: '深度解读', hint: '解释字面与论证脉络' },
+  { id: 'translate', label: '翻译并解析', hint: '译文 + 关键术语解析' },
+  { id: 'thesis', label: '提炼论点', hint: '抓核心主张' },
+  { id: 'critique', label: '批判追问', hint: '质疑前提与边界' }
+]
+
+const QUICK_ASK_PROMPTS: Record<QuickAskAction, string> = {
+  explain: '请深度解读下面这段原文：先解释字面意思，再说明它在本章论证中的位置、使用的关键概念，以及容易误读的地方。请引用原文措辞作为依据。',
+  translate: '请把下面这段原文翻译成通顺的现代汉语，并逐句解析其中的关键术语、句式与思想含义；若有德/英/希腊等原文术语，请一并指出。',
+  thesis: '请提炼下面这段原文的核心论点，用编号列出，并为每条论点附上原文依据与推断过程；不要补充原文没有的结论。',
+  critique: '请对下面这段原文做批判性追问：指出它的隐含前提、可能不成立之处，以及可以反驳的三个问题；区分原文明确说的与你的推断。'
+}
+
+export function buildQuickAskDraft(action: QuickAskAction, quote: string): string {
+  return `${QUICK_ASK_PROMPTS[action]}\n\n【原文】\n${quote}`
+}
+
+export function queueQuickAsk(
+  text: string,
+  action: QuickAskAction,
+  actions: SelectionAiActions & { requestDraft: (text: string) => void }
+): void {
+  actions.addQuote(text)
+  actions.setReaderMode('ai-reading')
+  actions.requestChatFocus()
+  actions.requestDraft(buildQuickAskDraft(action, text))
 }
 
 const VIEWPORT_MARGIN = 8
@@ -203,7 +236,9 @@ export default function SelectionPopup({
 }: SelectionPopupProps) {
   const addQuote = useAiStore((state) => state.addQuote)
   const requestChatFocus = useAiStore((state) => state.requestChatFocus)
+  const requestDraft = useAiStore((state) => state.requestDraft)
   const setReaderMode = useBookStore((state) => state.setReaderMode)
+  const [quickAskOpen, setQuickAskOpen] = useState(false)
   const popupRef = useRef<HTMLDivElement>(null)
   // 卸载安全的 setTimeout：组件卸载后跳过回调，避免对已卸载组件 setState
   const safeTimeout = useSafeTimeout()
@@ -218,6 +253,7 @@ export default function SelectionPopup({
   const dismiss = useCallback(() => {
     setSelection(null)
     setFlash(null)
+    setQuickAskOpen(false)
   }, [])
 
   const captureSelection = useCallback(() => {
@@ -294,7 +330,7 @@ export default function SelectionPopup({
       )
     }
     updatePosition()
-  }, [selection])
+  }, [selection, quickAskOpen])
 
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent) => {
@@ -436,6 +472,43 @@ export default function SelectionPopup({
               clearSelection()
             }}
           />
+          <div className="relative">
+            <ToolbarButton
+              label="快捷问"
+              title="一键生成解读/翻译/论点/追问问题草稿"
+              icon={<Sparkles className="h-3.5 w-3.5" />}
+              onClick={() => setQuickAskOpen((open) => !open)}
+            />
+            {quickAskOpen && (
+              <div
+                role="menu"
+                aria-label="快捷问"
+                className="absolute right-0 top-full z-10 mt-1 w-52 rounded-lg border border-line/10 bg-inverse/95 p-1 shadow-xl backdrop-blur-sm"
+              >
+                {QUICK_ASK_ACTIONS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="menuitem"
+                    title={item.hint}
+                    className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left text-[11px] text-inverse-fg transition-colors hover:bg-surface/12"
+                    onClick={() => {
+                      queueQuickAsk(selection.text, item.id, {
+                        addQuote,
+                        setReaderMode,
+                        requestChatFocus,
+                        requestDraft
+                      })
+                      clearSelection()
+                    }}
+                  >
+                    <span className="font-medium">{item.label}</span>
+                    <span className="text-[10px] opacity-60">{item.hint}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <span className="mx-0.5 h-4 w-px flex-shrink-0 bg-surface/15" aria-hidden />
           <ToolbarButton
             label="朗读"
