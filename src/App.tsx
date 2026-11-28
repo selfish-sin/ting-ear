@@ -422,6 +422,19 @@ export default function App() {
     }
   }, [tts])
 
+  // === Playback keep-awake：播放状态同步到主进程 ===
+  useEffect(() => {
+    const sync = (state: ReturnType<typeof usePlayerStore.getState>) => {
+      window.api?.setPlaybackActive?.(state.playState === 'playing')
+    }
+    sync(usePlayerStore.getState())
+    const unsubscribe = usePlayerStore.subscribe(sync)
+    return () => {
+      unsubscribe()
+      window.api?.setPlaybackActive?.(false)
+    }
+  }, [])
+
   // === Floating ball events ===
   useEffect(() => {
     const cleanups: Array<() => void> = []

@@ -435,6 +435,9 @@ const api = {
     ipcRenderer.invoke('ocr:selectionComplete', data),
   cancelOcrSelection: () => ipcRenderer.invoke('ocr:cancel'),
 
+  // === Playback state (renderer → main, keep-awake) ===
+  setPlaybackActive: (active: boolean) => ipcRenderer.send('playback:active', active),
+
   // === Tray events ===
   onTrayTogglePlay: (callback: () => void) => {
     const handler = () => callback()

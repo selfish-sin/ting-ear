@@ -1169,6 +1169,9 @@ export interface Api {
   windowSetOpacity: (opacity: number) => Promise<void>
   windowSetAlwaysOnTop: (flag: boolean) => Promise<void>
 
+  // Playback state (renderer → main, keep-awake)
+  setPlaybackActive: (active: boolean) => void
+
   // Tray events
   onTrayTogglePlay: (callback: () => void) => () => void
   onTrayPrevSentence: (callback: () => void) => () => void

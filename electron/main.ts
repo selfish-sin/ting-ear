@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, globalShortcut, protocol, net, powerMonitor } from 'electron'
+import { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, globalShortcut, protocol, net, powerMonitor, powerSaveBlocker } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { pathToFileURL } from 'url'
@@ -248,9 +248,57 @@ function registerCustomShortcuts(shortcuts?: Record<string, string>): void {
   }
 }
 
+// 系统媒体键：复用托盘播放通道，渲染层已订阅，无需新增 IPC 契约
+const registeredMediaKeys: string[] = []
+function registerMediaKeys(): void {
+  const bindings: Array<[string, string]> = [
+    ['MediaPlayPause', 'tray:toggle-play'],
+    ['MediaPreviousTrack', 'tray:prev-sentence'],
+    ['MediaNextTrack', 'tray:next-sentence']
+  ]
+  for (const [accelerator, channel] of bindings) {
+    try {
+      if (globalShortcut.isRegistered(accelerator)) {
+        logService?.warn('Hotkey', `媒体键已被其它模块占用：${accelerator}；跳过注册`)
+        continue
+      }
+      const ok = globalShortcut.register(accelerator, () => {
+        logService?.debug('Hotkey', `媒体键触发：${accelerator}`)
+        sendToMainWindow(channel)
+      })
+      if (ok) {
+        registeredMediaKeys.push(accelerator)
+      } else {
+        logService?.warn('Hotkey', `媒体键注册失败（被系统或其它程序占用）：${accelerator}`)
+      }
+    } catch {
+      logService?.warn('Hotkey', `媒体键注册失败：${accelerator}`)
+    }
+  }
+  logService?.info('Hotkey', `系统媒体键注册完成：${registeredMediaKeys.length}/3（播放/上一段/下一段）`)
+}
+
+// 播放期间阻止系统挂起应用（允许关屏）；重复调用幂等，所有停止路径都会释放
+let playbackBlockerId: number | null = null
+function setPlaybackActive(active: boolean): void {
+  if (active) {
+    if (playbackBlockerId === null || !powerSaveBlocker.isStarted(playbackBlockerId)) {
+      playbackBlockerId = powerSaveBlocker.start('prevent-app-suspension')
+      logService?.debug('System', '播放防挂起已启动')
+    }
+  } else if (playbackBlockerId !== null) {
+    if (powerSaveBlocker.isStarted(playbackBlockerId)) {
+      powerSaveBlocker.stop(playbackBlockerId)
+      logService?.debug('System', '播放防挂起已释放')
+    }
+    playbackBlockerId = null
+  }
+}
+
 // 注册自定义播放控制全局快捷键（读取已持久化的设置）
 function registerGlobalHotkeys(): void {
   registerCustomShortcuts(normalizeShortcuts(settingsService?.get().shortcuts))
+  registerMediaKeys()
 }
 
 // 单实例锁：再次启动时不新开进程，而是聚焦已有窗口
@@ -554,6 +602,11 @@ app.whenReady().then(async () => {
     registerCustomShortcuts(shortcuts)
   })
 
+  // 播放状态同步：渲染层 playState 变化时驱动防挂起
+  ipcMain.on('playback:active', (_event, active: unknown) => {
+    setPlaybackActive(active === true)
+  })
+
   // Register global hotkeys
   registerGlobalHotkeys()
 
@@ -590,6 +643,7 @@ app.on('will-quit', () => {
     logService?.error('Storage', `退出时阅读进度保存失败：${String(error)}`)
   }
   globalShortcut.unregisterAll()
+  setPlaybackActive(false)
   // 兜底强退：后台服务（TTS/OCR/嵌入模型等）挂起时 app.quit() 可能永远不完成，
   // 进程不退出 → 单实例锁不释放 → 下次启动静默失败。3 秒后强制退出。
   setTimeout(() => process.exit(0), 3000)
