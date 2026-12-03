@@ -201,6 +201,19 @@
   50% { opacity: 1; }
 }
 
+/* ── 伪呼吸灯：品牌标外圈光晕缓慢明暗起伏（全库对话空态） ──
+   只动 opacity/scale，不触发重排；尊重系统「减少动效」偏好。 */
+.breath-glow {
+  animation: breathGlow 3.2s ease-in-out infinite;
+}
+@keyframes breathGlow {
+  0%, 100% { opacity: 0.4; transform: scale(0.94); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .breath-glow { animation: none; }
+}
+
 /* ── 按钮轻弹 ── */
 .btn-bounce {
   animation: btnBounce var(--dur-base) cubic-bezier(0.34, 1.4, 0.64, 1);
