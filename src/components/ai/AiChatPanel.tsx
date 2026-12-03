@@ -1,5 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Library,
@@ -10,7 +12,7 @@ import {
   Trash2,
   X
 } from 'lucide-react'
-import type { AiChatMessage, AiConvScope, AiSourceRef, BookData } from '../../global'
+import type { AiChatMessage, AiConvScope, AiEngine, AiSourceRef, BookData } from '../../global'
 import { useAiStore, type ForceCallMode } from '../../stores/aiStore'
 import { useBookStore } from '../../stores/bookStore'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -21,6 +23,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog'
 import AnchoredDropdown, { type DropdownAnchor } from '../ui/AnchoredDropdown'
 import ChatInput, { type ChatCapability } from './ChatInput'
 import ChatMessages from './ChatMessages'
+import { GlobalChatHero, GlobalChatStarters } from './GlobalChatHero'
 import ConversationHistory from './ConversationHistory'
 import KnowledgeBaseButton from './KnowledgeBaseButton'
 import NewConversationScopeDialog from './NewConversationScopeDialog'
@@ -42,13 +45,6 @@ interface AiChatPanelContentProps {
   onClear: () => Promise<void>
   /** 展开（collapsed false←true）时按当前章重载会话 */
   onExpandReload: () => Promise<void>
-  nmemStatus?: 'checking' | 'online' | 'offline'
-  nmemError?: string | null
-  bookIngestStatus?: import('../../global').AiBookIngestStatus['status'] | 'checking'
-  bookIngestError?: string | null
-  nmemManualSyncing?: boolean
-  onRetryNmem?: () => Promise<void>
-  onSyncBookToNmem?: () => Promise<boolean>
   onNavigateSource?: (source: AiSourceRef) => void
   /** 回答里 [T]/[K] 的回跳（口述段 / 记忆条目） */
   onNavigateAsk?: (
@@ -105,7 +101,7 @@ interface AiChatPanelContentProps {
   /** 全库变体：覆盖透明（可检索/总书数；中性展示，不传不显示） */
   coverage?: { found: number; total: number } | null
   /** 头栏引擎切换（前台快捷入口注入；缺省不渲染下拉）。切换写 taskAssignment.chat，落盘持久。 */
-  chatEngines?: import('../../global').AiEngine[]
+  chatEngines?: AiEngine[]
   activeChatEngineId?: string
   onSelectChatEngine?: (engineId: string) => void
   /** 书内右栏顶部 tab（转写台 | 对话）；缺省不渲染 */
@@ -200,18 +196,99 @@ function AiPanelMoreMenu({
   )
 }
 
-function NewConversationButton({ onClick }: { onClick: () => void }) {
+function NewConversationButton({ onClick, label }: { onClick: () => void; label?: string }) {
   const isStreaming = useAiStore((s) => s.isStreaming)
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={isStreaming}
-      className={headerIconBtn}
+      className={cn(headerIconBtn, label && 'w-auto gap-1.5 px-2 text-xs')}
       title="新建对话"
     >
       <MessageSquarePlus className="h-3.5 w-3.5" />
+      {label ? <span>{label}</span> : null}
     </button>
+  )
+}
+
+/** 全库页顶栏的引擎切换：自定义下拉（原生 select 的选项面板在深色主题下不可控） */
+function ChatEnginePicker({
+  engines,
+  activeId,
+  onSelect
+}: {
+  engines: AiEngine[]
+  activeId?: string
+  onSelect: (engineId: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [anchor, setAnchor] = useState<DropdownAnchor | null>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const current = engines.find((e) => e.id === activeId) ?? engines[0]
+  const label = (e: AiEngine) => e.name || e.model || e.id
+
+  const close = () => {
+    setOpen(false)
+    setAnchor(null)
+  }
+
+  const toggle = () => {
+    if (open) {
+      close()
+      return
+    }
+    const rect = buttonRef.current?.getBoundingClientRect()
+    if (!rect) return
+    setAnchor({ top: rect.bottom, left: rect.left, width: rect.width })
+    setOpen(true)
+  }
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        title="切换对话引擎（写入设置 · 重启保持）"
+        aria-label="切换对话引擎"
+        className={cn(
+          'flex h-7 max-w-[10rem] flex-shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-xs text-fg-muted transition-colors hover:border-primary/40 hover:text-fg',
+          open && 'border-primary/40 text-fg'
+        )}
+      >
+        <span className="truncate">{label(current).slice(0, 14)}</span>
+        <ChevronDown className="h-3 w-3 flex-shrink-0" />
+      </button>
+      <AnchoredDropdown open={open} anchor={anchor} onClose={close} minWidth={208} align="right">
+        <div className="px-1 py-0.5">
+          <p className="px-2 py-1 text-[11px] text-fg-subtle">对话引擎</p>
+          {engines.map((e) => {
+            const active = e.id === current.id
+            return (
+              <button
+                key={e.id}
+                type="button"
+                onClick={() => {
+                  onSelect(e.id)
+                  close()
+                }}
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+                  active
+                    ? 'bg-primary/10 text-primary dark:text-primary-300'
+                    : 'text-fg-muted hover:bg-surface-muted hover:text-fg'
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate">{label(e)}</span>
+                {active && <Check className="h-3.5 w-3.5 flex-shrink-0" />}
+              </button>
+            )
+          })}
+        </div>
+      </AnchoredDropdown>
+    </>
   )
 }
 
@@ -286,13 +363,6 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
   onCancel,
   onClear,
   onExpandReload,
-  nmemStatus = 'online',
-  nmemError = null,
-  bookIngestStatus = 'none',
-  bookIngestError = null,
-  nmemManualSyncing = false,
-  onRetryNmem = async () => undefined,
-  onSyncBookToNmem,
   onNavigateSource = () => undefined,
   onNavigateAsk,
   quotes = [],
@@ -417,6 +487,220 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
     }
   }, [collapsed, focusRequestId, onFocusRequestConsumed])
 
+  const heroMode = standalone && messages.length === 0
+
+  const handleNewConversation = () => {
+    if (variant === 'global' || onNewConversation) {
+      onNewConversation?.()
+    } else {
+      setNewConvScopeOpen(true)
+    }
+  }
+
+  const handleStarter = (text: string) => {
+    // 未配置时点示例问题：与禁用的输入框一致，引导去设置（深链模型页）而非发请求吃错误
+    if (!isConfigured) {
+      onOpenSettings?.()
+      return
+    }
+    void onSend(text)
+  }
+
+  const titleNode = editingTitle ? (
+    <input
+      value={titleDraft}
+      onChange={(e) => setTitleDraft(e.target.value)}
+      onFocus={(e) => e.target.select()}
+      onBlur={() => {
+        const next = titleDraft.trim()
+        setEditingTitle(false)
+        if (next && next !== conversationTitle) {
+          void onRenameConversation(next)
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+        if (e.key === 'Escape') setEditingTitle(false)
+      }}
+      autoFocus
+      maxLength={60}
+      className={cn(
+        'w-full rounded border border-primary/40 bg-surface px-1.5 py-0.5 font-semibold leading-tight text-fg outline-none',
+        standalone ? 'max-w-sm text-[15px]' : 'text-sm'
+      )}
+    />
+  ) : (
+    <button
+      type="button"
+      onClick={() => {
+        setTitleDraft(conversationTitle || activeChapterTitle || '')
+        setEditingTitle(true)
+      }}
+      className={cn(
+        'flex w-full items-center gap-1 truncate text-left font-semibold leading-tight text-fg hover:text-primary dark:hover:text-primary-300',
+        standalone ? 'text-[15px]' : 'text-sm'
+      )}
+      title={
+        conversationTitle
+          ? `对话：${conversationTitle}（点击重命名）`
+          : '点击设置对话标题'
+      }
+    >
+      <span className="truncate">
+        {standalone ? conversationTitle || '全库问答' : conversationTitle || activeChapterTitle || 'AI 对话'}
+      </span>
+      {!standalone && (
+        <span
+          className="flex-shrink-0 rounded border border-line px-1.5 py-px text-[10px] font-medium leading-tight text-fg-muted"
+          title={scopeHint}
+        >
+          {scopeLabel}
+        </span>
+      )}
+    </button>
+  )
+
+  const unconfiguredInner = (
+    <>
+      <Settings2 className="h-3.5 w-3.5 flex-shrink-0" />
+      <span className="min-w-0 flex-1">请先在设置中配置 AI</span>
+      {onOpenSettings ? (
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="flex-shrink-0 rounded-md border border-amber-300 bg-surface/70 px-2 py-0.5 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-200 dark:hover:bg-amber-900/50"
+        >
+          去设置
+        </button>
+      ) : null}
+    </>
+  )
+
+  // 提示条：全库页收成列内小条（贴着输入框），书内侧栏保持整行横幅
+  const noticesNode = (
+    <>
+      {!isConfigured &&
+        (standalone ? (
+          <div className="mb-2 flex items-center gap-2 rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-[11px] text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300">
+            {unconfiguredInner}
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300">
+            {unconfiguredInner}
+          </div>
+        ))}
+      <NmemBanner isConfigured={isConfigured} />
+    </>
+  )
+
+  const turnNavNode = <TurnNav messages={messages} />
+
+  const messagesNode = (
+    <ChatMessages
+      messages={messages}
+      isStreaming={isStreaming}
+      onNavigateSource={onNavigateSource}
+      onNavigateAsk={onNavigateAsk}
+      onSpeakRaw={onSpeakRaw}
+      onStopRaw={onStopRaw}
+      onCopy={onCopyMessage}
+      onDelete={onDeleteMessage}
+      onEdit={onEditMessage}
+      onRegenerate={onRegenerate}
+      onRetry={onRetryMessage}
+      onStarter={handleStarter}
+      onRegenerateSuggestions={onRegenerateSuggestions}
+      selectedVersionMap={selectedVersionMap}
+      onSelectVersion={onSelectVersion}
+      variant={variant}
+      onSuggestion={(text) => {
+        // 填入输入框并聚焦，不直接发送
+        const ta = chatInputRef.current
+        if (ta) {
+          // 通过原生 setter 设值再派发 input 事件，React 才能同步到 state
+          const setter = Object.getOwnPropertyDescriptor(
+            window.HTMLTextAreaElement.prototype,
+            'value'
+          )?.set
+          setter?.call(ta, text)
+          ta.dispatchEvent(new Event('input', { bubbles: true }))
+          ta.focus()
+        }
+      }}
+    />
+  )
+
+  // 全库页：已指定的书收进输入框卡片顶部，「指定书」入口进工具条
+  const focusedBookChips =
+    standalone && focusedBooks && focusedBooks.length > 0 ? (
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] text-fg-subtle">仅在这些书内检索</span>
+        {focusedBooks.map((b) => (
+          <span
+            key={b.id}
+            className="flex h-6 max-w-40 items-center gap-1 rounded-full bg-primary/10 px-2 text-[11px] text-primary dark:bg-primary/15 dark:text-primary-300"
+          >
+            <span className="truncate">{b.title}</span>
+            <button
+              type="button"
+              onClick={() => onRemoveFocusedBook?.(b.id)}
+              className="flex-shrink-0 rounded-full p-px transition-colors hover:bg-primary/20"
+              title={`移除「${b.title}」`}
+            >
+              <X className="h-2.5 w-2.5" />
+            </button>
+          </span>
+        ))}
+      </div>
+    ) : undefined
+
+  const bookPickerTrigger =
+    standalone && onOpenBookPicker ? (
+      <button
+        type="button"
+        onClick={onOpenBookPicker}
+        className="flex h-8 flex-shrink-0 items-center gap-1 rounded-full border border-line px-2.5 text-[11px] text-fg-muted transition-colors hover:border-primary/40 hover:text-primary dark:hover:text-primary-300"
+        title="指定检索的书（不指定则检索全部藏书）"
+      >
+        <Library className="h-3.5 w-3.5" />
+        {focusedBooks?.length ? `已指定 ${focusedBooks.length} 本` : '指定书'}
+      </button>
+    ) : undefined
+
+  const composerNode = (
+    <ChatInput
+      isStreaming={isStreaming}
+      isConfigured={isConfigured}
+      forceDisabled={forceDisabled}
+      academicForceDisabled={academicForceDisabled}
+      onSend={onSend}
+      onCancel={onCancel}
+      quotes={quotes}
+      onRemoveQuote={onRemoveQuote}
+      inputRef={chatInputRef}
+      capability={capability}
+      capabilityVariant={variant}
+      forceMode={forceMode}
+      onToggleForceCall={onToggleForceCall}
+      onClearForceCall={onClearForceCall}
+      thinkingOff={thinkingOff}
+      onToggleThinking={onToggleThinking}
+      composerTop={focusedBookChips}
+      toolbarStart={bookPickerTrigger}
+    />
+  )
+
+  const scopeDialogNode = variant !== 'global' && (
+    <NewConversationScopeDialog
+      open={newConvScopeOpen}
+      onCancel={() => setNewConvScopeOpen(false)}
+      onConfirm={(scope) => {
+        setNewConvScopeOpen(false)
+        void newConversation(scope)
+      }}
+    />
+  )
+
   return (
     <aside
       className={cn(
@@ -490,252 +774,131 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
       ) : !standalone && rightPanelTab !== 'chat' && alternativeContent ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">{alternativeContent}</div>
       ) : (
-        /* 全库页：内容收进限宽居中列（顶栏/横幅/消息/输入框统一 768px），书内侧栏铺满面板宽度 */
-        <div
-          className={cn(
-            'flex min-h-0 min-w-0 flex-1 flex-col',
-            standalone && 'mx-auto w-full max-w-3xl px-4'
-          )}
-        >
-          {/* 顶栏：全库页=页面级标题；书内侧栏=当前章名 + 会话工具 */}
-          <div className={`flex flex-shrink-0 flex-col border-b border-line ${standalone ? 'px-2 py-2.5' : 'gap-1.5 px-2 py-1.5'}`}>
-            <div className="flex items-center gap-1">
-              {standalone ? (
-                <span className="mr-2 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-                  <Sparkles className="h-5 w-5" />
-                </span>
-              ) : (
-                <Sparkles className="h-4 w-4 flex-shrink-0 text-primary dark:text-primary-300" />
-              )}
-              <div className="min-w-0 flex-1">
-                {editingTitle ? (
-                  <input
-                    value={titleDraft}
-                    onChange={(e) => setTitleDraft(e.target.value)}
-                    onFocus={(e) => e.target.select()}
-                    onBlur={() => {
-                      const next = titleDraft.trim()
-                      setEditingTitle(false)
-                      if (next && next !== conversationTitle) {
-                        void onRenameConversation(next)
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-                      if (e.key === 'Escape') setEditingTitle(false)
-                    }}
-                    autoFocus
-                    maxLength={60}
-                    className="w-full rounded border border-primary/40 bg-surface px-1.5 py-0.5 text-sm font-semibold leading-tight text-fg outline-none "
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTitleDraft(conversationTitle || activeChapterTitle || '')
-                      setEditingTitle(true)
-                    }}
-                    className={`flex w-full items-center gap-1 truncate text-left font-semibold leading-tight text-fg hover:text-primary dark:hover:text-primary-300 ${standalone ? 'text-base' : 'text-sm'}`}
-                    title={
-                      conversationTitle
-                        ? `对话：${conversationTitle}（点击重命名）`
-                        : '点击设置对话标题'
-                    }
-                  >
-                    <span className="truncate">{conversationTitle || activeChapterTitle || 'AI 对话'}</span>
-                    {/* 会话范围：始终可见（全库页也要能确认当前是哪种范围） */}
+        /* 全库页：顶栏全宽 + 居中限宽列（消息/输入框 768px）；书内侧栏铺满面板宽度 */
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {standalone ? (
+            <header className="flex-shrink-0 border-b border-line">
+              <div className="mx-auto flex w-full max-w-5xl items-center gap-2 px-4 py-2.5 sm:px-6">
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {titleNode}
                     <span
-                      className="flex-shrink-0 rounded border border-line px-1.5 py-px text-[10px] font-medium leading-tight text-fg-muted"
+                      className="flex-shrink-0 rounded-full border border-line px-2 py-0.5 text-[11px] font-medium leading-none text-fg-muted"
                       title={scopeHint}
                     >
                       {scopeLabel}
                     </span>
-                  </button>
-                )}
-                <div className={`truncate leading-tight text-fg-subtle ${standalone ? 'mt-0.5 text-[11px]' : 'text-[10px]'}`}>
-                  {scopeSubtitle}
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] leading-tight text-fg-subtle">
+                    {scopeSubtitle}
+                  </p>
                 </div>
+                {onSelectChatEngine && chatEngines && chatEngines.length > 1 && (
+                  <ChatEnginePicker
+                    engines={chatEngines}
+                    activeId={activeChatEngineId}
+                    onSelect={onSelectChatEngine}
+                  />
+                )}
+                <ConversationHistory
+                  onJumpToChapter={onJumpToChapter}
+                  variant={variant}
+                  triggerLabel="历史"
+                />
+                <NewConversationButton label="新对话" onClick={handleNewConversation} />
+                <AiPanelMoreMenu
+                  messageCount={messages.length}
+                  isStreaming={isStreaming}
+                  onClear={() => void onClear()}
+                  variant={variant}
+                />
               </div>
-              {onSelectChatEngine && chatEngines && chatEngines.length > 1 && (
-                <select
-                  value={
-                    chatEngines.some((e) => e.id === activeChatEngineId)
-                      ? activeChatEngineId
-                      : chatEngines[0].id
-                  }
-                  onChange={(e) => e.target.value && onSelectChatEngine(e.target.value)}
-                  title="切换对话引擎（写入设置 · 重启保持）"
-                  aria-label="切换对话引擎"
-                  className="h-7 max-w-[8.5rem] flex-shrink-0 cursor-pointer rounded-md border border-line bg-surface px-1.5 text-xs text-fg-muted outline-none focus:border-primary/50 "
-                >
-                  {chatEngines.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {(e.name || e.model || e.id).slice(0, 12)}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <NewConversationButton
-                onClick={() => {
-                  if (variant === 'global' || onNewConversation) {
-                    onNewConversation?.()
-                  } else {
-                    setNewConvScopeOpen(true)
-                  }
-                }}
-              />
-              <ConversationHistory onJumpToChapter={onJumpToChapter} variant={variant} />
-              <AiPanelMoreMenu
-                messageCount={messages.length}
-                isStreaming={isStreaming}
-                onClear={() => void onClear()}
-                variant={variant}
-              />
-              {!standalone && (
-              <button
-                type="button"
-                onClick={() => setCollapsed(true)}
-                className={headerIconBtn}
-                title="收起 AI 对话"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            )}
-            </div>
-          </div>
-
-          {!isConfigured && (
-            <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300">
-              <Settings2 className="h-3.5 w-3.5 flex-shrink-0" />
-              <span className="min-w-0 flex-1">请先在设置中配置 AI</span>
-              {onOpenSettings ? (
+            </header>
+          ) : (
+            <div className="flex flex-shrink-0 flex-col gap-1.5 border-b border-line px-2 py-1.5">
+              <div className="flex items-center gap-1">
+                <Sparkles className="h-4 w-4 flex-shrink-0 text-primary dark:text-primary-300" />
+                <div className="min-w-0 flex-1">
+                  {titleNode}
+                  <div className="truncate text-[10px] leading-tight text-fg-subtle">
+                    {scopeSubtitle}
+                  </div>
+                </div>
+                {onSelectChatEngine && chatEngines && chatEngines.length > 1 && (
+                  <select
+                    value={
+                      chatEngines.some((e) => e.id === activeChatEngineId)
+                        ? activeChatEngineId
+                        : chatEngines[0].id
+                    }
+                    onChange={(e) => e.target.value && onSelectChatEngine(e.target.value)}
+                    title="切换对话引擎（写入设置 · 重启保持）"
+                    aria-label="切换对话引擎"
+                    className="h-7 max-w-[8.5rem] flex-shrink-0 cursor-pointer rounded-md border border-line bg-surface px-1.5 text-xs text-fg-muted outline-none focus:border-primary/50 "
+                  >
+                    {chatEngines.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {(e.name || e.model || e.id).slice(0, 12)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <NewConversationButton onClick={handleNewConversation} />
+                <ConversationHistory onJumpToChapter={onJumpToChapter} variant={variant} />
+                <AiPanelMoreMenu
+                  messageCount={messages.length}
+                  isStreaming={isStreaming}
+                  onClear={() => void onClear()}
+                  variant={variant}
+                />
                 <button
                   type="button"
-                  onClick={onOpenSettings}
-                  className="flex-shrink-0 rounded-md border border-amber-300 bg-surface/70 px-2 py-0.5 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                  onClick={() => setCollapsed(true)}
+                  className={headerIconBtn}
+                  title="收起 AI 对话"
                 >
-                  去设置
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
-              ) : null}
+              </div>
             </div>
           )}
-          <NmemBanner
-            status={nmemStatus}
-            error={nmemError}
-            bookIngestStatus={bookIngestStatus}
-            bookIngestError={bookIngestError}
-            nmemManualSyncing={nmemManualSyncing}
-            onRetry={onRetryNmem}
-            onSyncBook={onSyncBookToNmem}
-            isConfigured={isConfigured}
-            variant={variant}
-          />
 
-          <TurnNav messages={messages} />
-
-          <ChatMessages
-            messages={messages}
-            isStreaming={isStreaming}
-            onNavigateSource={onNavigateSource}
-            onNavigateAsk={onNavigateAsk}
-            onSpeakRaw={onSpeakRaw}
-            onStopRaw={onStopRaw}
-            onCopy={onCopyMessage}
-            onDelete={onDeleteMessage}
-            onEdit={onEditMessage}
-            onRegenerate={onRegenerate}
-            onRetry={onRetryMessage}
-            onStarter={(text) => {
-              // 未配置时点示例问题：与禁用的输入框一致，引导去设置（深链模型页）而非发请求吃错误
-              if (!isConfigured) {
-                onOpenSettings?.()
-                return
-              }
-              onSend(text)
-            }}
-            onRegenerateSuggestions={onRegenerateSuggestions}
-            selectedVersionMap={selectedVersionMap}
-            onSelectVersion={onSelectVersion}
-            variant={variant}
-            onSuggestion={(text) => {
-              // 填入输入框并聚焦，不直接发送
-              const ta = chatInputRef.current
-              if (ta) {
-                // 通过原生 setter 设值再派发 input 事件，React 才能同步到 state
-                const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
-                setter?.call(ta, text)
-                ta.dispatchEvent(new Event('input', { bubbles: true }))
-                ta.focus()
-              }
-            }}
-          />
-          {/* 全库页：指定书行——chips 会话级持久；点「指定书」开选择弹窗，chip 上 × 移除单本 */}
-          {variant === 'global' && onOpenBookPicker && (
-            <div className="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-t border-line/60 px-1 pb-2 pt-2.5">
-              <span className="mr-0.5 text-[11px] text-fg-subtle">检索范围</span>
-              <button
-                type="button"
-                onClick={onOpenBookPicker}
-                className="flex h-7 flex-shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[11px] text-fg-muted shadow-soft transition-colors hover:border-primary/40 hover:text-primary dark:hover:text-primary-300"
-                title="指定检索的书"
-              >
-                <Library className="h-3 w-3" />
-                {focusedBooks?.length ? `指定 ${focusedBooks.length} 本` : '指定书'}
-              </button>
-              {(focusedBooks ?? []).map((b) => (
-                <span
-                  key={b.id}
-                  className="flex h-7 max-w-40 items-center gap-1 rounded-lg bg-primary/10 px-2 text-[11px] text-primary dark:bg-primary/15 dark:text-primary-300"
+          {standalone ? (
+            /* 空态：hero / 输入框 / 示例卡竖向居中；会话态：消息列表自己滚，输入框钉在底部。
+               四个槽位元素类型与顺序恒定，首条消息发出后输入框不重挂、不丢焦点。 */
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-4 sm:px-6">
+                <div
+                  className={cn(
+                    'flex min-h-fit flex-1 justify-center',
+                    heroMode ? 'items-end pb-6' : 'hidden'
+                  )}
                 >
-                  <span className="truncate">{b.title}</span>
-                  <button
-                    type="button"
-                    onClick={() => onRemoveFocusedBook?.(b.id)}
-                    className="flex-shrink-0 rounded-full p-px transition-colors hover:bg-primary/20"
-                    title={`移除「${b.title}」`}
-                  >
-                    <X className="h-2.5 w-2.5" />
-                  </button>
-                </span>
-              ))}
-              {coverage && coverage.total > 0 && (
-                <span
-                  className="ml-auto flex-shrink-0 text-[10px] text-fg-subtle"
-                  title="知识库中当前可被全库对话检索到的书数（远程可检索或本地已建向量）；未同步的书保持原样，不影响使用"
+                  {heroMode ? <GlobalChatHero /> : null}
+                </div>
+                {turnNavNode}
+                {messagesNode}
+                {noticesNode}
+                <div className="flex-shrink-0">{composerNode}</div>
+                <div
+                  className={cn(
+                    'flex min-h-fit flex-1 justify-center',
+                    heroMode ? 'items-start pt-4' : 'hidden'
+                  )}
                 >
-                  可检索 {coverage.found}/{coverage.total} 本
-                </span>
-              )}
+                  {heroMode ? <GlobalChatStarters onStarter={handleStarter} /> : null}
+                </div>
+              </div>
             </div>
+          ) : (
+            <>
+              {noticesNode}
+              {turnNavNode}
+              {messagesNode}
+              {composerNode}
+            </>
           )}
-          <ChatInput
-            isStreaming={isStreaming}
-            isConfigured={isConfigured}
-            forceDisabled={forceDisabled}
-            academicForceDisabled={academicForceDisabled}
-            onSend={onSend}
-            onCancel={onCancel}
-            quotes={quotes}
-            onRemoveQuote={onRemoveQuote}
-            inputRef={chatInputRef}
-            capability={capability}
-            capabilityVariant={variant}
-            forceMode={forceMode}
-            onToggleForceCall={onToggleForceCall}
-            onClearForceCall={onClearForceCall}
-            thinkingOff={thinkingOff}
-            onToggleThinking={onToggleThinking}
-          />
-          {variant !== 'global' && (
-            <NewConversationScopeDialog
-              open={newConvScopeOpen}
-              onCancel={() => setNewConvScopeOpen(false)}
-              onConfirm={(scope) => {
-                setNewConvScopeOpen(false)
-                void newConversation(scope)
-              }}
-            />
-          )}
+          {scopeDialogNode}
         </div>
       )}
     </aside>
@@ -784,11 +947,6 @@ function AiChatPanel({
   const isStreaming = useAiStore((s) => s.isStreaming)
   const conversations = useAiStore((s) => s.conversations)
   const activeConvId = useAiStore((s) => s.activeConvId)
-  const nmemStatus = useAiStore((s) => s.nmemStatus)
-  const nmemError = useAiStore((s) => s.nmemError)
-  const bookIngestStatus = useAiStore((s) => s.bookIngestStatus)
-  const bookIngestError = useAiStore((s) => s.bookIngestError)
-  const nmemManualSyncing = useAiStore((s) => s.nmemManualSyncing)
   const quotes = useAiStore((s) => s.quotes)
   const pendingChatFocusRequestId = useAiStore((s) => s.pendingChatFocusRequestId)
   const forceCallMode = useAiStore((s) => s.forceCallMode)
@@ -798,8 +956,6 @@ function AiChatPanel({
   const {
     initialize,
     syncChapter,
-    refreshNmemStatus,
-    syncCurrentBookToNmem,
     sendMessage,
     cancelStream,
     deleteConversation,
@@ -837,31 +993,6 @@ function AiChatPanel({
     void syncChapter(activeChapterKey, activeChapterTitle)
   }, [activeBookId, activeChapterKey, activeChapterTitle, syncChapter])
 
-  useEffect(() => {
-    const intervalMs = aiSettings?.nmem.statusCacheMs
-    if (!intervalMs) return
-    let interval: number | undefined
-    const stop = () => {
-      if (interval != null) {
-        window.clearInterval(interval)
-        interval = undefined
-      }
-    }
-    const start = () => {
-      if (interval != null || document.hidden) return
-      interval = window.setInterval(() => {
-        void refreshNmemStatus()
-      }, intervalMs)
-    }
-    const onVisibility = () => (document.hidden ? stop() : start())
-    start()
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      stop()
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [aiSettings?.nmem.baseUrl, aiSettings?.nmem.statusCacheMs, refreshNmemStatus])
-
   const assigned =
     aiSettings?.engines?.find((e) => e.id === aiSettings.taskAssignment?.chat) ||
     aiSettings?.engines?.[0]
@@ -887,7 +1018,6 @@ function AiChatPanel({
   const mcpActive = Boolean(mergedAi.mcp?.enabled)
   const capability: ChatCapability = {
     retrieval: Boolean(mergedAi.retrieval?.enabled),
-    nmem: Boolean(mergedAi.nmem?.enabled),
     web: Boolean(mergedAi.webSearch?.enabled),
     academic: academicActive,
     mcp: mcpActive,
@@ -897,10 +1027,6 @@ function AiChatPanel({
           ...mergedAi,
           retrieval: { ...mergedAi.retrieval, enabled: !mergedAi.retrieval.enabled }
         }
-      }),
-    onToggleNmem: () =>
-      setSettings({
-        ai: { ...mergedAi, nmem: { ...mergedAi.nmem, enabled: !mergedAi.nmem.enabled } }
       }),
     onToggleWeb: () =>
       setSettings({
@@ -947,10 +1073,6 @@ function AiChatPanel({
     await syncChapter(activeChapterKey, activeChapterTitle, { force: true })
   }, [activeChapterKey, activeChapterTitle, syncChapter])
 
-  const handleRetryNmem = useCallback(async () => {
-    await refreshNmemStatus(true)
-  }, [refreshNmemStatus])
-
   const handleClear = useCallback(async () => {
     const convId = useAiStore.getState().activeConvId
     if (!convId) return
@@ -988,13 +1110,6 @@ function AiChatPanel({
         onCancel={cancelStream}
         onExpandReload={handleExpandReload}
         onJumpToChapter={onJumpToChapter}
-        nmemStatus={nmemStatus}
-        nmemError={nmemError}
-        bookIngestStatus={bookIngestStatus}
-        bookIngestError={bookIngestError}
-        nmemManualSyncing={nmemManualSyncing}
-        onRetryNmem={handleRetryNmem}
-        onSyncBookToNmem={syncCurrentBookToNmem}
         onNavigateSource={navigateSource}
         onNavigateAsk={onNavigateAsk}
         onClear={handleClear}

@@ -1,13 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownToLine,
-  ArrowUpRight,
   Bot,
   Check,
   Copy,
-  Library,
   Pencil,
   RefreshCw,
+  Sparkles,
   Square,
   Trash2,
   Volume2
@@ -45,47 +44,7 @@ export const CHAT_INITIAL_VISIBLE = 40
 /** 空状态里的启动提问芯片 */
 const STARTER_PROMPTS = ['这一章在讲什么？', '有哪些关键概念或人物？', '用更简单的话解释这一章']
 
-/** 全库对话页的启动提问芯片：不带「这一章」类书内指代，直接发送也能得到有意义的全库检索回答 */
-const GLOBAL_STARTER_PROMPTS = [
-  '总结一下我全部藏书各自的主题',
-  '我的书里有哪些互相冲突的观点？',
-  '在所有书里找一找反复出现的概念或母题'
-]
-
-/** 全库页专属欢迎区：与书内侧栏的紧凑空态区分，避免整页只剩中央一小块内容 */
-function GlobalChatWelcome({ onStarter }: { onStarter?: (text: string) => void }) {
-  return (
-    <div className="mx-auto flex w-full max-w-xl flex-col items-center py-5 text-center">
-      <div className="relative mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary shadow-soft">
-        <div className="pointer-events-none absolute inset-0 rounded-xl bg-primary/10 blur-lg" />
-        <Library className="relative h-5 w-5" />
-      </div>
-      <p className="text-[10px] font-medium tracking-[0.2em] text-primary">全库问答 · 跨书检索</p>
-      <h2 className="mt-1.5 text-xl font-semibold text-fg">和整座书架聊一聊</h2>
-      <p className="mt-1.5 max-w-md text-[13px] leading-5 text-fg-muted">
-        一次提问检索全部藏书，跨书比对观点；回答里的引用可以点开，直接跳回原书位置。
-      </p>
-      <div className="mt-5 w-full space-y-1.5 text-left">
-        <p className="px-1 text-[11px] font-medium text-fg-subtle">试试这样问</p>
-        {GLOBAL_STARTER_PROMPTS.map((text, index) => (
-          <button
-            key={text}
-            type="button"
-            onClick={() => onStarter?.(text)}
-            className="group flex w-full items-center gap-2.5 rounded-lg border border-line bg-surface px-3 py-2 text-left text-[13px] text-fg transition-colors duration-150 hover:border-primary/40 hover:bg-primary/5"
-          >
-            <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md bg-primary/10 text-[10px] font-semibold text-primary">
-              0{index + 1}
-            </span>
-            <span className="min-w-0 flex-1 truncate">{text}</span>
-            <ArrowUpRight className="h-3.5 w-3.5 flex-shrink-0 text-fg-subtle transition-colors group-hover:text-primary" />
-          </button>
-        ))}
-      </div>
-      <p className="mt-3 text-[11px] text-fg-subtle">也可以直接在下方输入问题</p>
-    </div>
-  )
-}
+/** 全库空态（品牌标 + 居中输入框 + 示例卡）由 GlobalChatHero.tsx 渲染；global 变体下消息为空时本组件返回 null */
 
 interface ChatMessagesProps {
   messages: AiChatMessage[]
@@ -417,14 +376,29 @@ const MessageRow = memo(function MessageRow({
               id={`ai-msg-${message.id}`}
               className="group/turn relative flex flex-col scroll-mt-3"
             >
+              <div className={cn(variant === 'global' && !isUser && 'flex gap-3')}>
+                {variant === 'global' && !isUser && (
+                  <span className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </span>
+                )}
               <div
                 className={cn(
-                  'min-w-0 max-w-[92%] select-text text-sm leading-6',
-                  isUser ? 'ml-auto' : 'mr-auto',
+                  'min-w-0 select-text',
                   isUser && isEditing && 'w-[min(480px,92%)]',
-                  isUser
-                    ? 'rounded-lg bg-primary/10 px-3 py-2 text-fg'
-                    : 'rounded-lg bg-black/[0.03] px-3 py-2 text-fg shadow-sm'
+                  variant === 'global'
+                    ? isUser
+                      ? isEditing
+                        ? 'ml-auto max-w-[92%] rounded-2xl border border-line bg-surface p-3'
+                        : 'ml-auto max-w-[80%] rounded-2xl rounded-br-md bg-primary-600 px-4 py-2.5 text-[15px] leading-6 text-white'
+                      : 'flex-1 text-[15px] leading-7 text-fg'
+                    : cn(
+                        'max-w-[92%] text-sm leading-6',
+                        isUser ? 'ml-auto' : 'mr-auto',
+                        isUser
+                          ? 'rounded-lg bg-primary/10 px-3 py-2 text-fg'
+                          : 'rounded-lg bg-black/[0.03] px-3 py-2 text-fg shadow-sm'
+                      )
                 )}
               >
                 {isUser ? (
@@ -463,7 +437,7 @@ const MessageRow = memo(function MessageRow({
                       <p className="whitespace-pre-wrap break-words">{content}</p>
                       {message.askContext && (message.askContext.transcriptRefs?.length ||
                         message.askContext.memoryRefs?.length) ? (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] text-fg-subtle">
+                        <div className={cn('mt-1.5 flex flex-wrap items-center gap-1 text-[10px]', variant === 'global' ? 'text-white/75' : 'text-fg-subtle')}>
                           {message.askContext.transcriptRefs?.length ? (
                             <button
                               type="button"
@@ -471,7 +445,7 @@ const MessageRow = memo(function MessageRow({
                                 onNavigateAsk?.('transcript', 0, message.askContext!)
                               }
                               disabled={!onNavigateAsk}
-                              className="rounded border border-line px-1.5 py-0.5 text-fg-subtle transition-colors hover:bg-surface disabled:opacity-60"
+                              className={cn('rounded border px-1.5 py-0.5 transition-colors disabled:opacity-60', variant === 'global' ? 'border-white/30 text-white/85 hover:bg-black/10' : 'border-line text-fg-subtle hover:bg-surface')}
                               title="打开这次录音（含提问时使用的转写范围）"
                             >
                               依据：本次口述 {message.askContext.transcriptRefs.length} 段
@@ -485,7 +459,7 @@ const MessageRow = memo(function MessageRow({
                               type="button"
                               onClick={() => onNavigateAsk?.('memory', 0, message.askContext!)}
                               disabled={!onNavigateAsk}
-                              className="rounded border border-line px-1.5 py-0.5 text-fg-subtle transition-colors hover:bg-surface disabled:opacity-60"
+                              className={cn('rounded border px-1.5 py-0.5 transition-colors disabled:opacity-60', variant === 'global' ? 'border-white/30 text-white/85 hover:bg-black/10' : 'border-line text-fg-subtle hover:bg-surface')}
                               title="打开伴读记忆面板"
                             >
                               {message.askContext.memoryScope === 'global'
@@ -659,6 +633,7 @@ const MessageRow = memo(function MessageRow({
                   </div>
                 )}
               </div>
+              </div>
               {/* 推荐跟进问题芯片：仅最后一条助手消息、非流式时显示 */}
               {!isUser &&
                 isLastAssistant &&
@@ -667,7 +642,7 @@ const MessageRow = memo(function MessageRow({
                 message.suggestions &&
                 message.suggestions.length > 0 &&
                 onSuggestion && (
-                  <div className="mr-auto mt-1.5 flex max-w-[92%] flex-wrap items-center gap-1.5">
+                  <div className={cn('mr-auto mt-1.5 flex flex-wrap items-center gap-1.5', variant === 'global' ? 'max-w-none pl-10' : 'max-w-[92%]')}>
                     <span
                       className="flex items-center gap-1 text-[10px] text-fg-subtle"
                       title={
@@ -684,7 +659,7 @@ const MessageRow = memo(function MessageRow({
                         key={`${message.id}-sug-${i}`}
                         type="button"
                         onClick={() => onSuggestion(text)}
-                        className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary "
+                        className={cn('rounded-full border border-line bg-surface transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary', variant === 'global' ? 'px-3 py-1.5 text-[13px] text-fg-muted' : 'px-2.5 py-1 text-xs text-fg-muted')}
                       >
                         {text}
                       </button>
@@ -852,13 +827,8 @@ export default function ChatMessages({
   }, [messages, isStreaming, showAllHistory])
 
   if (messages.length === 0) {
-    if (variant === 'global') {
-      return (
-        <div className="flex flex-1 items-center justify-center overflow-y-auto px-6">
-          <GlobalChatWelcome onStarter={onStarter} />
-        </div>
-      )
-    }
+    // 全库页空态由 GlobalChatHero 渲染；这里返回 null，输入框实例不随首条消息重挂
+    if (variant === 'global') return null
     return (
       <div className="flex flex-1 items-center justify-center overflow-y-auto px-6">
         <EmptyState
@@ -887,8 +857,8 @@ export default function ChatMessages({
   }
 
   return (
-    <div ref={scrollerRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-4 pt-3">
-      <div className="space-y-4">
+    <div ref={scrollerRef} className={cn('flex min-h-0 flex-1 flex-col overflow-y-auto', variant === 'global' ? 'px-0 pb-6 pt-6' : 'px-3 pb-4 pt-3')}>
+      <div className={cn(variant === 'global' ? 'space-y-6' : 'space-y-4')}>
         {hiddenCount > 0 ? (
           <button
             type="button"

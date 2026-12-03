@@ -43,7 +43,8 @@ export default function ConversationHistory({
   embedded = false,
   onPicked,
   onJumpToChapter,
-  variant = 'book'
+  variant = 'book',
+  triggerLabel
 }: {
   embedded?: boolean
   onPicked?: () => void
@@ -51,6 +52,8 @@ export default function ConversationHistory({
   onJumpToChapter?: (chapterKey: string) => void
   /** global：全库对话页（无章概念，历史即全库会话列表） */
   variant?: 'book' | 'global'
+  /** 触发按钮带文字（全库页顶栏用「历史」）；缺省只显示图标 */
+  triggerLabel?: string
 } = {}) {
   const [open, setOpen] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
@@ -327,7 +330,8 @@ export default function ConversationHistory({
         type="button"
         onClick={handleOpen}
         className={cn(
-          'flex h-7 w-7 items-center justify-center rounded-md transition-colors',
+          'flex h-7 items-center justify-center rounded-md transition-colors',
+          triggerLabel ? 'gap-1.5 px-2 text-xs' : 'w-7',
           open
             ? 'bg-primary/10 text-primary'
             : 'text-fg-subtle hover:bg-surface-muted hover:text-fg-muted dark:hover:bg-surface/5 dark:hover:text-fg-subtle'
@@ -335,6 +339,7 @@ export default function ConversationHistory({
         title="对话历史"
       >
         <History className="h-3.5 w-3.5" />
+        {triggerLabel ? <span>{triggerLabel}</span> : null}
       </button>
 
       {open && (

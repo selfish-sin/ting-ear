@@ -9,7 +9,6 @@ import type { ForceCallMode } from '../../stores/aiStore'
  */
 export function CapabilityMenu(props: {
   retrieval: boolean
-  nmem: boolean
   web: boolean
   academic: boolean
   mcp: boolean
@@ -20,7 +19,6 @@ export function CapabilityMenu(props: {
   /** global：全库对话页字样（书内检索 → 全库检索） */
   variant?: 'book' | 'global'
   onToggleRetrieval: () => void
-  onToggleNmem: () => void
   onToggleWeb: () => void
   onToggleAcademic: () => void
   onToggleMcp: () => void
@@ -45,7 +43,6 @@ export function CapabilityMenu(props: {
     title?: string
   }> = [
     { name: variant === 'global' ? '全库检索' : '书内检索', note: '始终开启', mode: 'book' },
-    { name: '知识库（NMEM）', mode: 'nmem' },
     { name: '联网', mode: 'web' },
     { name: '学术检索', mode: 'academic', disabled: academicForceDisabled },
     { name: 'MCP', note: '自动可用' }

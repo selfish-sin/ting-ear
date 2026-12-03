@@ -32,16 +32,12 @@ export default function AiGlobalChatView({
   const isStreaming = useAiStore((s) => s.isStreaming)
   const conversations = useAiStore((s) => s.conversations)
   const activeConvId = useAiStore((s) => s.activeConvId)
-  const nmemStatus = useAiStore((s) => s.nmemStatus)
-  const nmemError = useAiStore((s) => s.nmemError)
-  const nmemManualSyncing = useAiStore((s) => s.nmemManualSyncing)
   const quotes = useAiStore((s) => s.quotes)
   const pendingChatFocusRequestId = useAiStore((s) => s.pendingChatFocusRequestId)
   const forceCallMode = useAiStore((s) => s.forceCallMode)
   const selectedVersionMap = useAiStore((s) => s.selectedVersionMap)
   const {
     initialize,
-    refreshNmemStatus,
     sendMessage,
     cancelStream,
     deleteConversation,
@@ -130,31 +126,6 @@ export default function AiGlobalChatView({
     return { found, total: kbRows.length }
   }, [kbRows])
 
-  useEffect(() => {
-    const intervalMs = aiSettings?.nmem.statusCacheMs
-    if (!intervalMs) return
-    let interval: number | undefined
-    const stop = () => {
-      if (interval != null) {
-        window.clearInterval(interval)
-        interval = undefined
-      }
-    }
-    const start = () => {
-      if (interval != null || document.hidden) return
-      interval = window.setInterval(() => {
-        void refreshNmemStatus()
-      }, intervalMs)
-    }
-    const onVisibility = () => (document.hidden ? stop() : start())
-    start()
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      stop()
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [aiSettings?.nmem.baseUrl, aiSettings?.nmem.statusCacheMs, refreshNmemStatus])
-
   const assigned =
     aiSettings?.engines?.find((e) => e.id === aiSettings.taskAssignment?.chat) ||
     aiSettings?.engines?.[0]
@@ -178,7 +149,6 @@ export default function AiGlobalChatView({
   // 能力开关读写与书内面板同源（同一份 ai 设置），仅行名按全库变体展示
   const capability = {
     retrieval: Boolean(mergedAi.retrieval?.enabled),
-    nmem: Boolean(mergedAi.nmem?.enabled),
     web: Boolean(mergedAi.webSearch?.enabled),
     academic: academicActive,
     mcp: mcpActive,
@@ -188,10 +158,6 @@ export default function AiGlobalChatView({
           ...mergedAi,
           retrieval: { ...mergedAi.retrieval, enabled: !mergedAi.retrieval.enabled }
         }
-      }),
-    onToggleNmem: () =>
-      setSettings({
-        ai: { ...mergedAi, nmem: { ...mergedAi.nmem, enabled: !mergedAi.nmem.enabled } }
       }),
     onToggleWeb: () =>
       setSettings({
@@ -239,10 +205,6 @@ export default function AiGlobalChatView({
         onSend={sendMessage}
         onCancel={cancelStream}
         onExpandReload={async () => undefined}
-        nmemStatus={nmemStatus}
-        nmemError={nmemError}
-        nmemManualSyncing={nmemManualSyncing}
-        onRetryNmem={() => refreshNmemStatus(true)}
         onNavigateSource={navigateSource}
         onClear={async () => {
           if (useAiStore.getState().activeConvId) setDeleteConversationOpen(true)

@@ -1,20 +1,19 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
-import { Brain, Plus, Send, Square, X } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { ArrowUp, Brain, Plus, Send, Square, X } from 'lucide-react'
 import QuoteChips from './QuoteChips'
 import { CapabilityMenu } from './CapabilityMenu'
 import AnchoredDropdown, { type DropdownAnchor } from '../ui/AnchoredDropdown'
 import { clampComposerHeight, COMPOSER_MIN_PX } from '../../utils/composerHeight'
 import { FORCE_CAP_LABELS, useAiStore, type ForceCallMode } from '../../stores/aiStore'
+import { cn } from '../../utils/cn'
 
 /** [+] 能力菜单的默认能力开关（持久设置，由上层 AiChatPanel 注入真实 settings 读写） */
 export interface ChatCapability {
   retrieval: boolean
-  nmem: boolean
   web: boolean
   academic: boolean
   mcp: boolean
   onToggleRetrieval: () => void
-  onToggleNmem: () => void
   onToggleWeb: () => void
   onToggleAcademic: () => void
   onToggleMcp: () => void
@@ -43,6 +42,10 @@ interface ChatInputProps {
   /** 关闭模型思考（会话级持久，默认 false=不干预，保持模型自身默认） */
   thinkingOff?: boolean
   onToggleThinking?: () => void
+  /** 输入框卡片顶部插槽（全库页：已指定的书 chips） */
+  composerTop?: ReactNode
+  /** 工具条左侧插槽（全库页：「指定书」入口） */
+  toolbarStart?: ReactNode
 }
 
 export default function ChatInput({
@@ -61,7 +64,9 @@ export default function ChatInput({
   onToggleForceCall = () => undefined,
   onClearForceCall = () => undefined,
   thinkingOff = false,
-  onToggleThinking = () => undefined
+  onToggleThinking = () => undefined,
+  composerTop,
+  toolbarStart
 }: ChatInputProps) {
   const [text, setText] = useState('')
   const [isComposing, setIsComposing] = useState(false)
@@ -125,17 +130,19 @@ export default function ChatInput({
     <div
       className={
         capabilityVariant === 'global'
-          ? 'px-3 pb-4 pt-0'
+          ? 'px-0 pb-2 pt-1'
           : 'border-t border-line px-3 pb-3 pt-2'
       }
     >
       <div
-        className={`rounded-2xl border border-line transition-all focus-within:border-primary ${
+        className={cn(
+          'rounded-2xl border border-line transition-all',
           capabilityVariant === 'global'
-            ? 'bg-surface p-3 shadow-soft focus-within:ring-2 focus-within:ring-primary/10'
-            : 'p-2.5'
-        }`}
+            ? 'bg-surface p-3 shadow-card focus-within:border-primary/60 focus-within:ring-4 focus-within:ring-primary/10'
+            : 'p-2.5 focus-within:border-primary'
+        )}
       >
+        {composerTop}
         <QuoteChips quotes={quotes} onRemove={onRemoveQuote} />
         <textarea
           ref={textareaRef}
@@ -163,7 +170,7 @@ export default function ChatInput({
               : '请先配置 AI'
           }
           style={{ height: COMPOSER_MIN_PX }}
-          className="min-h-[56px] w-full resize-none overflow-y-auto bg-transparent text-sm leading-6 text-fg outline-none placeholder:text-fg-subtle disabled:cursor-not-allowed "
+          className={cn('min-h-[56px] w-full resize-none overflow-y-auto bg-transparent leading-6 text-fg outline-none placeholder:text-fg-subtle disabled:cursor-not-allowed', capabilityVariant === 'global' ? 'text-[15px]' : 'text-sm')}
         />
         <div className="mt-1.5 flex items-center gap-2">
           <button
@@ -177,6 +184,7 @@ export default function ChatInput({
           >
             <Plus className="h-4 w-4" />
           </button>
+          {toolbarStart}
           <button
             type="button"
             onClick={onToggleThinking}
@@ -188,11 +196,13 @@ export default function ChatInput({
                 : '思考：开（跟随模型自身默认，思考档会输出思考链）；点一下关闭'
             }
             aria-label={thinkingOff ? '开启思考' : '关闭思考'}
-            className={
+            className={cn(
+              'flex h-7 flex-shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+              capabilityVariant !== 'global' && 'ml-auto',
               thinkingOff
-                ? 'ml-auto flex h-7 flex-shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/5 px-2 text-[11px] text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40 dark:text-primary-300'
-                : 'ml-auto flex h-7 flex-shrink-0 items-center gap-1 rounded-full border border-line px-2 text-[11px] text-fg-muted transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 '
-            }
+                ? 'border-primary/40 bg-primary/5 text-primary hover:bg-primary/10 dark:text-primary-300'
+                : 'border-line text-fg-muted hover:border-primary hover:text-primary'
+            )}
           >
             <Brain className="h-3 w-3" />
             思考{thinkingOff ? ' 关' : ''}
@@ -210,11 +220,15 @@ export default function ChatInput({
               <X className="h-3 w-3" />
             </button>
           )}
+          {capabilityVariant === 'global' && <span className="ml-auto" />}
           {isStreaming ? (
             <button
               type="button"
               onClick={() => void onCancel()}
-              className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-red-500 text-white transition-colors hover:bg-red-600"
+              className={cn(
+                'flex flex-shrink-0 items-center justify-center bg-red-500 text-white transition-colors hover:bg-red-600',
+                capabilityVariant === 'global' ? 'h-9 w-9 rounded-xl' : 'h-8 w-8 rounded-full'
+              )}
               title="停止生成"
               aria-label="停止生成"
             >
@@ -225,18 +239,27 @@ export default function ChatInput({
               type="button"
               onClick={() => void submit()}
               disabled={!isConfigured || !text.trim()}
-              className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-primary text-white transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              className={cn(
+                'flex flex-shrink-0 items-center justify-center bg-primary text-white transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40',
+                capabilityVariant === 'global' ? 'h-9 w-9 rounded-xl' : 'h-8 w-8 rounded-full'
+              )}
               title="发送"
               aria-label="发送消息"
             >
-              <Send className="h-4 w-4" />
+              {capabilityVariant === 'global' ? (
+                <ArrowUp className="h-4 w-4" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
             </button>
           )}
         </div>
       </div>
-      <p className="mt-1 px-1 text-xs text-fg-subtle">
-        Enter 发送 · Shift+Enter 换行
-      </p>
+      {capabilityVariant !== 'global' && (
+        <p className="mt-1 px-1 text-xs text-fg-subtle">
+          Enter 发送 · Shift+Enter 换行
+        </p>
+      )}
       <AnchoredDropdown
         open={menuOpen}
         anchor={menuAnchor}
@@ -248,7 +271,6 @@ export default function ChatInput({
         <div className="px-3 py-2">
           <CapabilityMenu
             retrieval={capability?.retrieval ?? false}
-            nmem={capability?.nmem ?? false}
             web={capability?.web ?? false}
             academic={capability?.academic ?? false}
             mcp={capability?.mcp ?? false}
@@ -256,7 +278,6 @@ export default function ChatInput({
             forceDisabled={inputDisabled || forceDisabled}
             academicForceDisabled={inputDisabled || academicForceDisabled}
             onToggleRetrieval={capability?.onToggleRetrieval ?? (() => undefined)}
-            onToggleNmem={capability?.onToggleNmem ?? (() => undefined)}
             onToggleWeb={capability?.onToggleWeb ?? (() => undefined)}
             onToggleAcademic={capability?.onToggleAcademic ?? (() => undefined)}
             onToggleMcp={capability?.onToggleMcp ?? (() => undefined)}
