@@ -864,30 +864,26 @@ export const AiChatPanelContent = memo(function AiChatPanelContent({
           )}
 
           {standalone ? (
-            /* 空态：hero / 输入框 / 示例卡竖向居中；会话态：消息列表自己滚，输入框钉在底部。
+            /* 空态：hero + 示例卡居中，输入框紧随其后；会话态：消息列表自己滚，输入框钉在底部。
                四个槽位元素类型与顺序恒定，首条消息发出后输入框不重挂、不丢焦点。 */
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
               <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-4 sm:px-6">
+                {/* 空态上半：标题 + 示例卡贴视口中部；会话态保留槽位但不渲染，输入框实例不变 */}
                 <div
                   className={cn(
-                    'flex min-h-fit flex-1 justify-center',
-                    heroMode ? 'items-end pb-6' : 'hidden'
+                    'flex min-h-fit flex-col items-center justify-end gap-4',
+                    heroMode ? 'flex-1 pb-4' : 'hidden'
                   )}
                 >
                   {heroMode ? <GlobalChatHero /> : null}
+                  {heroMode ? <GlobalChatStarters onStarter={handleStarter} /> : null}
                 </div>
                 {turnNavNode}
                 {messagesNode}
                 {noticesNode}
                 <div className="flex-shrink-0">{composerNode}</div>
-                <div
-                  className={cn(
-                    'flex min-h-fit flex-1 justify-center',
-                    heroMode ? 'items-start pt-4' : 'hidden'
-                  )}
-                >
-                  {heroMode ? <GlobalChatStarters onStarter={handleStarter} /> : null}
-                </div>
+                {/* 空态下半留白，使上半组与输入框整体落在视口中部 */}
+                <div className={cn('min-h-fit flex-1', heroMode ? '' : 'hidden')} />
               </div>
             </div>
           ) : (
