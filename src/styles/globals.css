@@ -201,14 +201,19 @@
   50% { opacity: 1; }
 }
 
-/* ── 伪呼吸灯：品牌标外圈光晕缓慢明暗起伏（全库对话空态） ──
-   只动 opacity/scale，不触发重排；尊重系统「减少动效」偏好。 */
+/* ── 伪呼吸灯：缓慢明暗起伏的柔光标记 ──
+   只动 opacity/transform（合成器属性，不触发重排重绘）；光晕用径向渐变而非 blur 滤镜，
+   避免每帧模糊合成。尊重系统「减少动效」偏好。 */
 .breath-glow {
   animation: breathGlow 3.2s ease-in-out infinite;
 }
 @keyframes breathGlow {
   0%, 100% { opacity: 0.4; transform: scale(0.94); }
   50% { opacity: 1; transform: scale(1.12); }
+}
+/** 柔光底：径向渐变替代 blur，作为呼吸灯的光晕层 */
+.breath-halo {
+  background: radial-gradient(circle, rgb(var(--primary-rgb) / 0.28) 0%, rgb(var(--primary-rgb) / 0.12) 45%, transparent 70%);
 }
 @media (prefers-reduced-motion: reduce) {
   .breath-glow { animation: none; }

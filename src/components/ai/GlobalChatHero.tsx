@@ -17,7 +17,7 @@ export function GlobalChatHero() {
   return (
     <div className="flex w-full max-w-xl flex-col items-center px-2 text-center">
       <div className="relative mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary text-white shadow-soft">
-        <div className="breath-glow pointer-events-none absolute -inset-4 rounded-full bg-primary/20 blur-2xl" />
+        <div className="breath-glow breath-halo pointer-events-none absolute -inset-6 rounded-full" />
         <Sparkles className="relative h-6 w-6" />
       </div>
       <h2 className="text-2xl font-semibold tracking-tight text-fg">和整座书架聊一聊</h2>

@@ -237,18 +237,23 @@ export default function ControlBar({
           <button type="button" onClick={onPrevSentence} className={stepBtn} title="上一句">
             <SkipBack className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
           </button>
-          <button
-            type="button"
-            onClick={handleTogglePlay}
-            className="mx-0.5 flex h-10 w-10 sm:h-11 sm:w-11 md:h-12 md:w-12 items-center justify-center rounded-full bg-primary text-white shadow-md shadow-primary/25 transition-all hover:bg-primary-600 active:scale-95 btn-bounce"
-            title={isPlaying ? '暂停 (Space)' : '播放 (Space)'}
-          >
-            {isPlaying ? (
-              <Pause className="h-4 w-4 sm:h-5 sm:w-5" fill="currentColor" />
-            ) : (
-              <Play className="ml-0.5 h-4 w-4 sm:h-5 sm:w-5" fill="currentColor" />
+          <span className="relative mx-0.5 flex h-10 w-10 sm:h-11 sm:w-11 md:h-12 md:w-12 items-center justify-center">
+            {isPlaying && (
+              <span className="breath-glow breath-halo pointer-events-none absolute -inset-2 rounded-full" aria-hidden />
             )}
-          </button>
+            <button
+              type="button"
+              onClick={handleTogglePlay}
+              className="relative flex h-10 w-10 sm:h-11 sm:w-11 md:h-12 md:w-12 items-center justify-center rounded-full bg-primary text-white shadow-md shadow-primary/25 transition-all hover:bg-primary-600 active:scale-95 btn-bounce"
+              title={isPlaying ? '暂停 (Space)' : '播放 (Space)'}
+            >
+              {isPlaying ? (
+                <Pause className="h-4 w-4 sm:h-5 sm:w-5" fill="currentColor" />
+              ) : (
+                <Play className="ml-0.5 h-4 w-4 sm:h-5 sm:w-5" fill="currentColor" />
+              )}
+            </button>
+          </span>
           <button type="button" onClick={onNextSentence} className={stepBtn} title="下一句">
             <SkipForward className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
           </button>

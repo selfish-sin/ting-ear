@@ -95,15 +95,20 @@ export default function AiPlaybackCapsule({
       >
         <SkipBack className="h-3.5 w-3.5" />
       </button>
-      <button
-        type="button"
-        onClick={playing ? onPause : onPlay}
-        className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-white shadow-sm transition-opacity hover:opacity-90"
-        title={playing ? '暂停' : `播放：${previewText}`}
-        aria-label={playing ? '暂停' : '播放'}
-      >
-        {playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3 fill-current" />}
-      </button>
+      <span className="relative flex h-6 w-6 flex-shrink-0 items-center justify-center">
+        {playing && (
+          <span className="breath-glow breath-halo pointer-events-none absolute -inset-1.5 rounded-full" aria-hidden />
+        )}
+        <button
+          type="button"
+          onClick={playing ? onPause : onPlay}
+          className="relative flex h-6 w-6 items-center justify-center rounded-full bg-primary text-white shadow-sm transition-opacity hover:opacity-90"
+          title={playing ? '暂停' : `播放：${previewText}`}
+          aria-label={playing ? '暂停' : '播放'}
+        >
+          {playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3 fill-current" />}
+        </button>
+      </span>
       <button
         type="button"
         onClick={onNextSentence}
