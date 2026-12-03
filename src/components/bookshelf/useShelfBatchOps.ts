@@ -41,7 +41,6 @@ export function useShelfBatchOps({
   showToast
 }: UseShelfBatchOpsParams) {
   const [reprocessProgress, setReprocessProgress] = useState<{ done: number; total: number } | null>(null)
-  const [kbSyncProgress, setKbSyncProgress] = useState<{ done: number; total: number } | null>(null)
   const [wikiExportProgress, setWikiExportProgress] = useState<{
     phase: 'scan' | 'export'
     done: number
@@ -74,30 +73,6 @@ export function useShelfBatchOps({
     await loadBooks()
     showToast('success', `已清理 ${done}/${ids.length} 本书`)
   }, [selectedIds, loadBooks, showToast, exitSelection])
-
-  const handleBatchKbSync = useCallback(async () => {
-    const ids = [...selectedIds]
-    if (ids.length === 0) return
-    setKbSyncProgress({ done: 0, total: ids.length })
-    const unsub = window.api.onKbSyncProgress((p) => {
-      setKbSyncProgress({ done: p.done, total: p.total })
-    })
-    try {
-      const result = await window.api.kbSyncBooks({ bookIds: ids, force: false })
-      const ok = result.synced
-      const fail = result.failed
-      const skip = result.skipped
-      if (fail > 0) showToast('warning', `已同步 ${ok} 本，${fail} 本失败${skip ? `，${skip} 本已最新` : ''}`)
-      else if (skip > 0) showToast('success', `已同步 ${ok} 本${skip ? `，${skip} 本无需同步` : ''}`)
-      else showToast('success', `已同步 ${ok} 本`)
-    } catch {
-      showToast('error', '同步知识库失败')
-    } finally {
-      unsub()
-      setKbSyncProgress(null)
-      exitSelection()
-    }
-  }, [selectedIds, exitSelection, showToast])
 
   /**
    * 批量导出到 LLM Wiki：先逐本预检（不写盘），提前剔除
@@ -335,11 +310,9 @@ export function useShelfBatchOps({
 
   return {
     reprocessProgress,
-    kbSyncProgress,
     wikiExportProgress,
     handleBatchDelete,
     handleBatchReprocess,
-    handleBatchKbSync,
     handleBatchWikiExport,
     handleBatchExportBooks,
     handleBatchExportBookmarks,

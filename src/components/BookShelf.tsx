@@ -348,11 +348,9 @@ export default function BookShelf({
 
   const {
     reprocessProgress,
-    kbSyncProgress,
     wikiExportProgress,
     handleBatchDelete,
     handleBatchReprocess,
-    handleBatchKbSync,
     handleBatchWikiExport,
     handleBatchExportBooks,
     handleBatchExportBookmarks,
@@ -623,23 +621,6 @@ export default function BookShelf({
                   }
                 },
                 {
-                  id: 'kb-sync',
-                  label: '同步到知识库',
-                  icon: <CloudUpload className="h-4 w-4" />,
-                  onSelect: async () => {
-                    const book = contextMenu.book
-                    try {
-                      const result = await window.api.kbSyncBooks({ bookIds: [book.id], force: false })
-                      const r = result.results[0]
-                      if (r && !r.ok) showToast('error', `《${book.title}》同步失败：${r.error || '未知原因'}`)
-                      else if (r?.skipped) showToast('info', `《${book.title}》已是最新，无需同步`)
-                      else showToast('success', `《${book.title}》已提交知识库同步`)
-                    } catch (e) {
-                      showToast('error', `《${book.title}》同步失败：${(e as Error)?.message || '未知'}`)
-                    }
-                  }
-                },
-                {
                   id: 'reprocess',
                   label: '切除空格',
                   icon: <Scissors className="h-4 w-4" />,
@@ -900,7 +881,6 @@ export default function BookShelf({
         allSelected={allSelected}
         multiSelectMode={multiSelectMode}
         reprocessProgress={reprocessProgress}
-        kbSyncProgress={kbSyncProgress}
         wikiExportProgress={wikiExportProgress}
         albums={albums}
         books={books}
@@ -909,7 +889,6 @@ export default function BookShelf({
         onClearSelection={clearSelection}
         onExitSelection={exitSelection}
         onBatchReprocess={handleBatchReprocess}
-        onBatchKbSync={handleBatchKbSync}
         onBatchExportWiki={handleBatchExportWiki}
         onBatchAskInChat={() => {
           const ids = [...selectedIds]

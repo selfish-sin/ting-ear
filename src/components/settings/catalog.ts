@@ -123,8 +123,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
     keywords: ['知识库', '仓库'],
     anchors: [
       { id: 'kb-retrieval', label: '书内检索', keywords: ['书内检索', '总开关'] },
-      { id: 'nmem', label: 'Nowledge Mem', keywords: ['nmem', 'Nowledge', '远程', '超时'] },
-      { id: 'kb-board', label: '同步看板', keywords: ['同步', '看板', '去重', '孤儿', '向量库'] }
+      { id: 'kb-board', label: '向量库看板', keywords: ['看板', '向量库', '建立向量库'] }
     ]
   },
   {
