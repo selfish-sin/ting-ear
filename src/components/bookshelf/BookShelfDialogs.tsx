@@ -30,8 +30,6 @@ interface BookShelfDialogsProps {
   onCloseMenu: () => void
   // 删除书确认
   deleteTarget: { mode: 'single'; book: BookData } | { mode: 'batch'; ids: string[] } | null
-  deleteRemoteChecked: boolean
-  onDeleteRemoteChecked: (checked: boolean) => void
   onDeleteConfirm: () => void
   onDeleteCancel: () => void
   // 删除专辑确认
@@ -74,8 +72,6 @@ export default function BookShelfDialogs(props: BookShelfDialogsProps) {
     bookMenuGroups,
     onCloseMenu,
     deleteTarget,
-    deleteRemoteChecked,
-    onDeleteRemoteChecked,
     onDeleteConfirm,
     onDeleteCancel,
     albumDeleteTarget,
@@ -126,9 +122,6 @@ export default function BookShelfDialogs(props: BookShelfDialogsProps) {
               : ''
         }
         description="进度和书签将一并清除。"
-        checkboxLabel="同时删除远程知识库源"
-        checkboxChecked={deleteRemoteChecked}
-        onCheckboxChange={onDeleteRemoteChecked}
         danger
         onConfirm={() => void onDeleteConfirm()}
         onCancel={onDeleteCancel}

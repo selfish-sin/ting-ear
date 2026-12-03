@@ -9,7 +9,6 @@ async function run(): Promise<void> {
 
   const base = {
     retrieval: true,
-    nmem: true,
     web: false,
     academic: false,
     mcp: false,
@@ -17,7 +16,6 @@ async function run(): Promise<void> {
     forceDisabled: false,
     academicForceDisabled: false,
     onToggleRetrieval: () => undefined,
-    onToggleNmem: () => undefined,
     onToggleWeb: () => undefined,
     onToggleAcademic: () => undefined,
     onToggleMcp: () => undefined,
@@ -26,10 +24,10 @@ async function run(): Promise<void> {
 
   const markup = renderToStaticMarkup(createElement(CapabilityMenu, base))
 
-  // 单列表：5 个能力行
+  // 单列表：4 个能力行（远程 nmem 已停用，无该入口）
   assert.match(markup, /书内检索/)
   assert.match(markup, /始终开启/)
-  assert.match(markup, /知识库（NMEM）/)
+  assert.doesNotMatch(markup, /知识库（NMEM）/)
   assert.match(markup, /联网/)
   assert.match(markup, /学术检索/)
   assert.match(markup, /MCP/)
@@ -39,14 +37,14 @@ async function run(): Promise<void> {
   const globalMarkup = renderToStaticMarkup(createElement(CapabilityMenu, { ...base, variant: 'global' }))
   assert.match(globalMarkup, /全库检索/)
   assert.doesNotMatch(globalMarkup, /书内检索/)
-  assert.equal((globalMarkup.match(/aria-pressed="false"/g) ?? []).length, 4, 'global variant keeps 4 force buttons')
+  assert.equal((globalMarkup.match(/aria-pressed="false"/g) ?? []).length, 3, 'global variant keeps 3 force buttons')
 
   // 说明行：默认自动调用 + 强制
   assert.match(markup, /默认自动调用/)
   assert.match(markup, /强制/)
 
-  // 4 个强制按钮（书内/知识库/联网/学术；MCP 无按钮），初始全部未按下
-  assert.equal((markup.match(/aria-pressed="false"/g) ?? []).length, 4)
+  // 3 个强制按钮（书内/联网/学术；MCP 无按钮），初始全部未按下
+  assert.equal((markup.match(/aria-pressed="false"/g) ?? []).length, 3)
   assert.equal((markup.match(/aria-pressed="true"/g) ?? []).length, 0)
 
   // forced 集合：web → 只有联网按下；多开 → 对应个数按下（同一列表互不排斥）
@@ -55,7 +53,7 @@ async function run(): Promise<void> {
   )
   assert.equal((webForced.match(/aria-pressed="true"/g) ?? []).length, 1)
   const multiForced = renderToStaticMarkup(
-    createElement(CapabilityMenu, { ...base, forced: ['web', 'academic', 'nmem'] })
+    createElement(CapabilityMenu, { ...base, forced: ['web', 'academic', 'book'] })
   )
   assert.equal((multiForced.match(/aria-pressed="true"/g) ?? []).length, 3)
 
@@ -65,7 +63,7 @@ async function run(): Promise<void> {
   )
   assert.match(disabled, /disabled/)
 
-  console.log('  ok single list, 4 force buttons aria-pressed, disabled props')
+  console.log('  ok single list, 3 force buttons aria-pressed, disabled props')
   console.log('CapabilityMenu result: 1 passed')
 }
 

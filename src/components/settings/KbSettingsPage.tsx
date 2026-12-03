@@ -15,7 +15,7 @@ export default function KbSettingsPage({ showToast }: Props) {
     <div>
       <SettingsPageHeader
         title="知识库"
-        description="远程知识库地址和每本书的同步看板。嵌入模型在「模型」页。"
+        description="书内检索开关与每本书的本地向量库。嵌入模型在「模型」页。"
       />
       <AiSettingsPanel
         section="kb"
@@ -23,7 +23,7 @@ export default function KbSettingsPage({ showToast }: Props) {
         onChange={(ai) => setSettings({ ai })}
       />
       <div data-settings-anchor="kb-board" className="mt-6 border-t border-line/80 pt-5 ">
-        <h4 className="mb-2.5 text-sm font-medium text-fg">同步看板</h4>
+        <h4 className="mb-2.5 text-sm font-medium text-fg">向量库看板</h4>
         <KbSettingsPanel showToast={showToast} />
       </div>
     </div>

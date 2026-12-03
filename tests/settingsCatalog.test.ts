@@ -36,8 +36,8 @@ function run(): void {
   console.log('  ok 做梦 → 记忆/跨书洞见')
 
   const nmem = filterSettingsNav('Nowledge')
-  assert.deepEqual(nmem.map((i) => i.id), ['kb'])
-  console.log('  ok Nowledge → 知识库')
+  assert.deepEqual(nmem.map((i) => i.id), [], '远程 nmem 已停用，不应有搜索锚点')
+  console.log('  ok Nowledge → 无远程 nmem 入口')
 
   const embed = filterSettingsNav('嵌入')
   assert.deepEqual(embed.map((i) => i.id), ['models'])

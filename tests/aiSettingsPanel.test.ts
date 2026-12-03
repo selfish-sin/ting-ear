@@ -74,7 +74,7 @@ async function run(): Promise<void> {
   assert.doesNotMatch(toolsMarkup, /已停用渠道/, '当前没有 retired 源时不渲染折叠区')
   assert.doesNotMatch(toolsMarkup, /NMEM 外部知识库/)
   assert.match(kbMarkup, /书内检索总开关/)
-  assert.match(kbMarkup, /NMEM 外部知识库/)
+  assert.doesNotMatch(kbMarkup, /NMEM 外部知识库/, '远程 nmem 已停用，设置卡片不应出现')
   assert.doesNotMatch(kbMarkup, /向量维度/)
   assert.match(kbMarkup, /嵌入模型在「模型」页/)
 

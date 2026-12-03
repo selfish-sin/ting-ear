@@ -261,7 +261,7 @@ export default function EvidencePanel({
           {hasBook && toolTraces.length === 0 && (
             <section>
               <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-fg-subtle">
-                书内记忆（Nowledge Mem / 本地向量）
+                书内记忆（本地向量）
               </div>
               <BookSourceList sources={sources} onNavigate={onNavigateSource} />
             </section>

@@ -26,15 +26,11 @@ async function run(): Promise<void> {
     chapterTitle: '第二章'
   }
 
-  const banner = renderToStaticMarkup(
-    createElement(NmemBanner, {
-      status: 'offline',
-      error: '无法连接',
-      onRetry: async () => undefined
-    })
-  )
-  assert.match(banner, /知识库未连接/)
-  assert.match(banner, /重试/)
+  // 远程 nmem 已停用：横幅只保留本地向量进度，无远程离线/重试提示
+  const banner = renderToStaticMarkup(createElement(NmemBanner, { isConfigured: true }))
+  assert.doesNotMatch(banner, /知识库未连接/)
+  assert.doesNotMatch(banner, /重试/)
+  assert.doesNotMatch(banner, /同步本书/)
 
   const searching = renderToStaticMarkup(
     createElement(EvidencePanel, { status: 'searching', sources: [] })

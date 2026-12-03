@@ -31,11 +31,9 @@ export function useShelfBookOps({
   const [bookTitleEditor, setBookTitleEditor] = useState<BookData | null>(null)
   const [bookTitleDraft, setBookTitleDraft] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<ShelfDeleteTarget>(null)
-  const [deleteRemoteChecked, setDeleteRemoteChecked] = useState(false)
 
-  /** 打开删除确认（单书/批量共用入口，重置远程清理勾选） */
+  /** 打开删除确认（单书/批量共用入口） */
   const requestDelete = useCallback((target: NonNullable<ShelfDeleteTarget>) => {
-    setDeleteRemoteChecked(false)
     setDeleteTarget(target)
   }, [])
 
@@ -70,28 +68,18 @@ export function useShelfBookOps({
     [requestDelete]
   )
 
-  /** 确认删除：按 checkbox 决定是否先清理远程知识库源；远程失败只 warn，不阻断本地 */
+  /** 确认删除：仅删本地书；远程 nmem 知识库已停用，不再清理远程源 */
   const handleDeleteConfirm = useCallback(async () => {
     if (!deleteTarget) return
     const target = deleteTarget
-    const removeRemote = deleteRemoteChecked
     setDeleteTarget(null)
-    setDeleteRemoteChecked(false)
     if (target.mode === 'single') {
       const book = target.book
       try {
-        if (removeRemote) {
-          try {
-            await window.api?.kbRemoveBook(book.id)
-          } catch (remoteErr) {
-            // 远程删除失败不阻断本地删除 (本地已成定局)，只通知后续去 KB tab 处理孤儿
-            console.warn('kbRemoveBook failed during deleteBook', remoteErr)
-          }
-        }
         const deleted = await removeBook(book.id, (message) => showToast('warning', message))
         if (!deleted) throw new Error('删除书籍失败')
         void useAlbumStore.getState().removeBookRefs(book.id)
-        showToast('success', `已删除《${book.title}》${removeRemote ? '（远程源已清理）' : ''}`)
+        showToast('success', `已删除《${book.title}》`)
       } catch (error) {
         showToast('error', `删除失败: ${String(error)}`)
       }
@@ -100,9 +88,6 @@ export function useShelfBookOps({
     let deleted = 0
     for (const id of target.ids) {
       try {
-        if (removeRemote) {
-          try { await window.api?.kbRemoveBook(id) } catch { /* 远程失败不阻断本地 */ }
-        }
         const ok = await removeBook(id, (message) => showToast('warning', message))
         if (!ok) continue
         void useAlbumStore.getState().removeBookRefs(id)
@@ -112,8 +97,8 @@ export function useShelfBookOps({
       }
     }
     exitSelection()
-    if (deleted > 0) showToast('success', `已删除 ${deleted} 本书${removeRemote ? '（远程源已清理）' : ''}`)
-  }, [deleteTarget, deleteRemoteChecked, removeBook, exitSelection, showToast])
+    if (deleted > 0) showToast('success', `已删除 ${deleted} 本书`)
+  }, [deleteTarget, removeBook, exitSelection, showToast])
 
   const handleExportBookmarks = useCallback(
     async (book: BookData) => {
@@ -247,8 +232,6 @@ export function useShelfBookOps({
     setBookTitleDraft,
     deleteTarget,
     setDeleteTarget,
-    deleteRemoteChecked,
-    setDeleteRemoteChecked,
     requestDelete,
     handleEditBookTitle,
     handleSubmitBookTitle,

@@ -330,8 +330,6 @@ export default function BookShelf({
     setBookTitleDraft,
     deleteTarget,
     setDeleteTarget,
-    deleteRemoteChecked,
-    setDeleteRemoteChecked,
     requestDelete,
     handleEditBookTitle,
     handleSubmitBookTitle,
@@ -1120,13 +1118,8 @@ export default function BookShelf({
         bookMenuGroups={bookMenuGroups}
         onCloseMenu={() => setContextMenu(null)}
         deleteTarget={deleteTarget}
-        deleteRemoteChecked={deleteRemoteChecked}
-        onDeleteRemoteChecked={setDeleteRemoteChecked}
         onDeleteConfirm={handleDeleteConfirm}
-        onDeleteCancel={() => {
-          setDeleteTarget(null)
-          setDeleteRemoteChecked(false)
-        }}
+        onDeleteCancel={() => setDeleteTarget(null)}
         albumDeleteTarget={albumDeleteTarget}
         onDeleteAlbum={handleDeleteAlbum}
         onAlbumDeleteCancel={() => setAlbumDeleteTarget(null)}
