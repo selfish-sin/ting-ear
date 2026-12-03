@@ -144,6 +144,8 @@ useTTS.playSentence
 
 > 整节已拆至 `.trellis/spec/player-ui.md`（布局区域表 / 沉浸规则 / 侧栏 IA / TitleBar 快捷键帮助）。
 
+- **伪呼吸灯（2026-12-03）**：`.breath-glow`（globals.css）只动 opacity/transform（合成器属性），配合 `.breath-halo` 径向渐变光晕代替 blur 滤镜，低开销且尊重 `prefers-reduced-motion`。仅用于单实例活跃态：全库对话空态品牌标、AI 阅读胶囊/听书 ControlBar 的**播放中**状态。当前句高亮已有 `sentenceGlow` 呼吸，**不要叠加**；书架列表/消息气泡/忙碌按钮不加（高频或短生命周期）。
+
 ## AI 阅读与结构
 
 - 打开书时 `readerMode` 默认 `ai-reading`；模式切换**不**重置播放索引
